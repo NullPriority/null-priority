@@ -178,6 +178,17 @@ pub(super) const fn classify_cast_permission(permission: &CastPermission) -> &'s
         CastPermission::AlternateCostWithObjectCost { .. } => "alternate_cost_with_object_cost",
         CastPermission::PrintedPublicZones { .. } => "printed_public_zones",
         CastPermission::RestrictedWindow { .. } => "restricted_window",
+        CastPermission::Sneak { .. } => "sneak",
+        CastPermission::Prototype { .. } => "prototype",
+        CastPermission::Mutate { .. } => "mutate",
+        CastPermission::BeamMeUp { .. } => "beam_me_up",
+        CastPermission::Harmonize { .. } => "harmonize",
+        CastPermission::Offering { .. } => "offering",
+        CastPermission::Disturb { .. } => "disturb",
+        CastPermission::Impending { .. } => "impending",
+        CastPermission::EvokeHandExile { .. } => "evoke_hand_exile",
+        CastPermission::SourceOnceOwnTurn { .. } => "source_once_own_turn",
+        CastPermission::BattlefieldAltCostGrant { .. } => "battlefield_alt_cost_grant",
     }
 }
 

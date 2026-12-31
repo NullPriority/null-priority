@@ -182,6 +182,8 @@ mod tests {
     fn creature_def(id: &str) -> CardDefinition {
         let pin = "0".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: "Fixture Creature".into(),
             card_types: vec![CardType::Creature],

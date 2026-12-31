@@ -8,7 +8,7 @@ use super::activation_requirements::{PaidActivationPrice, PaidCounterCost};
 use super::cast_permissions::CastMethod;
 use super::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
 use super::{
-    AbilityId, ActivationCost, CardType, ControllerRelation, ManaBundle, ManaColor,
+    AbilityId, ActivationCost, CardType, ControllerRelation, CounterKind, ManaBundle, ManaColor,
     ManaColorDomain, ManaCost, ManaOutput, ObjectPredicate,
 };
 use crate::game::events::{DamageSource, EventId};
@@ -34,7 +34,7 @@ impl CostSlotId {
 
 /// Additional object operands only. The owning spell/activation still supplies
 /// its base mana cost, timing, and source access.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CostSpec {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -49,6 +49,223 @@ pub struct CostSpec {
     pub payment_modifiers: Vec<CostPaymentModifier>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub extended_mana: Option<ExtendedManaCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeatable_modes: Option<RepeatableModeSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gift: Option<GiftCostSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode_mana_prices: Option<ModeManaPriceSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub escalate: Option<EscalateCostSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entwine: Option<EntwineCostSpec>,
+}
+
+/// Repeatable modal choice budget attached to a `CostSpec` (e.g., confluences / seasons).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RepeatableModeSpec {
+    pub count: u16,
+    pub mode_ids: Vec<ModeId>,
+}
+
+impl RepeatableModeSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.count == 0 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "RepeatableModeSpec requires a positive count",
+            ));
+        }
+        if self.mode_ids.is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "RepeatableModeSpec requires at least one mode_id",
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        for &mode_id in &self.mode_ids {
+            if !seen.insert(mode_id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "RepeatableModeSpec contains a duplicate mode_id",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Closed gift reward kinds for optional spell gift costs (CR 702.174a).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GiftKind {
+    Card,
+    ExtraTurn,
+    Fish,
+    Food,
+    Treasure,
+    Octopus,
+}
+
+impl GiftKind {
+    pub const fn is_token_gift(self) -> bool {
+        matches!(
+            self,
+            Self::Fish | Self::Food | Self::Treasure | Self::Octopus
+        )
+    }
+}
+
+/// Optional gift additional cost attached to a `CostSpec` (CR 702.174a).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GiftCostSpec {
+    pub kind: GiftKind,
+}
+
+impl GiftCostSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Per-mode additional mana prices for modal spells (e.g., spree / tiered).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ModeManaPriceSpec {
+    pub mode_costs: Vec<ManaCost>,
+    pub max_modes: u16,
+}
+
+impl ModeManaPriceSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.mode_costs.is_empty() || self.mode_costs.len() > usize::from(u16::MAX) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "ModeManaPriceSpec requires between 1 and u16::MAX mode_costs",
+            ));
+        }
+        if self.max_modes == 0 || usize::from(self.max_modes) > self.mode_costs.len() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "ModeManaPriceSpec max_modes must be in 1..=mode_costs.len()",
+            ));
+        }
+        for &cost in &self.mode_costs {
+            let _ = checked_mana_cost_value(cost)?;
+        }
+        Ok(())
+    }
+}
+
+/// Per-extra-mode cost kind for escalate spells (CR 702.120a).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum EscalateKind {
+    Mana(ManaCost),
+    TapCreature,
+    Discard,
+}
+
+impl EscalateKind {
+    pub fn validate(self) -> Result<(), Error> {
+        match self {
+            Self::Mana(cost) => {
+                if !mana_cost_is_nonzero(cost) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Escalate mana cost must be nonzero",
+                    ));
+                }
+                let _ = checked_mana_cost_value(cost)?;
+                Ok(())
+            }
+            Self::TapCreature | Self::Discard => Ok(()),
+        }
+    }
+}
+
+/// Escalate modal additional cost attached to a `CostSpec` (CR 702.120a).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EscalateCostSpec {
+    pub kind: EscalateKind,
+    pub mode_count: u8,
+}
+
+impl EscalateCostSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        self.kind.validate()?;
+        if self.mode_count < 2 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "EscalateCostSpec requires mode_count >= 2",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Entwine modal additional cost attached to a `CostSpec` (CR 702.42a).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EntwineCostSpec {
+    pub mode_ids: Vec<ModeId>,
+    pub mana: ManaCost,
+}
+
+impl EntwineCostSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.mode_ids.len() < 2 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "EntwineCostSpec requires at least two mode_ids",
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        for &mode_id in &self.mode_ids {
+            if !seen.insert(mode_id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "EntwineCostSpec contains a duplicate mode_id",
+                ));
+            }
+        }
+        if !mana_cost_is_nonzero(self.mana) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Entwine mana cost must be nonzero",
+            ));
+        }
+        let _ = checked_mana_cost_value(self.mana)?;
+        Ok(())
+    }
 }
 
 /// Casting-payment keyword or cost-reduction mechanism attached to a `CostSpec`.
@@ -529,6 +746,87 @@ fn is_false(value: &bool) -> bool {
     !*value
 }
 
+/// One branch of a two-option alternative additional cost (`ObjectCost::Alternative`).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(
+    tag = "kind",
+    content = "value",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum AlternativeCostOption {
+    Object(ObjectCost),
+    Mana(ManaCost),
+    RevealFromHand {
+        subtype: String,
+    },
+    Behold {
+        subtype: String,
+    },
+    CounterPlacement {
+        amount: u16,
+        counter: CounterKind,
+        predicate: ObjectPredicate,
+    },
+}
+
+impl AlternativeCostOption {
+    pub fn count(&self) -> u16 {
+        match self {
+            Self::Object(cost) => cost.count(),
+            Self::Mana(_) => 0,
+            Self::RevealFromHand { .. } | Self::Behold { .. } | Self::CounterPlacement { .. } => 1,
+        }
+    }
+
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self, activation: bool) -> Result<(), Error> {
+        match self {
+            Self::Object(cost) => {
+                if matches!(cost, ObjectCost::Alternative { .. }) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Nested Alternative additional costs are not supported",
+                    ));
+                }
+                cost.validate(activation)
+            }
+            Self::Mana(mana) => {
+                let _ = checked_mana_cost_value(*mana)?;
+                Ok(())
+            }
+            Self::RevealFromHand { subtype } | Self::Behold { subtype } => {
+                if subtype.is_empty()
+                    || subtype.trim() != subtype
+                    || subtype.to_ascii_lowercase() != *subtype
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Alternative cost subtype must be a nonempty normalized lowercase string",
+                    ));
+                }
+                Ok(())
+            }
+            Self::CounterPlacement {
+                amount,
+                counter: _,
+                predicate,
+            } => {
+                if *amount == 0 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Alternative CounterPlacement cost requires a positive amount",
+                    ));
+                }
+                predicate.validate()
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ObjectCost {
@@ -576,6 +874,10 @@ pub enum ObjectCost {
     },
     /// Pay X life where X is declared via `CostDeclaration::announced_x` (non-object cost).
     AnnouncedXLife,
+    /// Choose one of two alternative additional costs (selected via `CostDeclaration::alternative_option`).
+    Alternative {
+        options: Box<[AlternativeCostOption; 2]>,
+    },
 }
 
 impl ObjectCost {
@@ -586,12 +888,23 @@ impl ObjectCost {
             | Self::ExileFromGraveyard { count, .. }
             | Self::DiscardMultiple { count, .. } => *count,
             Self::Sacrifice { .. } | Self::Discard | Self::TapOther { .. } => 1,
-            Self::LifePayment { .. } | Self::AnnouncedXLife => 0,
+            Self::LifePayment { .. } | Self::AnnouncedXLife | Self::Alternative { .. } => 0,
         }
     }
 
     pub const fn requires_v6(&self) -> bool {
         !matches!(self, Self::Sacrifice { .. } | Self::Discard)
+    }
+
+    pub const fn has_choice(&self) -> bool {
+        matches!(self, Self::Alternative { .. })
+    }
+
+    pub fn alternative_options(&self) -> Option<&[AlternativeCostOption; 2]> {
+        match self {
+            Self::Alternative { options } => Some(options.as_ref()),
+            _ => None,
+        }
     }
 
     pub const fn is_life_payment(&self) -> bool {
@@ -614,6 +927,7 @@ impl ObjectCost {
             self,
             Self::LifePayment { .. }
                 | Self::AnnouncedXLife
+                | Self::Alternative { .. }
                 | Self::TapOther { .. }
                 | Self::TapMultiple { .. }
         )
@@ -666,7 +980,8 @@ impl ObjectCost {
             Self::Sacrifice { .. }
             | Self::Discard
             | Self::LifePayment { .. }
-            | Self::AnnouncedXLife => None,
+            | Self::AnnouncedXLife
+            | Self::Alternative { .. } => None,
         }
     }
 
@@ -741,6 +1056,11 @@ impl ObjectCost {
                 Ok(())
             }
             Self::AnnouncedXLife => Ok(()),
+            Self::Alternative { options } => {
+                options[0].validate(activation)?;
+                options[1].validate(activation)?;
+                Ok(())
+            }
         }
     }
 }
@@ -868,6 +1188,10 @@ impl CostSpec {
         self.objects.iter().any(ObjectCost::is_announced_x_life)
     }
 
+    pub fn has_alternative(&self) -> bool {
+        self.objects.iter().any(ObjectCost::has_choice)
+    }
+
     pub fn has_payment_modifier(&self) -> bool {
         !self.payment_modifiers.is_empty()
     }
@@ -876,6 +1200,26 @@ impl CostSpec {
         self.extended_mana
             .as_ref()
             .is_some_and(|extended| !extended.is_empty())
+    }
+
+    pub fn has_repeatable_modes(&self) -> bool {
+        self.repeatable_modes.is_some()
+    }
+
+    pub fn has_gift(&self) -> bool {
+        self.gift.is_some()
+    }
+
+    pub fn has_mode_mana_prices(&self) -> bool {
+        self.mode_mana_prices.is_some()
+    }
+
+    pub fn has_escalate(&self) -> bool {
+        self.escalate.is_some()
+    }
+
+    pub fn has_entwine(&self) -> bool {
+        self.entwine.is_some()
     }
 
     pub fn has_convoke(&self) -> bool {
@@ -930,12 +1274,33 @@ impl CostSpec {
             .extended_mana
             .as_ref()
             .is_some_and(|extended| !extended.is_empty());
+        let has_spell_only_modal_or_gift = self.repeatable_modes.is_some()
+            || self.gift.is_some()
+            || self.mode_mana_prices.is_some()
+            || self.escalate.is_some()
+            || self.entwine.is_some();
+        let modal_pricing_count = usize::from(self.repeatable_modes.is_some())
+            + usize::from(self.mode_mana_prices.is_some())
+            + usize::from(self.escalate.is_some())
+            + usize::from(self.entwine.is_some());
         let is_empty = self.objects.is_empty()
             && self.x_units == 0
             && self.kicker.is_none()
             && self.addons.is_empty()
             && self.payment_modifiers.is_empty()
-            && !has_extended_mana;
+            && !has_extended_mana
+            && !has_spell_only_modal_or_gift;
+        let alternative_count = self
+            .objects
+            .iter()
+            .filter(|term| matches!(term, ObjectCost::Alternative { .. }))
+            .count();
+        if alternative_count > 1 {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "At most one Alternative additional cost is admitted per CostSpec",
+            ));
+        }
         let legacy_object_count = self
             .objects
             .iter()
@@ -946,6 +1311,8 @@ impl CostSpec {
             || self.x_units > 0 && self.kicker.is_some()
             || !self.addons.is_empty() && (activation || self.kicker.is_some())
             || !self.payment_modifiers.is_empty() && activation
+            || has_spell_only_modal_or_gift && activation
+            || modal_pricing_count > 1
             || self.addons.len() > 1
             || self
                 .addons
@@ -975,6 +1342,21 @@ impl CostSpec {
         if let Some(extended) = &self.extended_mana {
             extended.validate()?;
         }
+        if let Some(repeatable_modes) = &self.repeatable_modes {
+            repeatable_modes.validate()?;
+        }
+        if let Some(gift) = &self.gift {
+            gift.validate()?;
+        }
+        if let Some(mode_mana_prices) = &self.mode_mana_prices {
+            mode_mana_prices.validate()?;
+        }
+        if let Some(escalate) = &self.escalate {
+            escalate.validate()?;
+        }
+        if let Some(entwine) = &self.entwine {
+            entwine.validate()?;
+        }
         let _ = self.total_object_count()?;
         let life_total = self.checked_life_payment_total()?;
         if life_total > i32::MAX as u32 {
@@ -993,6 +1375,23 @@ impl CostSpec {
                 .extended_mana
                 .as_ref()
                 .is_some_and(|extended| !extended.is_empty())
+            || self
+                .repeatable_modes
+                .as_ref()
+                .is_some_and(RepeatableModeSpec::requires_v6)
+            || self.gift.as_ref().is_some_and(GiftCostSpec::requires_v6)
+            || self
+                .mode_mana_prices
+                .as_ref()
+                .is_some_and(ModeManaPriceSpec::requires_v6)
+            || self
+                .escalate
+                .as_ref()
+                .is_some_and(EscalateCostSpec::requires_v6)
+            || self
+                .entwine
+                .as_ref()
+                .is_some_and(EntwineCostSpec::requires_v6)
             || self.objects.iter().any(ObjectCost::requires_v6)
     }
 
@@ -1012,6 +1411,7 @@ fn is_five_color_any_output(output: &ManaOutput) -> bool {
 fn is_admitted_sacrifice_output(output: &ManaOutput) -> bool {
     match output {
         ManaOutput::FixedBundle(bundle) => bundle.iter().any(|&amount| amount > 0),
+        ManaOutput::MultipleOfOneColor { .. } => output.validate().is_ok(),
         _ => is_five_color_any_output(output),
     }
 }
@@ -1036,11 +1436,13 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
         ManaOutput::FixedBundle(bundle) => {
             bundle.iter().copied().map(u64::from).sum::<u64>() >= 1
         }
-        ManaOutput::Quantity { .. }
+        ManaOutput::MultipleOfOneColor { .. }
+        | ManaOutput::Quantity { .. }
         | ManaOutput::ControlledLandSubtypePair { .. }
         | ManaOutput::ControlledCreatureThreshold { .. }
         | ManaOutput::PublicBoard { .. }
-        | ManaOutput::OpponentsAttackedThisTurn { .. } => output.validate().is_ok(),
+        | ManaOutput::OpponentsAttackedThisTurn { .. }
+        | ManaOutput::OneEachFromDomain { .. } => output.validate().is_ok(),
         ManaOutput::ChosenColor => false,
     };
     if cost.tap_source
@@ -1048,6 +1450,15 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
         && !cost.exile_source
         && supported_non_mana
         && has_mana_payment
+        && supported_output
+    {
+        return Ok(());
+    }
+    if !cost.tap_source
+        && !cost.sacrifice_source
+        && !cost.exile_source
+        && supported_non_mana
+        && (has_mana_payment || cost.life_payment > 0)
         && supported_output
     {
         return Ok(());
@@ -1084,6 +1495,8 @@ pub struct CostDeclaration {
     pub announced_y: Option<u32>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub kicker_paid: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub entwine_paid: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<ModeId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1094,6 +1507,10 @@ pub struct CostDeclaration {
     pub target_groups: Vec<DeclaredTargetGroup>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub damage_shares: Vec<DamageShare>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gift_recipient: Option<SeatId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alternative_option: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1109,11 +1526,39 @@ impl CostDeclaration {
     /// Check immutable slot shape. Action commitment checks actual legality,
     /// reservation, consent and availability against its staged state.
     pub fn validate_for(&self, cost: Option<&CostSpec>) -> Result<(), Error> {
+        let has_alternative = cost.is_some_and(CostSpec::has_alternative);
+        if let Some(idx) = self.alternative_option {
+            if idx > 1 {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "alternative_option must be 0 or 1",
+                ));
+            }
+            if !has_alternative {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "alternative_option requires an authored Alternative cost",
+                ));
+            }
+        } else if has_alternative {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Alternative cost requires alternative_option to be 0 or 1",
+            ));
+        }
         let authored: Vec<(usize, u16)> = cost
             .into_iter()
             .flat_map(|spec| spec.objects.iter())
             .enumerate()
-            .flat_map(|(slot, term)| (0..term.count()).map(move |occurrence| (slot, occurrence)))
+            .flat_map(|(slot, term)| {
+                let count = match (term, self.alternative_option) {
+                    (ObjectCost::Alternative { options }, Some(idx)) => options
+                        .get(usize::from(idx))
+                        .map_or(0, AlternativeCostOption::count),
+                    _ => term.count(),
+                };
+                (0..count).map(move |occurrence| (slot, occurrence))
+            })
             .collect();
         let addons = cost
             .into_iter()
@@ -1150,6 +1595,8 @@ impl CostDeclaration {
             || self.announced_x.is_some()
                 != cost.is_some_and(|spec| spec.x_units > 0 || spec.has_announced_x_life())
             || self.kicker_paid && !cost.is_some_and(|spec| spec.kicker.is_some())
+            || self.entwine_paid && !cost.is_some_and(|spec| spec.entwine.is_some())
+            || self.gift_recipient.is_some() && !cost.is_some_and(|spec| spec.gift.is_some())
             || self.mode.is_some() && !self.declared_modes.is_empty()
             || !self.addons.iter().map(|addon| addon.slot).eq(addons)
             || !objects_match
@@ -1162,6 +1609,43 @@ impl CostDeclaration {
                 ErrorCode::InvalidSelection,
                 "Additional price choices do not bind the exact object cost slots",
             ));
+        }
+        let modes = self.modes();
+        if !modes.is_empty() {
+            if let Some(repeatable) = cost.and_then(|spec| spec.repeatable_modes.as_ref()) {
+                if modes.len() > usize::from(repeatable.count)
+                    || modes.iter().any(|mode| !repeatable.mode_ids.contains(mode))
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Declared modes violate repeatable_modes count or allowed mode_ids",
+                    ));
+                }
+            }
+            if let Some(prices) = cost.and_then(|spec| spec.mode_mana_prices.as_ref()) {
+                if modes.len() > usize::from(prices.max_modes)
+                    || modes
+                        .iter()
+                        .any(|mode| usize::from(mode.0) >= prices.mode_costs.len())
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Declared modes violate mode_mana_prices max_modes or mode_costs bounds",
+                    ));
+                }
+            }
+            if let Some(escalate) = cost.and_then(|spec| spec.escalate.as_ref()) {
+                if modes.len() > usize::from(escalate.mode_count)
+                    || modes
+                        .iter()
+                        .any(|mode| usize::from(mode.0) >= usize::from(escalate.mode_count))
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Declared modes violate escalate mode_count bounds",
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -1345,7 +1829,17 @@ impl PaidCostReceipt {
                 .iter()
                 .zip(&self.declaration.objects)
                 .any(|(paid, selected)| {
-                    let spec_object = cost.and_then(|spec| spec.object(selected.slot));
+                    let spec_object = cost
+                        .and_then(|spec| spec.object(selected.slot))
+                        .and_then(|term| match (term, self.declaration.alternative_option) {
+                            (ObjectCost::Alternative { options }, Some(idx)) => {
+                                match options.get(usize::from(idx)) {
+                                    Some(AlternativeCostOption::Object(inner)) => Some(inner),
+                                    _ => None,
+                                }
+                            }
+                            _ => Some(term),
+                        });
                     let expects_tap = matches!(
                         spec_object,
                         Some(ObjectCost::TapOther { .. } | ObjectCost::TapMultiple { .. })
@@ -1633,11 +2127,7 @@ mod tests {
 
         let spec = CostSpec {
             objects: vec![ObjectCost::AnnouncedXLife],
-            x_units: 0,
-            kicker: None,
-            addons: Vec::new(),
-            payment_modifiers: Vec::new(),
-            extended_mana: None,
+            ..CostSpec::default()
         };
         assert!(spec.validate().is_ok());
         assert!(spec.requires_v6());
@@ -1759,6 +2249,7 @@ mod tests {
                 ],
                 x_count: 1,
             }),
+            ..CostSpec::default()
         };
         assert!(spec.validate().is_ok());
         assert!(spec.validate_for_activation().is_err());
@@ -1809,12 +2300,8 @@ mod tests {
             .is_err()
         );
         let dup_mod = CostSpec {
-            objects: Vec::new(),
-            x_units: 0,
-            kicker: None,
-            addons: Vec::new(),
             payment_modifiers: vec![CostPaymentModifier::Convoke, CostPaymentModifier::Convoke],
-            extended_mana: None,
+            ..CostSpec::default()
         };
         assert!(dup_mod.validate().is_err());
         assert!(spec.has_life_payment());
@@ -1925,6 +2412,9 @@ mod tests {
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
         };
         let colored_cost = ActivationCost {
             mana: ManaCost {
@@ -1937,6 +2427,9 @@ mod tests {
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
         };
         let bundle_two = ManaOutput::FixedBundle([0, 0, 0, 0, 2, 0]);
         let bundle_one = ManaOutput::FixedBundle([1, 0, 0, 0, 0, 0]);
@@ -1945,54 +2438,70 @@ mod tests {
             ManaColor::Blue,
         ]));
 
-        assert!(validate_priced_mana_input(base_cost, &bundle_two).is_ok());
-        assert!(validate_priced_mana_input(base_cost, &bundle_one).is_ok());
-        assert!(validate_priced_mana_input(base_cost, &one_from).is_ok());
+        assert!(validate_priced_mana_input(base_cost.clone(), &bundle_two).is_ok());
+        assert!(validate_priced_mana_input(base_cost.clone(), &bundle_one).is_ok());
+        assert!(validate_priced_mana_input(base_cost.clone(), &one_from).is_ok());
         assert!(validate_priced_mana_input(colored_cost, &one_from).is_ok());
 
         // Accept bounded life payment (Standing Stones shape) and require v6 gating
         let life_cost = ActivationCost {
             life_payment: 1,
-            ..base_cost
+            ..base_cost.clone()
         };
         assert!(!base_cost.requires_v6());
         assert!(life_cost.requires_v6());
-        assert!(validate_priced_mana_input(life_cost, &bundle_two).is_ok());
+        assert!(validate_priced_mana_input(life_cost.clone(), &bundle_two).is_ok());
         assert!(validate_priced_mana_input(life_cost, &one_from).is_ok());
 
         // Reject out-of-range life payment, sacrifice, exile, loyalty, and crew payments
         let huge_life = ActivationCost {
             life_payment: u32::MAX,
-            ..base_cost
+            ..base_cost.clone()
         };
         assert!(validate_priced_mana_input(huge_life, &one_from).is_err());
         let sac_cost = ActivationCost {
             sacrifice_source: true,
-            ..base_cost
+            ..base_cost.clone()
         };
         assert!(validate_priced_mana_input(sac_cost, &one_from).is_err());
         let exile_cost = ActivationCost {
             exile_source: true,
-            ..base_cost
+            ..base_cost.clone()
         };
         assert!(validate_priced_mana_input(exile_cost, &one_from).is_err());
         let loyalty_cost = ActivationCost {
             loyalty_delta: Some(-1),
-            ..base_cost
+            ..base_cost.clone()
         };
         assert!(validate_priced_mana_input(loyalty_cost, &one_from).is_err());
         let crew_cost = ActivationCost {
             crew_power: Some(2),
-            ..base_cost
+            ..base_cost.clone()
         };
         assert!(validate_priced_mana_input(crew_cost, &one_from).is_err());
 
-        // Reject missing tap, zero mana, empty bundle, and unsupported output
+        // Tap-free priced mana (e.g. mana filters / life-paid mana) is admitted; zero-cost stays rejected.
         let untap_cost = ActivationCost {
             tap_source: false,
-            ..base_cost
+            ..base_cost.clone()
         };
-        assert!(validate_priced_mana_input(untap_cost, &bundle_two).is_err());
+        assert!(validate_priced_mana_input(untap_cost, &bundle_two).is_ok());
+        let zero_cost = ActivationCost {
+            mana: ManaCost {
+                generic: 0,
+                colored: [0; 6],
+            },
+            tap_source: false,
+            sacrifice_source: false,
+            exile_source: false,
+            life_payment: 0,
+            loyalty_delta: None,
+            crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
+        };
+        assert!(validate_priced_mana_input(zero_cost, &bundle_two).is_err());
         let zero_mana = ActivationCost {
             mana: ManaCost {
                 generic: 0,
@@ -2004,9 +2513,12 @@ mod tests {
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
         };
         assert!(validate_priced_mana_input(zero_mana, &one_from).is_err());
-        assert!(validate_priced_mana_input(base_cost, &ManaOutput::FixedBundle([0; 6])).is_err());
+        assert!(validate_priced_mana_input(base_cost.clone(), &ManaOutput::FixedBundle([0; 6])).is_err());
         assert!(validate_priced_mana_input(base_cost, &ManaOutput::ChosenColor).is_err());
     }
 
@@ -2025,13 +2537,16 @@ mod tests {
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
         };
         let colored_cost = ActivationCost {
             mana: ManaCost {
                 generic: 0,
                 colored: [0, 0, 1, 0, 0, 0],
             },
-            ..generic_cost
+            ..generic_cost.clone()
         };
         let battlefield_count = QueryQuantity {
             domain: QueryDomain::Battlefield,
@@ -2063,23 +2578,23 @@ mod tests {
             per_opponent: 1,
         };
 
-        assert!(validate_priced_mana_input(generic_cost, &public_board).is_ok());
+        assert!(validate_priced_mana_input(generic_cost.clone(), &public_board).is_ok());
         assert!(validate_priced_mana_input(colored_cost, &public_board).is_ok());
-        assert!(validate_priced_mana_input(generic_cost, &quantity).is_ok());
-        assert!(validate_priced_mana_input(generic_cost, &pair).is_ok());
-        assert!(validate_priced_mana_input(generic_cost, &threshold).is_ok());
-        assert!(validate_priced_mana_input(generic_cost, &attacked).is_ok());
+        assert!(validate_priced_mana_input(generic_cost.clone(), &quantity).is_ok());
+        assert!(validate_priced_mana_input(generic_cost.clone(), &pair).is_ok());
+        assert!(validate_priced_mana_input(generic_cost.clone(), &threshold).is_ok());
+        assert!(validate_priced_mana_input(generic_cost.clone(), &attacked).is_ok());
 
-        // Reject missing tap, zero mana, sacrifice_source, and life payment
+        // Accept tap-free paid mana; reject zero mana and unsupported dynamic sacrifice
         assert!(
             validate_priced_mana_input(
                 ActivationCost {
                     tap_source: false,
-                    ..generic_cost
+                    ..generic_cost.clone()
                 },
                 &public_board,
             )
-            .is_err()
+            .is_ok()
         );
         assert!(
             validate_priced_mana_input(
@@ -2088,7 +2603,7 @@ mod tests {
                         generic: 0,
                         colored: [0; 6],
                     },
-                    ..generic_cost
+                    ..generic_cost.clone()
                 },
                 &public_board,
             )
@@ -2098,7 +2613,7 @@ mod tests {
             validate_priced_mana_input(
                 ActivationCost {
                     sacrifice_source: true,
-                    ..generic_cost
+                    ..generic_cost.clone()
                 },
                 &quantity,
             )
@@ -2107,11 +2622,11 @@ mod tests {
         // Accept bounded life payment on valid dynamic outputs; keep v6 requirement
         let life_cost = ActivationCost {
             life_payment: 1,
-            ..generic_cost
+            ..generic_cost.clone()
         };
         assert!(life_cost.requires_v6());
-        assert!(validate_priced_mana_input(life_cost, &threshold).is_ok());
-        // Reject tap-free life payment and unsupported dynamic sacrifice
+        assert!(validate_priced_mana_input(life_cost.clone(), &threshold).is_ok());
+        // Accept tap-free life payment on valid dynamic outputs
         assert!(
             validate_priced_mana_input(
                 ActivationCost {
@@ -2120,13 +2635,13 @@ mod tests {
                 },
                 &threshold,
             )
-            .is_err()
+            .is_ok()
         );
 
         // Reject malformed dynamic outputs
         assert!(
             validate_priced_mana_input(
-                generic_cost,
+                generic_cost.clone(),
                 &ManaOutput::PublicBoard {
                     quantity: battlefield_count,
                     color: ManaColor::Black,
@@ -2137,7 +2652,7 @@ mod tests {
         );
         assert!(
             validate_priced_mana_input(
-                generic_cost,
+                generic_cost.clone(),
                 &ManaOutput::ControlledLandSubtypePair {
                     subtypes: ["forest".into(), "forest".into()],
                     output: [0, 0, 0, 0, 1, 0],
@@ -2147,7 +2662,7 @@ mod tests {
         );
         assert!(
             validate_priced_mana_input(
-                generic_cost,
+                generic_cost.clone(),
                 &ManaOutput::ControlledCreatureThreshold {
                     minimum_count: 0,
                     output: [0, 0, 0, 0, 1, 0],
@@ -2182,6 +2697,9 @@ mod tests {
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
         };
         let five_color = ManaOutput::OneFrom(ManaColorDomain::FixedColors(
             ManaColor::ALL[..5].to_vec(),
@@ -2233,7 +2751,7 @@ mod tests {
             validate_priced_mana_input(
                 ActivationCost {
                     exile_source: true,
-                    ..base_sac
+                    ..base_sac.clone()
                 },
                 &five_color,
             )
@@ -2243,7 +2761,7 @@ mod tests {
             validate_priced_mana_input(
                 ActivationCost {
                     life_payment: 1,
-                    ..base_sac
+                    ..base_sac.clone()
                 },
                 &five_color,
             )
@@ -2253,7 +2771,7 @@ mod tests {
             validate_priced_mana_input(
                 ActivationCost {
                     loyalty_delta: Some(-1),
-                    ..base_sac
+                    ..base_sac.clone()
                 },
                 &five_color,
             )
@@ -2263,7 +2781,7 @@ mod tests {
             validate_priced_mana_input(
                 ActivationCost {
                     crew_power: Some(2),
-                    ..base_sac
+                    ..base_sac.clone()
                 },
                 &five_color,
             )
@@ -2295,26 +2813,477 @@ mod tests {
             ManaOutput::FixedBundle([0; 6]),
             ManaOutput::ChosenColor,
         ] {
-            assert!(validate_priced_mana_input(base_sac, &bad_output).is_err());
+            assert!(validate_priced_mana_input(base_sac.clone(), &bad_output).is_err());
         }
 
-        // Non-sacrifice tap-free mana remains rejected
-        for mana in [generic(0), generic(1)] {
-            assert!(
-                validate_priced_mana_input(
-                    ActivationCost {
-                        mana,
-                        tap_source: false,
-                        sacrifice_source: false,
-                        exile_source: false,
-                        life_payment: 0,
-                        loyalty_delta: None,
-                        crew_power: None,
-                    },
-                    &five_color,
-                )
-                .is_err()
-            );
+        // Non-sacrifice tap-free mana: zero mana remains rejected; paid mana is admitted
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    mana: generic(0),
+                    tap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
+                },
+                &five_color,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    mana: generic(1),
+                    tap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
+                },
+                &five_color,
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn w6m_spell_price_costs_validate_round_trip_and_require_v6() {
+        let generic = |n: u16| ManaCost {
+            generic: n,
+            colored: [0; 6],
+        };
+        let repeatable = CostSpec {
+            repeatable_modes: Some(RepeatableModeSpec {
+                count: 3,
+                mode_ids: vec![ModeId(0), ModeId(1), ModeId(2)],
+            }),
+            ..CostSpec::default()
+        };
+        assert!(repeatable.validate().is_ok());
+        assert!(repeatable.validate_for_activation().is_err());
+        assert!(repeatable.requires_v6());
+        assert!(repeatable.has_repeatable_modes());
+
+        let rep_decl = CostDeclaration {
+            declared_modes: vec![ModeId(0), ModeId(0), ModeId(2)],
+            ..CostDeclaration::default()
+        };
+        assert!(rep_decl.validate_for(Some(&repeatable)).is_ok());
+        let bad_rep_decl = CostDeclaration {
+            declared_modes: vec![ModeId(0), ModeId(3)],
+            ..CostDeclaration::default()
+        };
+        assert!(bad_rep_decl.validate_for(Some(&repeatable)).is_err());
+        let over_rep_decl = CostDeclaration {
+            declared_modes: vec![ModeId(0), ModeId(1), ModeId(2), ModeId(0)],
+            ..CostDeclaration::default()
+        };
+        assert!(over_rep_decl.validate_for(Some(&repeatable)).is_err());
+
+        for kind in [
+            GiftKind::Card,
+            GiftKind::ExtraTurn,
+            GiftKind::Fish,
+            GiftKind::Food,
+            GiftKind::Treasure,
+            GiftKind::Octopus,
+        ] {
+            let gift_spec = CostSpec {
+                gift: Some(GiftCostSpec { kind }),
+                ..CostSpec::default()
+            };
+            assert!(gift_spec.validate().is_ok());
+            assert!(gift_spec.validate_for_activation().is_err());
+            assert!(gift_spec.requires_v6());
+            assert!(gift_spec.has_gift());
+            let encoded = serde_json::to_string(&gift_spec).expect("serialize gift CostSpec");
+            let decoded: CostSpec =
+                serde_json::from_str(&encoded).expect("deserialize gift CostSpec");
+            assert_eq!(decoded, gift_spec);
         }
+
+        let gift_spec = CostSpec {
+            gift: Some(GiftCostSpec {
+                kind: GiftKind::Treasure,
+            }),
+            ..CostSpec::default()
+        };
+        let promised = CostDeclaration {
+            gift_recipient: Some(SeatId(1)),
+            ..CostDeclaration::default()
+        };
+        assert!(promised.validate_for(Some(&gift_spec)).is_ok());
+        assert!(CostDeclaration::default().validate_for(Some(&gift_spec)).is_ok());
+        assert!(promised.validate_for(Some(&repeatable)).is_err());
+        assert!(promised.validate_for(None).is_err());
+        assert!(!GiftKind::Card.is_token_gift());
+        assert!(!GiftKind::ExtraTurn.is_token_gift());
+        assert!(GiftKind::Fish.is_token_gift());
+        assert!(GiftKind::Food.is_token_gift());
+        assert!(GiftKind::Treasure.is_token_gift());
+        assert!(GiftKind::Octopus.is_token_gift());
+
+        let spree = CostSpec {
+            mode_mana_prices: Some(ModeManaPriceSpec {
+                mode_costs: vec![generic(0), generic(2), generic(5)],
+                max_modes: 3,
+            }),
+            ..CostSpec::default()
+        };
+        assert!(spree.validate().is_ok());
+        assert!(spree.validate_for_activation().is_err());
+        assert!(spree.requires_v6());
+        assert!(spree.has_mode_mana_prices());
+        let spree_decl = CostDeclaration {
+            declared_modes: vec![ModeId(0), ModeId(2)],
+            ..CostDeclaration::default()
+        };
+        assert!(spree_decl.validate_for(Some(&spree)).is_ok());
+        let bad_spree_decl = CostDeclaration {
+            declared_modes: vec![ModeId(3)],
+            ..CostDeclaration::default()
+        };
+        assert!(bad_spree_decl.validate_for(Some(&spree)).is_err());
+
+        for kind in [
+            EscalateKind::Mana(generic(2)),
+            EscalateKind::TapCreature,
+            EscalateKind::Discard,
+        ] {
+            let esc = CostSpec {
+                escalate: Some(EscalateCostSpec {
+                    kind,
+                    mode_count: 3,
+                }),
+                ..CostSpec::default()
+            };
+            assert!(esc.validate().is_ok());
+            assert!(esc.validate_for_activation().is_err());
+            assert!(esc.requires_v6());
+            assert!(esc.has_escalate());
+            let encoded = serde_json::to_string(&esc).expect("serialize escalate CostSpec");
+            let decoded: CostSpec =
+                serde_json::from_str(&encoded).expect("deserialize escalate CostSpec");
+            assert_eq!(decoded, esc);
+        }
+
+        // Composing gift with a modal pricing spec is admitted; combining two modal pricing specs is not.
+        let combo = CostSpec {
+            repeatable_modes: repeatable.repeatable_modes.clone(),
+            gift: gift_spec.gift,
+            ..CostSpec::default()
+        };
+        assert!(combo.validate().is_ok());
+        let conflict = CostSpec {
+            repeatable_modes: repeatable.repeatable_modes.clone(),
+            mode_mana_prices: spree.mode_mana_prices.clone(),
+            ..CostSpec::default()
+        };
+        assert!(conflict.validate().is_err());
+
+        // Invalid individual specs fail validation.
+        assert!(
+            RepeatableModeSpec {
+                count: 0,
+                mode_ids: vec![ModeId(0)],
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            RepeatableModeSpec {
+                count: 2,
+                mode_ids: Vec::new(),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            RepeatableModeSpec {
+                count: 2,
+                mode_ids: vec![ModeId(0), ModeId(0)],
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            ModeManaPriceSpec {
+                mode_costs: Vec::new(),
+                max_modes: 1,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            ModeManaPriceSpec {
+                mode_costs: vec![generic(1)],
+                max_modes: 0,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            ModeManaPriceSpec {
+                mode_costs: vec![generic(1)],
+                max_modes: 2,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EscalateCostSpec {
+                kind: EscalateKind::Mana(generic(0)),
+                mode_count: 3,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EscalateCostSpec {
+                kind: EscalateKind::Discard,
+                mode_count: 1,
+            }
+            .validate()
+            .is_err()
+        );
+
+        // Legacy JSON missing new optional fields deserializes cleanly.
+        let legacy: CostSpec = serde_json::from_str(r#"{"objects":[{"kind":"discard"}]}"#)
+            .expect("legacy CostSpec deserialize");
+        assert!(legacy.repeatable_modes.is_none());
+        assert!(legacy.gift.is_none());
+        assert!(legacy.mode_mana_prices.is_none());
+        assert!(legacy.escalate.is_none());
+        assert!(legacy.entwine.is_none());
+        let legacy_decl: CostDeclaration = serde_json::from_str(r#"{"objects":[]}"#)
+            .expect("legacy CostDeclaration deserialize");
+        assert!(legacy_decl.gift_recipient.is_none());
+        assert!(legacy_decl.alternative_option.is_none());
+    }
+
+    #[test]
+    fn entwine_cost_spec_validates_round_trips_and_requires_v6() {
+        let generic = |n: u16| ManaCost {
+            generic: n,
+            colored: [0; 6],
+        };
+        let entwine = CostSpec {
+            entwine: Some(EntwineCostSpec {
+                mode_ids: vec![ModeId(0), ModeId(1)],
+                mana: generic(2),
+            }),
+            ..CostSpec::default()
+        };
+        assert!(entwine.validate().is_ok());
+        assert!(entwine.validate_for_activation().is_err());
+        assert!(entwine.requires_v6());
+        assert!(entwine.has_entwine());
+        let encoded = serde_json::to_string(&entwine).expect("serialize entwine CostSpec");
+        let decoded: CostSpec =
+            serde_json::from_str(&encoded).expect("deserialize entwine CostSpec");
+        assert_eq!(decoded, entwine);
+
+        // Combining entwine with another modal pricing spec fails closed.
+        let conflict = CostSpec {
+            entwine: entwine.entwine.clone(),
+            repeatable_modes: Some(RepeatableModeSpec {
+                count: 2,
+                mode_ids: vec![ModeId(0), ModeId(1)],
+            }),
+            ..CostSpec::default()
+        };
+        assert!(conflict.validate().is_err());
+
+        // Reject fewer than 2 modes, duplicate mode_ids, and zero mana cost.
+        assert!(
+            EntwineCostSpec {
+                mode_ids: vec![ModeId(0)],
+                mana: generic(2),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntwineCostSpec {
+                mode_ids: vec![ModeId(0), ModeId(0)],
+                mana: generic(2),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntwineCostSpec {
+                mode_ids: vec![ModeId(0), ModeId(1)],
+                mana: generic(0),
+            }
+            .validate()
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn alternative_cost_validates_round_trips_and_binds_option() {
+        let dragon_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            subtypes_any: vec!["dragon".into()],
+            ..ObjectPredicate::default()
+        };
+        let mana_alt = ObjectCost::Alternative {
+            options: Box::new([
+                AlternativeCostOption::RevealFromHand {
+                    subtype: "dragon".into(),
+                },
+                AlternativeCostOption::Mana(ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                }),
+            ]),
+        };
+        let spec = CostSpec {
+            objects: vec![mana_alt.clone()],
+            ..CostSpec::default()
+        };
+        assert!(spec.validate().is_ok());
+        assert!(spec.requires_v6());
+        assert!(spec.has_alternative());
+        assert!(mana_alt.has_choice());
+        assert!(!mana_alt.requires_object_departure());
+        assert!(mana_alt.to_selected_cost().is_none());
+        assert!(mana_alt.alternative_options().is_some());
+
+        let encoded = serde_json::to_string(&spec).expect("serialize Alternative CostSpec");
+        let decoded: CostSpec =
+            serde_json::from_str(&encoded).expect("deserialize Alternative CostSpec");
+        assert_eq!(decoded, spec);
+
+        // Missing or out-of-range alternative_option rejected.
+        assert!(CostDeclaration::default().validate_for(Some(&spec)).is_err());
+        assert!(
+            CostDeclaration {
+                alternative_option: Some(2),
+                ..CostDeclaration::default()
+            }
+            .validate_for(Some(&spec))
+            .is_err()
+        );
+        assert!(
+            CostDeclaration {
+                alternative_option: Some(0),
+                ..CostDeclaration::default()
+            }
+            .validate_for(None)
+            .is_err()
+        );
+        // Option 0 (RevealFromHand) binds 1 object choice; option 1 (Mana) binds 0.
+        assert!(
+            CostDeclaration {
+                alternative_option: Some(0),
+                objects: vec![ObjectCostChoice {
+                    slot: CostSlotId(0),
+                    occurrence: 0,
+                    object: obj(42),
+                }],
+                ..CostDeclaration::default()
+            }
+            .validate_for(Some(&spec))
+            .is_ok()
+        );
+        assert!(
+            CostDeclaration {
+                alternative_option: Some(0),
+                ..CostDeclaration::default()
+            }
+            .validate_for(Some(&spec))
+            .is_err()
+        );
+        assert!(
+            CostDeclaration {
+                alternative_option: Some(1),
+                ..CostDeclaration::default()
+            }
+            .validate_for(Some(&spec))
+            .is_ok()
+        );
+
+        // Cover Object, Behold, and CounterPlacement variants.
+        let obj_behold = CostSpec {
+            objects: vec![ObjectCost::Alternative {
+                options: Box::new([
+                    AlternativeCostOption::Object(ObjectCost::Discard),
+                    AlternativeCostOption::Behold {
+                        subtype: "dragon".into(),
+                    },
+                ]),
+            }],
+            ..CostSpec::default()
+        };
+        assert!(obj_behold.validate().is_ok());
+        let counter_alt = CostSpec {
+            objects: vec![ObjectCost::Alternative {
+                options: Box::new([
+                    AlternativeCostOption::CounterPlacement {
+                        amount: 1,
+                        counter: CounterKind::PlusOnePlusOne,
+                        predicate: dragon_pred.clone(),
+                    },
+                    AlternativeCostOption::Mana(ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    }),
+                ]),
+            }],
+            ..CostSpec::default()
+        };
+        assert!(counter_alt.validate().is_ok());
+
+        // Reject nested Alternative, empty/non-normalized subtype, zero counter amount, and multiple Alternative slots.
+        let nested = ObjectCost::Alternative {
+            options: Box::new([
+                AlternativeCostOption::Object(mana_alt.clone()),
+                AlternativeCostOption::Mana(ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                }),
+            ]),
+        };
+        assert!(nested.validate(false).is_err());
+        assert!(
+            AlternativeCostOption::RevealFromHand {
+                subtype: "Dragon".into(),
+            }
+            .validate(false)
+            .is_err()
+        );
+        assert!(
+            AlternativeCostOption::Behold {
+                subtype: String::new(),
+            }
+            .validate(false)
+            .is_err()
+        );
+        assert!(
+            AlternativeCostOption::CounterPlacement {
+                amount: 0,
+                counter: CounterKind::PlusOnePlusOne,
+                predicate: dragon_pred,
+            }
+            .validate(false)
+            .is_err()
+        );
+        let double_alt = CostSpec {
+            objects: vec![mana_alt.clone(), mana_alt],
+            ..CostSpec::default()
+        };
+        assert!(double_alt.validate().is_err());
     }
 }

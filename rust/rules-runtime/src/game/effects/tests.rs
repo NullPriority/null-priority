@@ -43,6 +43,8 @@ fn fixture_definition(
     let is_creature = card_type == CardType::Creature;
     let pin = "1".repeat(64);
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         snow: false,
         world: false,
         id: id.into(),
@@ -160,6 +162,8 @@ fn begin_fixture_resolution(state: &mut State, targets: Vec<Target>) -> StackEnt
         },
         instruction: 0,
         targets_checked: true,
+        reflexive_body: Vec::new(),
+        reflexive_paid_x: None,
     }
 }
 
@@ -351,9 +355,12 @@ fn malformed_effect_operands_fail_catalog_admission() {
         vec![Operation::ModifyTarget {
             target: 0,
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: vec![],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
             condition: None,
         }],
@@ -461,6 +468,9 @@ fn competing_damage_replacements_resume_twice_and_only_commit_the_completed_prop
                 life_payment: 0,
                 loyalty_delta: None,
                 crew_power: None,
+                energy_payment: 0,
+                selected_cost: None,
+                station: None,
             },
             result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0])),
         },
@@ -869,9 +879,12 @@ fn one_resolution_keeps_its_target_after_granting_opposing_hexproof() {
     let keyword = |keyword| Operation::ModifyTarget {
         target: 0,
         modifier: Modifier {
+            granted_abilities: Vec::new(),
             power: 0,
             toughness: 0,
             keywords: vec![keyword],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
         condition: None,
     };
@@ -887,9 +900,12 @@ fn one_resolution_keeps_its_target_after_granting_opposing_hexproof() {
             Operation::ModifyTarget {
                 target: 0,
                 modifier: Modifier {
+                    granted_abilities: Vec::new(),
                     power: 2,
                     toughness: 2,
                     keywords: vec![],
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
                 condition: Some(qualifying),
             },
@@ -1424,6 +1440,9 @@ fn unadmitted_activation_timing_stays_outside_damage_admission() {
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
                 },
                 result: ActivationResult::Stack,
             },
@@ -1618,6 +1637,8 @@ fn begin_triggered_resolution(
         },
         instruction: 0,
         targets_checked: true,
+        reflexive_body: Vec::new(),
+        reflexive_paid_x: None,
     }
 }
 
@@ -1679,6 +1700,9 @@ fn predefined_tokens_cover_treasure_gold_food_clue_map_blood_junk_and_powerstone
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result,
                         spend_restriction: None,
@@ -1967,6 +1991,8 @@ fn optional_mana_payment_anchors_and_maps_answers_cleanly() {
         },
         instruction: 0,
         targets_checked: true,
+        reflexive_body: Vec::new(),
+        reflexive_paid_x: None,
     };
     let target_spell = Some(StackId(5));
     let request = prepare_optional_mana(&entry, OPPONENT, &price, target_spell).unwrap();

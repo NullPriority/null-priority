@@ -3,13 +3,13 @@
 pub mod actions;
 pub mod artifacts;
 pub mod attachments;
-pub(crate) mod authority;
+pub mod authority;
 pub mod combat;
 pub mod diff_runner;
+pub mod driver;
 pub mod effects;
 pub mod events;
 pub mod layers;
-pub mod lowering;
 pub mod policy;
 #[cfg(feature = "native-profile")]
 pub mod profile;
@@ -23,6 +23,10 @@ pub mod wire;
 use std::sync::Arc;
 
 pub use artifacts::Catalog;
+pub use driver::{
+    Budget, DRIVER_SNAPSHOT_VERSION, DecisionEngine, Driver, DriverSnapshot, Progress, StepError,
+    Stop,
+};
 pub use scheduler::{PriorityEdit, PriorityEditReceipt, PriorityStatus};
 use state::{DeckSetup, Fixture, OrderedMatchSetup, RegisteredMatchSetup, SeatId, Snapshot, State};
 pub use view::Observation;

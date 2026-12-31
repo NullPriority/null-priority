@@ -99,7 +99,6 @@ fn payment_capacity(base: &Mana) -> u64 {
         .sum()
 }
 
-#[cfg_attr(feature = "python", pyo3::pyclass)]
 pub struct ConvokeSearch {
     base: Mana,
     sources: Vec<(usize, u8)>,
@@ -157,14 +156,6 @@ fn next_combination(selected: &[usize], available: usize, maximum: usize) -> Opt
         }
     }
     (size < maximum).then(|| (0..size + 1).collect())
-}
-
-#[cfg(feature = "python")]
-#[pyo3::pymethods]
-impl ConvokeSearch {
-    fn next_group(&mut self) -> Option<SearchGroup> {
-        self.next_candidate_group()
-    }
 }
 
 #[cfg(test)]

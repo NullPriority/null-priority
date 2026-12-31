@@ -10,14 +10,20 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 
 use super::{cause, effect_error, invalid_artifact, invalid_state};
-use crate::game::artifacts::Catalog;
+use crate::game::artifacts::continuous::{
+    ControlChange, QualifiedContinuousModifier, RecipientBinding,
+};
+use crate::game::artifacts::{AbilityKind, CardLayout, Catalog, ObjectPredicate};
 use crate::game::combat;
 use crate::game::events::{self, EventId};
 use crate::game::layers::{
-    Duration, LayerStep, SourceContinuitySnapshot, order_layer_effects, source_continuity_holds,
+    self, Duration, LayerStep, SourceContinuitySnapshot, order_layer_effects,
+    source_continuity_holds,
 };
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{ControlHistoryMode, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{
+    AttachmentTarget, Card, ControlHistoryMode, FaceState, ObjectRef, SeatId, State, Zone,
+};
 use crate::game::wire::{Error, ErrorCode, Target};
 
 /// One Layer 2 control-effect entry persisted in `State::control_effects`.
@@ -26,7 +32,7 @@ use crate::game::wire::{Error, ErrorCode, Target};
 /// - `timestamp > 0`: CR 613.7 acquisition timestamp from `State::next_timestamp()`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct ControlEffect {
+pub(crate) struct ControlEffect {
     pub target: ObjectRef,
     pub controller: SeatId,
     pub timestamp: u64,
@@ -42,17 +48,40 @@ pub struct ControlEffect {
 
 impl ControlEffect {
     /// CR 613.1b: Permanent control-changing effects apply in Layer 2.
-    pub const fn layer_step(&self) -> LayerStep {
+    pub(crate) const fn layer_step(&self) -> LayerStep {
         LayerStep::Control
     }
 
-    pub const fn is_origin(&self) -> bool {
+    pub(crate) const fn is_origin(&self) -> bool {
         self.timestamp == 0
     }
 }
 
+/// True for a static attachment-bound Layer 2 control entry
+/// (`ControlChange::AttachedSourceController` / `Duration::UntilUnattached`).
+pub(crate) const fn is_attached_source_control(effect: &ControlEffect) -> bool {
+    matches!(effect.duration, Duration::UntilUnattached)
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct StaticAttachedControl {
+    source: ObjectRef,
+    target: ObjectRef,
+    timestamp: u64,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Layer2ControlItem {
+    target: ObjectRef,
+    controller: SeatId,
+    timestamp: u64,
+    /// When `Some(source)`, the effect assigns `target` the projected
+    /// controller of `source` (CR 613.1b / CR 613.8a).
+    attached_source: Option<ObjectRef>,
+}
+
 /// The closed set of permanent-control durations admitted for `Operation::GainControl`.
-pub const fn is_admitted_control_duration(duration: Duration) -> bool {
+pub(crate) const fn is_admitted_control_duration(duration: Duration) -> bool {
     matches!(
         duration,
         Duration::UntilEndOfTurn
@@ -65,7 +94,7 @@ pub const fn is_admitted_control_duration(duration: Duration) -> bool {
 }
 
 /// Fail-closed validation for an `Operation::GainControl` operand pair.
-pub fn validate_gain_control_operand(duration: Duration, source_bound: bool) -> Result<(), Error> {
+pub(crate) fn validate_gain_control_operand(duration: Duration, source_bound: bool) -> Result<(), Error> {
     if !is_admitted_control_duration(duration) {
         return Err(invalid_artifact(
             "unsupported gain_control duration for permanent control",
@@ -206,21 +235,50 @@ pub(crate) fn apply_gain_control(
 }
 
 /// Evaluate Layer 2 projected controllers purely from live battlefield custody
-/// and `effects` (CR 613.1b, CR 613.7).
+/// and `effects` (CR 613.1b, CR 613.7, CR 613.8a).
 ///
 /// Seeds every referenced live battlefield incarnation (`target` or
 /// `duration_source`) with its current `card.controller`, applies `timestamp == 0`
-/// origin rows first, then applies `timestamp > 0` rows in strict
-/// `(timestamp, index)` order.
-pub fn projected_controllers(
+/// origin rows first, then applies timed rows in CR 613.8a dependency order
+/// (breaking ties and cycles by `(timestamp, index)`). For
+/// `Duration::UntilUnattached` rows, the assigned controller is the projected
+/// controller of `duration_source`, supporting chained Control Magic cascades.
+pub(crate) fn projected_controllers(
     state: &State,
     effects: &[ControlEffect],
+) -> Result<BTreeMap<ObjectRef, SeatId>, Error> {
+    evaluate_projected_controllers(state, effects, None)
+}
+
+/// Evaluate Layer 2 projected controllers from `effects` merged with all live
+/// static battlefield `ControlChange::AttachedSourceController` auras and
+/// equipment found in `catalog` (CR 613.1b, CR 613.7, CR 613.8a).
+#[allow(dead_code)]
+pub(crate) fn projected_controllers_with_catalog(
+    state: &State,
+    catalog: &Catalog,
+    effects: &[ControlEffect],
+) -> Result<BTreeMap<ObjectRef, SeatId>, Error> {
+    let static_entries = collect_static_attached_control(state, catalog)?;
+    evaluate_projected_controllers(state, effects, Some(&static_entries))
+}
+
+fn evaluate_projected_controllers(
+    state: &State,
+    effects: &[ControlEffect],
+    static_entries: Option<&[StaticAttachedControl]>,
 ) -> Result<BTreeMap<ObjectRef, SeatId>, Error> {
     let mut projected = BTreeMap::new();
     for effect in effects {
         seed_live_battlefield_controller(state, effect.target, &mut projected);
         if let Some(source) = effect.duration_source {
             seed_live_battlefield_controller(state, source, &mut projected);
+        }
+    }
+    if let Some(entries) = static_entries {
+        for entry in entries {
+            seed_live_battlefield_controller(state, entry.target, &mut projected);
+            seed_live_battlefield_controller(state, entry.source, &mut projected);
         }
     }
 
@@ -230,20 +288,326 @@ pub fn projected_controllers(
         }
     }
 
-    let mut timed: Vec<(u64, usize, &ControlEffect)> = effects
-        .iter()
-        .enumerate()
-        .filter(|(_, effect)| !effect.is_origin())
-        .map(|(index, effect)| (effect.timestamp, index, effect))
-        .collect();
-    timed.sort_by_key(|&(timestamp, index, _)| (timestamp, index));
+    let mut timed: Vec<Layer2ControlItem> = Vec::new();
+    let mut seen_attached: BTreeSet<(ObjectRef, ObjectRef)> = BTreeSet::new();
+    let mut indexed: Vec<(u64, usize, Layer2ControlItem)> = Vec::new();
 
-    for (_, _, effect) in timed {
-        if projected.contains_key(&effect.target) {
-            projected.insert(effect.target, effect.controller);
+    for (index, effect) in effects.iter().enumerate() {
+        if effect.is_origin() {
+            continue;
+        }
+        let attached_source = if is_attached_source_control(effect) {
+            let Some(source) = effect.duration_source else {
+                continue;
+            };
+            if let Some(entries) = static_entries {
+                let matching = entries
+                    .iter()
+                    .find(|entry| entry.source == source && entry.target == effect.target);
+                let Some(entry) = matching else {
+                    continue;
+                };
+                seen_attached.insert((source, effect.target));
+                indexed.push((
+                    entry.timestamp,
+                    index,
+                    Layer2ControlItem {
+                        target: effect.target,
+                        controller: effect.controller,
+                        timestamp: entry.timestamp,
+                        attached_source: Some(source),
+                    },
+                ));
+                continue;
+            }
+            seen_attached.insert((source, effect.target));
+            Some(source)
+        } else {
+            None
+        };
+        indexed.push((
+            effect.timestamp,
+            index,
+            Layer2ControlItem {
+                target: effect.target,
+                controller: effect.controller,
+                timestamp: effect.timestamp,
+                attached_source,
+            },
+        ));
+    }
+
+    if let Some(entries) = static_entries {
+        let mut next_index = effects.len();
+        for entry in entries {
+            if !seen_attached.insert((entry.source, entry.target)) {
+                continue;
+            }
+            let Some(&source_controller) = projected.get(&entry.source) else {
+                continue;
+            };
+            indexed.push((
+                entry.timestamp,
+                next_index,
+                Layer2ControlItem {
+                    target: entry.target,
+                    controller: source_controller,
+                    timestamp: entry.timestamp,
+                    attached_source: Some(entry.source),
+                },
+            ));
+            next_index += 1;
         }
     }
+
+    indexed.sort_by_key(|&(timestamp, index, _)| (timestamp, index));
+    timed.extend(indexed.into_iter().map(|(_, _, item)| item));
+
+    // CR 613.8a: an AttachedSourceController effect depends on any control
+    // effect whose target is its source, because changing the source's
+    // controller changes which player receives control of the attached object.
+    order_layer_effects(
+        &mut timed,
+        |item| item.timestamp,
+        |dependent, prerequisite| {
+            dependent
+                .attached_source
+                .is_some_and(|source| source == prerequisite.target)
+        },
+    );
+
+    for item in timed {
+        if !projected.contains_key(&item.target) {
+            continue;
+        }
+        let next_controller = match item.attached_source {
+            Some(source) => projected.get(&source).copied().unwrap_or(item.controller),
+            None => item.controller,
+        };
+        projected.insert(item.target, next_controller);
+    }
     Ok(projected)
+}
+
+fn collect_static_attached_control(
+    state: &State,
+    catalog: &Catalog,
+) -> Result<Vec<StaticAttachedControl>, Error> {
+    let read = layers::CharacteristicRead::new(state, catalog);
+    let mut entries = Vec::new();
+    for source_card in state.battlefield() {
+        if source_card.phased_out || source_card.face_down {
+            continue;
+        }
+        let Some(AttachmentTarget::Object(target)) = source_card.attached_to else {
+            continue;
+        };
+        let source = source_card.reference();
+        let Ok(target_card) = state.object(target) else {
+            continue;
+        };
+        if target_card.zone != Zone::Battlefield
+            || target_card.phased_out
+            || target_card.reference() != target
+        {
+            continue;
+        }
+        let timestamp = source_card
+            .attachment_timestamp
+            .unwrap_or(source_card.timestamp);
+        if timestamp == 0 {
+            continue;
+        }
+        let modifiers = active_attached_control_modifiers(&read, source, source_card)?;
+        if modifiers.is_empty() {
+            continue;
+        }
+        let Some(target_facts) = layers::current_characteristics(state, catalog, target)? else {
+            continue;
+        };
+        let matches = modifiers.iter().any(|&(base_predicate, extra_predicate)| {
+            target_matches_attached_control(
+                state,
+                catalog,
+                source,
+                source_card.controller,
+                target_card,
+                &target_facts,
+                base_predicate,
+                extra_predicate,
+            )
+        });
+        if matches {
+            entries.push(StaticAttachedControl {
+                source,
+                target,
+                timestamp,
+            });
+        }
+    }
+    entries.sort_by_key(|entry| (entry.timestamp, entry.source));
+    Ok(entries)
+}
+
+fn active_attached_control_modifiers<'a>(
+    read: &layers::CharacteristicRead<'a>,
+    source: ObjectRef,
+    card: &Card,
+) -> Result<Vec<(&'a ObjectPredicate, Option<&'a ObjectPredicate>)>, Error> {
+    let Some(active) = layers::active_source_abilities(read, source)? else {
+        return Ok(Vec::new());
+    };
+    let owner = active.registry_owner;
+    let abilities = match owner.layout {
+        CardLayout::Transform | CardLayout::ModalDfc | CardLayout::Flip
+            if card.face_state() == FaceState::Back =>
+        {
+            match owner.secondary_face.as_ref() {
+                Some(secondary) => secondary.abilities.as_slice(),
+                None => return Ok(Vec::new()),
+            }
+        }
+        _ => active.programs,
+    };
+    let mut matches = Vec::new();
+    for ability in abilities {
+        match &ability.kind {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                collect_attached_control_from_modifier(modifier, &mut matches);
+            }
+            AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                for modifier in modifiers {
+                    collect_attached_control_from_modifier(modifier, &mut matches);
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(matches)
+}
+
+fn collect_attached_control_from_modifier<'a>(
+    modifier: &'a QualifiedContinuousModifier,
+    out: &mut Vec<(&'a ObjectPredicate, Option<&'a ObjectPredicate>)>,
+) {
+    if let (
+        RecipientBinding::AttachedObject { predicate },
+        Some(ControlChange::AttachedSourceController {
+            recipient_predicate,
+        }),
+    ) = (&modifier.base.recipients, &modifier.control_change)
+    {
+        out.push((predicate, recipient_predicate.as_ref()));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn target_matches_attached_control(
+    state: &State,
+    catalog: &Catalog,
+    source: ObjectRef,
+    source_controller: SeatId,
+    target_card: &Card,
+    target_facts: &layers::CharacteristicFacts,
+    base_predicate: &ObjectPredicate,
+    extra_predicate: Option<&ObjectPredicate>,
+) -> bool {
+    let context = layers::MatchContext {
+        controller: source_controller,
+        source: Some(source),
+    };
+    if !layers::predicates::matches_with_state(
+        state,
+        catalog,
+        target_card,
+        target_facts,
+        base_predicate,
+        context,
+    ) {
+        return false;
+    }
+    if let Some(extra) = extra_predicate
+        && !layers::predicates::matches_with_state(
+            state,
+            catalog,
+            target_card,
+            target_facts,
+            extra,
+            context,
+        )
+    {
+        return false;
+    }
+    true
+}
+
+fn sync_static_attached_entries(
+    state: &State,
+    catalog: &Catalog,
+    journal: &mut Vec<ControlEffect>,
+) -> Result<(), Error> {
+    let static_entries = collect_static_attached_control(state, catalog)?;
+    let live_pairs: BTreeSet<(ObjectRef, ObjectRef)> = static_entries
+        .iter()
+        .map(|entry| (entry.source, entry.target))
+        .collect();
+
+    // Drop stale attached-source rows whose source no longer carries the live
+    // static control effect (while keeping origin rows until transitions commit).
+    journal.retain(|effect| {
+        if !is_attached_source_control(effect) {
+            return true;
+        }
+        effect
+            .duration_source
+            .is_some_and(|source| live_pairs.contains(&(source, effect.target)))
+    });
+
+    let applied_turn = state.turn_sequence();
+    for entry in static_entries {
+        if let Some(existing) = journal.iter_mut().find(|effect| {
+            is_attached_source_control(effect)
+                && effect.duration_source == Some(entry.source)
+                && effect.target == entry.target
+        }) {
+            if existing.timestamp != entry.timestamp {
+                existing.timestamp = entry.timestamp;
+            }
+            continue;
+        }
+        let Ok(target_card) = state.object(entry.target) else {
+            continue;
+        };
+        let Ok(source_card) = state.object(entry.source) else {
+            continue;
+        };
+        if !journal
+            .iter()
+            .any(|effect| effect.target == entry.target && effect.is_origin())
+        {
+            journal.push(ControlEffect {
+                target: entry.target,
+                controller: target_card.controller,
+                timestamp: 0,
+                applied_turn,
+                duration: Duration::ZoneObject,
+                duration_source: None,
+                duration_controller: None,
+                duration_snapshot: None,
+            });
+        }
+        journal.push(ControlEffect {
+            target: entry.target,
+            controller: source_card.controller,
+            timestamp: entry.timestamp,
+            applied_turn,
+            duration: Duration::UntilUnattached,
+            duration_source: Some(entry.source),
+            duration_controller: None,
+            duration_snapshot: None,
+        });
+    }
+    Ok(())
 }
 
 fn seed_live_battlefield_controller(
@@ -262,14 +626,23 @@ fn seed_live_battlefield_controller(
 
 /// Select the next expired source-bound effect index in CR 613.8b/c dependency
 /// order (prerequisites before dependents, breaking cycles by `(timestamp, index)`).
-pub fn next_expired_control_index(
+pub(crate) fn next_expired_control_index(
     state: &State,
     effects: &[ControlEffect],
     projected: &BTreeMap<ObjectRef, SeatId>,
 ) -> Result<Option<usize>, Error> {
     let mut expired = Vec::new();
     for (index, effect) in effects.iter().enumerate() {
-        if effect.is_origin() || !effect.duration.source_bound() {
+        if effect.is_origin() {
+            continue;
+        }
+        if is_attached_source_control(effect) {
+            if attached_source_expired(state, effect, projected) {
+                expired.push(index);
+            }
+            continue;
+        }
+        if !effect.duration.source_bound() {
             continue;
         }
         if source_bound_expired(state, effect, projected)? {
@@ -287,6 +660,34 @@ pub fn next_expired_control_index(
         },
     );
     Ok(expired.into_iter().next())
+}
+
+fn attached_source_expired(
+    state: &State,
+    effect: &ControlEffect,
+    projected: &BTreeMap<ObjectRef, SeatId>,
+) -> bool {
+    let Some(source) = effect.duration_source else {
+        return true;
+    };
+    let Ok(source_card) = state.object(source) else {
+        return true;
+    };
+    if source_card.zone != Zone::Battlefield
+        || source_card.phased_out
+        || source_card.reference() != source
+    {
+        return true;
+    }
+    if source_card.attached_to != Some(AttachmentTarget::Object(effect.target)) {
+        return true;
+    }
+    let Some(&source_controller) = projected.get(&source) else {
+        return true;
+    };
+    !state
+        .player(source_controller)
+        .is_ok_and(|player| player.in_game)
 }
 
 fn source_bound_expired(
@@ -339,6 +740,20 @@ fn source_bound_expired(
 /// Important: orphan `timestamp == 0` origin rows are pruned ONLY AFTER
 /// controller transitions commit, so expiring the last active steal reverts
 /// the permanent to its origin controller first.
+/// Synchronize static battlefield `ControlChange::AttachedSourceController`
+/// auras/equipment from `catalog` into `journal`, then converge all Layer 2
+/// control transitions and expirations (including chained Control Magic cascades).
+#[allow(dead_code)]
+pub(crate) fn synchronize_control_effects_with_catalog(
+    state: &mut State,
+    catalog: &Catalog,
+    journal: &mut Vec<ControlEffect>,
+    cause: Option<EventId>,
+) -> Result<bool, Error> {
+    sync_static_attached_entries(state, catalog, journal)?;
+    synchronize_control_effects(state, journal, cause)
+}
+
 pub(crate) fn synchronize_control_effects(
     state: &mut State,
     journal: &mut Vec<ControlEffect>,
@@ -354,6 +769,19 @@ pub(crate) fn synchronize_control_effects(
 
     for _ in 0..max_outer {
         let projected = converge_expirations(state, journal)?;
+        // Keep persisted attached-source control rows aligned with the current
+        // projected controller of their source permanent.
+        for effect in journal.iter_mut() {
+            if is_attached_source_control(effect)
+                && let Some(source) = effect.duration_source
+                && let Some(&source_controller) = projected.get(&source)
+                && state
+                    .player(source_controller)
+                    .is_ok_and(|player| player.in_game)
+            {
+                effect.controller = source_controller;
+            }
+        }
         let transitions: Vec<(ObjectRef, SeatId)> = projected
             .into_iter()
             .filter(|&(target, new_controller)| {
@@ -420,7 +848,7 @@ fn converge_expirations(
 
 /// Remove entries whose `target` left the battlefield (CR 400.7) and any orphan
 /// `timestamp == 0` origin row whose `target` has no remaining active effect.
-pub fn prune_stale_control_effects(state: &State, journal: &mut Vec<ControlEffect>) -> usize {
+pub(crate) fn prune_stale_control_effects(state: &State, journal: &mut Vec<ControlEffect>) -> usize {
     let initial = journal.len();
     journal.retain(|effect| {
         state.object(effect.target).is_ok_and(|card| {
@@ -458,7 +886,7 @@ pub(crate) fn expire_end_of_turn_control(
 
 /// CR 800.4a: drop only non-origin control effects granting control to any
 /// departing seat, preserving `timestamp == 0` origins and surviving foreign steals.
-pub fn end_player_control_effects(
+pub(crate) fn end_player_control_effects(
     journal: &mut Vec<ControlEffect>,
     departing: &[SeatId],
 ) -> usize {
@@ -467,7 +895,15 @@ pub fn end_player_control_effects(
     }
     let cohort: BTreeSet<SeatId> = departing.iter().copied().collect();
     let initial = journal.len();
-    journal.retain(|effect| effect.is_origin() || !cohort.contains(&effect.controller));
+    // Preserve attached-source rows here so an aura owned by a surviving seat
+    // reverts to its owner instead of dropping when its controller departs;
+    // `next_expired_control_index_with_departing` expires rows whose source
+    // permanent leaves with a departing owner.
+    journal.retain(|effect| {
+        effect.is_origin()
+            || is_attached_source_control(effect)
+            || !cohort.contains(&effect.controller)
+    });
     initial - journal.len()
 }
 
@@ -480,7 +916,7 @@ pub fn end_player_control_effects(
 /// Falls back to `card.owner` when no surviving foreign `ControlEffect` holds
 /// the permanent; preserves surviving intermediate thieves (A owns X, B stole X
 /// permanently, C stole X until EOT, C leaves -> returns to B, not A).
-pub fn eliminate_players_release(
+pub(crate) fn eliminate_players_release(
     state: &State,
     journal: &mut Vec<ControlEffect>,
     departing: &[SeatId],
@@ -541,7 +977,20 @@ fn next_expired_control_index_with_departing(
 ) -> Result<Option<usize>, Error> {
     let mut expired = Vec::new();
     for (index, effect) in effects.iter().enumerate() {
-        if effect.is_origin() || !effect.duration.source_bound() {
+        if effect.is_origin() {
+            continue;
+        }
+        if is_attached_source_control(effect) {
+            let source_departing = effect
+                .duration_source
+                .and_then(|source| state.object(source).ok())
+                .is_some_and(|card| departing.contains(&card.owner));
+            if source_departing || attached_source_expired(state, effect, projected) {
+                expired.push(index);
+            }
+            continue;
+        }
+        if !effect.duration.source_bound() {
             continue;
         }
         let source_departing = effect
@@ -566,7 +1015,7 @@ fn next_expired_control_index_with_departing(
 }
 
 /// Fail-closed snapshot validator matching `layers::validate_journal`.
-pub fn validate_control_journal(
+pub(crate) fn validate_control_journal(
     state: &State,
     catalog: &Catalog,
     effects: &[ControlEffect],
@@ -588,7 +1037,7 @@ pub fn validate_control_journal(
         if effect.layer_step() != LayerStep::Control {
             return Err(invalid_state("control effect must target Layer 2"));
         }
-        if !is_admitted_control_duration(effect.duration) {
+        if !is_admitted_control_duration(effect.duration) && !is_attached_source_control(effect) {
             return Err(invalid_state("malformed control effect duration"));
         }
         if effect.applied_turn > current_turn {
@@ -620,6 +1069,18 @@ pub fn validate_control_journal(
             }
             if !seen_origins.insert(effect.target) {
                 return Err(invalid_state("duplicate control-origin baseline row"));
+            }
+        } else if is_attached_source_control(effect) {
+            let valid_source = effect
+                .duration_source
+                .is_some_and(|source| state.recognized_incarnation(source));
+            if !valid_source
+                || effect.duration_controller.is_some()
+                || effect.duration_snapshot.is_some()
+            {
+                return Err(invalid_state(
+                    "malformed attached-source control effect metadata",
+                ));
             }
         } else {
             if effect.duration.source_bound() {
@@ -681,6 +1142,8 @@ mod tests {
         let is_creature = card_type == CardType::Creature;
         let pin = "2".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -811,6 +1274,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 
@@ -1311,5 +1776,659 @@ mod tests {
             duration_snapshot: Some(SourceContinuitySnapshot::default()),
         };
         assert!(validate_control_journal(&state, &catalog, &[unknown_duration_controller]).is_err());
+    }
+
+    fn control_aura_def(
+        id: &str,
+        name: &str,
+        enchant_predicate: ObjectPredicate,
+        recipient_predicate: Option<ObjectPredicate>,
+    ) -> CardDefinition {
+        use crate::game::artifacts::continuous::{
+            ContinuousModifier, ControlChange, QualifiedContinuousModifier, RecipientBinding,
+        };
+        use crate::game::artifacts::AuraEnchant;
+        use crate::game::layers::Modifier;
+
+        let enchant = AuraEnchant {
+            ability: format!("{id}:static:front:n1"),
+            predicate: Some(enchant_predicate.clone()),
+            player: None,
+        };
+        let enchant_target = enchant.target_requirement();
+        let attached_predicate = ObjectPredicate {
+            exclude_source: false,
+            ..enchant_predicate
+        };
+        let pin = "3".repeat(64);
+        CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["aura".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0, 2, 0, 0, 0, 0],
+            }),
+            aura_enchant: Some(enchant),
+            abilities: vec![
+                AbilityDefinition {
+                    id: format!("{id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: vec![enchant_target],
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{id}:static:front:n2"),
+                    kind: AbilityKind::QualifiedContinuous {
+                        modifier: QualifiedContinuousModifier {
+                            base: ContinuousModifier {
+                                recipients: RecipientBinding::AttachedObject {
+                                    predicate: attached_predicate,
+                                },
+                                modifier: Modifier {
+                                    granted_abilities: Vec::new(),
+                                    power: 0,
+                                    toughness: 0,
+                                    keywords: Vec::new(),
+                                    remove_keywords: Vec::new(),
+                                    protection: Vec::new(),
+                                },
+                            },
+                            condition: None,
+                            quantity: None,
+                            exclude_recipient_from_quantity: false,
+                            recipient_quantity: None,
+                            protection: Vec::new(),
+                            declaration_rules: Vec::new(),
+                            form: None,
+                            form_changes: Vec::new(),
+                            hexproof_from: Vec::new(),
+                            hexproof_from_qualities: Vec::new(),
+                            granted_abilities: Vec::new(),
+                            all_creature_types: false,
+                            leveler_bands: None,
+                            control_change: Some(ControlChange::AttachedSourceController {
+                                recipient_predicate,
+                            }),
+                            station_symbols: None,
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn control_equipment_def(id: &str, name: &str) -> CardDefinition {
+        use crate::game::artifacts::continuous::{
+            ContinuousModifier, ControlChange, QualifiedContinuousModifier, RecipientBinding,
+        };
+        use crate::game::artifacts::{
+            ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
+            ControllerRelation,
+        };
+        use crate::game::layers::Modifier;
+
+        let creature = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let pin = "4".repeat(64);
+        CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Artifact],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["equipment".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 3,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: format!("{id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{id}:equip"),
+                    kind: AbilityKind::Activated {
+                        activation: ActivationSpec {
+                            access: ActivationAccess::BattlefieldController,
+                            timing: ActivationTiming::Sorcery,
+                            cost: ActivationCost {
+                                mana: ManaCost {
+                                    generic: 1,
+                                    colored: [0; 6],
+                                },
+                                tap_source: false,
+                                sacrifice_source: false,
+                                exile_source: false,
+                                life_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
+                            },
+                            result: ActivationResult::Stack,
+                            spend_restriction: None,
+                            requirements: Default::default(),
+                        },
+                    },
+                    targets: vec![TargetRequirement::Object {
+                        predicate: ObjectPredicate {
+                            controller: ControllerRelation::ContextController,
+                            ..creature.clone()
+                        },
+                    }],
+                    instructions: vec![Operation::AttachSource { target: 0 }],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{id}:static:front:n1"),
+                    kind: AbilityKind::QualifiedContinuous {
+                        modifier: QualifiedContinuousModifier {
+                            base: ContinuousModifier {
+                                recipients: RecipientBinding::AttachedObject {
+                                    predicate: creature,
+                                },
+                                modifier: Modifier {
+                                    granted_abilities: Vec::new(),
+                                    power: 0,
+                                    toughness: 0,
+                                    keywords: Vec::new(),
+                                    remove_keywords: Vec::new(),
+                                    protection: Vec::new(),
+                                },
+                            },
+                            condition: None,
+                            quantity: None,
+                            exclude_recipient_from_quantity: false,
+                            recipient_quantity: None,
+                            protection: Vec::new(),
+                            declaration_rules: Vec::new(),
+                            form: None,
+                            form_changes: Vec::new(),
+                            hexproof_from: Vec::new(),
+                            hexproof_from_qualities: Vec::new(),
+                            granted_abilities: Vec::new(),
+                            all_creature_types: false,
+                            leveler_bands: None,
+                            control_change: Some(ControlChange::AttachedSourceController {
+                                recipient_predicate: None,
+                            }),
+                            station_symbols: None,
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    const CONTROL_MAGIC: &str = "20000000-0000-0000-0000-000000000010";
+    const STEAL_ENCHANTMENT: &str = "20000000-0000-0000-0000-000000000011";
+    const STEAL_ARTIFACT: &str = "20000000-0000-0000-0000-000000000012";
+    const CONTROL_EQUIP: &str = "20000000-0000-0000-0000-000000000013";
+    const ARTIFACT_TARGET: &str = "20000000-0000-0000-0000-000000000014";
+    const D: SeatId = SeatId(3);
+
+    fn state_with_four(catalog: &Catalog, first_player: SeatId, cards: Vec<FixtureCard>) -> State {
+        let fixture = Fixture {
+            game_id: "fixture-attached-control".into(),
+            seed: 99,
+            first_player,
+            config: GameConfig::default(),
+            players: ["A", "B", "C", "D"]
+                .iter()
+                .map(|label| FixturePlayer {
+                    label: (*label).into(),
+                    life: 40,
+                })
+                .collect(),
+            cards,
+        };
+        State::from_fixture(catalog, fixture).unwrap()
+    }
+
+    fn attached_control_catalog(keywords: Vec<Keyword>) -> Catalog {
+        let creature_enchant = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            exclude_source: true,
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        let enchantment_enchant = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            exclude_source: true,
+            types_all: vec![CardType::Enchantment],
+            ..ObjectPredicate::default()
+        };
+        let artifact_enchant = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            exclude_source: true,
+            types_all: vec![CardType::Artifact],
+            ..ObjectPredicate::default()
+        };
+        fixture_catalog_v6(vec![
+            card_def(CREATURE, "Subject", CardType::Creature, keywords),
+            card_def(ARTIFACT_TARGET, "Relic", CardType::Artifact, vec![]),
+            control_aura_def(CONTROL_MAGIC, "Control Magic", creature_enchant, None),
+            control_aura_def(
+                STEAL_ENCHANTMENT,
+                "Steal Enchantment",
+                enchantment_enchant,
+                None,
+            ),
+            control_aura_def(
+                STEAL_ARTIFACT,
+                "Steal Artifact",
+                artifact_enchant,
+                Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                }),
+            ),
+            control_equipment_def(CONTROL_EQUIP, "Control Harness"),
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn attached_source_controller_steals_and_reverts_on_detach_and_departure() {
+        let catalog = attached_control_catalog(vec![Keyword::Haste]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(CONTROL_MAGIC, B, B, Zone::Battlefield),
+            ],
+        );
+        let creature = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let aura = card_ref(&state, B, Zone::Battlefield, CONTROL_MAGIC);
+
+        state.attach_to_object(aura, creature).unwrap();
+
+        // Pure projection works even with an empty persisted journal.
+        let projected = projected_controllers_with_catalog(&state, &catalog, &[]).unwrap();
+        assert_eq!(projected.get(&creature), Some(&B));
+        assert_eq!(state.object(creature).unwrap().controller, A);
+
+        // Creature attacking before Control Magic syncs is removed from combat (CR 506.4).
+        combat::begin_combat(&mut state);
+        combat::declare_attackers(
+            &catalog,
+            &mut state,
+            A,
+            &[AttackAssignment {
+                attacker: creature,
+                defender: B,
+                permanent: None,
+            }],
+        )
+        .unwrap();
+        assert_eq!(state.combat().attacks().count(), 1);
+
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(synchronize_control_effects_with_catalog(&mut state, &catalog, &mut journal, None).unwrap());
+        state.control_effects = journal;
+
+        assert_eq!(state.object(creature).unwrap().controller, B);
+        assert_eq!(state.combat().attacks().count(), 0);
+        assert_eq!(state.control_effects.len(), 2); // origin(A) + UntilUnattached(B)
+        validate_control_journal(&state, &catalog, &state.control_effects).unwrap();
+
+        // Re-synchronizing is idempotent.
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(!synchronize_control_effects_with_catalog(&mut state, &catalog, &mut journal, None).unwrap());
+        state.control_effects = journal;
+        assert_eq!(state.control_effects.len(), 2);
+
+        // Detaching via state::links automatically triggers reversion to A.
+        state.detach(aura).unwrap();
+        assert_eq!(state.object(creature).unwrap().controller, A);
+        assert!(state.control_effects.is_empty());
+
+        // Reattach and then send the Aura to graveyard: sync reverts creature to A.
+        state.attach_to_object(aura, creature).unwrap();
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(synchronize_control_effects_with_catalog(&mut state, &catalog, &mut journal, None).unwrap());
+        state.control_effects = journal;
+        assert_eq!(state.object(creature).unwrap().controller, B);
+
+        state.move_object(aura, Zone::Graveyard, None).unwrap();
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(synchronize_control_effects_with_catalog(&mut state, &catalog, &mut journal, None).unwrap());
+        state.control_effects = journal;
+        assert_eq!(state.object(creature).unwrap().controller, A);
+        assert!(state.control_effects.is_empty());
+    }
+
+    #[test]
+    fn attached_source_controller_chained_control_magic_cascade() {
+        let catalog = attached_control_catalog(vec![]);
+        let mut state = state_with_four(
+            &catalog,
+            A,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(CONTROL_MAGIC, B, B, Zone::Battlefield),
+                fixture_card(STEAL_ENCHANTMENT, C, C, Zone::Battlefield),
+                fixture_card(STEAL_ENCHANTMENT, D, D, Zone::Battlefield),
+            ],
+        );
+        let creature = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let aura1 = card_ref(&state, B, Zone::Battlefield, CONTROL_MAGIC);
+        let aura2 = card_ref(&state, C, Zone::Battlefield, STEAL_ENCHANTMENT);
+        let aura3 = card_ref(&state, D, Zone::Battlefield, STEAL_ENCHANTMENT);
+
+        // Attach out of dependency order: aura2 on aura1, aura3 on aura2, then
+        // aura1 on creature last (giving aura1 the newest attachment timestamp).
+        // CR 613.8a dependency must still evaluate aura3 -> aura2 -> aura1 -> creature.
+        state.attach_to_object(aura2, aura1).unwrap();
+        state.attach_to_object(aura3, aura2).unwrap();
+        state.attach_to_object(aura1, creature).unwrap();
+
+        let projected = projected_controllers_with_catalog(&state, &catalog, &[]).unwrap();
+        assert_eq!(projected.get(&aura2), Some(&D));
+        assert_eq!(projected.get(&aura1), Some(&D));
+        assert_eq!(projected.get(&creature), Some(&D));
+
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(synchronize_control_effects_with_catalog(&mut state, &catalog, &mut journal, None).unwrap());
+        state.control_effects = journal;
+        assert_eq!(state.object(aura2).unwrap().controller, D);
+        assert_eq!(state.object(aura1).unwrap().controller, D);
+        assert_eq!(state.object(creature).unwrap().controller, D);
+        validate_control_journal(&state, &catalog, &state.control_effects).unwrap();
+
+        // Detach aura3 -> aura2, aura1, and creature all cascade back to C.
+        state.detach(aura3).unwrap();
+        assert_eq!(state.object(aura2).unwrap().controller, C);
+        assert_eq!(state.object(aura1).unwrap().controller, C);
+        assert_eq!(state.object(creature).unwrap().controller, C);
+
+        // Detach aura2 -> aura1 and creature cascade back to B.
+        state.detach(aura2).unwrap();
+        assert_eq!(state.object(aura1).unwrap().controller, B);
+        assert_eq!(state.object(creature).unwrap().controller, B);
+
+        // Detach aura1 -> creature reverts to A and journal clears completely.
+        state.detach(aura1).unwrap();
+        assert_eq!(state.object(creature).unwrap().controller, A);
+        assert!(state.control_effects.is_empty());
+    }
+
+    #[test]
+    fn attached_source_controller_equipment_and_non_creature_aura() {
+        let catalog = attached_control_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(CONTROL_EQUIP, B, B, Zone::Battlefield),
+                fixture_card(ARTIFACT_TARGET, A, A, Zone::Battlefield),
+                fixture_card(STEAL_ARTIFACT, B, B, Zone::Battlefield),
+            ],
+        );
+        let creature = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let equip = card_ref(&state, B, Zone::Battlefield, CONTROL_EQUIP);
+        let artifact = card_ref(&state, A, Zone::Battlefield, ARTIFACT_TARGET);
+        let steal_artifact = card_ref(&state, B, Zone::Battlefield, STEAL_ARTIFACT);
+
+        // Equipment grants controller of equipped creature.
+        state.attach_to_object(equip, creature).unwrap();
+        // Steal Artifact attached to matching artifact steals it.
+        state.attach_to_object(steal_artifact, artifact).unwrap();
+
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(synchronize_control_effects_with_catalog(&mut state, &catalog, &mut journal, None).unwrap());
+        state.control_effects = journal;
+        assert_eq!(state.object(creature).unwrap().controller, B);
+        assert_eq!(state.object(artifact).unwrap().controller, B);
+
+        // Detaching Equipment reverts creature while artifact stays controlled by B.
+        state.detach(equip).unwrap();
+        assert_eq!(state.object(creature).unwrap().controller, A);
+        assert_eq!(state.object(artifact).unwrap().controller, B);
+
+        // Moving Steal Artifact onto a non-matching creature reverts artifact to A
+        // and does not steal the creature.
+        state.attach_to_object(steal_artifact, creature).unwrap();
+        assert_eq!(state.object(artifact).unwrap().controller, A);
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(!synchronize_control_effects_with_catalog(&mut state, &catalog, &mut journal, None).unwrap());
+        state.control_effects = journal;
+        assert_eq!(state.object(creature).unwrap().controller, A);
+    }
+
+    #[test]
+    fn attached_source_controller_elimination_and_earlier_steal_precedence() {
+        let catalog = attached_control_catalog(vec![]);
+        let mut state = state_with_four(
+            &catalog,
+            A,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(CONTROL_MAGIC, C, C, Zone::Battlefield),
+                fixture_card(STEAL_ENCHANTMENT, D, D, Zone::Battlefield),
+            ],
+        );
+        let creature = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let aura1 = card_ref(&state, C, Zone::Battlefield, CONTROL_MAGIC);
+        let aura2 = card_ref(&state, D, Zone::Battlefield, STEAL_ENCHANTMENT);
+
+        // B steals creature permanently via ZoneObject first.
+        let b_entry = stack_entry(1, B, StackKind::Spell, None, creature);
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &b_entry,
+                0,
+                Duration::ZoneObject,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        state.control_effects = journal;
+        assert_eq!(state.object(creature).unwrap().controller, B);
+
+        // C attaches Control Magic to creature, then D attaches Steal Enchantment to aura1.
+        state.attach_to_object(aura1, creature).unwrap();
+        state.attach_to_object(aura2, aura1).unwrap();
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(synchronize_control_effects_with_catalog(&mut state, &catalog, &mut journal, None).unwrap());
+        state.control_effects = journal;
+        assert_eq!(state.object(aura1).unwrap().controller, D);
+        assert_eq!(state.object(creature).unwrap().controller, D);
+
+        // D leaves: aura1 (owned by C) survives and reverts to C, so creature returns to C.
+        let mut journal = std::mem::take(&mut state.control_effects);
+        let release_d = eliminate_players_release(&state, &mut journal, &[D]).unwrap();
+        assert_eq!(release_d, vec![(creature, C), (aura1, C)]);
+        state.change_control(aura1, C).unwrap();
+        state.change_control(creature, C).unwrap();
+        state.control_effects = journal;
+
+        // C leaves next: aura1 leaves with C, so creature returns to surviving thief B (not A).
+        let mut journal = std::mem::take(&mut state.control_effects);
+        let release_c = eliminate_players_release(&state, &mut journal, &[C]).unwrap();
+        assert_eq!(release_c, vec![(creature, B)]);
+        state.change_control(creature, B).unwrap();
+        state.control_effects = journal;
+
+        // B leaves last: creature returns to owner A.
+        let mut journal = std::mem::take(&mut state.control_effects);
+        let release_b = eliminate_players_release(&state, &mut journal, &[B]).unwrap();
+        assert_eq!(release_b, vec![(creature, A)]);
+    }
+
+    #[test]
+    fn attached_source_controller_over_later_gain_control_and_cleanup() {
+        let catalog = attached_control_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            3,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(CONTROL_MAGIC, B, B, Zone::Battlefield),
+            ],
+        );
+        let creature = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let aura = card_ref(&state, B, Zone::Battlefield, CONTROL_MAGIC);
+
+        state.attach_to_object(aura, creature).unwrap();
+        let mut journal = std::mem::take(&mut state.control_effects);
+        assert!(synchronize_control_effects_with_catalog(&mut state, &catalog, &mut journal, None).unwrap());
+        assert_eq!(state.object(creature).unwrap().controller, B);
+
+        // C steals creature until end of turn with a newer timestamp -> C wins.
+        let c_entry = stack_entry(1, C, StackKind::Spell, None, creature);
+        assert!(
+            apply_gain_control(
+                &mut state,
+                &mut journal,
+                &c_entry,
+                0,
+                Duration::UntilEndOfTurn,
+                false,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(state.object(creature).unwrap().controller, C);
+
+        // Cleanup expires EOT -> creature reverts to Control Magic's controller B (not A).
+        assert!(expire_end_of_turn_control(&mut state, &mut journal).unwrap());
+        assert_eq!(state.object(creature).unwrap().controller, B);
+        validate_control_journal(&state, &catalog, &journal).unwrap();
+    }
+
+    #[test]
+    fn attached_source_controller_validate_journal_rules() {
+        let catalog = attached_control_catalog(vec![]);
+        let mut state = state_with(
+            &catalog,
+            A,
+            2,
+            vec![
+                fixture_card(CREATURE, A, A, Zone::Battlefield),
+                fixture_card(CONTROL_MAGIC, B, B, Zone::Battlefield),
+            ],
+        );
+        let creature = card_ref(&state, A, Zone::Battlefield, CREATURE);
+        let aura = card_ref(&state, B, Zone::Battlefield, CONTROL_MAGIC);
+        state.attach_to_object(aura, creature).unwrap();
+        let ts = state.object(aura).unwrap().attachment_timestamp.unwrap();
+
+        // Operation::GainControl still rejects Duration::UntilUnattached.
+        assert_eq!(
+            validate_gain_control_operand(Duration::UntilUnattached, false)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidArtifact
+        );
+
+        let valid = ControlEffect {
+            target: creature,
+            controller: B,
+            timestamp: ts,
+            applied_turn: state.turn_sequence(),
+            duration: Duration::UntilUnattached,
+            duration_source: Some(aura),
+            duration_controller: None,
+            duration_snapshot: None,
+        };
+        assert!(validate_control_journal(&state, &catalog, &[valid.clone()]).is_ok());
+
+        let missing_source = ControlEffect {
+            duration_source: None,
+            ..valid.clone()
+        };
+        assert!(validate_control_journal(&state, &catalog, &[missing_source]).is_err());
+
+        let with_duration_controller = ControlEffect {
+            duration_controller: Some(B),
+            ..valid.clone()
+        };
+        assert!(validate_control_journal(&state, &catalog, &[with_duration_controller]).is_err());
+
+        let with_snapshot = ControlEffect {
+            duration_snapshot: Some(SourceContinuitySnapshot::default()),
+            ..valid
+        };
+        assert!(validate_control_journal(&state, &catalog, &[with_snapshot]).is_err());
     }
 }

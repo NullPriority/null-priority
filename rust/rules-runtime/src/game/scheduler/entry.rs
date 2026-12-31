@@ -896,6 +896,8 @@ mod tests {
             let pin = "5".repeat(64);
             let is_land = types.contains(&CardType::Land);
             CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
                 id: id.into(),
                 name: name.into(),
                 card_types: types,

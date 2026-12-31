@@ -72,6 +72,8 @@ pub struct RestrictedManaTiers {
     pub nonartifact_prohibited: ManaPool,
     #[serde(default, skip_serializing_if = "is_empty_mana_pool")]
     pub spell_types_any: ManaPool,
+    #[serde(default, skip_serializing_if = "is_empty_mana_pool")]
+    pub any_of: ManaPool,
 }
 
 fn is_empty_mana_pool(pool: &ManaPool) -> bool {
@@ -738,6 +740,12 @@ fn restricted_tiers(player: &Player) -> Result<RestrictedManaTiers, StateError> 
                 &mut tiers.nonartifact_prohibited
             }
             Some(ManaSpendRestriction::SpellTypesAny(_)) => &mut tiers.spell_types_any,
+            Some(
+                ManaSpendRestriction::AbilityAny
+                | ManaSpendRestriction::KickedSpellOnly
+                | ManaSpendRestriction::SpellSubtypesAny(_)
+                | ManaSpendRestriction::AnyOf(_),
+            ) => &mut tiers.any_of,
             None => continue,
         };
         *bucket = checked_add_mana_pool(
@@ -754,6 +762,11 @@ fn restricted_tiers(player: &Player) -> Result<RestrictedManaTiers, StateError> 
     let total = checked_add_mana_pool(
         total,
         tiers.spell_types_any,
+        StateError::InvalidSnapshot("restricted mana total overflow"),
+    )?;
+    let total = checked_add_mana_pool(
+        total,
+        tiers.any_of,
         StateError::InvalidSnapshot("restricted mana total overflow"),
     )?;
     if total
@@ -775,9 +788,14 @@ fn restricted_total(player: &Player) -> Result<ManaPool, StateError> {
         tiers.nonartifact_prohibited,
         StateError::InvalidSnapshot("restricted mana total overflow"),
     )?;
-    checked_add_mana_pool(
+    let total = checked_add_mana_pool(
         total,
         tiers.spell_types_any,
+        StateError::InvalidSnapshot("restricted mana total overflow"),
+    )?;
+    checked_add_mana_pool(
+        total,
+        tiers.any_of,
         StateError::InvalidSnapshot("restricted mana total overflow"),
     )
 }
@@ -851,6 +869,7 @@ mod tests {
             creature_only: [0, 0, 0, 0, 1, 0],
             nonartifact_prohibited: [0, 0, 0, 0, 0, 2],
             spell_types_any: [0; 6],
+            any_of: [0; 6],
         };
         let populated_json =
             serde_json::to_string(&populated).expect("serialize populated tiers");

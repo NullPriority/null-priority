@@ -1984,6 +1984,8 @@ mod autonomous_commander_smoke {
         let mut bundle = [0u32; 6];
         bundle[color.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Land],
@@ -2017,6 +2019,9 @@ mod autonomous_commander_smoke {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                         spend_restriction: None,
@@ -2047,6 +2052,8 @@ mod autonomous_commander_smoke {
         let mut colored = [0u16; 6];
         colored[color.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.clone(),
             name,
             card_types: vec![CardType::Creature],
@@ -2660,6 +2667,8 @@ mod b03_runtime_integration {
         let mut bundle = [0u32; 6];
         bundle[color.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Land],
@@ -2693,6 +2702,9 @@ mod b03_runtime_integration {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                         spend_restriction: None,
@@ -2722,6 +2734,8 @@ mod b03_runtime_integration {
         let mut colored = [0u16; 6];
         colored[color.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Creature],
@@ -2763,6 +2777,8 @@ mod b03_runtime_integration {
         let mut colored = [0u16; 6];
         colored[ManaColor::White.index()] = 1;
         let card = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Sorcery],

@@ -4,11 +4,14 @@ use super::counters::{commit_counters_with_catalog, prepare_resolved_counters, s
 use super::occurrences::publish_timing_subscribers;
 use super::subscriptions::{Observer, Timing};
 use super::{EventError, EventId, EventKind, TriggerContext, emit, tail};
-use crate::game::artifacts::{AbilityId, Catalog, cost::CostSlotId};
-use crate::game::layers::{CharacteristicFacts, MatchContext, current_characteristics, matches};
-use crate::game::state::{ObjectRef, SeatId, State, Zone};
+use crate::game::artifacts::{AbilityId, Catalog, cost::CostSlotId, object_predicate::ObjectPredicate};
+use crate::game::layers::{
+    CharacteristicFacts, MatchContext, current_characteristics, matches,
+    predicates::matches_with_state,
+};
+use crate::game::state::{AttachmentTarget, ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
@@ -163,7 +166,75 @@ pub(crate) fn validate_selected_tap_payment(
     Ok(())
 }
 
+fn is_source_attached_object(state: &State, source: ObjectRef, subject: ObjectRef) -> Option<bool> {
+    let source_card = state.object(source).ok()?;
+    if source_card.zone != Zone::Battlefield {
+        return None;
+    }
+    match source_card.attached_to {
+        Some(AttachmentTarget::Object(host)) => Some(subject == host),
+        Some(AttachmentTarget::Player(_)) | None => None,
+    }
+}
+
+fn matches_tap_predicate_with_source_attachment(
+    predicate: &ObjectPredicate,
+    facts: &CharacteristicFacts,
+    context: MatchContext,
+    attached: Option<bool>,
+) -> bool {
+    if predicate.exclude_attached_object && attached != Some(false) {
+        return false;
+    }
+    if predicate
+        .is_source_attached_object
+        .is_some_and(|expected| attached != Some(expected))
+    {
+        return false;
+    }
+    if predicate.exclude_attached_object || predicate.is_source_attached_object.is_some() {
+        let mut stripped = predicate.clone();
+        stripped.exclude_attached_object = false;
+        stripped.is_source_attached_object = None;
+        return matches(facts, &stripped, context);
+    }
+    matches(facts, predicate, context)
+}
+
+fn matches_tap_with_attachment(
+    timing: &Timing,
+    observer: Observer,
+    facts: &CharacteristicFacts,
+    tapped: bool,
+    cause: CommittedTapCause,
+    attached: Option<bool>,
+) -> bool {
+    let Timing::Tap {
+        subject,
+        predicate,
+        becomes_tapped,
+        mana_scope,
+    } = timing
+    else {
+        return false;
+    };
+    subject.matches(observer.source, facts.reference)
+        && *becomes_tapped == tapped
+        && mana_scope.admits(cause)
+        && matches_tap_predicate_with_source_attachment(
+            predicate,
+            facts,
+            MatchContext {
+                controller: observer.controller,
+                source: Some(observer.source),
+            },
+            attached,
+        )
+}
+
 fn matches_tap(
+    state: &State,
+    catalog: Option<&Catalog>,
     timing: &Timing,
     observer: Observer,
     facts: &CharacteristicFacts,
@@ -179,17 +250,25 @@ fn matches_tap(
     else {
         return false;
     };
-    subject.matches(observer.source, facts.reference)
-        && *becomes_tapped == tapped
-        && mana_scope.admits(cause)
-        && matches(
-            facts,
-            predicate,
-            MatchContext {
-                controller: observer.controller,
-                source: Some(observer.source),
-            },
-        )
+    if !subject.matches(observer.source, facts.reference)
+        || *becomes_tapped != tapped
+        || !mana_scope.admits(cause)
+    {
+        return false;
+    }
+    let context = MatchContext {
+        controller: observer.controller,
+        source: Some(observer.source),
+    };
+    if let (Some(catalog), Ok(card)) = (catalog, state.object(facts.reference)) {
+        return matches_with_state(state, catalog, card, facts, predicate, context);
+    }
+    matches_tap_predicate_with_source_attachment(
+        predicate,
+        facts,
+        context,
+        is_source_attached_object(state, observer.source, facts.reference),
+    )
 }
 
 pub(super) fn has_tap_observers(
@@ -222,6 +301,8 @@ pub(super) fn has_tap_observers(
                     AbilityKind::Triggered { event }
                         if event.subscriptions().iter().any(|subscription| {
                             matches_tap(
+                                state,
+                                Some(catalog),
                                 &subscription.timing,
                                 observer,
                                 &plan.subject,
@@ -246,18 +327,31 @@ pub(super) fn publish_tap_observers(
     cause: CommittedTapCause,
 ) -> Result<bool, EventError> {
     let allocated = state.events.triggers.last_id();
+    let mut attached_by_source = BTreeMap::new();
+    for seat in state.live_seats() {
+        for &id in state.objects_in(seat, Zone::Battlefield) {
+            if let Some(card) = state.card(id) {
+                let source = card.reference();
+                if let Some(flag) = is_source_attached_object(state, source, plan.subject.reference)
+                {
+                    attached_by_source.insert(source, flag);
+                }
+            }
+        }
+    }
     publish_timing_subscribers(
         state,
         catalog,
         event,
         &[Zone::Battlefield],
         |subscription, observer| {
-            Ok(matches_tap(
+            Ok(matches_tap_with_attachment(
                 &subscription.timing,
                 observer,
                 &plan.subject,
                 plan.tapped,
                 cause,
+                attached_by_source.get(&observer.source).copied(),
             )
             .then_some(TriggerContext::Tap { event }))
         },
@@ -392,6 +486,8 @@ pub(super) fn validate_tap_subscription(
         return false;
     };
     matches_tap(
+        state,
+        None,
         &subscription.timing,
         Observer {
             source,

@@ -6,17 +6,16 @@ use crate::mana_search::{
     pool_satisfies_required,
 };
 
-pub(crate) const SOURCE_LIMIT: usize = 96;
+pub const SOURCE_LIMIT: usize = 96;
 const VISIT_LIMIT: usize = 250_000;
 pub type OrderedStep = (usize, usize, Pool);
 
-#[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct FundingMode {
     pub gain: Pool,
     pub price: Option<(Pool, i64)>,
 }
 
-pub(crate) struct LifeBudget<'a> {
+pub struct LifeBudget<'a> {
     pub initial: i64,
     pub debits: &'a [Vec<i64>],
 }
@@ -110,7 +109,7 @@ pub fn ordered_unrestricted(
     ordered_unrestricted_excluding(groups, initial, fixed, generic, reserve, 0, None)
 }
 
-pub(crate) fn ordered_unrestricted_excluding(
+pub fn ordered_unrestricted_excluding(
     groups: &[Vec<FundingMode>],
     initial: Pool,
     fixed: Pool,

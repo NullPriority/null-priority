@@ -12,7 +12,17 @@ import sys
 from tempfile import NamedTemporaryFile
 
 MODULE_NAME = "_np_rules_native"
+EXTENSION_LIB_NAME = "np_python_ext"
 PACKAGE_NAME = "np-rules-native"
+EXTENSION_PACKAGE_NAME = "np-python"
+EXTENSION_CRATE_REL = "rust/python"
+RUNTIME_CRATE_REL = "rust/rules-runtime"
+LOWERING_PACKAGE_NAME = "np-lowering"
+LOWERING_CRATE_REL = "rust/lowering"
+BINARY_SPECS = {
+    "np_native": (PACKAGE_NAME, RUNTIME_CRATE_REL),
+    "np_project": (LOWERING_PACKAGE_NAME, LOWERING_CRATE_REL),
+}
 STANDALONE_FEATURE = "native-game"
 STANDALONE_BINARIES = ("np_native", "np_project")
 STANDALONE_FEATURES = ("native-game", "native-profile")
@@ -71,15 +81,15 @@ def cargo_build_env(*, python_executable=None, standalone=False):
 
 def native_library_names():
     if sys.platform == "win32":
-        return f"{MODULE_NAME}.dll", ".pyd"
+        return f"{EXTENSION_LIB_NAME}.dll", ".pyd"
     if sys.platform == "darwin":
-        return f"lib{MODULE_NAME}.dylib", ".so"
-    return f"lib{MODULE_NAME}.so", ".so"
+        return f"lib{EXTENSION_LIB_NAME}.dylib", ".so"
+    return f"lib{EXTENSION_LIB_NAME}.so", ".so"
 
 
 def source_digests(repo, crate):
     inputs = [p for p in sorted((crate / "src").rglob("*")) if p.is_file()]
-    inputs.extend([crate / "Cargo.toml", crate / "Cargo.lock"])
+    inputs.extend([crate / "Cargo.toml", repo / "Cargo.toml", repo / "Cargo.lock"])
     for path in (crate / "build.rs", repo / "rust-toolchain.toml", repo / "rust-toolchain",
                  repo / ".cargo/config", repo / ".cargo/config.toml"):
         if path.exists():
@@ -173,7 +183,7 @@ def reuse_native(output, origin, expected, inputs, files, commit, *, features=()
 
 
 def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, receipt_sha256=None, native_game=False):
-    crate = repo / "rust/rules-runtime"
+    crate = repo / EXTENSION_CRATE_REL
     cargo = shutil.which("cargo")
     if cargo is None:
         raise FileNotFoundError("Cargo is required to build the native rules extension")
@@ -186,7 +196,7 @@ def native_build(repo, output, offline, *, profile_sha256=None, reuse=None, rece
         "python_executable": str(Path(sys.executable).resolve()),
         "python_version": sys.version,
     }
-    features = ("python", "native-game") if native_game else ()
+    features = ("native-game",) if native_game else ()
     if features:
         build_inputs["features"] = list(features)
     if profile_sha256:
@@ -298,7 +308,8 @@ def standalone_build(
     if "np_project" in selected_bins and feature != STANDALONE_FEATURE:
         raise ValueError("np_project must be built with --features native-game")
 
-    crate = repo / "rust/rules-runtime"
+    runtime_crate = repo / RUNTIME_CRATE_REL
+    selected_crates = tuple(dict.fromkeys(repo / BINARY_SPECS[name][1] for name in selected_bins))
     cargo = shutil.which("cargo")
     if cargo is None:
         raise FileNotFoundError("Cargo is required to build standalone native binaries")
@@ -306,7 +317,9 @@ def standalone_build(
     source_tree = git_tree(repo)
     resolved_triple = target_triple or host_target_triple(repo)
     cargo_version = command_output((cargo, "--version")).strip()
-    files = source_digests(repo, crate)
+    files = {}
+    for input_crate in dict.fromkeys((runtime_crate, *selected_crates)):
+        files.update(source_digests(repo, input_crate))
     build_inputs = {
         "sources": files,
         "cargo": cargo_version,
@@ -323,34 +336,36 @@ def standalone_build(
         build_inputs["release_environment"] = release_environment(repo, cargo, profile_sha256)
     build_input_sha256 = json_digest(build_inputs)
     target = native_target(output, build_input_sha256, respect_env=True)
-    manifest = crate / "Cargo.toml"
-    lockfile = crate / "Cargo.lock"
-    command = [
-        cargo, "build",
-        *(("--release",) if release else ()),
-        *(("--offline",) if offline else ()),
-        "--locked",
-        "--no-default-features",
-        "--features", feature,
-        "--manifest-path", str(manifest),
-        "--target-dir", str(target),
-    ]
-    if target_triple:
-        command.extend(("--target", target_triple))
-    for bin_name in selected_bins:
-        command.extend(("--bin", bin_name))
-
+    lockfile = repo / "Cargo.lock"
     env = cargo_build_env(standalone=True)
-    subprocess.run(command, cwd=repo, check=True, env=env)
-    if source_digests(repo, crate) != files or git_head(repo) != source_commit:
+    for bin_name in selected_bins:
+        manifest = repo / BINARY_SPECS[bin_name][1] / "Cargo.toml"
+        command = [
+            cargo, "build",
+            *(("--release",) if release else ()),
+            *(("--offline",) if offline else ()),
+            "--locked",
+            "--no-default-features",
+            "--features", feature,
+            "--manifest-path", str(manifest),
+            "--target-dir", str(target),
+        ]
+        if target_triple:
+            command.extend(("--target", target_triple))
+        command.extend(("--bin", bin_name))
+        subprocess.run(command, cwd=repo, check=True, env=env)
+    after_files = {}
+    for input_crate in dict.fromkeys((runtime_crate, *selected_crates)):
+        after_files.update(source_digests(repo, input_crate))
+    if after_files != files or git_head(repo) != source_commit:
         raise ValueError("Native sources or their Git head changed during the standalone build")
 
     profile_dir = "release" if release else "debug"
     built_root = (target / target_triple / profile_dir) if target_triple else (target / profile_dir)
-    manifest_sha = digest(manifest)
     lock_sha = digest(lockfile)
     binaries_report = {}
     for bin_name in selected_bins:
+        manifest_sha = digest(repo / BINARY_SPECS[bin_name][1] / "Cargo.toml")
         exe_name = standalone_binary_name(bin_name)
         built_path = built_root / exe_name
         payload = built_path.read_bytes()
@@ -361,7 +376,7 @@ def standalone_build(
             "schema_version": RECEIPT_SCHEMA_VERSION,
             "kind": "native-game-build",
             "source": {"commit": source_commit, "tree": source_tree},
-            "package": PACKAGE_NAME,
+            "package": BINARY_SPECS[bin_name][0],
             "target": bin_name,
             "target_triple": resolved_triple,
             "features": [feature],

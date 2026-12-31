@@ -357,6 +357,8 @@ mod tests {
 
     fn life_test_fixture(lives: [i32; 3]) -> (Catalog, State) {
         let dummy = crate::game::artifacts::CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: "00000000-0000-0000-0000-000000000001".into(),
             name: "Dummy".into(),
             card_types: vec![crate::game::artifacts::CardType::Artifact],
@@ -528,6 +530,13 @@ fn activation_life_source_admitted(
         Some(ActivationAccess::HandOwner) => {
             card.owner == payer
                 && card.zone == Zone::Hand
+                && card.physical.is_some()
+                && card.known_to.contains(&payer)
+                && !card.face_down
+        }
+        Some(ActivationAccess::HandOrCommandOwner) => {
+            card.owner == payer
+                && matches!(card.zone, Zone::Hand | Zone::Command)
                 && card.physical.is_some()
                 && card.known_to.contains(&payer)
                 && !card.face_down

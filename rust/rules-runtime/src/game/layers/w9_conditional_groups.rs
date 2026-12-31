@@ -326,17 +326,22 @@ pub fn validate_group_member(
 
 /// Validate all members of a multi-handler continuous group.
 ///
-/// Unqualified base members are permitted only in multi-member groups where at least
-/// one sibling carries an effective qualifier. Standalone unqualified modifiers are
-/// still rejected with `"qualified modifier has no qualifier"`.
+/// Unqualified base members are permitted in multi-member groups when at least
+/// one sibling carries an effective qualifier, or under `schema_version >= 6`
+/// for multi-member plain continuous groups (e.g., Scion of Draco). Standalone
+/// unqualified modifiers and pre-v6 all-unqualified groups are still rejected
+/// with `"qualified modifier has no qualifier"`.
 pub fn validate_conditional_group(
     members: &[ConditionalGroupMember],
     schema_version: u16,
 ) -> Result<(), Error> {
-    let has_qualified_sibling =
-        members.len() >= 2 && members.iter().any(ConditionalGroupMember::has_effective_qualifier);
+    let allow_unqualified = members.len() >= 2
+        && (schema_version >= 6
+            || members
+                .iter()
+                .any(ConditionalGroupMember::has_effective_qualifier));
     for member in members {
-        validate_group_member(member, schema_version, has_qualified_sibling)?;
+        validate_group_member(member, schema_version, allow_unqualified)?;
     }
     Ok(())
 }
@@ -527,9 +532,12 @@ mod tests {
                     predicate: creature_predicate(),
                 },
                 modifier: Modifier {
+                    granted_abilities: Vec::new(),
                     power,
                     toughness,
                     keywords,
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             },
             condition,
@@ -545,6 +553,8 @@ mod tests {
             granted_abilities: Vec::new(),
             all_creature_types: false,
             leveler_bands: None,
+            control_change: None,
+            station_symbols: None,
         }
     }
 
@@ -830,9 +840,15 @@ mod tests {
         assert!(has_unqualified_base_member(&wall_crawl_group));
         assert!(validate_conditional_group(&wall_crawl_group, 6).is_ok());
 
-        // Two unqualified members together are still rejected.
+        // Two unqualified members are allowed under v6 (e.g. Scion of Draco) and rejected pre-v6.
         let two_plain = vec![base_anthem.clone(), base_anthem];
-        assert!(validate_conditional_group(&two_plain, 6).is_err());
+        assert!(validate_conditional_group(&two_plain, 6).is_ok());
+        assert_eq!(
+            validate_conditional_group(&two_plain, 5)
+                .unwrap_err()
+                .detail,
+            "qualified modifier has no qualifier"
+        );
     }
 
     #[test]

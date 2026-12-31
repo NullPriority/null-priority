@@ -1551,6 +1551,8 @@ mod tests {
         let mut output = [0; 6];
         output[color.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.clone(),
             name: name.into(),
             card_types: vec![CardType::Land],
@@ -1586,6 +1588,9 @@ mod tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle(output)),
                     },

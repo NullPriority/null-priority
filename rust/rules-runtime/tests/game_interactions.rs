@@ -1447,6 +1447,8 @@ mod v6_interaction_witnesses {
         let mut abilities = vec![spell_ability(id, Vec::new(), Vec::new())];
         abilities.extend(extra);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Creature],
@@ -1473,6 +1475,8 @@ mod v6_interaction_witnesses {
         let mut bundle = [0u32; 6];
         bundle[color.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Land],
@@ -1506,6 +1510,9 @@ mod v6_interaction_witnesses {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                         spend_restriction: None,
@@ -1526,6 +1533,8 @@ mod v6_interaction_witnesses {
 
     fn equipment_def(id: &str, name: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Artifact],
@@ -1534,6 +1543,7 @@ mod v6_interaction_witnesses {
             snow: false,
             world: false,
             token: false,
+            saga_final_chapter: None,
             subtypes: vec!["equipment".into()],
             power: None,
             toughness: None,
@@ -1564,6 +1574,9 @@ mod v6_interaction_witnesses {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Stack,
                             spend_restriction: None,
@@ -1693,6 +1706,8 @@ mod v6_interaction_witnesses {
             player: None,
         };
         let aura = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: AURA.into(),
             name: "Control-Scoped Aura".into(),
             card_types: vec![CardType::Enchantment],
@@ -1981,6 +1996,8 @@ mod v6_interaction_witnesses {
             }],
         );
         let counter = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: COUNTERSPELL.into(),
             name: "Cancel Test".into(),
             card_types: vec![CardType::Instant],
@@ -2009,7 +2026,7 @@ mod v6_interaction_witnesses {
                 vec![Operation::CounterStackTarget {
                     target: 0,
                     destination:
-                        rules_runtime::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+                        _np_rules_native::game::artifacts::instruction::CounterTargetDestination::Graveyard,
                 }],
             )],
             source: provenance(),
@@ -2183,6 +2200,9 @@ mod v6_interaction_witnesses {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -2284,6 +2304,7 @@ mod v6_interaction_witnesses {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();
@@ -2345,6 +2366,8 @@ mod v6_interaction_witnesses {
             colored: [0, 0, 0, 1, 0, 0],
         };
         let def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: MADNESS_CARD.into(),
             name: "Fiery Madness".into(),
             card_types: vec![CardType::Instant],
@@ -2809,6 +2832,8 @@ mod v6_interaction_witnesses {
         let mut abilities = vec![spell];
         abilities.extend(extra_abilities);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![card_type],
@@ -2848,7 +2873,8 @@ mod v6_interaction_witnesses {
 
     #[test]
     fn synthetic_equipment_cost_reduction_draw_trigger_and_trample_combat() {
-        use _np_rules_native::game::artifacts::{AffectedSpellController, CastCostModifier};
+        use _np_rules_native::game::artifacts::CastCostModifier;
+        use _np_rules_native::game::artifacts::action_targets::AffectedSpellController;
         use _np_rules_native::game::wire::ErrorCode;
 
         let equip_predicate = ObjectPredicate {
@@ -2875,6 +2901,7 @@ mod v6_interaction_witnesses {
                             quantity: None,
                             applies_to_self: false,
                             condition: None,
+                            target_condition: None,
                         },
                     },
                     targets: Vec::new(),
@@ -3119,6 +3146,7 @@ mod v6_interaction_witnesses {
                 addons: Vec::new(),
                 payment_modifiers: Vec::new(),
                 extended_mana: None,
+                ..Default::default()
             }),
             Vec::new(),
         );
@@ -3978,5 +4006,465 @@ mod v6_interaction_witnesses {
         assert_eq!(game.observe(Viewer::Spectator).unwrap().player(A).unwrap().library_count, 0);
         assert_privacy_sentinel(&game, Some(sentinel_hand), SYNTH_SENTINEL_NAME);
         let _ = assert_cold_reopen_equiv(&catalog, &game);
+    }
+
+    #[test]
+    fn ponder_four_seat_driver_resume() {
+        use _np_rules_native::game::artifacts::recipient::OptionalControlled;
+        use _np_rules_native::game::artifacts::{LibraryInstruction, RecipientRef};
+        use _np_rules_native::game::events as game_events;
+        use _np_rules_native::game::rules_profile::RulesProfile;
+        use _np_rules_native::game::wire::ErrorCode;
+        use _np_rules_native::game::{
+            Budget, DRIVER_SNAPSHOT_VERSION, DecisionEngine, Driver, DriverSnapshot, StepError,
+            Stop,
+        };
+
+        const C: SeatId = SeatId(2);
+        const D: SeatId = SeatId(3);
+        const SYNTH_PONDER: &str = "62000000-0000-0000-0000-000000000022";
+        const PONDER_PLAINS: &str = "62000000-0000-0000-0000-000000000023";
+        const PONDER_FOREST: &str = "62000000-0000-0000-0000-000000000024";
+
+        let order_top_op: Operation = serde_json::from_value(json!({
+            "op": "library",
+            "instruction": {
+                "kind": "selection",
+                "selection": {
+                    "kind": "order_top",
+                    "count": 3
+                }
+            }
+        }))
+        .expect("LibrarySelection::OrderTop operation");
+        let ponder_def = instant_or_sorcery_def(
+            SYNTH_PONDER,
+            "Synthetic Ponder",
+            CardType::Sorcery,
+            ManaColor::Blue,
+            Vec::new(),
+            Vec::new(),
+            vec![
+                order_top_op,
+                Operation::OptionalControlled {
+                    optional: OptionalControlled {
+                        actor: RecipientRef::Controller,
+                        body: vec![Operation::Library {
+                            instruction: LibraryInstruction::Shuffle,
+                        }],
+                    },
+                },
+                Operation::Draw { amount: 1 },
+            ],
+            None,
+            Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![
+            ponder_def,
+            basic_land_def(ISLAND, "Island", ManaColor::Blue),
+            basic_land_def(MOUNTAIN, "Mountain", ManaColor::Red),
+            basic_land_def(PONDER_PLAINS, "Plains", ManaColor::White),
+            basic_land_def(PONDER_FOREST, "Forest", ManaColor::Green),
+        ]);
+        let game = Game::from_checked_fixture(
+            Arc::clone(&catalog),
+            Fixture {
+                game_id: "ponder-four-seat-driver-resume".into(),
+                seed: 2026,
+                first_player: A,
+                config: GameConfig {
+                    rules_profile: RulesProfile::for_catalog_schema(6),
+                    ..GameConfig::default()
+                },
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "C".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "D".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    fixture_card(PONDER_FOREST, A, Zone::Library),
+                    fixture_card(MOUNTAIN, A, Zone::Library),
+                    fixture_card(PONDER_PLAINS, A, Zone::Library),
+                    fixture_card(ISLAND, A, Zone::Battlefield),
+                    fixture_card(SYNTH_PONDER, A, Zone::Hand),
+                ],
+            },
+        )
+        .expect("4-seat Ponder V6 fixture");
+
+        let ample = Budget { work_units: 4096 };
+        let build_cmd = |driver: &Driver,
+                         seat: SeatId,
+                         predicate: &dyn Fn(&Action) -> bool,
+                         choices: Vec<ChoiceInput>|
+         -> Command {
+            let decision = driver
+                .observe(seat)
+                .unwrap()
+                .decision
+                .expect("decision for active pilot");
+            let offer = decision
+                .offers
+                .iter()
+                .find(|offer| predicate(&offer.action))
+                .unwrap_or_else(|| panic!("missing offer in {:?}", decision.offers));
+            Command {
+                pilot: seat,
+                expected_revision: decision.revision,
+                decision_id: decision.id,
+                offer_id: offer.id,
+                selection: Selection { choices },
+            }
+        };
+        let choose_cmd = |driver: &Driver, seat: SeatId, slot: &str, values: Vec<ChoiceValue>| {
+            build_cmd(
+                driver,
+                seat,
+                &|action| *action == Action::Choose,
+                vec![ChoiceInput {
+                    slot: slot.into(),
+                    values,
+                }],
+            )
+        };
+        let drive_to_settle = |driver: &mut Driver| -> Transition {
+            let mut committed = None;
+            for _ in 0..4096 {
+                let progress = driver.advance(Budget { work_units: 1 }).unwrap();
+                match progress.stop {
+                    Stop::Exhausted { used } => {
+                        assert_eq!(used, 1);
+                        assert!(progress.committed.is_none());
+                        assert!(driver.is_exhausted());
+                    }
+                    Stop::Decision { .. } | Stop::Terminal(_) => {
+                        assert!(!driver.is_exhausted());
+                        committed = progress.committed;
+                        break;
+                    }
+                }
+            }
+            committed.expect("settling advance commits exactly once")
+        };
+
+        let mut driver = Driver::from_game(game);
+        let forest = find_ref(driver.game(), A, Zone::Library, PONDER_FOREST);
+        let mountain = find_ref(driver.game(), A, Zone::Library, MOUNTAIN);
+        let plains = find_ref(driver.game(), A, Zone::Library, PONDER_PLAINS);
+        let island = find_ref(driver.game(), A, Zone::Battlefield, ISLAND);
+        let ponder = find_ref(driver.game(), A, Zone::Hand, SYNTH_PONDER);
+
+        // Tap Island and cast Synthetic Ponder via Driver::apply_decision.
+        let tap_cmd = build_cmd(
+            &driver,
+            A,
+            &|action| matches!(action, Action::Activate { source, .. } if *source == island),
+            Vec::new(),
+        );
+        driver
+            .apply_decision(A, &tap_cmd, ample.clone())
+            .expect("tap island");
+        let cast_cmd = build_cmd(
+            &driver,
+            A,
+            &|action| matches!(action, Action::Cast { source, .. } if *source == ponder),
+            Vec::new(),
+        );
+        driver
+            .apply_decision(A, &cast_cmd, ample.clone())
+            .expect("cast synthetic ponder");
+
+        // All 4 seats pass priority in turn order.
+        for seat in [A, B, C, D] {
+            let pass_cmd = build_cmd(&driver, seat, &|action| *action == Action::Pass, Vec::new());
+            let progress = driver
+                .apply_decision(seat, &pass_cmd, ample.clone())
+                .expect("seat pass");
+            assert!(progress.committed.is_some());
+        }
+
+        // At reorder decision: ONLY A sees the 3 private library cards and decision.
+        let a_obs = driver.observe(A).unwrap();
+        let a_decision = a_obs.decision.expect("A holds reorder decision");
+        assert_eq!(a_decision.actor, A);
+        let selection_slot = a_decision.offers[0]
+            .choices
+            .iter()
+            .find(|slot| slot.id == "selection_cards")
+            .expect("selection_cards slot");
+        assert_eq!(selection_slot.options.len(), 3);
+        for hidden in [forest, mountain, plains] {
+            assert!(selection_slot.options.contains(&ChoiceValue::Target {
+                target: Target::Object { object: hidden },
+            }));
+        }
+        for seat in [B, C, D] {
+            let obs = driver.observe(seat).unwrap();
+            assert!(obs.decision.is_none());
+            assert_eq!(obs.player(A).unwrap().library_count, 3);
+            for hidden in [forest, mountain, plains] {
+                assert!(obs.visible_card(hidden).is_none());
+            }
+        }
+        let spec_obs = driver.game().observe(Viewer::Spectator).unwrap();
+        assert!(spec_obs.decision.is_none());
+        assert_eq!(spec_obs.player(A).unwrap().library_count, 3);
+        for hidden in [forest, mountain, plains] {
+            assert!(spec_obs.visible_card(hidden).is_none());
+        }
+        assert!(
+            driver
+                .game()
+                .trusted_state()
+                .cards()
+                .all(|card| !(card.owner == A && card.zone == Zone::Hand))
+        );
+
+        // Idempotent advance at a stable decision boundary consumes zero work.
+        let idle = driver.advance(ample.clone()).unwrap();
+        assert_eq!(idle.used, 0);
+        assert!(idle.committed.is_none());
+        assert_eq!(
+            idle.stop,
+            Stop::Decision {
+                actor: A,
+                id: a_decision.id,
+                revision: a_decision.revision,
+            }
+        );
+
+        // Build reorder and rejection commands.
+        let reorder_cmd = choose_cmd(
+            &driver,
+            A,
+            "selection_cards",
+            [mountain, plains, forest]
+                .into_iter()
+                .map(|object| ChoiceValue::Target {
+                    target: Target::Object { object },
+                })
+                .collect(),
+        );
+        let duplicate_cmd = choose_cmd(
+            &driver,
+            A,
+            "selection_cards",
+            [mountain, mountain, forest]
+                .into_iter()
+                .map(|object| ChoiceValue::Target {
+                    target: Target::Object { object },
+                })
+                .collect(),
+        );
+
+        // Reject foreign-seat reply and duplicate selection with unchanged state/RNG/journal/hash.
+        let before_rev = driver.game().trusted_state().revision();
+        let before_event = game_events::tail(driver.game().trusted_state());
+        let before_driver_json = serde_json::to_vec(&driver.snapshot()).unwrap();
+        let before_game_hash = snapshot_sha256(driver.game());
+
+        match driver.apply_decision(B, &reorder_cmd, ample.clone()) {
+            Err(StepError::Rejected(err)) => assert_eq!(err.code, ErrorCode::ForeignPilot),
+            other => panic!("expected ForeignPilot rejection, got {other:?}"),
+        }
+        let mut wrong_pilot = reorder_cmd.clone();
+        wrong_pilot.pilot = B;
+        match driver.apply_decision(B, &wrong_pilot, ample.clone()) {
+            Err(StepError::Rejected(err)) => assert_eq!(err.code, ErrorCode::ForeignPilot),
+            other => panic!("expected ForeignPilot rejection, got {other:?}"),
+        }
+        match driver.apply_decision(A, &duplicate_cmd, ample.clone()) {
+            Err(StepError::Rejected(err)) => assert_eq!(err.code, ErrorCode::InvalidSelection),
+            other => panic!("expected InvalidSelection rejection, got {other:?}"),
+        }
+        assert_eq!(driver.game().trusted_state().revision(), before_rev);
+        assert_eq!(game_events::tail(driver.game().trusted_state()), before_event);
+        assert_eq!(snapshot_sha256(driver.game()), before_game_hash);
+        assert_eq!(
+            serde_json::to_vec(&driver.snapshot()).unwrap(),
+            before_driver_json
+        );
+
+        // Save DriverSnapshot at reorder; verify version mismatch refusal.
+        let reorder_save = driver.snapshot();
+        assert_eq!(reorder_save.version, DRIVER_SNAPSHOT_VERSION);
+        let mut bad_version = reorder_save.clone();
+        bad_version.version = DRIVER_SNAPSHOT_VERSION + 1;
+        assert!(Driver::restore(Arc::clone(&catalog), bad_version, None).is_err());
+
+        // Restore into a fresh Driver and reorder to [Mountain, Plains, Forest] (no draw yet!).
+        let reorder_bytes = serde_json::to_vec(&reorder_save).unwrap();
+        let mut restored = Driver::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice::<DriverSnapshot>(&reorder_bytes).unwrap(),
+            None,
+        )
+        .expect("restore at reorder decision");
+        let after_reorder = restored
+            .apply_decision(A, &reorder_cmd, ample.clone())
+            .expect("reorder top 3");
+        assert!(after_reorder.committed.is_some());
+        assert!(
+            restored
+                .game()
+                .trusted_state()
+                .cards()
+                .all(|card| !(card.owner == A && card.zone == Zone::Hand))
+        );
+        assert_eq!(
+            restored.game().trusted_state().top_of_library(A),
+            Some(mountain)
+        );
+
+        // Save at optional shuffle and fork independent children.
+        let shuffle_save = restored.snapshot();
+        let mut child_decline = restored.fork().expect("fork decline child");
+        let mut child_shuffle = restored.fork().expect("fork shuffle child");
+        let mut child_shuffle_replay =
+            Driver::restore(Arc::clone(&catalog), shuffle_save, None).expect("restore shuffle");
+
+        let decline_cmd = choose_cmd(
+            &restored,
+            A,
+            "optional_effect",
+            vec![ChoiceValue::Option {
+                id: "decline".into(),
+            }],
+        );
+        let apply_cmd = choose_cmd(
+            &child_shuffle,
+            A,
+            "optional_effect",
+            vec![ChoiceValue::Option { id: "apply".into() }],
+        );
+
+        let parent_draw = restored
+            .apply_decision(A, &decline_cmd, ample.clone())
+            .expect("parent decline shuffle")
+            .committed
+            .expect("parent commit");
+        let child_draw = child_decline
+            .apply_decision(A, &decline_cmd, ample.clone())
+            .expect("child decline shuffle")
+            .committed
+            .expect("child commit");
+        assert_eq!(
+            parent_draw
+                .events
+                .iter()
+                .filter(|event| matches!(event.kind, EventKind::CardDrawn { seat: A, .. }))
+                .count(),
+            1
+        );
+        assert_eq!(
+            child_draw
+                .events
+                .iter()
+                .filter(|event| matches!(event.kind, EventKind::CardDrawn { seat: A, .. }))
+                .count(),
+            1
+        );
+        assert_eq!(
+            restored.game().trusted_state().card(mountain.id).unwrap().zone,
+            Zone::Hand
+        );
+        assert_eq!(
+            restored.game().trusted_state().top_of_library(A),
+            Some(plains)
+        );
+        let ample_final_hash = snapshot_sha256(restored.game());
+        assert_eq!(snapshot_sha256(child_decline.game()), ample_final_hash);
+
+        // Accepting shuffle on both children produces identical RNG/shuffle outcome without mutating parent.
+        let shuffle_tx_a = child_shuffle
+            .apply_decision(A, &apply_cmd, ample.clone())
+            .expect("child shuffle")
+            .committed
+            .expect("shuffle commit");
+        let shuffle_tx_b = child_shuffle_replay
+            .apply_decision(A, &apply_cmd, ample.clone())
+            .expect("replay shuffle")
+            .committed
+            .expect("replay shuffle commit");
+        for tx in [&shuffle_tx_a, &shuffle_tx_b] {
+            assert_eq!(
+                tx.events
+                    .iter()
+                    .filter(|event| matches!(event.kind, EventKind::LibraryShuffled { owner: A }))
+                    .count(),
+                1
+            );
+            assert_eq!(
+                tx.events
+                    .iter()
+                    .filter(|event| matches!(event.kind, EventKind::CardDrawn { seat: A, .. }))
+                    .count(),
+                1
+            );
+        }
+        assert_eq!(
+            snapshot_sha256(child_shuffle.game()),
+            snapshot_sha256(child_shuffle_replay.game())
+        );
+        assert_eq!(snapshot_sha256(restored.game()), ample_final_hash);
+
+        // Repeat from reorder snapshot with Budget { work_units: 0 } then Budget { work_units: 1 } per advance.
+        let mut stepped = Driver::restore(Arc::clone(&catalog), reorder_save, None)
+            .expect("restore reorder for budgeted stepping");
+        let pre_rev = stepped.game().trusted_state().revision();
+        let zero = stepped
+            .apply_decision(A, &reorder_cmd, Budget { work_units: 0 })
+            .expect("stage reorder with zero budget");
+        assert_eq!(zero.stop, Stop::Exhausted { used: 0 });
+        assert_eq!(zero.used, 0);
+        assert!(zero.committed.is_none());
+        assert!(stepped.is_exhausted());
+
+        // While exhausted: fresh offers suppressed, committed revision unchanged, new apply_decision rejected.
+        let exhausted_obs = stepped.observe(A).unwrap();
+        assert!(exhausted_obs.decision.is_none());
+        assert!(exhausted_obs.decision_role.is_none());
+        assert_eq!(exhausted_obs.revision, pre_rev);
+        match stepped.apply_decision(A, &reorder_cmd, Budget { work_units: 1 }) {
+            Err(StepError::Rejected(err)) => assert_eq!(err.code, ErrorCode::IllegalAction),
+            other => panic!("expected IllegalAction while exhausted, got {other:?}"),
+        }
+
+        // Persist and restore mid-advance DriverSnapshot, then settle 1 work unit at a time.
+        let mid_bytes = serde_json::to_vec(&stepped.snapshot()).unwrap();
+        let mut stepped = Driver::restore(
+            Arc::clone(&catalog),
+            serde_json::from_slice::<DriverSnapshot>(&mid_bytes).unwrap(),
+            None,
+        )
+        .expect("restore mid-advance DriverSnapshot");
+        assert!(stepped.is_exhausted());
+        let stepped_reorder = drive_to_settle(&mut stepped);
+        assert_eq!(stepped_reorder.revision, after_reorder.committed.unwrap().revision);
+        assert_eq!(
+            stepped.game().trusted_state().top_of_library(A),
+            Some(mountain)
+        );
+
+        let zero_decline = stepped
+            .apply_decision(A, &decline_cmd, Budget { work_units: 0 })
+            .expect("stage decline with zero budget");
+        assert_eq!(zero_decline.stop, Stop::Exhausted { used: 0 });
+        let stepped_draw = drive_to_settle(&mut stepped);
+        assert_eq!(stepped_draw.revision, parent_draw.revision);
+        assert_eq!(snapshot_sha256(stepped.game()), ample_final_hash);
     }
 }

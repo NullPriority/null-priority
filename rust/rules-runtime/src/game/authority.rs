@@ -31,7 +31,7 @@ struct Grant {
 }
 
 #[derive(Default)]
-pub(crate) struct Capabilities {
+pub struct Capabilities {
     key: Option<hmac::Key>,
     last_epoch: u64,
     grants: BTreeMap<SeatId, Grant>,
@@ -39,16 +39,16 @@ pub(crate) struct Capabilities {
 
 impl Capabilities {
     /// Rebind the authenticated seat before the first delivery on a new stream.
-    pub(crate) fn rebind(&mut self, actor: SeatId) {
+    pub fn rebind(&mut self, actor: SeatId) {
         self.grants.remove(&actor);
     }
 
     /// A paused or replaced service boundary must retire live browser grants.
-    pub(crate) fn invalidate(&mut self) {
+    pub fn invalidate(&mut self) {
         self.grants.clear();
     }
 
-    pub(crate) fn issue(
+    pub fn issue(
         &mut self,
         principal: &str,
         role: DecisionRole,
@@ -103,7 +103,7 @@ impl Capabilities {
         Ok(token)
     }
 
-    pub(crate) fn authorize(
+    pub fn authorize(
         &self,
         principal: &str,
         actor: SeatId,
@@ -156,7 +156,7 @@ impl Capabilities {
     }
 
     /// Call only after the same staged native action has committed successfully.
-    pub(crate) fn consume(&mut self, actor: SeatId) {
+    pub fn consume(&mut self, actor: SeatId) {
         if let Some(grant) = self.grants.get_mut(&actor) {
             grant.consumed = true;
         }

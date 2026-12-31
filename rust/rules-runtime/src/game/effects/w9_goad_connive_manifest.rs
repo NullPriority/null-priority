@@ -219,6 +219,17 @@ fn discard_one_card(
     };
     let arrivals = events::commit_zone_change(state, catalog, draft)
         .map_err(|error| effect_error(entry, error))?;
+    if !arrivals.is_empty() {
+        events::publish_effect_discard(
+            state,
+            catalog,
+            controller,
+            controller,
+            &arrivals,
+            cause(entry),
+        )
+        .map_err(|error| effect_error(entry, error))?;
+    }
     Ok(!arrivals.is_empty())
 }
 
@@ -691,6 +702,8 @@ mod tests {
     fn creature_def() -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: CREATURE.into(),
@@ -729,6 +742,8 @@ mod tests {
     fn land_def() -> CardDefinition {
         let pin = "2".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: LAND.into(),

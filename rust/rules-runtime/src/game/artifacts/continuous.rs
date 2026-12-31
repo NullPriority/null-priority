@@ -150,6 +150,8 @@ pub enum AttachedFormChange {
     AddBasicLandTypes {
         basic_types: Vec<BasicLandType>,
     },
+    /// Remove the Creature card type (e.g. Theros God devotion condition).
+    RemoveCreature,
 }
 
 impl AttachedFormChange {
@@ -225,7 +227,8 @@ impl AttachedFormChange {
             Self::AddCardType { .. }
             | Self::RemoveAllAbilities
             | Self::SetBasePowerToughness { .. }
-            | Self::AllCreatureTypes => Ok(()),
+            | Self::AllCreatureTypes
+            | Self::RemoveCreature => Ok(()),
             Self::SetCardTypes { card_types } => {
                 if card_types.is_empty() {
                     return Err(invalid("attached card type override cannot be empty"));
@@ -248,6 +251,52 @@ impl AttachedFormChange {
                     basic_types,
                     "duplicate attached basic land type addition",
                 )
+            }
+        }
+    }
+}
+
+/// Layer-2 control-changing continuous descriptor (CR 613.1b).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ControlChange {
+    /// The controller of the attached source permanent controls the attached object
+    /// (`continuous.control.attached-source.v1`, e.g. Control Magic, Mind Control, Steal Artifact).
+    AttachedSourceController {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        recipient_predicate: Option<ObjectPredicate>,
+    },
+}
+
+impl ControlChange {
+    pub const fn requires_v6(&self) -> bool {
+        match self {
+            Self::AttachedSourceController { .. } => true,
+        }
+    }
+
+    pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
+        if self.requires_v6() && schema_version < 6 {
+            return Err(invalid("control-changing effect requires schema-v6"));
+        }
+        match self {
+            Self::AttachedSourceController {
+                recipient_predicate,
+            } => {
+                if let Some(predicate) = recipient_predicate {
+                    predicate.validate()?;
+                    if predicate.zones.as_slice() != [Zone::Battlefield] {
+                        return Err(invalid(
+                            "attached-source control recipient must target the battlefield",
+                        ));
+                    }
+                    if predicate.needs_completed_facts() {
+                        return Err(unsupported(
+                            "attached-source control recipient cannot depend on completed characteristics",
+                        ));
+                    }
+                }
+                Ok(())
             }
         }
     }
@@ -533,6 +582,107 @@ impl LevelerBands {
     }
 }
 
+/// One CR 722.1 Station-symbol charge-counter threshold with optional base P/T, keywords,
+/// and unlocked ability keys.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StationSymbol {
+    pub minimum: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toughness: Option<i32>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<Keyword>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub semantic_keys: Vec<String>,
+}
+
+impl StationSymbol {
+    pub fn permits(&self, charge_count: u32) -> bool {
+        charge_count >= self.minimum
+    }
+
+    pub fn applies_to(&self, charge_count: u32) -> bool {
+        self.permits(charge_count)
+    }
+
+    pub fn base_power_toughness(&self) -> Option<(i32, i32)> {
+        self.power.zip(self.toughness)
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.minimum == 0 {
+            return Err(invalid("station symbol threshold must be positive"));
+        }
+        if self.power.is_some() != self.toughness.is_some() {
+            return Err(invalid(
+                "station symbol base stats require both power and toughness",
+            ));
+        }
+        if self.power.is_some_and(|p| p < 0) || self.toughness.is_some_and(|t| t < 0) {
+            return Err(invalid("station symbol base stats must be nonnegative"));
+        }
+        validate_unique(&self.keywords, "duplicate keyword in station symbol")?;
+        validate_canonical_sorted_strings(
+            &self.semantic_keys,
+            "station symbol semantic keys must be canonical, unique, and sorted",
+        )
+    }
+}
+
+/// One or two strictly increasing CR 722.1 Station-symbol thresholds.
+/// Active symbols are cumulative: every symbol with `minimum <= charge_count` applies.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StationSymbols {
+    pub symbols: Vec<StationSymbol>,
+}
+
+impl StationSymbols {
+    pub fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn active_symbols(&self, charge_count: u32) -> impl Iterator<Item = &StationSymbol> {
+        self.symbols
+            .iter()
+            .filter(move |symbol| symbol.permits(charge_count))
+    }
+
+    pub fn eval_stats(&self, charge_count: u32) -> Option<(i32, i32)> {
+        self.active_symbols(charge_count)
+            .filter_map(StationSymbol::base_power_toughness)
+            .last()
+    }
+
+    pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
+        if schema_version < 6 {
+            return Err(invalid("station symbols require schema-v6"));
+        }
+        if self.symbols.is_empty() || self.symbols.len() > 2 {
+            return Err(invalid("station symbols require one or two thresholds"));
+        }
+        for (index, symbol) in self.symbols.iter().enumerate() {
+            symbol.validate()?;
+            if index > 0 && symbol.minimum <= self.symbols[index - 1].minimum {
+                return Err(invalid(
+                    "station symbol thresholds must be strictly increasing",
+                ));
+            }
+        }
+        if self.symbols.len() == 2
+            && self.symbols[0]
+                .semantic_keys
+                .iter()
+                .any(|key| self.symbols[1].semantic_keys.contains(key))
+        {
+            return Err(invalid("station symbol semantic keys must be disjoint"));
+        }
+        Ok(())
+    }
+}
+
 impl RecipientBinding {
     pub fn predicate(&self) -> &ObjectPredicate {
         match self {
@@ -795,6 +945,10 @@ pub struct QualifiedContinuousModifier {
     pub all_creature_types: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub leveler_bands: Option<LevelerBands>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub station_symbols: Option<StationSymbols>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub control_change: Option<ControlChange>,
 }
 
 impl QualifiedContinuousModifier {
@@ -811,6 +965,8 @@ impl QualifiedContinuousModifier {
             || !self.granted_abilities.is_empty()
             || self.all_creature_types
             || self.leveler_bands.is_some()
+            || self.station_symbols.is_some()
+            || self.control_change.is_some()
     }
 
     pub fn requires_v4(&self) -> bool {
@@ -854,6 +1010,11 @@ impl QualifiedContinuousModifier {
             || !self.granted_abilities.is_empty()
             || self.all_creature_types
             || self.leveler_bands.is_some()
+            || self.station_symbols.is_some()
+            || self
+                .control_change
+                .as_ref()
+                .is_some_and(ControlChange::requires_v6)
             || self
                 .condition
                 .as_ref()
@@ -904,13 +1065,14 @@ impl QualifiedContinuousModifier {
 
     /// Validate all members of an `AbilityKind::QualifiedContinuousGroup`.
     ///
-    /// Permits unqualified base members only when `modifiers.len() >= 2` and at
-    /// least one sibling carries a qualifier.
+    /// Permits unqualified base members when `modifiers.len() >= 2` and either
+    /// at least one sibling carries a qualifier or `schema_version >= 6` (for
+    /// multi-member plain continuous groups such as Scion of Draco).
     pub fn validate_group(modifiers: &[Self], schema_version: u16) -> Result<(), Error> {
-        let has_qualified_sibling =
-            modifiers.len() >= 2 && modifiers.iter().any(Self::has_qualifier);
+        let allow_unqualified = modifiers.len() >= 2
+            && (schema_version >= 6 || modifiers.iter().any(Self::has_qualifier));
         for modifier in modifiers {
-            modifier.validate_in_group(schema_version, has_qualified_sibling)?;
+            modifier.validate_in_group(schema_version, allow_unqualified)?;
         }
         Ok(())
     }
@@ -980,6 +1142,28 @@ impl QualifiedContinuousModifier {
                 .form_changes
                 .iter()
                 .all(AttachedFormChange::is_global_form_change);
+        let has_attached_non_creature_grant = matches!(
+            self.base.recipients,
+            RecipientBinding::AttachedObject { .. }
+        ) && !has_creature_only_payload
+            && self.form.is_none()
+            && self.form_changes.is_empty()
+            && (!self.base.modifier.keywords.is_empty() || !self.granted_abilities.is_empty());
+        let has_attached_control_change = matches!(
+            self.control_change,
+            Some(ControlChange::AttachedSourceController { .. })
+        ) && matches!(
+            self.base.recipients,
+            RecipientBinding::AttachedObject { .. }
+        ) && !has_creature_only_payload
+            && self.form.is_none()
+            && self.form_changes.is_empty();
+        let has_station_symbols = self.station_symbols.is_some()
+            && matches!(self.base.recipients, RecipientBinding::SourceObject { .. })
+            && self.condition.is_none()
+            && !has_creature_only_payload
+            && self.form.is_none()
+            && self.form_changes.is_empty();
         let allow_non_creature_receiver = schema_version >= 6
             && (self
                 .form
@@ -991,6 +1175,9 @@ impl QualifiedContinuousModifier {
                     .any(AttachedFormChange::adds_creature_type)
                 || (has_basic_land_type_addition && !has_creature_only_payload)
                 || has_attached_non_creature_form
+                || has_attached_non_creature_grant
+                || has_attached_control_change
+                || has_station_symbols
                 || has_global_non_creature_form);
         self.base.validate_inner(
             self.quantity.is_some() || self.recipient_quantity.is_some(),
@@ -1002,12 +1189,33 @@ impl QualifiedContinuousModifier {
                 || self.form.is_some()
                 || !self.form_changes.is_empty()
                 || self.all_creature_types
-                || self.leveler_bands.is_some(),
+                || self.leveler_bands.is_some()
+                || self.station_symbols.is_some()
+                || self.control_change.is_some(),
             allow_all_zones,
             allow_non_creature_receiver,
         )?;
         if self.requires_v6() && schema_version < 6 {
             return Err(invalid("qualified effect requires schema-v6"));
+        }
+        if let Some(control_change) = &self.control_change {
+            if !matches!(
+                self.base.recipients,
+                RecipientBinding::AttachedObject { .. }
+            ) {
+                return Err(invalid(
+                    "attached-source control change requires an attached-object binding",
+                ));
+            }
+            if self.condition.is_some()
+                || self.quantity.is_some()
+                || self.recipient_quantity.is_some()
+            {
+                return Err(invalid(
+                    "attached-source control change requires an unconditional attachment",
+                ));
+            }
+            control_change.validate(schema_version)?;
         }
         if self.all_creature_types
             && !matches!(
@@ -1030,6 +1238,18 @@ impl QualifiedContinuousModifier {
                 ));
             }
             bands.validate(schema_version)?;
+        }
+        if let Some(station_symbols) = &self.station_symbols {
+            if !matches!(self.base.recipients, RecipientBinding::SourceObject { .. })
+                || self.condition.is_some()
+                || self.quantity.is_some()
+                || self.recipient_quantity.is_some()
+            {
+                return Err(invalid(
+                    "station symbols require an unconditional source-object binding",
+                ));
+            }
+            station_symbols.validate(schema_version)?;
         }
         if let Some(form) = &self.form {
             if !matches!(
@@ -1151,9 +1371,12 @@ mod tests {
                 RecipientBinding::SourceObject { predicate }
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         }
     }
@@ -1174,6 +1397,8 @@ mod tests {
             granted_abilities: Vec::new(),
             all_creature_types: false,
             leveler_bands: None,
+            station_symbols: None,
+            control_change: None,
         }
     }
 
@@ -1235,9 +1460,12 @@ mod tests {
                 predicate: exact_battlefield_creature_predicate(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         q.recipient_quantity = Some(RecipientQuantityModifier {
@@ -1342,9 +1570,12 @@ mod tests {
                 predicate: exact_battlefield_creature_predicate(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         v6_prot.protection = vec![ProtectionQuality::Artifact];
@@ -1419,9 +1650,12 @@ mod tests {
                 predicate: artifact_predicate.clone(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 1,
                 toughness: 1,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         };
 
@@ -1475,9 +1709,12 @@ mod tests {
                 predicate: exact_battlefield_creature_predicate(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 1,
                 toughness: 1,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         let err = unqualified
@@ -1520,9 +1757,12 @@ mod tests {
                 predicate: land_predicate,
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         land_mod.form_changes = vec![AttachedFormChange::AddBasicLandTypes {
@@ -1554,9 +1794,12 @@ mod tests {
                 predicate: non_creature_permanent.clone(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         };
 
@@ -1641,9 +1884,12 @@ mod tests {
                 predicate: non_creature_permanent,
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         global_remove.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
@@ -1663,9 +1909,12 @@ mod tests {
                 predicate: non_creature_permanent.clone(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         };
 
@@ -1785,9 +2034,12 @@ mod tests {
                 predicate: non_creature_permanent.clone(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         chosen_color.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
@@ -1805,9 +2057,12 @@ mod tests {
                 },
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         completed_global.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
@@ -1846,9 +2101,12 @@ mod tests {
                     predicate: predicate.clone(),
                 },
                 modifier: Modifier {
+                    granted_abilities: Vec::new(),
                     power: 2,
                     toughness: 0,
                     keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             };
             assert!(cm.validate().is_ok());
@@ -1871,9 +2129,12 @@ mod tests {
                 let rejected = ContinuousModifier {
                     recipients: binding,
                     modifier: Modifier {
+                        granted_abilities: Vec::new(),
                         power: 2,
                         toughness: 0,
                         keywords: Vec::new(),
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
                     },
                 };
                 assert_eq!(
@@ -1885,9 +2146,12 @@ mod tests {
             let mut source_rejected = empty_qualified(ContinuousModifier {
                 recipients: RecipientBinding::SourceObject { predicate },
                 modifier: Modifier {
+                    granted_abilities: Vec::new(),
                     power: 1,
                     toughness: 1,
                     keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             });
             source_rejected.protection = vec![ProtectionQuality::Artifact];
@@ -1905,9 +2169,12 @@ mod tests {
                 predicate: exact_battlefield_creature_predicate(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 1,
                 toughness: 1,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         let mut bound_rule = empty_qualified(ContinuousModifier {
@@ -1915,14 +2182,17 @@ mod tests {
                 predicate: exact_battlefield_creature_predicate(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         bound_rule.declaration_rules = vec![DeclarationRestriction::CantBlock];
 
-        // Standalone validate() and singleton/all-unqualified validate_group() remain rejected.
+        // Standalone validate() and singleton/pre-v6 all-unqualified validate_group() remain rejected.
         assert_eq!(
             base.validate(6).unwrap_err().detail,
             "qualified modifier has no qualifier"
@@ -1934,10 +2204,14 @@ mod tests {
             "qualified modifier has no qualifier"
         );
         assert_eq!(
-            QualifiedContinuousModifier::validate_group(&[base.clone(), base.clone()], 6)
+            QualifiedContinuousModifier::validate_group(&[base.clone(), base.clone()], 5)
                 .unwrap_err()
                 .detail,
             "qualified modifier has no qualifier"
+        );
+        // Under v6, multi-member plain continuous groups (e.g. Scion of Draco) are allowed.
+        assert!(
+            QualifiedContinuousModifier::validate_group(&[base.clone(), base.clone()], 6).is_ok()
         );
 
         // Multi-member group pairing unqualified base with qualified sibling passes.
@@ -1952,11 +2226,270 @@ mod tests {
                 predicate: exact_battlefield_creature_predicate(),
             },
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         });
         assert!(empty.validate_in_group(6, true).is_err());
+    }
+
+    #[test]
+    fn control_change_attached_source_validates_v6_only_and_roundtrips() {
+        let bare = ControlChange::AttachedSourceController {
+            recipient_predicate: None,
+        };
+        assert!(bare.requires_v6());
+        assert!(bare.validate(6).is_ok());
+        assert!(bare.validate(5).is_err());
+
+        let json = serde_json::to_string(&bare).expect("serialize control change");
+        assert_eq!(json, r#"{"kind":"attached_source_controller"}"#);
+        let back: ControlChange = serde_json::from_str(&json).expect("deserialize control change");
+        assert_eq!(back, bare);
+
+        assert!(
+            serde_json::from_str::<ControlChange>(
+                r#"{"kind":"attached_source_controller","extra":true}"#
+            )
+            .is_err()
+        );
+
+        let with_creature = ControlChange::AttachedSourceController {
+            recipient_predicate: Some(exact_battlefield_creature_predicate()),
+        };
+        assert!(with_creature.validate(6).is_ok());
+        assert!(with_creature.validate(5).is_err());
+
+        let wrong_zone = ControlChange::AttachedSourceController {
+            recipient_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            }),
+        };
+        assert_eq!(
+            wrong_zone.validate(6).unwrap_err().detail,
+            "attached-source control recipient must target the battlefield"
+        );
+
+        let completed_facts = ControlChange::AttachedSourceController {
+            recipient_predicate: Some(ObjectPredicate {
+                keywords_all: vec![Keyword::Flying],
+                ..exact_battlefield_creature_predicate()
+            }),
+        };
+        assert_eq!(
+            completed_facts.validate(6).unwrap_err().detail,
+            "attached-source control recipient cannot depend on completed characteristics"
+        );
+    }
+
+    #[test]
+    fn qualified_modifier_with_control_change_validates_and_roundtrips() {
+        let artifact_predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Artifact],
+            ..ObjectPredicate::default()
+        };
+        let attached_artifact = ContinuousModifier {
+            recipients: RecipientBinding::AttachedObject {
+                predicate: artifact_predicate,
+            },
+            modifier: Modifier {
+                granted_abilities: Vec::new(),
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+            },
+        };
+        let mut q = empty_qualified(attached_artifact);
+        q.control_change = Some(ControlChange::AttachedSourceController {
+            recipient_predicate: None,
+        });
+        assert!(q.has_qualifier());
+        assert!(q.requires_v6());
+        assert!(q.validate(6).is_ok());
+        assert!(q.validate(5).is_err());
+
+        let json = serde_json::to_string(&q).expect("serialize qualified control change");
+        let back: QualifiedContinuousModifier =
+            serde_json::from_str(&json).expect("deserialize qualified control change");
+        assert_eq!(back, q);
+
+        // Absent control_change is omitted from serialized JSON.
+        let mut plain = q.clone();
+        plain.control_change = None;
+        plain.all_creature_types = true;
+        let plain_json = serde_json::to_string(&plain).expect("serialize without control_change");
+        assert!(!plain_json.contains("control_change"));
+
+        // Non-AttachedObject binding is rejected.
+        let mut bad_binding = q.clone();
+        bad_binding.base.recipients = RecipientBinding::Battlefield {
+            predicate: exact_battlefield_creature_predicate(),
+        };
+        assert_eq!(
+            bad_binding.validate(6).unwrap_err().detail,
+            "attached-source control change requires an attached-object binding"
+        );
+
+        // Conditional control_change is rejected.
+        let mut with_condition = q;
+        with_condition.condition = Some(PublicCondition::ObjectMatches {
+            subject: ConditionSubject::Source,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+        });
+        assert_eq!(
+            with_condition.validate(6).unwrap_err().detail,
+            "attached-source control change requires an unconditional attachment"
+        );
+    }
+
+    #[test]
+    fn remove_creature_validates_and_roundtrips_serde() {
+        let change = AttachedFormChange::RemoveCreature;
+        assert!(change.requires_v6());
+        assert!(!change.adds_creature_type());
+        assert!(!change.adds_basic_land_types());
+        assert!(!change.applies_to_non_creature_attached_object());
+        assert!(!change.is_global_form_change());
+        assert!(change.validate().is_ok());
+
+        let json = serde_json::to_string(&change).expect("serialize remove_creature");
+        assert_eq!(json, r#"{"kind":"remove_creature"}"#);
+        let back: AttachedFormChange =
+            serde_json::from_str(&json).expect("deserialize remove_creature");
+        assert_eq!(back, change);
+    }
+
+    #[test]
+    fn station_symbols_validate_cumulative_ranges_and_unlock_only() {
+        // Two-symbol Spacecraft (e.g. Synthesizer Labship shape):
+        // threshold 2 unlocks an ability; threshold 9 adds base P/T and keywords with empty semantic_keys.
+        let symbols = StationSymbols {
+            symbols: vec![
+                StationSymbol {
+                    minimum: 2,
+                    power: None,
+                    toughness: None,
+                    keywords: Vec::new(),
+                    semantic_keys: vec!["k:combat_animate".into()],
+                },
+                StationSymbol {
+                    minimum: 9,
+                    power: Some(4),
+                    toughness: Some(4),
+                    keywords: vec![Keyword::Flying, Keyword::Vigilance],
+                    semantic_keys: Vec::new(),
+                },
+            ],
+        };
+        assert!(symbols.requires_v6());
+        assert!(symbols.validate(6).is_ok());
+        assert!(symbols.validate(5).is_err());
+
+        assert_eq!(symbols.active_symbols(1).count(), 0);
+        assert_eq!(symbols.eval_stats(1), None);
+        assert_eq!(symbols.active_symbols(2).count(), 1);
+        assert_eq!(symbols.eval_stats(2), None);
+        assert_eq!(symbols.active_symbols(9).count(), 2);
+        assert_eq!(symbols.eval_stats(9), Some((4, 4)));
+
+        // Non-creature SourceObject (Artifact Spacecraft) validates on v6 only.
+        let artifact_source = ContinuousModifier {
+            recipients: RecipientBinding::SourceObject {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                granted_abilities: Vec::new(),
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+            },
+        };
+        let mut q = empty_qualified(artifact_source);
+        q.station_symbols = Some(symbols.clone());
+        assert!(q.has_qualifier());
+        assert!(q.requires_v6());
+        assert!(q.validate(6).is_ok());
+        assert!(q.validate(5).is_err());
+
+        let json = serde_json::to_string(&q).expect("serialize station symbols");
+        let back: QualifiedContinuousModifier =
+            serde_json::from_str(&json).expect("deserialize station symbols");
+        assert_eq!(back, q);
+
+        // Absent station_symbols is omitted from serialized JSON.
+        let mut plain = q.clone();
+        plain.station_symbols = None;
+        plain.all_creature_types = true;
+        assert!(!serde_json::to_string(&plain)
+            .expect("serialize without station_symbols")
+            .contains("station_symbols"));
+
+        // Invalid shapes fail closed.
+        let empty = StationSymbols {
+            symbols: Vec::new(),
+        };
+        assert!(empty.validate(6).is_err());
+
+        let unpaired_pt = StationSymbols {
+            symbols: vec![StationSymbol {
+                minimum: 3,
+                power: Some(2),
+                toughness: None,
+                keywords: Vec::new(),
+                semantic_keys: Vec::new(),
+            }],
+        };
+        assert!(unpaired_pt.validate(6).is_err());
+
+        let non_increasing = StationSymbols {
+            symbols: vec![
+                StationSymbol {
+                    minimum: 4,
+                    power: None,
+                    toughness: None,
+                    keywords: Vec::new(),
+                    semantic_keys: Vec::new(),
+                },
+                StationSymbol {
+                    minimum: 4,
+                    power: Some(3),
+                    toughness: Some(3),
+                    keywords: Vec::new(),
+                    semantic_keys: Vec::new(),
+                },
+            ],
+        };
+        assert!(non_increasing.validate(6).is_err());
+
+        let mut overlapping = symbols;
+        overlapping.symbols[1].semantic_keys = vec!["k:combat_animate".into()];
+        assert!(overlapping.validate(6).is_err());
+
+        // Non-SourceObject binding is rejected.
+        let mut bad_binding = q;
+        bad_binding.base.recipients = RecipientBinding::Battlefield {
+            predicate: exact_battlefield_creature_predicate(),
+        };
+        assert_eq!(
+            bad_binding.validate(6).unwrap_err().detail,
+            "station symbols require an unconditional source-object binding"
+        );
     }
 }

@@ -57,8 +57,16 @@ pub(crate) fn step_begin_matches_subscription(
         return Ok(false);
     };
     Ok(
-        super::subscriptions::match_actual_step(subscription, observer, event, turn, active, step)?
-            .is_some(),
+        super::subscriptions::match_actual_step_in_state(
+            state,
+            subscription,
+            observer,
+            event,
+            turn,
+            active,
+            step,
+        )?
+        .is_some(),
     )
 }
 

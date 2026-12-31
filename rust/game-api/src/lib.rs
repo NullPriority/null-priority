@@ -1,4 +1,20 @@
-//! Command intake and response contract for a standalone Rust game server.
+//! Command intake, admission, journaling, and HTTP contract (`null-priority-game-api`).
+//!
+//! - **Owns**: Standalone game command envelope, idempotent receipt journal, checkpoint I/O,
+//!   browser auth/view projection, priority/turn/step orchestration, and `native_record` bridge.
+//! - **Consumers**: `null-priority-python-host`, `null-priority-pyo3-poc`, standalone game
+//!   server binaries/examples, and paired verification scripts.
+//! - **Permitted dependencies**: `np-rules-native`, `base64`, `chrono`, `percent-encoding`,
+//!   `ring`, `rusqlite` (bundled), `serde`, `serde_json`, `subtle`, `tempfile`, `tiny_http`.
+//! - **Public entry points**: `GAME_COMMAND_PATH`, `CommandGate`, `CommandEnvelope`,
+//!   `NativePriorityGame`, `ResidentBrowserView`, `serve_command_request`,
+//!   `serve_browser_command_request`, and `native_record` (`native-game` feature).
+//! - **Invariants**: Fail-closed membership/auth checks, idempotent receipt fingerprinting,
+//!   exact durable journal replay, and no hidden-information leakage in browser views.
+//! - **Exact focused tests**: `cargo test -p null-priority-game-api --features native-game`
+//!   (and targeted `--test <app_http_e2e|native_record|record_save|step_mana|turn_schedule>`).
+//! - **Compatibility contracts**: Rust 2024 edition targeting MSRV 1.101; HTTP command envelope
+//!   schema `schemas/command-envelope.schema.json`; `native-game` enables `np-rules-native/native-game`.
 
 mod activation_sources;
 mod browser_auth;

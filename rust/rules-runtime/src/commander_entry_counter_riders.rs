@@ -18,26 +18,6 @@ pub fn commander_entry_counter_riders(
     )
 }
 
-#[cfg(feature = "python")]
-pub mod python {
-    #[pyo3::pyfunction]
-    pub fn commander_entry_counter_riders(
-        commander: bool,
-        entered_turn: u64,
-        current_turn: u64,
-        creature: bool,
-        planeswalker: bool,
-    ) -> Option<Vec<&'static str>> {
-        super::commander_entry_counter_riders(
-            commander,
-            entered_turn,
-            current_turn,
-            creature,
-            planeswalker,
-        )
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::commander_entry_counter_riders as riders;

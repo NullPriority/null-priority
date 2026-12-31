@@ -11,6 +11,7 @@ use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
 
 pub(super) const X_SLOT: &str = "x";
 pub(super) const KICKER_SLOT: &str = "kicker";
+pub(super) const ENTWINE_SLOT: &str = "entwine";
 const BASE: &str = "base";
 const PAID: &str = "pay";
 
@@ -30,6 +31,7 @@ pub fn offers_paid_kicker(offer: &crate::game::wire::Offer) -> bool {
 pub(super) struct Terms {
     pub announced_x: Option<u32>,
     pub kicker_paid: bool,
+    pub entwine_paid: bool,
     pub addon: Option<DeclaredAddon>,
 }
 
@@ -41,6 +43,7 @@ impl Terms {
     ) -> Result<Self, Error> {
         let x_allowed = spec.is_some_and(|cost| cost.x_units != 0 || cost.has_announced_x_life());
         let kicker_allowed = spec.is_some_and(|cost| cost.kicker.is_some());
+        let entwine_allowed = spec.is_some_and(|cost| cost.entwine.is_some());
         let announced_x = if x_allowed {
             match single_number(selection, X_SLOT, "An admitted exact X is required")? {
                 Some(value) => Some(value),
@@ -57,6 +60,12 @@ impl Terms {
             [ChoiceValue::Option { id }] if kicker_allowed && id == BASE => false,
             [ChoiceValue::Option { id }] if kicker_allowed && id == PAID => true,
             _ => return Err(invalid_selection("The selected kicker was not admitted")),
+        };
+        let entwine_paid = match choice_values(selection, ENTWINE_SLOT) {
+            [] => false,
+            [ChoiceValue::Option { id }] if entwine_allowed && id == BASE => false,
+            [ChoiceValue::Option { id }] if entwine_allowed && id == PAID => true,
+            _ => return Err(invalid_selection("The selected entwine was not admitted")),
         };
         let addon = if let Some(cost) = spec {
             if cost.addons.len() > 1 {
@@ -112,6 +121,7 @@ impl Terms {
         Ok(Self {
             announced_x,
             kicker_paid,
+            entwine_paid,
             addon,
         })
     }
@@ -132,6 +142,13 @@ impl Terms {
                     .ok_or_else(|| invalid_selection("The selected kicker was not admitted"))?;
                 price = price.add_fixed(kicker);
             }
+            if self.entwine_paid {
+                let entwine = cost
+                    .entwine
+                    .as_ref()
+                    .ok_or_else(|| invalid_selection("The selected entwine was not admitted"))?;
+                price = price.add_fixed(&entwine.mana);
+            }
             if let Some(addon) = self.addon {
                 let approved = cost
                     .addons
@@ -142,7 +159,11 @@ impl Terms {
                     })?;
                 price = price.add_repetitions(&approved.mana, addon.repetitions);
             }
-        } else if self.announced_x.is_some() || self.kicker_paid || self.addon.is_some() {
+        } else if self.announced_x.is_some()
+            || self.kicker_paid
+            || self.entwine_paid
+            || self.addon.is_some()
+        {
             return Err(invalid_selection(
                 "This spell does not admit declared additional price terms",
             ));
@@ -237,6 +258,7 @@ pub(super) fn offer(
             let price = Terms {
                 announced_x: Some(x),
                 kicker_paid: false,
+                entwine_paid: false,
                 addon: None,
             }
             .price(quote)?;
@@ -246,6 +268,7 @@ pub(super) fn offer(
         let highest = Terms {
             announced_x: Some(low),
             kicker_paid: false,
+            entwine_paid: false,
             addon: None,
         }
         .price(quote)?;
@@ -271,6 +294,7 @@ pub(super) fn offer(
         let paid = Terms {
             announced_x: None,
             kicker_paid: true,
+            entwine_paid: false,
             addon: None,
         }
         .price(quote)?;
@@ -278,6 +302,27 @@ pub(super) fn offer(
         if paid.payable() {
             declaration.push(ChoiceSlot {
                 id: KICKER_SLOT.into(),
+                min: 0,
+                max: 1,
+                options: [BASE, PAID]
+                    .map(|id| ChoiceValue::Option { id: id.into() })
+                    .to_vec(),
+            });
+            merge_payment_slots(&mut payment, paid.slots()?);
+        }
+    }
+    if spec.entwine.is_some() {
+        let paid = Terms {
+            announced_x: None,
+            kicker_paid: false,
+            entwine_paid: true,
+            addon: None,
+        }
+        .price(quote)?;
+        let paid = for_price(paid)?;
+        if paid.payable() {
+            declaration.push(ChoiceSlot {
+                id: ENTWINE_SLOT.into(),
                 min: 0,
                 max: 1,
                 options: [BASE, PAID]
@@ -479,6 +524,7 @@ mod tests {
             addons: Vec::new(),
             payment_modifiers: Vec::new(),
             extended_mana: None,
+            ..Default::default()
         };
         assert_eq!(
             Terms::read(Some(&x_spec), &empty, false).unwrap().announced_x,
@@ -499,6 +545,7 @@ mod tests {
             }],
             payment_modifiers: Vec::new(),
             extended_mana: None,
+            ..Default::default()
         };
         assert_eq!(
             Terms::read(Some(&addon_spec), &with_addon, true)

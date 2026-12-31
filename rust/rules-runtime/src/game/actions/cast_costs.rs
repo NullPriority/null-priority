@@ -6,10 +6,13 @@ use super::resources::{SpendContext, SpendScope};
 use super::{PriorityContext, definition};
 use crate::game::artifacts::action_targets::AffectedSpellController;
 use crate::game::artifacts::cost::CostPaymentModifier;
+use crate::game::artifacts::object_predicate::DamageHistoryFilter;
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog,
     CastCostModifier, CastPermission, ManaCost, ObjectPredicate,
 };
+use crate::game::events::{DamageTarget, EventKind, event_time, has_event_time, journal};
+use crate::game::layers::predicates::matches_with_state;
 use crate::game::layers::{
     CastingSubject, CharacteristicRead, MatchContext, ReadStage, casting_characteristics, matches,
     public_condition_holds, read_quantity_wide,
@@ -17,8 +20,8 @@ use crate::game::layers::{
 use crate::game::scheduler::{StackEntry, StackKind};
 use std::collections::BTreeSet;
 
-use crate::game::state::{Card, ObjectRef, Player, SeatId, State, Zone};
-use crate::game::wire::{Error, ErrorCode, Offer};
+use crate::game::state::{Card, FaceState, ObjectRef, Player, SeatId, State, Zone};
+use crate::game::wire::{Error, ErrorCode, Offer, Target};
 
 pub(super) struct CastQuote<'a> {
     pub ability: &'a AbilityDefinition,
@@ -38,66 +41,95 @@ pub(super) fn cast_quotes<'a>(
     card: &Card,
     printed: &'a CardDefinition,
 ) -> Result<Vec<CastQuote<'a>>, Error> {
+    cast_quotes_with_targets(state, catalog, player, context, card, printed, &[])
+}
+
+pub(super) fn cast_quotes_with_targets<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    player: &Player,
+    context: PriorityContext,
+    card: &Card,
+    printed: &'a CardDefinition,
+    targets: &[Target],
+) -> Result<Vec<CastQuote<'a>>, Error> {
     let paths = source_paths(state, catalog, player, context, card, printed)?;
     if paths.is_empty() {
         return Ok(Vec::new());
     }
-    if state.rules_profile().action_modes().legendary_sorcery()
-        == super::LegendarySorceryRule::ControlledLegendaryEnabler
-        && printed.legendary
-        && printed.has_type(CardType::Sorcery)
-        && !controls_legendary_spell_enabler(state, catalog, player)?
-    {
-        return Ok(Vec::new());
-    }
-    let normal = printed
-        .spell_ability()
-        .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell program"))?;
+    let legendary_sorcery_enforced = state.rules_profile().action_modes().legendary_sorcery()
+        == super::LegendarySorceryRule::ControlledLegendaryEnabler;
     let (increase, reduction, spend_scope, default_destination) =
-        generic_reduction(state, catalog, card, player)?;
-    paths
-        .into_iter()
-        .map(|path| {
-            let prior = path
-                .commander()
-                .and_then(|id| player.commander_casts.get(&id))
-                .copied()
-                .unwrap_or_default();
-            if prior == u32::MAX {
-                return Err(Error::new(
-                    ErrorCode::InvalidState,
-                    "Commander cast count overflow",
-                ));
-            }
-            let ability = match path.alternate_ability {
-                None => normal,
-                Some(id) => printed
-                    .abilities
-                    .iter()
-                    .find(|program| {
-                        program.id == id
-                            && matches!(program.kind, AbilityKind::OverloadedSpell { .. })
-                    })
-                    .ok_or_else(|| {
-                        Error::new(
-                            ErrorCode::InvalidArtifact,
-                            "Missing bound overloaded spell program",
-                        )
-                    })?,
-            };
-            let before_reduction = Price::new(&path.base, prior);
-            let price = ordered_total_mana_price(&path.base, prior, increase, reduction, None);
-            Ok(CastQuote {
-                ability,
-                price,
-                before_reduction,
-                reduction,
-                spend_scope,
-                default_destination,
-                path,
-            })
-        })
-        .collect()
+        generic_reduction(state, catalog, card, player, targets)?;
+    let mut quotes = Vec::with_capacity(paths.len());
+    for path in paths {
+        let secondary = match path.face {
+            FaceState::Front => None,
+            FaceState::Back => printed.secondary_face.as_ref(),
+        };
+        let is_legendary = secondary.map_or(printed.legendary, |face| face.legendary);
+        let is_sorcery = secondary.map_or_else(
+            || printed.has_type(CardType::Sorcery),
+            |face| face.card_types.contains(&CardType::Sorcery),
+        );
+        if legendary_sorcery_enforced
+            && is_legendary
+            && is_sorcery
+            && !controls_legendary_spell_enabler(state, catalog, player)?
+        {
+            continue;
+        }
+        let abilities = secondary.map_or(printed.abilities.as_slice(), |face| {
+            face.abilities.as_slice()
+        });
+        let normal = secondary
+            .map_or_else(
+                || printed.spell_ability(),
+                |face| {
+                    face.abilities
+                        .iter()
+                        .find(|ability| ability.kind == AbilityKind::Spell)
+                },
+            )
+            .ok_or_else(|| Error::new(ErrorCode::InvalidArtifact, "Missing native spell program"))?;
+        let prior = path
+            .commander()
+            .and_then(|id| player.commander_casts.get(&id))
+            .copied()
+            .unwrap_or_default();
+        if prior == u32::MAX {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Commander cast count overflow",
+            ));
+        }
+        let ability = match path.alternate_ability {
+            None => normal,
+            Some(id) => abilities
+                .iter()
+                .find(|program| {
+                    program.id == id && matches!(program.kind, AbilityKind::OverloadedSpell { .. })
+                })
+                .ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Missing bound overloaded spell program",
+                    )
+                })?,
+        };
+        let before_reduction = Price::new(&path.base, prior);
+        let price = ordered_total_mana_price(&path.base, prior, increase, reduction, None);
+        quotes.push(CastQuote {
+            ability,
+            price,
+            before_reduction,
+            reduction,
+            spend_scope,
+            default_destination,
+            path,
+        });
+    }
+    Ok(quotes)
 }
 
 pub(super) fn offered_quote<'a>(
@@ -231,11 +263,89 @@ fn modifier_applies_to_caster(
     }
 }
 
+fn declared_target_matches_predicate(
+    state: &State,
+    catalog: &Catalog,
+    predicate: &ObjectPredicate,
+    context: MatchContext,
+    targets: &[Target],
+) -> Result<bool, Error> {
+    if targets.is_empty() {
+        return Ok(false);
+    }
+    let frame = CharacteristicRead::new(state, catalog);
+    for target in targets {
+        let Target::Object { object } = *target else {
+            continue;
+        };
+        let Ok(card) = state.object(object) else {
+            continue;
+        };
+        let Some(facts) = frame.current(object)? else {
+            continue;
+        };
+        if !matches_with_state(state, catalog, card, &facts, predicate, context) {
+            continue;
+        }
+        if let Some(filter) = predicate.damage_history
+            && !matches_damage_history(state, object, context.controller, filter)
+        {
+            continue;
+        }
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+// Mirrors `targets::matches_damage_history` (private to `targets.rs`).
+// `layers::matches_with_state` does not evaluate `ObjectPredicate::damage_history`.
+fn matches_damage_history(
+    state: &State,
+    target_ref: ObjectRef,
+    actor: SeatId,
+    filter: DamageHistoryFilter,
+) -> bool {
+    // Fail closed when the journal lacks event-time history to scope damage to this turn.
+    if !has_event_time(state) {
+        return false;
+    }
+    let turn_sequence = state.turn_sequence();
+    journal(state).iter().any(|row| {
+        let matches_kind = match filter {
+            DamageHistoryFilter::WasDealtDamage => matches!(
+                row.kind,
+                EventKind::Damage {
+                    target: DamageTarget::Object(recipient),
+                    dealt,
+                    ..
+                } if dealt > 0 && recipient == target_ref
+            ),
+            DamageHistoryFilter::DealtDamageToActor => matches!(
+                row.kind,
+                EventKind::Damage {
+                    source,
+                    target: DamageTarget::Player(seat),
+                    dealt,
+                    ..
+                } if dealt > 0 && source.object == Some(target_ref) && seat == actor
+            ),
+            DamageHistoryFilter::DealtDamage => matches!(
+                row.kind,
+                EventKind::Damage { source, dealt, .. }
+                    if dealt > 0 && source.object == Some(target_ref)
+            ),
+        };
+        matches_kind
+            && event_time(state, row.id).is_some_and(|ts| ts.turn_sequence == turn_sequence)
+    })
+}
+
 fn generic_reduction(
     state: &State,
     catalog: &Catalog,
     card: &Card,
     player: &Player,
+    targets: &[Target],
 ) -> Result<(i64, i64, SpendScope, Zone), Error> {
     let casting = || {
         casting_characteristics(
@@ -257,12 +367,15 @@ fn generic_reduction(
         }
     };
     let spend_scope = match subject.as_ref() {
-        Some(facts) => SpendScope::Context(SpendContext::spell(
-            facts.types.iter().copied(),
-            facts.colors.iter().copied(),
-            card.zone,
-            false,
-        )),
+        Some(facts) => SpendScope::Context(
+            SpendContext::spell(
+                facts.types.iter().copied(),
+                facts.colors.iter().copied(),
+                card.zone,
+                false,
+            )
+            .with_subtypes(facts.subtypes.iter().map(String::as_str)),
+        ),
         None => SpendScope::Other,
     };
     let mut total_increase = 0i64;
@@ -294,6 +407,25 @@ fn generic_reduction(
                     source: Some(source.reference()),
                 };
                 if !public_condition_holds(state, catalog, condition, condition_context, None)? {
+                    continue;
+                }
+            }
+            if let Some(target_condition) = &modifier.target_condition {
+                let target_context = MatchContext {
+                    controller: if own_spell {
+                        player.id
+                    } else {
+                        source.controller
+                    },
+                    source: Some(source.reference()),
+                };
+                if !declared_target_matches_predicate(
+                    state,
+                    catalog,
+                    target_condition,
+                    target_context,
+                    targets,
+                )? {
                     continue;
                 }
             }

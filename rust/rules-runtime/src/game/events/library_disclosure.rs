@@ -141,6 +141,45 @@ pub fn shuffle_library_for_effect(
     emit_optional_cause(state, cause, EventKind::LibraryShuffled { owner })
 }
 
+pub(crate) fn reveal_public_library_top_caused(
+    state: &mut State,
+    owner: SeatId,
+    cause: Option<EventId>,
+) -> Result<Option<LibraryRevealReceipt>, EventError> {
+    require_live_seat(state, owner, "public reveal owner is not live")?;
+    require_optional_cause(
+        state,
+        cause,
+        "public reveal lacks its actual preceding occurrence",
+    )?;
+    let Some(object) = state.top_of_library(owner) else {
+        return Ok(None);
+    };
+    let card = state.object(object)?;
+    if card.owner != owner || card.zone != Zone::Library {
+        return Err(EventError::Invalid(
+            "revealed library top belongs to another owner or zone",
+        ));
+    }
+    let card = card.definition.clone();
+    let event = emit_optional_cause(
+        state,
+        cause,
+        EventKind::LibraryTopRevealed {
+            owner,
+            object,
+            definition: card.clone(),
+        },
+    )?;
+    state.reveal_exact_library_top(owner, object, event)?;
+    Ok(Some(LibraryRevealReceipt {
+        event,
+        owner,
+        object,
+        card,
+    }))
+}
+
 /// The calling instruction binds the same ordered root and consumes the
 /// shuffle receipt once. A held entry resumes from the returned reveal.
 pub fn reveal_public_library_top(
@@ -156,32 +195,7 @@ pub fn reveal_public_library_top(
             "public reveal does not match its authorized shuffle",
         ));
     }
-    let Some(object) = state.top_of_library(owner) else {
-        return Ok(None);
-    };
-    let card = state.object(object)?;
-    if card.owner != owner || card.zone != Zone::Library {
-        return Err(EventError::Invalid(
-            "revealed library top belongs to another owner or zone",
-        ));
-    }
-    let card = card.definition.clone();
-    let event = emit_caused(
-        state,
-        shuffle,
-        EventKind::LibraryTopRevealed {
-            owner,
-            object,
-            definition: card.clone(),
-        },
-    )?;
-    state.reveal_exact_library_top(owner, object, event)?;
-    Ok(Some(LibraryRevealReceipt {
-        event,
-        owner,
-        object,
-        card,
-    }))
+    reveal_public_library_top_caused(state, owner, Some(shuffle))
 }
 
 pub fn validate_owner_library_shuffle(
@@ -202,10 +216,10 @@ pub fn validate_owner_library_shuffle(
     Ok(())
 }
 
-pub fn validate_held_public_library_reveal(
-    state: &State,
+fn validate_held_public_library_reveal_row<'a>(
+    state: &'a State,
     receipt: &LibraryRevealReceipt,
-) -> Result<(), EventError> {
+) -> Result<&'a super::Event, EventError> {
     if state.top_of_library(receipt.owner) != Some(receipt.object) {
         return Err(EventError::Invalid(
             "the revealed entry subject is no longer the library top",
@@ -220,8 +234,37 @@ pub fn validate_held_public_library_reveal(
         || card.definition != receipt.card
         || !matches!(&row.kind, EventKind::LibraryTopRevealed { owner, object, definition }
             if (*owner, *object, definition) == (receipt.owner, receipt.object, &receipt.card))
-        || !matches!(row.cause.and_then(|cause| event_at(state, cause)).map(|cause| &cause.kind),
-            Some(EventKind::LibraryShuffled { owner }) if *owner == receipt.owner)
+    {
+        return Err(EventError::Invalid(
+            "the held reveal changed its subject or actual shuffle",
+        ));
+    }
+    Ok(row)
+}
+
+pub(crate) fn validate_held_public_library_reveal_caused(
+    state: &State,
+    receipt: &LibraryRevealReceipt,
+    expected_cause: Option<EventId>,
+) -> Result<(), EventError> {
+    let row = validate_held_public_library_reveal_row(state, receipt)?;
+    if row.cause != expected_cause
+        || expected_cause.is_some_and(|cause| event_at(state, cause).is_none())
+    {
+        return Err(EventError::Invalid(
+            "the held reveal changed its subject or actual cause",
+        ));
+    }
+    Ok(())
+}
+
+pub fn validate_held_public_library_reveal(
+    state: &State,
+    receipt: &LibraryRevealReceipt,
+) -> Result<(), EventError> {
+    let row = validate_held_public_library_reveal_row(state, receipt)?;
+    if !matches!(row.cause.and_then(|cause| event_at(state, cause)).map(|cause| &cause.kind),
+        Some(EventKind::LibraryShuffled { owner }) if *owner == receipt.owner)
     {
         return Err(EventError::Invalid(
             "the held reveal changed its subject or actual shuffle",
@@ -272,6 +315,14 @@ pub fn publish_selected_library_reveal(
     }
     let kind = EventKind::SelectedLibraryRevealed { owner, contents };
     disclose(state, cause, kind).map(Some)
+}
+
+pub(crate) fn publish_hand_disclosure(
+    state: &mut State,
+    cause: Option<EventId>,
+    kind: EventKind,
+) -> Result<EventId, EventError> {
+    disclose(state, cause, kind)
 }
 
 pub fn publish_effect_discard(
@@ -380,19 +431,30 @@ pub fn publish_face_up_exile_with_duration(
         cause,
         "face-up exile lacks its authorized actor or cause",
     )?;
-    let expected_origin = if duration == PlayPermissionDuration::ReboundNextUpkeep {
-        Zone::Stack
-    } else {
-        Zone::Library
-    };
     let mut contents = Vec::new();
     let mut seen = BTreeSet::new();
     for arrival in arrivals {
+        let actual = departure(state, arrival.previous).ok_or(EventError::Invalid(
+            "face-up exile lacks an ordinary retained departure",
+        ))?;
+        let origin_allowed = match duration {
+            PlayPermissionDuration::ReboundNextUpkeep => actual.before.origin == Zone::Stack,
+            PlayPermissionDuration::WhileExiled => {
+                actual.before.origin == Zone::Library
+                    || (actual.before.origin == Zone::Hand && actual.before.owner == actor)
+            }
+            _ => actual.before.origin == Zone::Library,
+        };
+        if !origin_allowed {
+            return Err(EventError::Invalid(
+                "face-up exile differs from the authorized exact arrival",
+            ));
+        }
         let actual = validate_retained_arrival(
             state,
             arrival,
             actor,
-            expected_origin,
+            actual.before.origin,
             "face-up exile lacks an ordinary retained departure",
             "face-up exile differs from the authorized exact arrival",
         )?;

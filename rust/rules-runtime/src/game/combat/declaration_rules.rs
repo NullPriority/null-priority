@@ -9,7 +9,8 @@ use crate::game::artifacts::{
     ObjectPredicate, PowerBound,
 };
 use crate::game::layers::{
-    CharacteristicFacts, CharacteristicRead, MatchContext, ReadStage, matches, read_quantity_wide,
+    CharacteristicFacts, CharacteristicRead, MatchContext, ReadStage, matches,
+    predicates::matches_with_state, read_quantity_wide,
 };
 use crate::game::state::{ObjectRef, SeatId, Zone};
 use crate::game::wire::{Error, ErrorCode};
@@ -204,6 +205,12 @@ pub enum DeclarationRestriction {
         other_creatures: QueryQuantity,
         minimum: u32,
     },
+    CantAttackUnlessDefendingPlayerControls {
+        predicates_any: Vec<ObjectPredicate>,
+        minimum: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        maximum: Option<u32>,
+    },
 }
 
 impl DeclarationRestriction {
@@ -249,7 +256,8 @@ impl DeclarationRestriction {
             | Self::MustBeBlockedIfAble
             | Self::MustBeBlockedByAllIfAble
             | Self::CantAttackSourceController
-            | Self::CantAttackOrBlockUnless { .. } => true,
+            | Self::CantAttackOrBlockUnless { .. }
+            | Self::CantAttackUnlessDefendingPlayerControls { .. } => true,
         }
     }
 
@@ -418,6 +426,48 @@ impl DeclarationRestriction {
                 }
                 Ok(())
             }
+            Self::CantAttackUnlessDefendingPlayerControls {
+                predicates_any,
+                minimum,
+                maximum,
+            } => {
+                if schema_version < 6 {
+                    return Err(invalid_rule(
+                        "Defending-player attack-unless restriction requires schema version 6",
+                    ));
+                }
+                if predicates_any.is_empty() {
+                    return Err(invalid_rule(
+                        "Defending-player attack-unless restriction requires at least one predicate",
+                    ));
+                }
+                if *minimum == 0 && maximum.is_none() {
+                    return Err(invalid_rule(
+                        "Defending-player attack-unless restriction requires a positive minimum or a maximum bound",
+                    ));
+                }
+                if let Some(max) = maximum
+                    && *max < *minimum
+                {
+                    return Err(invalid_rule(
+                        "Defending-player attack-unless maximum cannot be less than minimum",
+                    ));
+                }
+                for predicate in predicates_any {
+                    predicate.validate()?;
+                    if predicate.zones != [Zone::Battlefield] {
+                        return Err(invalid_rule(
+                            "Defending-player attack-unless predicates must target the battlefield",
+                        ));
+                    }
+                    if predicate.controller == ControllerRelation::Opponent {
+                        return Err(invalid_rule(
+                            "Defending-player attack-unless predicates cannot require Opponent controller relation",
+                        ));
+                    }
+                }
+                Ok(())
+            }
         }
     }
 }
@@ -473,6 +523,61 @@ pub(super) fn attacker_allows_own_declaration(
         return Ok(false);
     }
     allows_own_declaration(read, creature)
+}
+
+/// Test whether `attacker`'s `CantAttackUnlessDefendingPlayerControls` rules permit
+/// attacking a recipient defended by `defender` (CR 508.1d).
+/// Each unphased battlefield permanent controlled by `defender` is counted at most once
+/// per rule when it matches any predicate in `predicates_any`.
+pub(super) fn allows_attacking_defender(
+    read: &CharacteristicRead<'_>,
+    attacker: &CharacteristicFacts,
+    defender: SeatId,
+) -> Result<bool, Error> {
+    let rules: Vec<_> = attacker
+        .declaration_rules
+        .iter()
+        .filter_map(|rule| match rule {
+            DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+                predicates_any,
+                minimum,
+                maximum,
+            } => Some((predicates_any.as_slice(), *minimum, *maximum)),
+            _ => None,
+        })
+        .collect();
+    if rules.is_empty() {
+        return Ok(true);
+    }
+    let state = read.state();
+    let catalog = read.catalog();
+    let context = MatchContext {
+        controller: defender,
+        source: Some(attacker.reference),
+    };
+    let mut counts = vec![0u32; rules.len()];
+    for card in state
+        .battlefield()
+        .filter(|card| card.controller == defender && !card.phased_out)
+    {
+        let Some(facts) = read.current(card.reference())? else {
+            continue;
+        };
+        for (idx, (predicates_any, _, _)) in rules.iter().enumerate() {
+            if predicates_any.iter().any(|predicate| {
+                matches_with_state(state, catalog, card, &facts, predicate, context)
+            }) {
+                counts[idx] = counts[idx].saturating_add(1);
+            }
+        }
+    }
+    for (idx, (_, minimum, maximum)) in rules.iter().enumerate() {
+        let count = counts[idx];
+        if count < *minimum || maximum.is_some_and(|max| count > max) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Test whether a creature may be declared as a blocker under its own restrictions.
@@ -695,6 +800,7 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::CantBlock
             | DeclarationRestriction::BlockOnly { .. }
             | DeclarationRestriction::CantAttackOrBlockUnless { .. }
+            | DeclarationRestriction::CantAttackUnlessDefendingPlayerControls { .. }
             | DeclarationRestriction::Flying
             | DeclarationRestriction::Shadow
             | DeclarationRestriction::Horsemanship
@@ -1711,6 +1817,158 @@ mod tests {
             SeatId(0),
             AttackRecipient::Player(SeatId(0))
         ));
+    }
+
+    #[test]
+    fn cant_attack_unless_defending_player_controls_validates_and_serde_roundtrips() {
+        // Red Cliffs Armada: Island check.
+        let red_cliffs = DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+            predicates_any: vec![ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                subtypes_any: vec!["island".into()],
+                ..ObjectPredicate::default()
+            }],
+            minimum: 1,
+            maximum: None,
+        };
+        assert!(red_cliffs.requires_v6());
+        assert!(red_cliffs.validate(5).is_err());
+        assert!(red_cliffs.validate(6).is_ok());
+        let json = serde_json::to_string(&red_cliffs).unwrap();
+        assert!(!json.contains("\"maximum\""));
+        let roundtrip: DeclarationRestriction = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, red_cliffs);
+        let with_null: DeclarationRestriction = serde_json::from_str(&format!(
+            "{{\"kind\":\"cant_attack_unless_defending_player_controls\",\"predicates_any\":[{}],\"minimum\":1,\"maximum\":null}}",
+            serde_json::to_string(&ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                subtypes_any: vec!["island".into()],
+                ..ObjectPredicate::default()
+            })
+            .unwrap()
+        ))
+        .unwrap();
+        assert_eq!(with_null, red_cliffs);
+
+        // Godhunter Octopus: 2-predicate OR (enchantment OR creature with power >= 4).
+        let godhunter = DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+            predicates_any: vec![
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Enchantment],
+                    ..ObjectPredicate::default()
+                },
+                ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Creature],
+                    power: Some(PowerBound::AtLeast(4)),
+                    ..ObjectPredicate::default()
+                },
+            ],
+            minimum: 1,
+            maximum: None,
+        };
+        assert!(godhunter.requires_v6());
+        assert!(godhunter.validate(5).is_err());
+        assert!(godhunter.validate(6).is_ok());
+        let godhunter_json = serde_json::to_string(&godhunter).unwrap();
+        let godhunter_rt: DeclarationRestriction = serde_json::from_str(&godhunter_json).unwrap();
+        assert_eq!(godhunter_rt, godhunter);
+
+        // Maximum-only bound (e.g. minimum 0, maximum 0) is valid.
+        assert!(
+            DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+                predicates_any: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_any: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                }],
+                minimum: 0,
+                maximum: Some(0),
+            }
+            .validate(6)
+            .is_ok()
+        );
+
+        // Invalid shapes fail closed.
+        assert!(
+            DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+                predicates_any: Vec::new(),
+                minimum: 1,
+                maximum: None,
+            }
+            .validate(6)
+            .is_err()
+        );
+        assert!(
+            DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+                predicates_any: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    subtypes_any: vec!["island".into()],
+                    ..ObjectPredicate::default()
+                }],
+                minimum: 0,
+                maximum: None,
+            }
+            .validate(6)
+            .is_err()
+        );
+        assert!(
+            DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+                predicates_any: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    subtypes_any: vec!["island".into()],
+                    ..ObjectPredicate::default()
+                }],
+                minimum: 2,
+                maximum: Some(1),
+            }
+            .validate(6)
+            .is_err()
+        );
+        assert!(
+            DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+                predicates_any: vec![ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    subtypes_any: vec!["island".into()],
+                    ..ObjectPredicate::default()
+                }],
+                minimum: 1,
+                maximum: None,
+            }
+            .validate(6)
+            .is_err()
+        );
+        assert!(
+            DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+                predicates_any: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::Opponent,
+                    subtypes_any: vec!["island".into()],
+                    ..ObjectPredicate::default()
+                }],
+                minimum: 1,
+                maximum: None,
+            }
+            .validate(6)
+            .is_err()
+        );
+
+        // Attack-unless rule never blocks blocking.
+        let attacker = test_creature(
+            1,
+            0,
+            5,
+            vec![ManaColor::Blue],
+            vec![CardType::Creature],
+            vec![],
+            vec![red_cliffs, godhunter],
+        );
+        let blocker = test_creature(2, 1, 2, vec![], vec![CardType::Creature], vec![], vec![]);
+        assert_eq!(
+            block_evasion_rejection(&attacker, &blocker, &BTreeSet::new()),
+            None
+        );
     }
 }
 

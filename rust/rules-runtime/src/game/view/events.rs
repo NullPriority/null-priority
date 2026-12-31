@@ -10,7 +10,7 @@ use crate::game::state::{
 };
 use crate::game::wire::{Error, ErrorCode, Viewer};
 use serde::Serialize;
-#[cfg(feature = "python")]
+#[cfg(feature = "native-game")]
 use serde_json::{Value, json};
 
 #[derive(Debug, Serialize)]
@@ -79,8 +79,8 @@ fn public_event_time(state: &State, event: EventId) -> Option<PublicEventTime> {
 }
 
 impl EventPage {
-    #[cfg(feature = "python")]
-    pub(crate) fn packet_tail(self, after: u64) -> Vec<Value> {
+    #[cfg(feature = "native-game")]
+    pub fn packet_tail(self, after: u64) -> Vec<Value> {
         self.events.into_iter().rev().filter(|item| item.id > after).map(|item| {
             let mut packet = json!({"id": item.id, "c": item.code, "a": item.actor, "s": item.summary, "pub": item.private.is_none()});
             if let Some(source) = item.source_ref { packet["source_ref"] = json!(source); }
@@ -617,6 +617,26 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             format!("{} revealed {} cards.", player(*owner), contents.len()),
             1,
         ),
+        EventKind::HandRevealed { owner, contents } => (
+            "hand.reveal",
+            actor(*owner),
+            format!("{} revealed {} cards.", player(*owner), contents.len()),
+            1,
+        ),
+        EventKind::HandLooked {
+            viewer,
+            owner,
+            count,
+        } => (
+            "hand.look",
+            actor(*viewer),
+            format!(
+                "{} looked at {}'s hand ({count} cards).",
+                player(*viewer),
+                player(*owner)
+            ),
+            1,
+        ),
         EventKind::EffectDiscarded { owner, members, .. } => (
             "card.discard",
             actor(*owner),
@@ -680,6 +700,12 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
             "permanent.goaded",
             actor(*goader),
             format!("{} goaded a permanent.", player(*goader)),
+            1,
+        ),
+        EventKind::Mutated { .. } => (
+            "permanent.mutated",
+            None,
+            "A permanent mutated.".into(),
             1,
         ),
         EventKind::PermanentPhased {
@@ -823,6 +849,7 @@ fn activity(catalog: &Catalog, state: &State, event: &Event) -> Option<Activity>
     };
     let (source, target) = match &event.kind {
         EventKind::PermanentGoaded { permanent, .. } => (None, Some(*permanent)),
+        EventKind::Mutated { permanent, .. } => (None, Some(*permanent)),
         EventKind::TriggeredManaProduced {
             provider, producer, ..
         } => (Some(*provider), Some(*producer)),

@@ -659,6 +659,8 @@ mod native_turn_schedule_tests {
 
     fn creature_def(id: &str, name: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Creature],
@@ -688,6 +690,8 @@ mod native_turn_schedule_tests {
         let mut bundle = [0u32; 6];
         bundle[ManaColor::Red.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: MOUNTAIN.into(),
             name: "Mountain".into(),
             card_types: vec![CardType::Land],
@@ -717,9 +721,13 @@ mod native_turn_schedule_tests {
                             },
                             tap_source: true,
                             sacrifice_source: false,
+                            exile_source: false,
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                         spend_restriction: None,
@@ -740,6 +748,8 @@ mod native_turn_schedule_tests {
 
     fn extra_turn_def() -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: EXTRA_TURN.into(),
             name: "Grant Extra Turn".into(),
             card_types: vec![CardType::Sorcery],

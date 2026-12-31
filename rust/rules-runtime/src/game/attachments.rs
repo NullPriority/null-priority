@@ -926,6 +926,8 @@ mod tests {
             .map(|spec| vec![spec.target_requirement()])
             .unwrap_or_default();
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types,

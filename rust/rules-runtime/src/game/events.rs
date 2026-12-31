@@ -55,18 +55,24 @@ pub use departures::{
 pub(crate) use departures::{capture_elimination_departures, publish_elimination_departures};
 pub(crate) use destruction_regeneration::validate_regeneration_targets;
 pub use destruction_regeneration::{
-    DestructionCause, DestructionChoice, DestructionContinuation, DestructionDraft,
+    DeathExileMark, DestructionCause, DestructionChoice, DestructionContinuation, DestructionDraft,
     DestructionOption, DestructionOutcome, DestructionProgress, DestructionProposal,
-    DestructionReplacement, DestructionSelection, commit_destructions, expire_regeneration_shields,
-    grant_regeneration_shield, grant_source_regeneration_shield, prepare_destruction_progress,
-    prepare_destructions,
+    DestructionReplacement, DestructionSelection, commit_destructions, expire_death_exile_marks,
+    expire_regeneration_shields, grant_regeneration_shield, grant_source_regeneration_shield,
+    has_death_exile_mark, mark_death_exile, prepare_destruction_progress,
+    prepare_destructions, prune_death_exile_marks,
     resume_destruction, validate_destruction_continuation,
 };
 pub(crate) use draw_progress::drawn_card_matches;
 pub use draw_progress::{
-    DrawProgress, DrawReason, DrawReplacementKind, DrawReplacementProgress, DrawResult,
-    OpeningDrawReason, PrivateDrawOccurrence, TeamDrawOrder, commit_draw_one, commit_opening_draw,
-    order_team_draws, owner_draw_occurrence, prepare_draw_one, validate_draw_continuation,
+    DrawProgress, DrawReason, DrawReplacementKind, DrawReplacementOutcome,
+    DrawReplacementProgress, DrawReplacementSpec, DrawResult, DrawWithReplacementResult,
+    OpeningDrawReason, PrivateDrawOccurrence, TeamDrawOrder, active_draw_multipliers,
+    available_dredge_options, can_apply_dredge, commit_draw_one,
+    commit_draw_one_with_replacements, commit_dredge_draw, commit_opening_draw,
+    commit_win_empty_library, effective_draw_amount, has_win_empty_library, is_own_draw_step,
+    multiply_draw_amount, order_team_draws, own_draw_step_draws_this_turn,
+    owner_draw_occurrence, prepare_draw_one, validate_draw_continuation,
 };
 pub use history::event_at;
 pub(crate) use history::event_at_rows;
@@ -76,6 +82,10 @@ pub use library_disclosure::{
     public_library_top_matches, publish_effect_discard, publish_face_up_exile,
     publish_face_up_exile_with_duration, publish_selected_library_reveal, reveal_public_library_top, shuffle_library_for_effect,
     validate_held_public_library_reveal, validate_owner_library_shuffle,
+};
+pub(crate) use library_disclosure::{
+    publish_hand_disclosure, reveal_public_library_top_caused,
+    validate_held_public_library_reveal_caused,
 };
 pub use library_results::{
     CommittedLibraryAction, EntryRequirement, LibraryActionKind, move_zone_search_result,
@@ -92,8 +102,13 @@ pub use replacement_order::{
 pub(crate) use life::pay_activation_life;
 pub(crate) use mana_production::mana_modes;
 pub(crate) use mana_production::{
-    produce_chosen_effect_mana, produce_effect_mana, produce_fixed_effect_mana,
+    produce_chosen_effect_mana, produce_effect_mana,
     publish_resolution_mana_paid, publish_resolution_mana_paid_with_catalog,
+};
+pub(crate) use modifiers::{
+    ChosenSourceMatcher, ChosenSourceRedirectionVersion, SourceScopedShield,
+    build_chosen_source_redirection_modifier, build_chosen_source_shield_modifier,
+    register_chosen_source_redirection, register_chosen_source_shield,
 };
 pub use mana_production::{
     ManaLotSpec, ManaProductionProposal, ManaProductionReceipt, PreparedManaProduction,
@@ -114,22 +129,20 @@ pub use occurrences::{
 pub(crate) use occurrences::discover_attachment_changed;
 pub use owner::{change_permanent_control, change_permanent_control_caused};
 pub use subscriptions::{
-    AttachmentTargetKind, AttackSubject, BlockSubject, BoundMember, Cardinality,
-    DamageRecipientKind, DrawFacts, DrawMode, InterveningCondition, SelfCombatDamageRecipient,
-    SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing, UsageLimit, ZoneDetails,
-    ZoneTiming,
+    AttachmentTargetKind, AttackSubject, BecameTargetSubject, BlockSubject, BoundMember,
+    Cardinality, CasterScope, DamageRecipientKind, DrawFacts, DrawMode, InterveningCondition,
+    SelfCombatDamageRecipient, SourceRoster, StackKindFilter, StepPlayer, SubjectRelation,
+    Subscription, Timing, UsageLimit, ZoneDetails, ZoneTiming,
 };
 pub use tap::{CommittedTapCause, SelectedTapPayment, TapManaScope, commit_ordinary_tap, commit_ordinary_taps};
 pub(crate) use tap::{pay_selected_tap, validate_selected_tap_payment};
 pub use triggers::{
     DelayClock, DelayedTriggerId, Trigger, TriggerId, TriggerOrder, TriggerProgress, TriggerSpec,
-    advance_delays, has_waiting_trigger_from, next_triggers, order_triggers, schedule_trigger,
-    schedule_registered_trigger, validate_trigger_order, DelayRepetition, DelayedRegistration,
-    DelayedTriggerRef,
+    advance_delays, enqueue_reflexive_trigger, has_waiting_trigger_from, next_triggers,
+    order_triggers, schedule_trigger, schedule_registered_trigger, validate_trigger_order,
+    DelayRepetition, DelayedRegistration, DelayedTriggerRef,
 };
-pub(crate) use triggers::waiting_triggers_for_source;
 pub use turn_occurrences::controller_created_token_this_turn;
-pub(crate) use turn_occurrences::opponent_dealt_damage_this_turn;
 
 pub use zone::{
     ConditionalEntryCounter, LibraryPlacement, MadnessRedirect, ZoneArrival, ZoneChoice,
@@ -299,6 +312,8 @@ pub enum EventKind {
         spent_sources: Vec<super::state::SpentManaPortion>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         kicker_paid: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        warped: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         announced_x: Option<u32>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -342,6 +357,15 @@ pub enum EventKind {
     SelectedLibraryRevealed {
         owner: SeatId,
         contents: Vec<ExileFace>,
+    },
+    HandRevealed {
+        owner: SeatId,
+        contents: Vec<ExileFace>,
+    },
+    HandLooked {
+        viewer: SeatId,
+        owner: SeatId,
+        count: usize,
     },
     EffectDiscarded {
         actor: SeatId,
@@ -413,6 +437,10 @@ pub enum EventKind {
         permanent: ObjectRef,
         goader: SeatId,
         expiry: super::state::GoadExpiry,
+    },
+    Mutated {
+        permanent: ObjectRef,
+        merged_card: crate::game::artifacts::CardId,
     },
     SoulbondPaired {
         first: ObjectRef,
@@ -862,5 +890,22 @@ mod transaction_tests {
         assert_eq!(sibling.last_event(), cause);
         assert_eq!(serde_json::to_vec(&sibling).unwrap(), before);
         original.validate().unwrap();
+    }
+
+    #[test]
+    fn mutated_event_kind_serde_roundtrip() {
+        let event = EventKind::Mutated {
+            permanent: ObjectRef {
+                id: crate::game::state::ObjectId(7),
+                incarnation: 2,
+            },
+            merged_card: "card-gemrazer".to_string(),
+        };
+        let encoded = serde_json::to_string(&event).expect("serialize mutated event");
+        assert!(encoded.contains("\"kind\":\"mutated\""));
+        assert!(encoded.contains("\"merged_card\":\"card-gemrazer\""));
+        let decoded: EventKind =
+            serde_json::from_str(&encoded).expect("deserialize mutated event");
+        assert_eq!(decoded, event);
     }
 }

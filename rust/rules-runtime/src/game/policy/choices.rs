@@ -234,7 +234,11 @@ pub(super) fn optional_effect(
                     return Some(decline);
                 }
             }
-            Operation::AddOneMana | Operation::UntapSource | Operation::ReanimateSourceTapped => {
+            Operation::AddOneMana
+            | Operation::UntapSource
+            | Operation::ReanimateSourceTapped
+            | Operation::ReanimateSourceUntapped
+            | Operation::UnearthSource => {
                 benefit = true;
             }
             Operation::CreateToken {

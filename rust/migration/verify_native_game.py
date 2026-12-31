@@ -21,11 +21,19 @@ import time
 
 SCHEMA_VERSION = 1
 MANIFEST = "rust/rules-runtime/Cargo.toml"
-LOCKFILE = "rust/rules-runtime/Cargo.lock"
+LOCKFILE = "Cargo.lock"
 PACKAGE = "np-rules-native"
+EXTENSION_MANIFEST = "rust/python/Cargo.toml"
+EXTENSION_PACKAGE = "np-python"
+LOWERING_MANIFEST = "rust/lowering/Cargo.toml"
+LOWERING_PACKAGE = "np-lowering"
 BINARY = "np_native"
 PROJECT_BINARY = "np_project"
 STANDALONE_BINARIES = (BINARY, PROJECT_BINARY)
+BINARY_SPECS = {
+    BINARY: (PACKAGE, MANIFEST),
+    PROJECT_BINARY: (LOWERING_PACKAGE, LOWERING_MANIFEST),
+}
 PROFILE_FEATURE = "native-game"
 GIT_ID = re.compile(r"(?:[0-9a-f]{40}|[0-9a-f]{64})\Z")
 SHA256_RE = re.compile(r"[0-9a-f]{64}\Z")
@@ -137,7 +145,8 @@ def file_hash(path: Path) -> str:
 def selected_graph(repo: Path, target: str, binary_name: str = BINARY) -> dict:
     if binary_name not in STANDALONE_BINARIES:
         raise ValueError(f"Unsupported standalone binary target: {binary_name!r}")
-    base = ["--offline", "--locked", "--manifest-path", MANIFEST]
+    package_name, manifest = BINARY_SPECS[binary_name]
+    base = ["--offline", "--locked", "--manifest-path", manifest]
     graph = run(
         [
             "cargo", "tree", *base, "--target", target, "--no-default-features",
@@ -147,7 +156,7 @@ def selected_graph(repo: Path, target: str, binary_name: str = BINARY) -> dict:
         cwd=repo,
     ).stdout
     roots = [
-        line for line in graph.splitlines() if line.startswith(f"{PACKAGE} ")
+        line for line in graph.splitlines() if line.startswith(f"{package_name} ")
     ]
     if roots == []:
         raise ValueError("The native Cargo graph did not contain the expected root package")
@@ -167,7 +176,7 @@ def selected_graph(repo: Path, target: str, binary_name: str = BINARY) -> dict:
     ).stdout)
     targets = [
         target_row
-        for package in metadata["packages"] if package["name"] == PACKAGE
+        for package in metadata["packages"] if package["name"] == package_name
         for target_row in package["targets"]
         if target_row["name"] == binary_name and target_row["kind"] == ["bin"]
     ]
@@ -246,18 +255,19 @@ def linkage(binary: Path, executable: Path | None, cwd: Path) -> dict:
 
 
 def verify_build(repo: Path, source: dict, target: str, binary: Path, receipt_path: Path, binary_name: str = BINARY) -> dict:
+    package_name, manifest = BINARY_SPECS[binary_name]
     raw = receipt_path.read_bytes()
     build = json.loads(raw)
     expected = {
         "schema_version": SCHEMA_VERSION,
         "kind": "native-game-build",
         "source": source,
-        "package": PACKAGE,
+        "package": package_name,
         "target": binary_name,
         "target_triple": target,
         "features": [PROFILE_FEATURE],
         "default_features": False,
-        "manifest_sha256": git_source_hash(repo, source, MANIFEST),
+        "manifest_sha256": git_source_hash(repo, source, manifest),
         "lock_sha256": git_source_hash(repo, source, LOCKFILE),
         "binary_sha256": file_hash(binary),
     }

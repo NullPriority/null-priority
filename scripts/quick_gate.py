@@ -59,8 +59,19 @@ _GENERATED_CHECK_ALIASES = frozenset(
 )
 
 
-_RUST_TRIGGER_PREFIXES = ("rust/rules-runtime/", "rust/migration/")
-_RUST_TRIGGER_PATHS = frozenset({"schemas/command-envelope.schema.json"})
+_RUST_TRIGGER_PREFIXES = (
+    "rust/rules-runtime/",
+    "rust/python/",
+    "rust/lowering/",
+    "rust/migration/",
+    "xtask/",
+)
+_RUST_TRIGGER_PATHS = frozenset({
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+    "schemas/command-envelope.schema.json",
+})
 _NATIVE_GAME_TRIGGER_PREFIXES = (
     ".agents/skills/native-migration/assets/",
     "rust/rules-runtime/src/game/",
@@ -71,8 +82,10 @@ _NATIVE_GAME_TRIGGER_PATHS = frozenset({
     ".agents/skills/native-migration/scripts/prepare_game_profiles.py",
     ".agents/skills/native-migration/scripts/run_paired.ps1",
     ".agents/skills/native-migration/scripts/verify-native-app.ps1",
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
     "rust/rules-runtime/Cargo.toml",
-    "rust/rules-runtime/Cargo.lock",
     "rust/rules-runtime/src/bin/np_native.rs",
     "rust/rules-runtime/src/lib.rs",
     "rust/rules-runtime/src/python_game.rs",
@@ -89,7 +102,7 @@ _NATIVE_RECORD_TRIGGER_PATHS = frozenset({
     ".agents/skills/native-migration/scripts/legacy_fixture.py",
     ".agents/skills/native-migration/scripts/prepare_game_profiles.py",
     ".agents/skills/native-migration/scripts/run_paired.ps1",
-    "rust/game-api/Cargo.lock",
+    "Cargo.lock",
     "rust/game-api/Cargo.toml",
     "rust/game-api/src/lib.rs",
     "rust/game-api/src/native_record.rs",
@@ -245,23 +258,23 @@ def _base_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
 
 
 def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
-    native_manifest = "rust/rules-runtime/Cargo.toml"
+    python_manifest = "rust/python/Cargo.toml"
     steps = []
     if any(path.startswith(_RUST_TRIGGER_PREFIXES) or path in _RUST_TRIGGER_PATHS for path in paths):
         steps.extend((
             QuickStep("rust-command-schema", (python, "rust/rules-runtime/generate_command_schema.py", "--check")),
-            QuickStep("rust-format", ("cargo", "fmt", "--manifest-path", native_manifest, "--", "--check")),
-            QuickStep("rust-rules", ("cargo", "test", "--locked", "--no-default-features", "--manifest-path", native_manifest)),
-            QuickStep("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", native_manifest)),
+            QuickStep("rust-format", ("cargo", "fmt", "--all", "--", "--check")),
+            QuickStep("rust-rules", ("cargo", "test", "--locked", "-p", "np-rules-native", "--no-default-features")),
+            QuickStep("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", python_manifest)),
         ))
     if any(path.startswith(_NATIVE_GAME_TRIGGER_PREFIXES) or path in _NATIVE_GAME_TRIGGER_PATHS for path in paths):
         steps.extend((
             QuickStep("rust-native-game", (
-                "cargo", "test", "--locked", "--manifest-path", native_manifest,
+                "cargo", "test", "--locked", "-p", "np-rules-native",
                 "--no-default-features", "--features", "native-game", "--lib", "--bin", "np_native", "game::",
             )),
             QuickStep("rust-native-game-python-adapter", (
-                "cargo", "check", "--locked", "--manifest-path", native_manifest,
+                "cargo", "check", "--locked", "--manifest-path", python_manifest,
                 "--no-default-features", "--features", "python,native-game", "--lib",
             )),
         ))
@@ -270,12 +283,12 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
         for path in paths
     ):
         steps.append(QuickStep("rust-native-record", (
-            "cargo", "test", "--locked", "--manifest-path", "rust/game-api/Cargo.toml",
+            "cargo", "test", "--locked", "-p", "null-priority-game-api",
             "--features", "native-game", "--test", "native_record",
         )))
     if any(path in _NATIVE_PROFILE_TRIGGER_PATHS for path in paths):
         steps.append(QuickStep("rust-native-profile", (
-            "cargo", "check", "--locked", "--manifest-path", native_manifest,
+            "cargo", "check", "--locked", "-p", "np-rules-native",
             "--no-default-features", "--features", "native-profile", "--bin", "np_native",
         )))
     return steps

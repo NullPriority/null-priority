@@ -36,6 +36,8 @@ pub(crate) struct SearchNamedRequest {
     path: InstructionPath,
     name: String,
     optional: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    target_slot: Option<u8>,
     library_domain: PrivateDomain,
     graveyard: Vec<ObjectRef>,
 }
@@ -46,6 +48,7 @@ fn current_instruction(
     instruction_path: &InstructionPath,
     expected_name: &str,
     expected_optional: bool,
+    expected_target_slot: Option<u8>,
 ) -> Result<(), Error> {
     if !entry.targets_checked {
         return Err(invalid_state(
@@ -57,12 +60,20 @@ fn current_instruction(
             "named library search requires a non-empty card name",
         ));
     }
-    match path::operation_at(catalog, entry, instruction_path)? {
-        Operation::SearchNamedLibraryOrGraveyard { name, optional }
+    match (expected_target_slot, path::operation_at(catalog, entry, instruction_path)?) {
+        (None, Operation::SearchNamedLibraryOrGraveyard { name, optional })
             if name == expected_name && *optional == expected_optional =>
         {
             Ok(())
         }
+        (
+            Some(slot),
+            Operation::SearchTargetNamedLibrary {
+                slot: actual,
+                name,
+                optional,
+            },
+        ) if *actual == slot && name == expected_name && *optional == expected_optional => Ok(()),
         _ => Err(invalid_state(
             "named library search request names another authored instruction",
         )),
@@ -120,6 +131,66 @@ fn move_card_to_hand(
     Ok(())
 }
 
+fn collect_library_search_permissions(
+    state: &State,
+    catalog: &Catalog,
+) -> Result<Vec<super::w9_static_permissions::StaticPermissionSource>, Error> {
+    use super::w9_static_permissions::{StaticActionPermission, StaticPermissionSource};
+    let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let mut sources = Vec::new();
+    for card in state.battlefield() {
+        if card.phased_out || card.face_down {
+            continue;
+        }
+        let Some(active) =
+            crate::game::layers::active_source_abilities(&frame, card.reference())?
+        else {
+            continue;
+        };
+        for program in active.programs {
+            if let crate::game::artifacts::AbilityKind::StaticActionPermission {
+                permission: permission @ StaticActionPermission::FixedLibrarySearchRule { .. },
+            } = program.kind
+            {
+                sources.push(StaticPermissionSource {
+                    source: card.reference(),
+                    controller: card.controller,
+                    permission,
+                });
+            }
+        }
+    }
+    Ok(sources)
+}
+
+fn effective_library_scope(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    searcher: SeatId,
+) -> Result<PrivateZoneScope, Error> {
+    let sources = collect_library_search_permissions(state, catalog)?;
+    match super::w9_static_permissions::evaluate_library_search_permission(
+        state,
+        searcher,
+        entry.object.controller,
+        &sources,
+    ) {
+        super::w9_static_permissions::LibrarySearchDecision::Allowed => {
+            Ok(PrivateZoneScope::Library)
+        }
+        super::w9_static_permissions::LibrarySearchDecision::TopOnly { count } => {
+            let requested = usize::try_from(count).map_err(|_| {
+                invalid_state("library search top_count exceeds platform usize")
+            })?;
+            Ok(PrivateZoneScope::LibraryTop { requested })
+        }
+        super::w9_static_permissions::LibrarySearchDecision::Prohibited => {
+            Ok(PrivateZoneScope::LibraryTop { requested: 0 })
+        }
+    }
+}
+
 pub(super) fn begin(
     state: &State,
     catalog: &Catalog,
@@ -128,7 +199,7 @@ pub(super) fn begin(
     name: String,
     optional: bool,
 ) -> Result<SearchNamedProgress, Error> {
-    current_instruction(catalog, entry, &instruction_path, &name, optional)?;
+    current_instruction(catalog, entry, &instruction_path, &name, optional, None)?;
     let actor = entry.object.controller;
     if !state
         .player(actor)
@@ -137,8 +208,9 @@ pub(super) fn begin(
     {
         return Ok(SearchNamedProgress::Complete);
     }
+    let library_scope = effective_library_scope(state, catalog, entry, actor)?;
     let library_domain = state
-        .inspect_private_domain(actor, actor, PrivateZoneScope::Library)
+        .inspect_private_domain(actor, actor, library_scope)
         .map_err(|error| effect_error(entry, error))?;
     let graveyard = graveyard_objects(state, entry, actor)?;
     Ok(SearchNamedProgress::Pending(SearchNamedRequest {
@@ -147,8 +219,58 @@ pub(super) fn begin(
         path: instruction_path,
         name,
         optional,
+        target_slot: None,
         library_domain,
         graveyard,
+    }))
+}
+
+pub(super) fn begin_target_library(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    instruction_path: InstructionPath,
+    slot: u8,
+    name: String,
+    optional: bool,
+) -> Result<SearchNamedProgress, Error> {
+    current_instruction(
+        catalog,
+        entry,
+        &instruction_path,
+        &name,
+        optional,
+        Some(slot),
+    )?;
+    let Some(actor) = super::batch::bound_player(
+        state,
+        catalog,
+        entry,
+        &crate::game::artifacts::RecipientRef::AnnouncedTarget { slot },
+    )?
+    else {
+        return Ok(SearchNamedProgress::Complete);
+    };
+    if !state
+        .player(actor)
+        .map_err(|error| effect_error(entry, error))?
+        .in_game
+    {
+        return Ok(SearchNamedProgress::Complete);
+    }
+    let library_scope = effective_library_scope(state, catalog, entry, actor)?;
+    let library_domain = state
+        .inspect_private_domain(actor, actor, library_scope)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(SearchNamedProgress::Pending(SearchNamedRequest {
+        stack: entry.id,
+        actor,
+        path: instruction_path,
+        name,
+        optional,
+        target_slot: Some(slot),
+        library_domain,
+        graveyard: Vec::new(),
     }))
 }
 
@@ -167,12 +289,31 @@ impl SearchNamedRequest {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<(), Error> {
-        current_instruction(catalog, entry, &self.path, &self.name, self.optional)?;
+        current_instruction(
+            catalog,
+            entry,
+            &self.path,
+            &self.name,
+            self.optional,
+            self.target_slot,
+        )?;
+        let expected_actor = match self.target_slot {
+            None => Some(entry.object.controller),
+            Some(slot) => super::batch::bound_player(
+                state,
+                catalog,
+                entry,
+                &crate::game::artifacts::RecipientRef::AnnouncedTarget { slot },
+            )?,
+        };
         if entry.id != self.stack
-            || entry.object.controller != self.actor
+            || expected_actor != Some(self.actor)
             || self.library_domain.actor() != self.actor
             || self.library_domain.owner() != self.actor
-            || self.library_domain.scope() != PrivateZoneScope::Library
+            || !matches!(
+                self.library_domain.scope(),
+                PrivateZoneScope::Library | PrivateZoneScope::LibraryTop { .. }
+            )
         {
             return Err(invalid_state(
                 "named library search no longer matches its stack frame or actor",
@@ -181,7 +322,9 @@ impl SearchNamedRequest {
         state
             .validate_private_selection(&self.library_domain, &[])
             .map_err(|error| effect_error(entry, error))?;
-        if graveyard_objects(state, entry, self.actor)? != self.graveyard {
+        if self.target_slot.is_none()
+            && graveyard_objects(state, entry, self.actor)? != self.graveyard
+        {
             return Err(invalid_state(
                 "named library search graveyard domain has changed",
             ));
@@ -371,6 +514,8 @@ mod tests {
             target_groups: Vec::new(),
         }];
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -507,6 +652,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
         (catalog, state, entry)
     }
@@ -731,5 +878,207 @@ mod tests {
         sorted.sort_unstable();
         assert_eq!(inspected, sorted, "inspection must not leak library order");
         assert_eq!(inspected.drain(..).count(), 3);
+    }
+
+    #[test]
+    fn fixed_library_search_rule_restricts_named_library_search() {
+        use crate::game::effects::w9_static_permissions::{
+            LibrarySearchPlayerScope, LibrarySearchRuleMode, StaticActionPermission,
+        };
+
+        const SEARCH_LOCK_PERM: &str = "30000000-0000-0000-0000-000000000005";
+        let pin = "2".repeat(64);
+        let perm_def = |id: &str, mode: LibrarySearchRuleMode, top_count: Option<u32>| {
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                snow: false,
+                world: false,
+                id: id.into(),
+                name: "Search Lock".into(),
+                card_types: vec![CardType::Artifact],
+                legendary: false,
+                basic: false,
+                token: false,
+                subtypes: vec![],
+                power: None,
+                toughness: None,
+                keywords: vec![],
+                colors: vec![],
+                color_identity: vec![],
+                mana_cost: None,
+                aura_enchant: None,
+                abilities: vec![
+                    AbilityDefinition {
+                        id: format!("{id}:spell"),
+                        kind: AbilityKind::Spell,
+                        targets: Vec::new(),
+                        instructions: Vec::new(),
+                        costs: None,
+                        modes: Vec::new(),
+                        mode_count: None,
+                        target_groups: Vec::new(),
+                    },
+                    AbilityDefinition {
+                        id: format!("{id}:static"),
+                        kind: AbilityKind::StaticActionPermission {
+                            permission: StaticActionPermission::FixedLibrarySearchRule {
+                                requires_complete_card_program: true,
+                                mode,
+                                player_scope: LibrarySearchPlayerScope::All,
+                                top_count,
+                            },
+                        },
+                        targets: Vec::new(),
+                        instructions: Vec::new(),
+                        costs: None,
+                        modes: Vec::new(),
+                        mode_count: None,
+                        target_groups: Vec::new(),
+                    },
+                ],
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin.clone(),
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            }
+        };
+
+        // Prohibit (Mindlock Orb): library offers no candidates, graveyard still works.
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                card_def(
+                    SEARCH_SPELL,
+                    "Named Tutor",
+                    CardType::Sorcery,
+                    vec![Operation::SearchNamedLibraryOrGraveyard {
+                        name: "Chosen One".into(),
+                        optional: false,
+                    }],
+                ),
+                card_def(TARGET_CARD, "Chosen One", CardType::Creature, vec![]),
+                card_def(OTHER_CARD, "Decoy", CardType::Artifact, vec![]),
+                perm_def(SEARCH_LOCK_PERM, LibrarySearchRuleMode::Prohibit, None),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-search-named-prohibit".into(),
+                seed: 31,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: SEARCH_SPELL.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: SEARCH_LOCK_PERM.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: TARGET_CARD.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: TARGET_CARD.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Graveyard,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let spell_id = state.objects_in(SeatId(0), Zone::Hand)[0];
+        let spell_ref = state.card(spell_id).unwrap().reference();
+        let stack_source = state
+            .move_object(spell_ref, Zone::Stack, Some(SeatId(0)))
+            .unwrap();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            object: StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: Some(stack_source),
+                program: ProgramRef {
+                    card: SEARCH_SPELL.into(),
+                    ability: Some(format!("{SEARCH_SPELL}:spell")),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+        let SearchNamedProgress::Pending(request) = begin(
+            &state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            "Chosen One".into(),
+            false,
+        )
+        .unwrap() else {
+            panic!("expected pending search request");
+        };
+        assert_eq!(
+            request.library_domain.scope(),
+            PrivateZoneScope::LibraryTop { requested: 0 }
+        );
+        let slot = request.slot(&state, &catalog, &entry).unwrap();
+        assert_eq!(slot.options.len(), 1);
+        let ChoiceValue::Target {
+            target: Target::Object { object: chosen },
+        } = slot.options[0].clone()
+        else {
+            panic!("expected graveyard candidate");
+        };
+        assert_eq!(state.object(chosen).unwrap().zone, Zone::Graveyard);
     }
 }

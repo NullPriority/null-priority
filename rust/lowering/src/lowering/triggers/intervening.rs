@@ -1,0 +1,488 @@
+//! Intervening condition constants and parsers (public facts, turn history, source counters, board counts).
+
+use _np_rules_native::game::artifacts::CardType;
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
+use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PreviousTurnSpellMode, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
+use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+use _np_rules_native::game::events::{Cardinality, InterveningCondition, SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing, ZoneTiming};
+use _np_rules_native::game::scheduler::Step;
+use _np_rules_native::game::state::Zone;
+use serde_json::{Map, Value};
+use super::super::context::{LoweringResult, exact_keys as has_exact_keys};
+use super::super::predicates::lower_object_predicate_ext;
+use super::super::quantities::lower_public_query;
+
+use super::common::{battlefield_predicate, exact_i32_value, exact_nonneg_i32_value, parse_normalized_counter_name};
+
+pub(super) const QUERY_CONDITION_KEYS: &[&str] = &[
+    "kind",
+    "amount",
+    "counter_name",
+    "predicate",
+    "quantity",
+    "schema_version",
+];
+
+pub(super) const PUBLIC_FACT_CONDITION_KEYS: &[&str] = &[
+    "kind",
+    "amount",
+    "counter_name",
+    "predicate",
+    "quantity",
+    "schema_version",
+    "fact",
+    "fact_parameter",
+];
+
+const SOURCE_COUNTER_CONDITION_KEYS: &[&str] =
+    &["kind", "amount", "counter_name", "schema_version"];
+
+const PREVIOUS_TURN_SPELL_KEYS: &[&str] = &["field", "mode", "op", "value"];
+
+pub(super) fn fixed_public_condition<'a>(node: &'a Value, keys: &[&str]) -> Option<&'a Map<String, Value>> {
+    let map = node.as_object()?;
+    if !has_exact_keys(map, &["field", "op", "value", "condition"])
+        || map.get("field")?.as_str()? != "fixed_public_state_condition"
+        || map.get("op")?.as_str()? != "truthy"
+        || map.get("value")?.as_bool() != Some(true)
+    {
+        return None;
+    }
+    let raw = map.get("condition")?.as_object()?;
+    if !has_exact_keys(raw, keys)
+        || !raw.get("counter_name")?.is_null()
+        || exact_i32_value(raw.get("schema_version")?).is_none()
+    {
+        return None;
+    }
+    Some(raw)
+}
+
+pub(super) fn lower_fixed_public_intervening(schema_version: u16, node: &Value) -> Option<InterveningCondition> {
+    if schema_version < 6 {
+        return None;
+    }
+    let map = node.as_object()?;
+    if !has_exact_keys(map, &["field", "op", "value", "condition"])
+        || map.get("field")?.as_str()? != "fixed_public_state_condition"
+        || map.get("op")?.as_str()? != "truthy"
+        || map.get("value")?.as_bool() != Some(true)
+    {
+        return None;
+    }
+    let inner = map.get("condition")?;
+    let condition = super::super::quantities::lower_public_condition(inner, schema_version).ok()?;
+    let ic = InterveningCondition::Public { condition };
+    let sub = Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Step {
+            step: Step::Upkeep,
+            player: StepPlayer::Controller(PlayerRelation::Controller),
+            only_first_postcombat_main: false,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: Some(ic.clone()),
+    };
+    sub.validate().ok()?;
+    Some(ic)
+}
+
+#[allow(dead_code)]
+pub(super) fn lower_previous_turn_spell_intervening(
+    schema_version: u16,
+    node: &Value,
+) -> Option<InterveningCondition> {
+    if schema_version < 6 {
+        return None;
+    }
+    let map = node.as_object()?;
+    if !has_exact_keys(map, PREVIOUS_TURN_SPELL_KEYS)
+        || map.get("field")?.as_str()? != "previous_turn_spell_transform_condition"
+        || map.get("op")?.as_str()? != "eq"
+        || map.get("value")?.as_bool() != Some(true)
+    {
+        return None;
+    }
+    let mode = match map.get("mode")?.as_str()? {
+        "no_spells" => PreviousTurnSpellMode::NoSpells,
+        "one_player_two_or_more" => PreviousTurnSpellMode::OnePlayerTwoOrMore,
+        _ => return None,
+    };
+    let condition = PublicCondition::PreviousTurnSpellCondition { mode };
+    condition.validate_stable().ok()?;
+    let ic = InterveningCondition::Public { condition };
+    let sub = Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Step {
+            step: Step::Upkeep,
+            player: StepPlayer::Controller(PlayerRelation::Controller),
+            only_first_postcombat_main: false,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: Some(ic.clone()),
+    };
+    sub.validate().ok()?;
+    Some(ic)
+}
+
+pub(super) fn lower_turn_history_public_fact_intervening(
+    schema_version: u16,
+    node: &Value,
+) -> Option<InterveningCondition> {
+    if schema_version < 6 {
+        return None;
+    }
+    let raw = fixed_public_condition(node, PUBLIC_FACT_CONDITION_KEYS)?;
+    if raw.get("kind")?.as_str()? != "public_fact_at_least"
+        || !raw.get("predicate")?.is_null()
+        || !raw.get("quantity")?.is_null()
+        || !raw.get("fact_parameter")?.is_null()
+        || !matches!(exact_i32_value(raw.get("schema_version")?), Some(4 | 6))
+    {
+        return None;
+    }
+    let amount = exact_nonneg_i32_value(raw.get("amount")?)?;
+    if amount <= 0 {
+        return None;
+    }
+    let condition = match raw.get("fact")?.as_str()? {
+        "controller_attacked_this_turn" if amount == 1 => {
+            PublicCondition::ControllerAttackedThisTurn
+        }
+        "controller_permanent_left_this_turn" => PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity: QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::PermanentsLeft {
+                    scope: ZoneScope::Controller,
+                    exclude_lands: false,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            minimum: amount,
+        },
+        "any_creature_died_this_turn" => PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity: QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::CreaturesDied {
+                    scope: ZoneScope::AllPlayers,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            minimum: amount,
+        },
+        _ => return None,
+    };
+    condition.validate_stable().ok()?;
+    let ic = InterveningCondition::Public { condition };
+    let sub = Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Zone {
+            transition: ZoneTiming::Enter,
+            subject: SubjectRelation::Source,
+            predicate: battlefield_predicate(),
+            token: None,
+            mana_value_at_most: None,
+            equipped: None,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: Some(ic.clone()),
+    };
+    sub.validate().ok()?;
+    Some(ic)
+}
+
+pub(super) fn fixed_source_counter_condition(node: &Value) -> Option<&Map<String, Value>> {
+    let map = node.as_object()?;
+    if !has_exact_keys(map, &["field", "op", "value", "condition"])
+        || map.get("field")?.as_str()? != "fixed_public_state_condition"
+        || !matches!(map.get("op")?.as_str()?, "truthy" | "eq")
+        || map.get("value")?.as_bool() != Some(true)
+    {
+        return None;
+    }
+    let raw = map.get("condition")?.as_object()?;
+    if !has_exact_keys(raw, SOURCE_COUNTER_CONDITION_KEYS)
+        || exact_i32_value(raw.get("schema_version")?) != Some(1)
+    {
+        return None;
+    }
+    match raw.get("kind")?.as_str()? {
+        "source_counter_at_least" | "source_counter_absent" => Some(raw),
+        "source_counter_at_most" if exact_i32_value(raw.get("amount")?) == Some(0) => Some(raw),
+        _ => None,
+    }
+}
+
+pub(super) fn fixed_source_counter_shape(node: &Value) -> Option<&Map<String, Value>> {
+    let map = node.as_object()?;
+    if !has_exact_keys(map, &["field", "op", "value", "condition"])
+        || map.get("field")?.as_str()? != "fixed_public_state_condition"
+        || map.get("op")?.as_str()? != "truthy"
+        || map.get("value")?.as_bool() != Some(true)
+    {
+        return None;
+    }
+    let raw = map.get("condition")?.as_object()?;
+    if !has_exact_keys(raw, SOURCE_COUNTER_CONDITION_KEYS)
+        || exact_i32_value(raw.get("schema_version")?) != Some(1)
+    {
+        return None;
+    }
+    Some(raw)
+}
+
+pub(super) fn parse_source_counter_intervening(raw: &Map<String, Value>) -> Option<InterveningCondition> {
+    let counter_str = raw.get("counter_name")?.as_str()?;
+    let counter = parse_normalized_counter_name(counter_str)?;
+    match raw.get("kind")?.as_str()? {
+        "source_counter_at_least" => {
+            let minimum = exact_nonneg_i32_value(raw.get("amount")?)?;
+            if minimum <= 0 {
+                return None;
+            }
+            Some(InterveningCondition::SourceCounterAtLeast {
+                counter,
+                minimum: minimum as u32,
+            })
+        }
+        "source_counter_absent" => {
+            let amount = raw.get("amount")?;
+            if amount.is_null() || exact_i32_value(amount) == Some(0) {
+                Some(InterveningCondition::SourceCounterAbsent { counter })
+            } else {
+                None
+            }
+        }
+        "source_counter_at_most" => {
+            if exact_i32_value(raw.get("amount")?) == Some(0) {
+                Some(InterveningCondition::SourceCounterAbsent { counter })
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+pub(super) fn lower_creature_power_exists(
+    raw: &Map<String, Value>,
+    schema_version: u16,
+    strict: bool,
+) -> LoweringResult<Option<InterveningCondition>> {
+    if raw.get("kind").and_then(Value::as_str) != Some("controller_creature_numeric_exists")
+        || exact_i32_value(&raw["schema_version"]) != Some(5)
+        || !raw["quantity"].is_null()
+        || !raw["amount"].is_null()
+    {
+        return Ok(None);
+    }
+    let predicate = lower_object_predicate_ext(
+        &raw["predicate"],
+        Some(&[Zone::Battlefield]),
+        Some(ControllerRelation::ContextController),
+        None,
+        schema_version,
+        false,
+        false,
+        false,
+    )?;
+    if strict {
+        if predicate.types_all != [CardType::Creature]
+            || !predicate.types_any.is_empty()
+            || !predicate.subtypes_any.is_empty()
+            || !predicate.colors_all.is_empty()
+            || predicate.legendary.is_some()
+            || predicate.exclude_source
+            || !matches!(predicate.power, Some(PowerBound::AtLeast(_)))
+        {
+            return Ok(None);
+        }
+    } else if !predicate.types_all.contains(&CardType::Creature) || predicate.power.is_none() {
+        return Ok(None);
+    }
+    Ok(Some(InterveningCondition::BattlefieldCountAtLeast {
+        minimum: 1,
+        quantity: QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate,
+            reduction: QueryReduction::Count,
+        },
+    }))
+}
+
+pub(super) fn parse_battlefield_count_intervening(
+    schema_version: u16,
+    raw: &Map<String, Value>,
+) -> LoweringResult<Option<InterveningCondition>> {
+    let kind = raw.get("kind").and_then(Value::as_str);
+    if !matches!(kind, Some("query_count_at_most" | "query_count_at_least"))
+        || exact_i32_value(&raw["schema_version"]) != Some(2)
+        || !raw["predicate"].is_null()
+    {
+        return Ok(None);
+    }
+    let Some(bound) = exact_nonneg_i32_value(&raw["amount"]) else {
+        return Ok(None);
+    };
+    let quantity = lower_public_query(&raw["quantity"], schema_version)?;
+    if quantity.domain != QueryDomain::Battlefield {
+        return Ok(None);
+    }
+    Ok(Some(if kind == Some("query_count_at_most") {
+        InterveningCondition::BattlefieldCountAtMost {
+            quantity,
+            maximum: bound,
+        }
+    } else {
+        InterveningCondition::BattlefieldCountAtLeast {
+            quantity,
+            minimum: bound,
+        }
+    }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn lowers_previous_turn_spell_intervening_modes() {
+        for (raw_mode, expected) in [
+            ("no_spells", PreviousTurnSpellMode::NoSpells),
+            (
+                "one_player_two_or_more",
+                PreviousTurnSpellMode::OnePlayerTwoOrMore,
+            ),
+        ] {
+            let node = json!({
+                "field": "previous_turn_spell_transform_condition",
+                "op": "eq",
+                "value": true,
+                "mode": raw_mode,
+            });
+            assert_eq!(
+                lower_previous_turn_spell_intervening(6, &node),
+                Some(InterveningCondition::Public {
+                    condition: PublicCondition::PreviousTurnSpellCondition { mode: expected },
+                })
+            );
+            assert_eq!(lower_previous_turn_spell_intervening(5, &node), None);
+        }
+    }
+
+    #[test]
+    fn rejects_invalid_previous_turn_spell_intervening_shapes() {
+        let bad_mode = json!({
+            "field": "previous_turn_spell_transform_condition",
+            "op": "eq",
+            "value": true,
+            "mode": "three_or_more",
+        });
+        assert_eq!(lower_previous_turn_spell_intervening(6, &bad_mode), None);
+
+        let bad_value = json!({
+            "field": "previous_turn_spell_transform_condition",
+            "op": "eq",
+            "value": false,
+            "mode": "no_spells",
+        });
+        assert_eq!(lower_previous_turn_spell_intervening(6, &bad_value), None);
+
+        let bad_op = json!({
+            "field": "previous_turn_spell_transform_condition",
+            "op": "truthy",
+            "value": true,
+            "mode": "no_spells",
+        });
+        assert_eq!(lower_previous_turn_spell_intervening(6, &bad_op), None);
+
+        let extra_key = json!({
+            "field": "previous_turn_spell_transform_condition",
+            "op": "eq",
+            "value": true,
+            "mode": "no_spells",
+            "extra": 1,
+        });
+        assert_eq!(lower_previous_turn_spell_intervening(6, &extra_key), None);
+    }
+
+    #[test]
+    fn lowers_turn_history_controller_attacked_and_rejects_bad_amount() {
+        let ok = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "public_fact_at_least",
+                "amount": 1,
+                "counter_name": null,
+                "predicate": null,
+                "quantity": null,
+                "schema_version": 6,
+                "fact": "controller_attacked_this_turn",
+                "fact_parameter": null,
+            },
+        });
+        assert_eq!(
+            lower_turn_history_public_fact_intervening(6, &ok),
+            Some(InterveningCondition::Public {
+                condition: PublicCondition::ControllerAttackedThisTurn,
+            })
+        );
+        assert_eq!(lower_turn_history_public_fact_intervening(5, &ok), None);
+
+        let bad_amount = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "public_fact_at_least",
+                "amount": 2,
+                "counter_name": null,
+                "predicate": null,
+                "quantity": null,
+                "schema_version": 6,
+                "fact": "controller_attacked_this_turn",
+                "fact_parameter": null,
+            },
+        });
+        assert_eq!(
+            lower_turn_history_public_fact_intervening(6, &bad_amount),
+            None
+        );
+    }
+
+    #[test]
+    fn fixed_public_intervening_rejects_pre_v6_and_bad_envelope() {
+        let node = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "public_fact_at_least",
+                "amount": 1,
+                "counter_name": null,
+                "predicate": null,
+                "quantity": null,
+                "schema_version": 6,
+                "fact": "controller_attacked_this_turn",
+                "fact_parameter": null,
+            },
+        });
+        assert_eq!(lower_fixed_public_intervening(5, &node), None);
+
+        let wrong_op = json!({
+            "field": "fixed_public_state_condition",
+            "op": "eq",
+            "value": true,
+            "condition": {},
+        });
+        assert_eq!(lower_fixed_public_intervening(6, &wrong_op), None);
+    }
+}

@@ -292,7 +292,6 @@ impl Iterator for ManaPaymentBundles {
     }
 }
 
-#[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct Mode {
     pub base: Pool,
     pub multipliers: Vec<(u8, i64)>,
@@ -303,14 +302,12 @@ pub struct Mode {
     pub life: i64,
 }
 
-#[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct Source {
     pub index: u8,
     pub snow: bool,
     pub modes: Vec<Mode>,
 }
 
-#[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct Demand {
     pub fixed: Pool,
     pub reserve: Pool,

@@ -9,7 +9,8 @@ use crate::game::artifacts::cost::{KickerEntryCounterSpec, PaidCostReceipt};
 use crate::game::artifacts::entry::{
     BasicLandType, CounterReplacementCondition, DevourMultiplier, DevourQuality,
     EntryCounterEffectScope, EntryCounterRelation, EntryCounterTargetKind, EntryRule,
-    LandCountMetric, compute_dynamic_entry_amount, kicker_entry_keyword_counter,
+    ExternalEntryCounterAmount, ExternalEntryRelation, LandCountMetric,
+    compute_dynamic_entry_amount, kicker_entry_keyword_counter,
 };
 use crate::game::artifacts::quantity::{
     AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, TurnMetric, ZoneScope,
@@ -109,6 +110,8 @@ pub(super) struct EntryPlan {
     pub subject: ObjectRef,
     pub controller: SeatId,
     tapped: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    prepared: bool,
     counters: Option<EntryCounters>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     keyword_counter: Option<EntryCounters>,
@@ -147,6 +150,7 @@ pub(super) struct EntryCounters {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(super) struct EntryResult {
     pub tapped: bool,
+    pub prepared: bool,
     pub counters: Option<EntryCounters>,
     #[allow(dead_code)]
     pub keyword_counter: Option<EntryCounters>,
@@ -321,6 +325,7 @@ pub(super) fn prepare_entry_plan(
         subject: proposal.object,
         controller,
         tapped: false,
+        prepared: false,
         counters: None,
         keyword_counter: None,
         optional_counters: None,
@@ -358,7 +363,9 @@ pub(super) fn prepare_entry_plan(
         }
         if matches!(
             rule,
-            EntryRule::DynamicCounters { .. } | EntryRule::IfKickedCounters { .. }
+            EntryRule::DynamicCounters { .. }
+                | EntryRule::ThresholdCounters { .. }
+                | EntryRule::IfKickedCounters { .. }
         ) {
             if has_counter_rule {
                 return Err(EventError::Unsupported(
@@ -438,6 +445,36 @@ pub(super) fn prepare_entry_plan(
                         amount: resolved,
                     },
                 )?;
+            }
+            EntryRule::ThresholdCounters {
+                counter,
+                amount,
+                source,
+                minimum,
+                comparison,
+            } => {
+                plan.extended = true;
+                let resolved = resolve_threshold_entry_counters(
+                    state,
+                    catalog,
+                    definition,
+                    proposal,
+                    before,
+                    controller,
+                    *amount,
+                    *source,
+                    *minimum,
+                    *comparison,
+                )?;
+                if resolved > 0 {
+                    push_planned_counter(
+                        &mut plan,
+                        EntryCounters {
+                            kind: *counter,
+                            amount: resolved,
+                        },
+                    )?;
+                }
             }
             EntryRule::IfKickedCounters { spec } => {
                 plan.extended = true;
@@ -922,8 +959,55 @@ pub(super) fn prepare_entry_plan(
                 // replacement does not modify its own entry before it is on the
                 // battlefield; active battlefield modifiers are evaluated below.
             }
+            EntryRule::ExternalEntryTapped { .. }
+            | EntryRule::ExternalEntryCounters { .. }
+            | EntryRule::ControlledLandsEnterUntapped => {
+                // Under CR 614.12, a permanent's own external-entry replacement
+                // does not apply to its own entry before it is on the
+                // battlefield; active battlefield sources are evaluated below.
+            }
+            EntryRule::GraveyardExileReplacement { .. } => {
+                // Graveyard exile replacements apply to graveyard moves, not
+                // battlefield entry precommit.
+            }
+            EntryRule::DrawReplacement { .. } => {
+                // Draw replacements apply to draw events via draw_progress.rs,
+                // not battlefield entry precommit.
+            }
+            EntryRule::EntersPrepared => {
+                plan.prepared = true;
+            }
+            EntryRule::ReadAhead { .. } => {
+                return Err(EventError::Unsupported(
+                    "EntryRule::ReadAhead chapter-choice entry requires interactive initial lore placement",
+                ));
+            }
         }
     }
+    apply_battlefield_external_entry_tapped(
+        state,
+        catalog,
+        controller,
+        proposal.object,
+        definition,
+        &mut plan,
+    )?;
+    apply_battlefield_controlled_lands_enter_untapped(
+        state,
+        catalog,
+        controller,
+        proposal.object,
+        definition,
+        &mut plan,
+    )?;
+    apply_battlefield_external_entry_counters(
+        state,
+        catalog,
+        controller,
+        proposal.object,
+        definition,
+        &mut plan,
+    )?;
     if plan.counters.is_some() || plan.keyword_counter.is_some() {
         apply_battlefield_entry_counter_modifiers(
             state,
@@ -1014,6 +1098,93 @@ fn verified_stack_spell_receipt<'a>(
         }
     };
     Ok(Some((paid, spell_ability, kicker_event)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn resolve_threshold_entry_counters(
+    state: &State,
+    catalog: &Catalog,
+    definition: &CardDefinition,
+    proposal: &ZoneProposal,
+    before: &ZoneDeparture,
+    controller: SeatId,
+    amount: u32,
+    source: crate::game::artifacts::entry::ThresholdEntrySource,
+    minimum: u32,
+    comparison: crate::game::artifacts::entry::ThresholdEntryComparison,
+) -> Result<u32, EventError> {
+    use crate::game::artifacts::entry::{ThresholdEntryComparison, ThresholdEntrySource};
+    use crate::game::artifacts::quantity::{
+        QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
+    };
+    let read_metric = |metric: TurnMetric| -> Result<i64, EventError> {
+        let quantity = QueryQuantity {
+            domain: QueryDomain::TurnHistory(metric),
+            predicate: crate::game::artifacts::ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        read_quantity_wide(
+            state,
+            catalog,
+            &quantity,
+            MatchContext {
+                controller,
+                source: Some(proposal.object),
+            },
+            ReadStage::StablePublic,
+        )
+        .map(|opt| opt.unwrap_or(0))
+        .map_err(EventError::Dependency)
+    };
+    let raw: i64 = match source {
+        ThresholdEntrySource::ControllerAttacked => read_metric(TurnMetric::OpponentsAttacked)?,
+        ThresholdEntrySource::CreaturesDied => read_metric(TurnMetric::CreaturesDied {
+            scope: ZoneScope::AllPlayers,
+        })?,
+        ThresholdEntrySource::ControllerPermanentsLeft => read_metric(TurnMetric::PermanentsLeft {
+            scope: ZoneScope::Controller,
+            exclude_lands: false,
+        })?,
+        ThresholdEntrySource::OpponentsLifeLost => read_metric(TurnMetric::LifeLost {
+            scope: ZoneScope::Opponent,
+        })?,
+        // CR / Effortless Master: counts its own cast spell toward minimum=2.
+        ThresholdEntrySource::ControllerSpellsCast => read_metric(TurnMetric::SpellsCast {
+            scope: ZoneScope::Controller,
+        })?,
+        ThresholdEntrySource::CastFromHand => {
+            if verified_stack_spell_receipt(state, definition, proposal, before)?.is_none() {
+                0
+            } else {
+                let from_hand = stack(state)
+                    .iter()
+                    .find(|c| {
+                        c.object.kind == StackKind::Spell
+                            && c.object.source == Some(before.object)
+                    })
+                    .and_then(|c| c.action_announcement)
+                    .and_then(|ev_id| event_at(state, ev_id))
+                    .is_some_and(|row| {
+                        matches!(row.kind, EventKind::SpellCast { origin: Zone::Hand, .. })
+                    });
+                i64::from(from_hand)
+            }
+        }
+        ThresholdEntrySource::Escaped => {
+            match verified_stack_spell_receipt(state, definition, proposal, before)? {
+                None => 0,
+                Some((paid, _, _)) => i64::from(
+                    paid.declaration.cast_method
+                        == crate::game::artifacts::CastMethod::Escape,
+                ),
+            }
+        }
+    };
+    let met = match comparison {
+        ThresholdEntryComparison::AtLeast => raw >= i64::from(minimum),
+        ThresholdEntryComparison::Below => raw < i64::from(minimum),
+    };
+    Ok(if met { amount } else { 0 })
 }
 
 fn resolve_sunburst_entry_counters(
@@ -1190,13 +1361,13 @@ fn resolve_dynamic_entry_counters(
                 "dynamic entry counter public query is unavailable",
             ))?;
             if before.origin == Zone::Stack
-                && let QueryDomain::TurnHistory(TurnMetric::SpellsCast { scope }) = quantity.domain
+                && let QueryDomain::TurnHistory(TurnMetric::SpellsCast { scope }) = &quantity.domain
             {
                 let self_count = current_turn_self_spell_cast_count(
                     state,
                     controller,
                     before.object,
-                    scope,
+                    *scope,
                 )?;
                 value.checked_sub(self_count).ok_or(EventError::Invalid(
                     "turn spell count underflow during self-exclusion",
@@ -1572,6 +1743,264 @@ fn matches_entry_counter_modifier_def(
         ));
     }
     Ok(true)
+}
+
+fn apply_battlefield_external_entry_tapped(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entering: ObjectRef,
+    entering_definition: &CardDefinition,
+    plan: &mut EntryPlan,
+) -> Result<(), EventError> {
+    for card in state.battlefield() {
+        let reference = card.reference();
+        if reference == entering || card.phased_out || card.face_down {
+            continue;
+        }
+        if !state.player(card.controller)?.in_game {
+            continue;
+        }
+        let source_definition_id = state
+            .copied_token_form(reference)
+            .map_or(&card.definition, |form| &form.definition);
+        let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
+            "external entry tapped source has no loaded definition",
+        ))?;
+        for ability in &source_definition.abilities {
+            let AbilityKind::Entry {
+                rule:
+                    EntryRule::ExternalEntryTapped {
+                        source_relation,
+                        types_any,
+                    },
+            } = &ability.kind
+            else {
+                continue;
+            };
+            let relation_matches = match source_relation {
+                ExternalEntryRelation::All => true,
+                ExternalEntryRelation::Controller => controller == card.controller,
+                ExternalEntryRelation::Opponents => controller != card.controller,
+            };
+            if !relation_matches {
+                continue;
+            }
+            if !types_any.is_empty()
+                && !types_any
+                    .iter()
+                    .any(|label| definition_matches_type_label(entering_definition, label))
+            {
+                continue;
+            }
+            plan.tapped = true;
+            plan.extended = true;
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+fn apply_battlefield_controlled_lands_enter_untapped(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entering: ObjectRef,
+    entering_definition: &CardDefinition,
+    plan: &mut EntryPlan,
+) -> Result<(), EventError> {
+    if !entering_definition.has_type(CardType::Land) {
+        return Ok(());
+    }
+    for card in state.battlefield() {
+        let reference = card.reference();
+        if reference == entering || card.phased_out || card.face_down {
+            continue;
+        }
+        if card.controller != controller || !state.player(card.controller)?.in_game {
+            continue;
+        }
+        let source_definition_id = state
+            .copied_token_form(reference)
+            .map_or(&card.definition, |form| &form.definition);
+        let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
+            "controlled lands enter untapped source has no loaded definition",
+        ))?;
+        if source_definition.abilities.iter().any(|ability| {
+            matches!(
+                ability.kind,
+                AbilityKind::Entry {
+                    rule: EntryRule::ControlledLandsEnterUntapped,
+                }
+            )
+        }) {
+            plan.tapped = false;
+            plan.life = None;
+            plan.reveal_hand = None;
+            plan.extended = true;
+            return Ok(());
+        }
+    }
+    Ok(())
+}
+
+fn apply_battlefield_external_entry_counters(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entering: ObjectRef,
+    entering_definition: &CardDefinition,
+    plan: &mut EntryPlan,
+) -> Result<(), EventError> {
+    let mut added = false;
+    for card in state.battlefield() {
+        let reference = card.reference();
+        if reference == entering || card.phased_out || card.face_down {
+            continue;
+        }
+        if !state.player(card.controller)?.in_game {
+            continue;
+        }
+        if controller != card.controller {
+            continue;
+        }
+        let source_definition_id = state
+            .copied_token_form(reference)
+            .map_or(&card.definition, |form| &form.definition);
+        let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
+            "external entry counter source has no loaded definition",
+        ))?;
+        for ability in &source_definition.abilities {
+            let AbilityKind::Entry {
+                rule:
+                    EntryRule::ExternalEntryCounters {
+                        amount_source,
+                        required_subtype,
+                        excluded_subtype,
+                        add_mutant,
+                    },
+            } = &ability.kind
+            else {
+                continue;
+            };
+            if let Some(required) = required_subtype
+                && !has_subtype_label(&entering_definition.subtypes, required)
+            {
+                continue;
+            }
+            if let Some(excluded) = excluded_subtype
+                && has_subtype_label(&entering_definition.subtypes, excluded)
+            {
+                continue;
+            }
+            if *add_mutant {
+                return Err(EventError::Unsupported(
+                    "external entry counters with add_mutant requires a granted_subtypes field on EntryPlan and EntryResult",
+                ));
+            }
+            let (kind, amount) = match amount_source {
+                ExternalEntryCounterAmount::FixedOne => (CounterKind::PlusOnePlusOne, 1u32),
+                ExternalEntryCounterAmount::FixedTwo => (CounterKind::PlusOnePlusOne, 2u32),
+                ExternalEntryCounterAmount::FixedOneLoyalty => (CounterKind::Loyalty, 1u32),
+                ExternalEntryCounterAmount::SourcePower => {
+                    let power = current_characteristics(state, catalog, reference)
+                        .map_err(EventError::Dependency)?
+                        .and_then(|facts| facts.power)
+                        .unwrap_or(0);
+                    let amount = u32::try_from(power.max(0)).map_err(|_| {
+                        EventError::Invalid("external entry source power overflow")
+                    })?;
+                    (CounterKind::PlusOnePlusOne, amount)
+                }
+                ExternalEntryCounterAmount::SourceToughness => {
+                    let toughness = current_characteristics(state, catalog, reference)
+                        .map_err(EventError::Dependency)?
+                        .and_then(|facts| facts.toughness)
+                        .unwrap_or(0);
+                    let amount = u32::try_from(toughness.max(0)).map_err(|_| {
+                        EventError::Invalid("external entry source toughness overflow")
+                    })?;
+                    (CounterKind::PlusOnePlusOne, amount)
+                }
+                ExternalEntryCounterAmount::SourcePlusOneCounters => {
+                    let amount = card
+                        .counters
+                        .get(CounterKind::PlusOnePlusOne.name())
+                        .copied()
+                        .unwrap_or(0);
+                    (CounterKind::PlusOnePlusOne, amount)
+                }
+                ExternalEntryCounterAmount::ControllerCreatureDeathsThisTurn => {
+                    let quantity = crate::game::artifacts::quantity::QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::CreaturesDied {
+                            scope: ZoneScope::Controller,
+                        }),
+                        predicate: crate::game::artifacts::ObjectPredicate::default(),
+                        reduction: crate::game::artifacts::quantity::QueryReduction::Count,
+                    };
+                    let raw = read_quantity_wide(
+                        state,
+                        catalog,
+                        &quantity,
+                        MatchContext {
+                            controller: card.controller,
+                            source: Some(reference),
+                        },
+                        ReadStage::StablePublic,
+                    )
+                    .map(|opt| opt.unwrap_or(0))
+                    .map_err(EventError::Dependency)?;
+                    let amount = u32::try_from(raw.max(0)).map_err(|_| {
+                        EventError::Invalid(
+                            "external entry controller creature deaths count overflow",
+                        )
+                    })?;
+                    (CounterKind::PlusOnePlusOne, amount)
+                }
+                ExternalEntryCounterAmount::ControlledSubtypeAlreadyPresent => {
+                    let mut present = false;
+                    for other_id in state.objects_in(card.controller, Zone::Battlefield) {
+                        let Some(other) = state.card(*other_id) else {
+                            continue;
+                        };
+                        let other_ref = other.reference();
+                        if other_ref == entering || other.phased_out || other.face_down {
+                            continue;
+                        }
+                        let Some(facts) = current_characteristics(state, catalog, other_ref)
+                            .map_err(EventError::Dependency)?
+                        else {
+                            continue;
+                        };
+                        if facts.controller != card.controller {
+                            continue;
+                        }
+                        let shares = if let Some(required) = required_subtype {
+                            has_subtype_label(&facts.subtypes, required)
+                        } else {
+                            entering_definition.subtypes.iter().any(|subtype| {
+                                !subtype.is_empty() && has_subtype_label(&facts.subtypes, subtype)
+                            })
+                        };
+                        if shares {
+                            present = true;
+                            break;
+                        }
+                    }
+                    (CounterKind::PlusOnePlusOne, u32::from(present))
+                }
+            };
+            if amount == 0 {
+                continue;
+            }
+            push_planned_counter(plan, EntryCounters { kind, amount })?;
+            added = true;
+        }
+    }
+    if added {
+        plan.extended = true;
+    }
+    Ok(())
 }
 
 fn apply_battlefield_entry_counter_modifiers(
@@ -2282,6 +2711,7 @@ impl EntryPlan {
             tapped: self.tapped
                 || (self.life.is_some() && life_paid == 0)
                 || (self.reveal_hand.is_some() && revealed_card.is_none()),
+            prepared: self.prepared,
             counters,
             keyword_counter: self.keyword_counter,
             color,
@@ -2348,6 +2778,7 @@ mod tests {
             },
             controller,
             tapped: false,
+            prepared: false,
             counters: None,
             keyword_counter: None,
             optional_counters: None,
@@ -2525,6 +2956,8 @@ mod tests {
 
     fn creature_def(id: &str, abilities: Vec<AbilityDefinition>) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: "Wave3 Creature".into(),
             card_types: vec![CardType::Creature],
@@ -2596,6 +3029,7 @@ mod tests {
                 spent: mana_spent,
                 spent_sources: Vec::new(),
                 kicker_paid: false,
+                warped: false,
                 announced_x: None,
                 addons: event_addons,
                 default_destination: None,
@@ -2650,6 +3084,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         });
     }
 
@@ -2811,6 +3247,7 @@ mod tests {
             }],
             payment_modifiers: Vec::new(),
             extended_mana: None,
+            ..Default::default()
         });
         let def = creature_def(
             card_id,
@@ -3099,7 +3536,6 @@ mod tests {
 
     #[test]
     fn storm_entity_other_spells_cast_excludes_self_on_stack_entry() {
-        use crate::game::artifacts::ObjectPredicate;
         use crate::game::artifacts::quantity::{QueryQuantity, QueryReduction};
 
         let all_id = "00000000-0000-0000-0000-000000000007";
@@ -3126,7 +3562,7 @@ mod tests {
                                         domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
                                             scope,
                                         }),
-                                        predicate: ObjectPredicate::default(),
+                                        predicate: crate::game::artifacts::ObjectPredicate::default(),
                                         reduction: QueryReduction::Count,
                                     },
                                     read: ObjectRead::Current,
@@ -3187,6 +3623,7 @@ mod tests {
                     spent: [0; 6],
                     spent_sources: Vec::new(),
                     kicker_paid: false,
+                    warped: false,
                     announced_x: None,
                     addons: Vec::new(),
                     default_destination: None,
@@ -3326,6 +3763,8 @@ mod tests {
     fn choose_color_excluding_plan_offers_four_colors_and_gates_pre_v6() {
         let thriving_id = "00000000-0000-0000-0000-000000000011";
         let thriving = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: thriving_id.into(),
             name: "Thriving Isle".into(),
             card_types: vec![CardType::Land],
@@ -3378,6 +3817,9 @@ mod tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: crate::game::artifacts::ActivationResult::Mana(
                                 crate::game::artifacts::ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
@@ -3507,6 +3949,8 @@ mod tests {
             )],
         );
         let artifact = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: artifact_id.into(),
             name: "Plain Artifact".into(),
             card_types: vec![CardType::Artifact],
@@ -3536,6 +3980,8 @@ mod tests {
             saga_final_chapter: None,
         };
         let food = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: food_id.into(),
             name: "Food Artifact".into(),
             card_types: vec![CardType::Artifact],
@@ -3895,6 +4341,8 @@ mod tests {
         );
         goblin.subtypes = vec!["Goblin".into()];
         let non_creature_same_subtype = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: enchantment_id.into(),
             name: "Non-Creature Dragon Label".into(),
             card_types: vec![CardType::Enchantment],

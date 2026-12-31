@@ -1,13 +1,20 @@
 //! Traverse the compiled child path without interpreting an effect body twice.
 
 use super::invalid_state;
+use crate::game::artifacts::cast_permissions::CastMethod;
 use crate::game::artifacts::instruction_path::{
     EffectCondition, InstructionBranch, InstructionPath, MAX_CHILD_DEPTH,
 };
-use crate::game::artifacts::{Catalog, Operation};
-use crate::game::scheduler::StackEntry;
-use crate::game::state::State;
-use crate::game::wire::Error;
+use crate::game::artifacts::quantity::{CastOriginFilter, PublicCondition};
+use crate::game::artifacts::{CardType, Catalog, Operation};
+use crate::game::events::{self, DepartureCause, EventKind, EventTimePhase, PaidDepartureKind};
+use crate::game::scheduler::{StackEntry, StackKind};
+use crate::game::state::{State, Zone};
+use crate::game::wire::{Error, ErrorCode};
+
+fn unsupported(detail: &'static str) -> Error {
+    Error::new(ErrorCode::UnsupportedCapability, detail)
+}
 
 fn children(operation: &Operation, branch: InstructionBranch) -> Result<&[Operation], Error> {
     branch
@@ -98,22 +105,307 @@ fn conditional_branch(
                 *origin,
             )?
         }
-        EffectCondition::PublicCondition(cond) => crate::game::layers::public_condition_holds(
-            state,
-            catalog,
-            cond,
-            crate::game::layers::MatchContext {
-                controller: entry.object.controller,
-                source: entry.object.source,
-            },
-            None,
-        )?,
+        EffectCondition::PublicCondition(cond) => {
+            eval_public_condition(state, catalog, entry, cond)?
+        }
     };
     Ok(if matches {
         InstructionBranch::Then
     } else {
         InstructionBranch::Else
     })
+}
+
+fn eval_public_condition(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    cond: &PublicCondition,
+) -> Result<bool, Error> {
+    match cond {
+        PublicCondition::All { conditions } => {
+            for child in conditions {
+                if !eval_public_condition(state, catalog, entry, child)? {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        PublicCondition::Any { conditions } => {
+            for child in conditions {
+                if eval_public_condition(state, catalog, entry, child)? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        PublicCondition::ManaSpentAtLeast { mana_type, minimum } => {
+            let Some((_source, spent)) = crate::game::actions::spell_mana_spent(entry)
+            else {
+                return Ok(false);
+            };
+            Ok(spent[mana_type.index()] >= *minimum)
+        }
+        PublicCondition::CastDuringOwnMainPhase => cast_during_own_main_phase(state, entry),
+        PublicCondition::CastFromOrigin { origin } => cast_from_origin(state, entry, *origin),
+        PublicCondition::PaidSacrificeCharacteristic {
+            subject,
+            r#trait,
+            suspected,
+        } => paid_sacrifice_characteristic(state, entry, subject, r#trait, *suspected),
+        PublicCondition::DeclaredCastCost {
+            cost_kind,
+            instance_id,
+        } => declared_cast_cost(entry, cost_kind, instance_id.as_deref()),
+        PublicCondition::ControllerMaxSpeed => Err(unsupported(
+            "controller max speed condition requires speed tracking",
+        )),
+        PublicCondition::ControllerCreatureNumericExists { .. } => Err(unsupported(
+            "controller creature numeric exists condition requires runtime evaluation",
+        )),
+        PublicCondition::PublicPowerAggregateAtLeast { .. } => Err(unsupported(
+            "public power aggregate condition requires runtime evaluation",
+        )),
+        PublicCondition::SourceAttackedThisTurn => Err(unsupported(
+            "source attacked this turn condition requires attack history tracking",
+        )),
+        PublicCondition::PermanentColorIsMostCommon { .. } => Err(unsupported(
+            "permanent color is most common condition requires runtime evaluation",
+        )),
+        PublicCondition::ControllerMoreLifeThanOpponent => Err(unsupported(
+            "controller more life than opponent condition requires runtime evaluation",
+        )),
+        other => crate::game::layers::public_condition_holds(
+            state,
+            catalog,
+            other,
+            crate::game::layers::MatchContext {
+                controller: entry.object.controller,
+                source: entry.object.source,
+            },
+            None,
+        ),
+    }
+}
+
+fn spell_cast_announcement<'a>(
+    state: &'a State,
+    entry: &StackEntry,
+) -> Option<(&'a events::Event, Zone, crate::game::state::SeatId)> {
+    if entry.object.kind != StackKind::Spell {
+        return None;
+    }
+    let event_id = entry.action_announcement?;
+    let event = events::event_at(state, event_id)?;
+    let EventKind::SpellCast {
+        seat,
+        source,
+        origin,
+        ref ability,
+        ..
+    } = event.kind
+    else {
+        return None;
+    };
+    if seat != entry.object.controller
+        || Some(source) != entry.object.source
+        || Some(ability) != entry.object.program.ability.as_ref()
+    {
+        return None;
+    }
+    Some((event, origin, seat))
+}
+
+fn cast_during_own_main_phase(state: &State, entry: &StackEntry) -> Result<bool, Error> {
+    let Some((event, _origin, seat)) = spell_cast_announcement(state, entry) else {
+        return Ok(false);
+    };
+    let stamp = events::event_time(state, event.id)
+        .ok_or_else(|| unsupported("cast-during-own-main-phase requires recorded event time"))?;
+    Ok(stamp.active_player == Some(seat)
+        && matches!(
+            stamp.phase,
+            EventTimePhase::PrecombatMain | EventTimePhase::PostcombatMain
+        ))
+}
+
+fn cast_from_origin(
+    state: &State,
+    entry: &StackEntry,
+    filter: CastOriginFilter,
+) -> Result<bool, Error> {
+    let Some((event, spell_origin, _seat)) = spell_cast_announcement(state, entry) else {
+        return Ok(false);
+    };
+    let origin = match event.cause.and_then(|id| events::event_at(state, id)) {
+        Some(cause_row) => match cause_row.kind {
+            EventKind::ZoneChanged {
+                origin,
+                destination: Zone::Stack,
+                ..
+            } => origin,
+            _ => spell_origin,
+        },
+        None => spell_origin,
+    };
+    Ok(match filter {
+        CastOriginFilter::Graveyard => origin == Zone::Graveyard,
+        CastOriginFilter::Exile => origin == Zone::Exile,
+        CastOriginFilter::Nonhand => origin != Zone::Hand,
+    })
+}
+
+fn parse_card_type_name(name: &str) -> Option<CardType> {
+    match name {
+        "artifact" => Some(CardType::Artifact),
+        "battle" => Some(CardType::Battle),
+        "creature" => Some(CardType::Creature),
+        "enchantment" => Some(CardType::Enchantment),
+        "instant" => Some(CardType::Instant),
+        "kindred" => Some(CardType::Kindred),
+        "land" => Some(CardType::Land),
+        "planeswalker" => Some(CardType::Planeswalker),
+        "sorcery" => Some(CardType::Sorcery),
+        _ => None,
+    }
+}
+
+fn paid_sacrifice_characteristic(
+    state: &State,
+    entry: &StackEntry,
+    subject: &str,
+    trait_name: &str,
+    suspected: bool,
+) -> Result<bool, Error> {
+    if suspected || trait_name.eq_ignore_ascii_case("suspected") {
+        return Err(unsupported(
+            "paid sacrifice suspected designation is not recorded on DepartureFacts",
+        ));
+    }
+    let Some(paid) = entry.paid_cost.as_ref() else {
+        return Ok(false);
+    };
+    let mut matched = false;
+    for obj_cost in &paid.objects {
+        let Some(receipt) = events::departure(state, obj_cost.object) else {
+            continue;
+        };
+        if receipt.event != obj_cost.departure_event {
+            continue;
+        }
+        let is_sacrifice = matches!(
+            receipt.cause,
+            DepartureCause::PaidCost {
+                operation: PaidDepartureKind::Sacrifice,
+                ..
+            } | DepartureCause::SelectedPaidCost {
+                operation: PaidDepartureKind::Sacrifice,
+                ..
+            }
+        );
+        if !is_sacrifice {
+            continue;
+        }
+        let facts = receipt.effective().ok_or_else(|| {
+            unsupported("paid sacrifice departure lacks effective characteristic facts")
+        })?;
+        let subject_matches = match subject {
+            "permanent" => true,
+            "creature" => facts.has_type(CardType::Creature),
+            "artifact" => facts.has_type(CardType::Artifact),
+            _ => {
+                return Err(unsupported(
+                    "paid sacrifice characteristic subject is not supported",
+                ));
+            }
+        };
+        if !subject_matches {
+            continue;
+        }
+        let trait_lower = trait_name.to_ascii_lowercase();
+        let trait_matches = if let Some(card_type) = parse_card_type_name(&trait_lower) {
+            facts.has_type(card_type)
+        } else {
+            match trait_lower.as_str() {
+                "legendary" => facts.legendary,
+                "basic" => facts.basic,
+                "snow" => facts.snow,
+                "world" => facts.world,
+                _ => facts
+                    .subtypes
+                    .iter()
+                    .any(|s| s.eq_ignore_ascii_case(&trait_lower)),
+            }
+        };
+        if trait_matches {
+            matched = true;
+            break;
+        }
+    }
+    Ok(matched)
+}
+
+fn declared_cast_cost(
+    entry: &StackEntry,
+    cost_kind: &str,
+    instance_id: Option<&str>,
+) -> Result<bool, Error> {
+    let Some(paid) = entry.paid_cost.as_ref() else {
+        return Ok(false);
+    };
+    let declaration = &paid.declaration;
+    match cost_kind {
+        "kicker" => {
+            if instance_id.is_some() {
+                return Err(unsupported(
+                    "declared cast kicker does not record an instance_id on CostDeclaration",
+                ));
+            }
+            Ok(declaration.kicker_paid)
+        }
+        "addon" | "repeatable_addon" => match instance_id {
+            None => Ok(declaration.addons.iter().any(|addon| addon.repetitions > 0)),
+            Some(raw) => {
+                let slot = crate::game::artifacts::cost::CostSlotId(
+                    raw.parse::<u16>().map_err(|_| {
+                        unsupported("declared cast addon instance_id is not a numeric slot")
+                    })?,
+                );
+                Ok(declaration
+                    .addons
+                    .iter()
+                    .any(|addon| addon.slot == slot && addon.repetitions > 0))
+            }
+        },
+        other => {
+            let method = match other {
+                "printed" => CastMethod::Printed,
+                "flashback" => CastMethod::Flashback,
+                "escape" => CastMethod::Escape,
+                "evoke" => CastMethod::Evoke,
+                "bestow" => CastMethod::Bestow,
+                "madness" => CastMethod::Madness,
+                "spectacle" => CastMethod::Spectacle,
+                "foretell" => CastMethod::Foretell,
+                "plot" => CastMethod::Plot,
+                "warp" => CastMethod::Warp,
+                "alternative_fixed_mana" => CastMethod::AlternativeFixedMana,
+                "without_mana_cost" => CastMethod::WithoutManaCost,
+                "overload" => CastMethod::Overload,
+                _ => {
+                    return Err(unsupported(
+                        "declared cast cost kind is not recorded on CostDeclaration",
+                    ));
+                }
+            };
+            if instance_id.is_some() {
+                return Err(unsupported(
+                    "declared cast method does not record an instance_id on CostDeclaration",
+                ));
+            }
+            Ok(declaration.cast_method == method)
+        }
+    }
 }
 
 pub(super) fn validate_held_conditions(
@@ -247,6 +539,8 @@ mod tests {
     fn test_catalog() -> Catalog {
         let pin = "1".repeat(64);
         fixture_catalog_v6(vec![CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: SOURCE_ID.into(),
@@ -364,6 +658,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 
@@ -404,5 +700,22 @@ mod tests {
         // Live counter is present, yet a held `Else` path must remain valid on resume.
         state.add_counters(source, "+1/+1", 1).unwrap();
         validate_held_conditions(&state, &catalog, &entry, &held_else).unwrap();
+    }
+
+    #[test]
+    fn controller_max_speed_reports_unsupported() {
+        let catalog = test_catalog();
+        let owner = SeatId(0);
+        let (state, source) = test_state(&catalog, owner);
+        let entry = test_entry(owner, Some(source));
+        let root = InstructionPath::flat(0).unwrap();
+        let op = Operation::Conditional {
+            condition: EffectCondition::PublicCondition(PublicCondition::ControllerMaxSpeed),
+            then_body: vec![Operation::GainLife { amount: 2 }],
+            else_body: vec![Operation::GainLife { amount: 1 }],
+        };
+
+        let err = select_branch(&state, &catalog, &entry, &op, &root).unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
     }
 }

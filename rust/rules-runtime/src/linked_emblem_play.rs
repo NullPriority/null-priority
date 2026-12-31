@@ -1,7 +1,7 @@
 //! Authorize a fresh exile incarnation only through its matching enduring emblem.
 
-type Identity = (String, String);
-type EmblemSource = (String, String, String);
+pub type Identity = (String, String);
+pub type EmblemSource = (String, String, String);
 
 pub fn linked_emblem_play_authorized(
     seat: &str,
@@ -19,26 +19,6 @@ pub fn linked_emblem_play_authorized(
         && emblems.iter().any(|(physical, logical, owner)| {
             owner == seat && physical == &source.0 && logical == &source.1
         })
-}
-
-#[cfg(feature = "python")]
-pub mod python {
-    #[pyo3::pyfunction]
-    pub fn linked_emblem_play_authorized(
-        seat: &str,
-        source: super::Identity,
-        recorded_arrival: super::Identity,
-        current_arrival: super::Identity,
-        emblems: Vec<super::EmblemSource>,
-    ) -> bool {
-        super::linked_emblem_play_authorized(
-            seat,
-            &source,
-            &recorded_arrival,
-            &current_arrival,
-            &emblems,
-        )
-    }
 }
 
 #[cfg(test)]

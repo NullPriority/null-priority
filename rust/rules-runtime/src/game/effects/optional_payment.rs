@@ -32,7 +32,7 @@ use crate::game::events::{
 };
 use crate::game::layers::{CharacteristicRead, MatchContext, matches as predicate_matches};
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::state::{ObjectRef, PlayerCounterName, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
 
 pub(crate) const OPTIONAL_PAYMENT_ANSWER: &str = "optional_payment";
@@ -74,6 +74,8 @@ pub(crate) struct OptionalPaymentRequest {
     stack: StackId,
     path: InstructionPath,
     payer: SeatId,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    mandatory: bool,
 }
 
 impl OptionalPaymentRequest {
@@ -90,6 +92,7 @@ impl OptionalPaymentRequest {
         cost: &OptionalPaymentCost,
         then_body: &[Operation],
         else_body: &[Operation],
+        mandatory: bool,
     ) -> Result<Option<Self>, Error> {
         let (stack, instruction_index) = optional::optional_choice_anchor(entry)?;
         if instruction_path.root() != instruction_index {
@@ -129,7 +132,63 @@ impl OptionalPaymentRequest {
             stack,
             path: instruction_path,
             payer,
+            mandatory,
         }))
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn is_mandatory(&self) -> bool {
+        self.mandatory
+    }
+
+    /// Return whether the bound payer can currently pay `cost`.
+    #[allow(dead_code)]
+    pub(crate) fn is_payable(
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        payer_ref: &RecipientRef,
+        cost: &OptionalPaymentCost,
+    ) -> Result<bool, Error> {
+        let payers = bindings::bound_player_set(state, entry, payer_ref)?;
+        let [payer] = payers.as_slice() else {
+            return Ok(false);
+        };
+        Ok(inspect_cost(state, catalog, entry, *payer, cost)?.payable)
+    }
+
+    /// Resolve a `mandatory: true` payment whose cost is currently unpayable:
+    /// skips cost payment and `then_body`, runs `else_body` if present,
+    /// otherwise advances to the next sibling or completes `Skipped`.
+    #[allow(dead_code)]
+    pub(crate) fn resolve_unpayable_mandatory(
+        state: &mut State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        instruction_path: &InstructionPath,
+    ) -> Result<EffectProgress, Error> {
+        let actual = path::operation_at(catalog, entry, instruction_path)?;
+        let Operation::OfferOptionalPayment {
+            else_body,
+            mandatory: true,
+            ..
+        } = actual
+        else {
+            return Err(invalid_state(
+                "unpayable mandatory payment lost its authored parent",
+            ));
+        };
+        if !else_body.is_empty() {
+            let child = path::enter_branch(actual, instruction_path, InstructionBranch::Else)?
+                .ok_or_else(|| {
+                    invalid_state("mandatory payment else branch has no executable child")
+                })?;
+            return execute_v4_path(state, catalog, entry, child);
+        }
+        if let Some(next) = path::after_child_commit(catalog, entry, instruction_path)? {
+            return execute_v4_path(state, catalog, entry, next);
+        }
+        Ok(completed(false))
     }
 
     #[allow(dead_code)]
@@ -180,12 +239,18 @@ impl OptionalPaymentRequest {
             cost,
             then_body,
             else_body,
+            mandatory,
         } = path::operation_at(catalog, entry, &self.path)?
         else {
             return Err(invalid_state(
                 "optional payment continuation lost its authored parent",
             ));
         };
+        if self.mandatory != *mandatory {
+            return Err(invalid_state(
+                "optional payment continuation lost its mandatory flag",
+            ));
+        }
         if then_body.is_empty() && else_body.is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
@@ -196,7 +261,8 @@ impl OptionalPaymentRequest {
     }
 
     /// Build the interactive choice slots for this optional payment offer.
-    /// Always offers `decline`; offers `pay` (and any object-selection slot)
+    /// When `self.mandatory` is false, always offers `decline`; when true and
+    /// payable, omits `decline`. Offers `pay` (and any object-selection slot)
     /// only when the cost is currently payable by `self.payer`.
     #[allow(dead_code)]
     pub(crate) fn slots(
@@ -208,7 +274,7 @@ impl OptionalPaymentRequest {
         cost: &OptionalPaymentCost,
     ) -> Result<Vec<ChoiceSlot>, Error> {
         self.validate(state, entry, payer_ref, cost)?;
-        build_slots(state, catalog, entry, self.payer, cost)
+        build_slots(state, catalog, entry, self.payer, cost, self.mandatory)
     }
 
     /// Quote a partial or complete selection without mutating `state`.
@@ -224,9 +290,16 @@ impl OptionalPaymentRequest {
     ) -> Result<PaymentQuote, Error> {
         self.validate(state, entry, payer_ref, cost)?;
         reject_duplicate_slots(prefix)?;
-        let slots = build_slots(state, catalog, entry, self.payer, cost)?;
+        let slots = build_slots(state, catalog, entry, self.payer, cost, self.mandatory)?;
         match read_answer(prefix)? {
             Some(Answer::Decline) => {
+                if self.mandatory
+                    && inspect_cost(state, catalog, entry, self.payer, cost)?.payable
+                {
+                    return Err(invalid_selection(
+                        "A mandatory payment cannot be declined when it can be paid",
+                    ));
+                }
                 ensure_only_slot(
                     prefix,
                     OPTIONAL_PAYMENT_ANSWER,
@@ -335,6 +408,13 @@ impl OptionalPaymentRequest {
         reject_duplicate_slots(selection)?;
         match read_answer(selection)? {
             Some(Answer::Decline) => {
+                if self.mandatory
+                    && inspect_cost(state, catalog, entry, self.payer, cost)?.payable
+                {
+                    return Err(invalid_selection(
+                        "A mandatory payment cannot be declined when it can be paid",
+                    ));
+                }
                 ensure_only_slot(
                     selection,
                     OPTIONAL_PAYMENT_ANSWER,
@@ -396,12 +476,18 @@ impl OptionalPaymentRequest {
             cost,
             then_body,
             else_body,
+            mandatory,
         } = actual
         else {
             return Err(invalid_state(
                 "optional payment reply lost its authored parent",
             ));
         };
+        if self.mandatory != *mandatory {
+            return Err(invalid_state(
+                "optional payment continuation lost its mandatory flag",
+            ));
+        }
         if then_body.is_empty() && else_body.is_empty() {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
@@ -430,8 +516,11 @@ struct CostAvailability {
     object_requirement: Option<(usize, Vec<ObjectRef>)>,
 }
 
-fn answer_slot(payable: bool) -> ChoiceSlot {
-    let mut options = vec![ChoiceValue::Option { id: DECLINE.into() }];
+fn answer_slot(payable: bool, mandatory: bool) -> ChoiceSlot {
+    let mut options = Vec::new();
+    if !mandatory || !payable {
+        options.push(ChoiceValue::Option { id: DECLINE.into() });
+    }
     if payable {
         options.push(ChoiceValue::Option { id: PAY.into() });
     }
@@ -449,9 +538,10 @@ fn build_slots(
     entry: &StackEntry,
     payer: SeatId,
     cost: &OptionalPaymentCost,
+    mandatory: bool,
 ) -> Result<Vec<ChoiceSlot>, Error> {
     let availability = inspect_cost(state, catalog, entry, payer, cost)?;
-    let mut slots = vec![answer_slot(availability.payable)];
+    let mut slots = vec![answer_slot(availability.payable, mandatory)];
     if availability.payable
         && let Some((required, candidates)) = availability.object_requirement
     {
@@ -511,6 +601,10 @@ fn inspect_cost(
     match cost {
         OptionalPaymentCost::PayLife { amount } => Ok(CostAvailability {
             payable: events::can_pay_life(state, payer, u32::from(*amount)).map_err(Error::from)?,
+            object_requirement: None,
+        }),
+        OptionalPaymentCost::PayEnergy { amount } => Ok(CostAvailability {
+            payable: state.player_energy(payer).map_err(Error::from)? >= u32::from(*amount),
             object_requirement: None,
         }),
         OptionalPaymentCost::SacrificeSource => Ok(CostAvailability {
@@ -708,6 +802,12 @@ fn commit_cost(
             .map_err(|error| effect_error(entry, error))?;
             Ok(())
         }
+        OptionalPaymentCost::PayEnergy { amount } => {
+            state
+                .remove_player_counters(payer, &PlayerCounterName::energy(), u32::from(*amount))
+                .map_err(|error| effect_error(entry, error))?;
+            Ok(())
+        }
         OptionalPaymentCost::SacrificeSource => {
             let source = live_controlled_source(state, entry, payer)
                 .ok_or_else(|| invalid_selection("Source is no longer available to sacrifice"))?;
@@ -860,6 +960,10 @@ fn commit_zone_cost(
             "optional payment did not commit every chosen zone movement",
         ));
     }
+    if operation == PaidDepartureKind::Discard && !arrivals.is_empty() {
+        events::publish_effect_discard(state, catalog, payer, payer, &arrivals, cause(entry))
+            .map_err(|error| effect_error(entry, error))?;
+    }
     Ok(())
 }
 
@@ -992,6 +1096,8 @@ mod tests {
             ));
         }
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types,
@@ -1080,6 +1186,8 @@ mod tests {
             counter_target_snapshot: None,
             is_copy: false,
             ward_payment: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
             object: StackObject {
                 controller: CONTROLLER,
                 kind: StackKind::TriggeredAbility,
@@ -1134,6 +1242,7 @@ mod tests {
             cost: cost.clone(),
             then_body: then_body.clone(),
             else_body: else_body.clone(),
+            mandatory: false,
         };
         let catalog = fixture_catalog_v6(vec![
             fixture_card(
@@ -1169,6 +1278,7 @@ mod tests {
             &cost,
             &then_body,
             &else_body,
+            false,
         )
         .unwrap()
         .unwrap();
@@ -1245,6 +1355,7 @@ mod tests {
             cost: cost.clone(),
             then_body: then_body.clone(),
             else_body: else_body.clone(),
+            mandatory: false,
         };
         let catalog = fixture_catalog_v6(vec![
             fixture_card(
@@ -1280,6 +1391,7 @@ mod tests {
             &cost,
             &then_body,
             &else_body,
+            false,
         )
         .unwrap()
         .unwrap();
@@ -1347,6 +1459,7 @@ mod tests {
             cost: life_cost.clone(),
             then_body: then_body.clone(),
             else_body: Vec::new(),
+            mandatory: false,
         };
         let life_catalog = fixture_catalog_v6(vec![fixture_card(
             SOURCE_ID,
@@ -1366,6 +1479,7 @@ mod tests {
             &life_cost,
             &then_body,
             &[],
+            false,
         )
         .unwrap()
         .unwrap();
@@ -1474,6 +1588,7 @@ mod tests {
             cost: cost.clone(),
             then_body: then_body.clone(),
             else_body: Vec::new(),
+            mandatory: false,
         };
         let catalog = fixture_catalog_v6(vec![fixture_card(
             SOURCE_ID,
@@ -1494,6 +1609,7 @@ mod tests {
             &cost,
             &then_body,
             &[],
+            false,
         )
         .unwrap()
         .unwrap();
@@ -1541,6 +1657,7 @@ mod tests {
                         cost: OptionalPaymentCost::SacrificeSource,
                         then_body: then_body.clone(),
                         else_body: Vec::new(),
+                        mandatory: false,
                     }],
                 )),
             ),
@@ -1614,6 +1731,7 @@ mod tests {
             &tap_cost,
             &then_body,
             &[],
+            false,
         )
         .unwrap()
         .unwrap();
@@ -1799,6 +1917,7 @@ mod tests {
             cost: cost.clone(),
             then_body: Vec::new(),
             else_body: else_body.clone(),
+            mandatory: false,
         };
         let catalog = fixture_catalog_v6(vec![fixture_card(
             SOURCE_ID,
@@ -1821,6 +1940,7 @@ mod tests {
                 &cost,
                 &[],
                 &[],
+                false,
             )
             .unwrap_err()
             .code,
@@ -1839,6 +1959,7 @@ mod tests {
             &cost,
             &[],
             &else_body,
+            false,
         )
         .unwrap()
         .unwrap();
@@ -1878,6 +1999,7 @@ mod tests {
             &cost,
             &[],
             &else_body,
+            false,
         )
         .unwrap()
         .unwrap();
@@ -1899,5 +2021,268 @@ mod tests {
         ));
         assert_eq!(declined_state.player(CONTROLLER).unwrap().life, 40);
         assert!(declined_state.object(declined_source).is_err());
+    }
+
+    #[test]
+    fn mandatory_payment_forbids_decline_when_payable_and_resolves_when_unpayable() {
+        use crate::game::effects::{EffectProgress, InstructionOutcome};
+
+        let payer_ref = RecipientRef::Controller;
+        let cost = OptionalPaymentCost::PayLife { amount: 2 };
+        let then_body = vec![Operation::GainLife { amount: 1 }];
+        let op = Operation::OfferOptionalPayment {
+            payer: payer_ref.clone(),
+            cost: cost.clone(),
+            then_body: then_body.clone(),
+            else_body: Vec::new(),
+            mandatory: true,
+        };
+        let catalog = fixture_catalog_v6(vec![fixture_card(
+            SOURCE_ID,
+            "Mandatory Life Cost",
+            vec![CardType::Enchantment],
+            Some((Vec::new(), vec![op])),
+        )])
+        .unwrap();
+        let root = InstructionPath::flat(0).unwrap();
+
+        // Payable mandatory payment omits DECLINE and rejects crafted DECLINE replies.
+        let (mut state, source) = setup_state(&catalog, 40, 40, Vec::new());
+        let entry = sample_entry(source, Vec::new());
+        state.scheduler.stack.push(entry.clone());
+        let req = OptionalPaymentRequest::prepare(
+            &state,
+            &entry,
+            root.clone(),
+            &payer_ref,
+            &cost,
+            &then_body,
+            &[],
+            true,
+        )
+        .unwrap()
+        .unwrap();
+        assert!(req.is_mandatory());
+        let slots = req.slots(&state, &catalog, &entry, &payer_ref, &cost).unwrap();
+        assert_eq!(slots[0].options, vec![ChoiceValue::Option { id: PAY.into() }]);
+        assert_eq!(
+            req.quote(
+                &state,
+                &catalog,
+                &entry,
+                &payer_ref,
+                &cost,
+                &answer_selection(DECLINE),
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::InvalidSelection
+        );
+        let before = serde_json::to_vec(&state).unwrap();
+        assert_eq!(
+            req.commit_payment(
+                &mut state,
+                &catalog,
+                &entry,
+                &payer_ref,
+                &cost,
+                CONTROLLER,
+                &answer_selection(DECLINE),
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(serde_json::to_vec(&state).unwrap(), before);
+        assert_eq!(
+            req.commit_payment(
+                &mut state,
+                &catalog,
+                &entry,
+                &payer_ref,
+                &cost,
+                CONTROLLER,
+                &answer_selection(PAY),
+            )
+            .unwrap(),
+            OptionalPaymentOutcome::Paid
+        );
+        assert_eq!(state.player(CONTROLLER).unwrap().life, 38);
+
+        // Legacy serialized request without `mandatory` defaults to false.
+        let legacy: OptionalPaymentRequest = serde_json::from_value(serde_json::json!({
+            "stack": req.stack,
+            "path": req.path,
+            "payer": req.payer,
+        }))
+        .unwrap();
+        assert!(!legacy.is_mandatory());
+        assert_eq!(
+            legacy
+                .validate_operation(&state, &catalog, &entry)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidState
+        );
+
+        // Unpayable mandatory payment resolves cleanly without sacrifice or then_body.
+        let sac_cost = OptionalPaymentCost::Sacrifice {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            amount: 1,
+        };
+        let sac_op = Operation::OfferOptionalPayment {
+            payer: payer_ref.clone(),
+            cost: sac_cost.clone(),
+            then_body: then_body.clone(),
+            else_body: Vec::new(),
+            mandatory: true,
+        };
+        let sac_catalog = fixture_catalog_v6(vec![fixture_card(
+            SOURCE_ID,
+            "Mandatory Sacrifice",
+            vec![CardType::Enchantment],
+            Some((Vec::new(), vec![sac_op])),
+        )])
+        .unwrap();
+        let (mut sac_state, sac_source) = setup_state(&sac_catalog, 40, 40, Vec::new());
+        let sac_entry = sample_entry(sac_source, Vec::new());
+        sac_state.scheduler.stack.push(sac_entry.clone());
+        assert!(
+            !OptionalPaymentRequest::is_payable(
+                &sac_state,
+                &sac_catalog,
+                &sac_entry,
+                &payer_ref,
+                &sac_cost,
+            )
+            .unwrap()
+        );
+        let progress = OptionalPaymentRequest::resolve_unpayable_mandatory(
+            &mut sac_state,
+            &sac_catalog,
+            &sac_entry,
+            &root,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert_eq!(sac_state.player(CONTROLLER).unwrap().life, 40);
+        assert!(sac_state.object(sac_source).is_ok());
+
+        // Unpayable mandatory payment with else_body executes else_body cleanly.
+        let sac_else_op = Operation::OfferOptionalPayment {
+            payer: payer_ref.clone(),
+            cost: sac_cost.clone(),
+            then_body: vec![Operation::GainLife { amount: 5 }],
+            else_body: vec![Operation::GainLife { amount: 2 }],
+            mandatory: true,
+        };
+        let sac_else_catalog = fixture_catalog_v6(vec![fixture_card(
+            SOURCE_ID,
+            "Mandatory Sacrifice Else",
+            vec![CardType::Enchantment],
+            Some((Vec::new(), vec![sac_else_op])),
+        )])
+        .unwrap();
+        let (mut else_state, else_source) = setup_state(&sac_else_catalog, 40, 40, Vec::new());
+        let else_entry = sample_entry(else_source, Vec::new());
+        else_state.scheduler.stack.push(else_entry.clone());
+        let else_progress = OptionalPaymentRequest::resolve_unpayable_mandatory(
+            &mut else_state,
+            &sac_else_catalog,
+            &else_entry,
+            &root,
+        )
+        .unwrap();
+        assert!(matches!(
+            else_progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(else_state.player(CONTROLLER).unwrap().life, 42);
+    }
+
+    #[test]
+    fn pay_energy_checks_availability_and_removes_counters() {
+        use crate::game::effects::{EffectProgress, InstructionOutcome};
+
+        let payer_ref = RecipientRef::Controller;
+        let cost = OptionalPaymentCost::PayEnergy { amount: 2 };
+        let op = Operation::OfferOptionalPayment {
+            payer: payer_ref.clone(),
+            cost: cost.clone(),
+            then_body: vec![Operation::GainLife { amount: 3 }],
+            else_body: Vec::new(),
+            mandatory: false,
+        };
+        let catalog = fixture_catalog_v6(vec![fixture_card(
+            SOURCE_ID,
+            "Energy Payment",
+            vec![CardType::Enchantment],
+            Some((Vec::new(), vec![op])),
+        )])
+        .unwrap();
+        let root = InstructionPath::flat(0).unwrap();
+
+        // Insufficient energy (1 < 2): not payable.
+        let (mut short_state, short_source) = setup_state(&catalog, 40, 40, Vec::new());
+        short_state
+            .add_player_counters(CONTROLLER, &PlayerCounterName::energy(), 1)
+            .unwrap();
+        let short_entry = sample_entry(short_source, Vec::new());
+        assert!(
+            !OptionalPaymentRequest::is_payable(
+                &short_state,
+                &catalog,
+                &short_entry,
+                &payer_ref,
+                &cost,
+            )
+            .unwrap()
+        );
+
+        // Sufficient energy (3 >= 2): payable and paying removes 2 energy and runs then_body.
+        let (mut state, source) = setup_state(&catalog, 40, 40, Vec::new());
+        state
+            .add_player_counters(CONTROLLER, &PlayerCounterName::energy(), 3)
+            .unwrap();
+        let entry = sample_entry(source, Vec::new());
+        state.scheduler.stack.push(entry.clone());
+        assert!(
+            OptionalPaymentRequest::is_payable(&state, &catalog, &entry, &payer_ref, &cost,)
+                .unwrap()
+        );
+        let req = OptionalPaymentRequest::prepare(
+            &state,
+            &entry,
+            root,
+            &payer_ref,
+            &cost,
+            &[Operation::GainLife { amount: 3 }],
+            &[],
+            false,
+        )
+        .unwrap()
+        .unwrap();
+        let progress = req
+            .resume(
+                &mut state,
+                &catalog,
+                &entry,
+                CONTROLLER,
+                &answer_selection(PAY),
+            )
+            .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(state.player_energy(CONTROLLER).unwrap(), 1);
+        assert_eq!(state.player(CONTROLLER).unwrap().life, 43);
     }
 }

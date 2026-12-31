@@ -689,6 +689,8 @@ mod native_e2e {
         let mut bundle = [0u32; 6];
         bundle[ManaColor::White.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: PLAINS.into(),
             name: "Plains".into(),
             card_types: vec![CardType::Land],
@@ -718,9 +720,13 @@ mod native_e2e {
                             },
                             tap_source: true,
                             sacrifice_source: false,
+                            exile_source: false,
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                         spend_restriction: None,
@@ -743,6 +749,8 @@ mod native_e2e {
         let mut colored = [0u16; 6];
         colored[ManaColor::White.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: WITNESS.into(),
             name: "Event witness commander".into(),
             card_types: vec![CardType::Creature],

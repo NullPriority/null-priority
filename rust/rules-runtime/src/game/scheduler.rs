@@ -61,13 +61,14 @@ pub use types::{
 pub(crate) use super::events::TriggerReceiptId;
 use choices::decision_for;
 pub(crate) use choices::{
-    damage_replacement_slot, decode_damage_replacement, decode_optional_effect,
-    optional_effect_slot, priority_context,
+    damage_replacement_slot, damage_source_choice_slot, decode_damage_replacement,
+    decode_damage_source_choice, decode_optional_effect, optional_effect_slot, priority_context,
 };
 pub(crate) use continuation::validate_restored;
 pub(crate) use entry::{decode_zone_choice, zone_choice_slot};
 pub(crate) use execution::counter_stack;
-use execution::{Work, drive, run_response};
+pub(super) use execution::{DRIVE_GUARD_LIMIT, DriveOutcome, Work, drive_budgeted};
+use execution::{drive, run_response};
 pub(crate) use placement::{
     ProvisionalCast, begin_cast_placement, copy_stack_item, equivalent_trigger_order,
     public_stack_card, trigger_order_previews,
@@ -584,12 +585,40 @@ pub(super) fn submit_issued(
     submit_at_pending_decision(catalog, state, command, Some(issued))
 }
 
+pub(super) struct StagedResponse {
+    pub(super) work: Work,
+    pub(super) revision: u64,
+    pub(super) event_cursor: events::EventId,
+}
+
+pub(super) fn stage_response(
+    catalog: &Catalog,
+    state: &mut State,
+    command: &Command,
+) -> Result<StagedResponse, Error> {
+    stage_response_at_pending_decision(catalog, state, command, None)
+}
+
 fn submit_at_pending_decision(
     catalog: &Catalog,
     state: &mut State,
     command: &Command,
     issued: Option<&Decision>,
 ) -> Result<Transition, Error> {
+    let staged = stage_response_at_pending_decision(catalog, state, command, issued)?;
+    drive(catalog, state, staged.work)?;
+    Ok(Transition {
+        revision: staged.revision,
+        events: events::events_after(state, staged.event_cursor).to_vec(),
+    })
+}
+
+fn stage_response_at_pending_decision(
+    catalog: &Catalog,
+    state: &mut State,
+    command: &Command,
+    issued: Option<&Decision>,
+) -> Result<StagedResponse, Error> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("scheduler.submit");
     let pending = authorize_header(
@@ -654,10 +683,10 @@ fn submit_at_pending_decision(
         &command.selection,
         grant,
     )?;
-    drive(catalog, state, work)?;
-    Ok(Transition {
+    Ok(StagedResponse {
+        work,
         revision,
-        events: events::events_after(state, event_cursor).to_vec(),
+        event_cursor,
     })
 }
 

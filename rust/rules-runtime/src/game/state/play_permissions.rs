@@ -18,6 +18,8 @@ pub struct PlayPermissionId(u64);
 pub enum PermittedPlayPrice {
     Printed,
     PrintedOrWithoutBaseManaCost,
+    /// CR 601.2f: Playable for its printed mana cost plus an additional generic mana tax.
+    PrintedPlusGenericTax { generic: u16 },
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
@@ -41,6 +43,8 @@ pub enum PlayPermissionDuration {
     ReboundNextUpkeep,
     /// Playable from exile during the turn it was exiled; expires at cleanup.
     WarpThisTurn,
+    /// Playable until the next end step.
+    UntilNextEndStep,
 }
 
 impl PlayPermissionDuration {
@@ -48,6 +52,7 @@ impl PlayPermissionDuration {
         match duration {
             ImpulseDuration::UntilEndOfNextTurn => Self::ThroughEndOfNextTurn,
             ImpulseDuration::ThisTurn => Self::ThisTurn,
+            ImpulseDuration::UntilNextEndStep => Self::UntilNextEndStep,
         }
     }
 
@@ -82,6 +87,7 @@ impl PlayPermissionDuration {
                 | Self::ThisTurn
                 | Self::ThroughEndOfNextTurn
                 | Self::WarpThisTurn
+                | Self::UntilNextEndStep
         )
     }
 
@@ -113,7 +119,7 @@ impl PlayPermissionDuration {
                         .checked_add(1)
                         .is_some_and(|expiry| actor_turns_begun <= expiry)
             }
-            Self::ThisTurn | Self::WarpThisTurn => {
+            Self::ThisTurn | Self::WarpThisTurn | Self::UntilNextEndStep => {
                 issued_turn.is_some_and(|issued| issued > 0 && issued == current_turn)
             }
             Self::ThroughEndOfNextTurn => issued_turn.is_some_and(|issued| {
@@ -178,6 +184,7 @@ impl PlayPermissionDuration {
             | Self::ThisTurn
             | Self::ThroughEndOfNextTurn
             | Self::UntilNextUpkeep
+            | Self::UntilNextEndStep
             | Self::WhileExiled
             | Self::WhileSuspended
             | Self::WarpThisTurn => true,
@@ -407,7 +414,8 @@ impl State {
                 | PlayPermissionDuration::WhileForetold
                 | PlayPermissionDuration::WhilePlotted
                 | PlayPermissionDuration::ReboundNextUpkeep
-                | PlayPermissionDuration::WarpThisTurn => {
+                | PlayPermissionDuration::WarpThisTurn
+                | PlayPermissionDuration::UntilNextEndStep => {
                     issued_turn != Some(self.turn_sequence()) || self.turn_sequence() == 0
                 }
             }
@@ -438,7 +446,8 @@ impl State {
             | PlayPermissionDuration::WhileSuspended
             | PlayPermissionDuration::WhileForetold
             | PlayPermissionDuration::WhilePlotted
-            | PlayPermissionDuration::WarpThisTurn => {}
+            | PlayPermissionDuration::WarpThisTurn
+            | PlayPermissionDuration::UntilNextEndStep => {}
         }
         let arrivals = proof.arrivals();
         if arrivals.is_empty() {
@@ -1170,7 +1179,9 @@ fn retained_at_cleanup(
                     .checked_add(1)
                     .is_some_and(|expiry| expiry > own_turn)
         }
-        PlayPermissionDuration::ThisTurn | PlayPermissionDuration::WarpThisTurn => {
+        PlayPermissionDuration::ThisTurn
+        | PlayPermissionDuration::WarpThisTurn
+        | PlayPermissionDuration::UntilNextEndStep => {
             issued_turn.is_some_and(|issued| issued > current_turn)
         }
         PlayPermissionDuration::ThroughEndOfNextTurn => issued_turn
@@ -1445,6 +1456,10 @@ mod tests {
         assert_eq!(
             PlayPermissionDuration::from_impulse_duration(ImpulseDuration::UntilEndOfNextTurn),
             PlayPermissionDuration::ThroughEndOfNextTurn
+        );
+        assert_eq!(
+            PlayPermissionDuration::from_impulse_duration(ImpulseDuration::UntilNextEndStep),
+            PlayPermissionDuration::UntilNextEndStep
         );
         assert!(PlayPermissionDuration::ThisTurn.is_this_turn_window());
         assert!(PlayPermissionDuration::WarpThisTurn.is_this_turn_window());

@@ -2,16 +2,20 @@
 
 use super::activation::commit_payment;
 use super::funding;
-use super::payment::{PaymentQuote, PaymentWindow, Price, invalid_selection};
+use super::payment::{
+    ManaPip, PaymentQuote, PaymentWindow, Price, invalid_selection, single_number,
+    solve_complex_mana_pips,
+};
 use super::resources::{SpendContext, SpendScope};
 use super::targets::WardCost;
 use super::{bound_ability_body, bound_group, bound_mode_parts, choice_values, live_player};
 use crate::game::artifacts::action_targets::TargetGroupId;
 use crate::game::artifacts::cost::CostSlotId;
-use crate::game::artifacts::{Catalog, ManaCost, Operation, RecipientRef};
+use crate::game::artifacts::{Catalog, ManaColor, ManaCost, Operation, RecipientRef};
 use crate::game::events::{
     DepartureCause, DepartureDemand, EventId, PaidDepartureKind, ZoneProposal, can_pay_life,
     damage_source_for_object, departure, move_zones_for_cost, pay_life_with_event,
+    publish_effect_discard,
 };
 use crate::game::scheduler::{StackEntry, stack};
 use crate::game::state::{ManaPool, ObjectRef, SeatId, StackId, State, Zone};
@@ -37,6 +41,8 @@ pub(crate) struct ResolutionManaRequest {
     pub(crate) price: ManaCost,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) target_spell: Option<StackId>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) hybrid_wb: bool,
 }
 
 pub(crate) enum ResolutionPaymentAnswer {
@@ -70,7 +76,7 @@ pub(crate) fn resolution_mana_slots(
     request: &ResolutionManaRequest,
 ) -> Result<Vec<ChoiceSlot>, Error> {
     validate_resolving(state, catalog, request)?;
-    with_window(state, catalog, request, |payment| {
+    with_window(state, catalog, request, None, |payment| {
         let payable = payment.payable();
         let mut slots = vec![answer_slot(payable)];
         if payable {
@@ -97,7 +103,7 @@ pub(crate) fn resolution_mana_quote(
                 price: None,
             })
         }
-        Some(Answer::Pay) => with_window(state, catalog, request, |payment| {
+        Some(Answer::Pay) => with_window(state, catalog, request, Some(prefix), |payment| {
             if !payment.payable() {
                 return Err(invalid("The resolving price cannot be paid now"));
             }
@@ -107,7 +113,8 @@ pub(crate) fn resolution_mana_quote(
             if !prefix.choices.is_empty() {
                 return Err(invalid("Choose whether to pay before selecting funding"));
             }
-            let payable = with_window(state, catalog, request, |window| Ok(window.payable()))?;
+            let payable =
+                with_window(state, catalog, request, None, |window| Ok(window.payable()))?;
             Ok(PaymentQuote {
                 updates: Vec::new(),
                 next: vec![answer_slot(payable)],
@@ -131,7 +138,9 @@ pub(crate) fn commit_resolution_mana(
             Ok(ResolutionPaymentAnswer::Declined)
         }
         Some(Answer::Pay) => {
-            let plan = with_window(state, catalog, request, |payment| payment.plan(selection))?;
+            let plan = with_window(state, catalog, request, Some(selection), |payment| {
+                payment.plan(selection)
+            })?;
             state.clear_mana_reversibility(request.payer)?;
             let spent = commit_payment(state, catalog, request.payer, plan)?;
             Ok(ResolutionPaymentAnswer::Paid(spent))
@@ -147,20 +156,120 @@ fn ensure_only_answer_slot(selection: &Selection, detail: &str) -> Result<(), Er
     Ok(())
 }
 
+const EXTORT_PIPS: [ManaPip; 1] = [ManaPip::Hybrid(ManaColor::White, ManaColor::Black)];
+
+fn hybrid_wb_cost(color: ManaColor) -> ManaCost {
+    let mut colored = [0; 6];
+    colored[color.index()] = 1;
+    ManaCost {
+        generic: 0,
+        colored,
+    }
+}
+
+fn selected_hybrid_wb_color(selection: &Selection) -> Result<Option<ManaColor>, Error> {
+    const INVALID_COLOR_SLOTS: [&str; 4] = ["spend_u", "spend_r", "spend_g", "spend_c"];
+    for slot in INVALID_COLOR_SLOTS {
+        if single_number(selection, slot, "Expected one numeric payment amount")?
+            .is_some_and(|amount| amount > 0)
+        {
+            return Err(invalid("Hybrid {W/B} payment accepts only {W} or {B}"));
+        }
+    }
+    let w = single_number(selection, "spend_w", "Expected one numeric payment amount")?;
+    let b = single_number(selection, "spend_b", "Expected one numeric payment amount")?;
+    match (w, b) {
+        (None, None) => Ok(None),
+        (Some(1), None | Some(0)) => Ok(Some(ManaColor::White)),
+        (None | Some(0), Some(1)) => Ok(Some(ManaColor::Black)),
+        _ => Err(invalid(
+            "Hybrid {W/B} payment requires exactly one mana ({W} or {B})",
+        )),
+    }
+}
+
 fn with_window<R>(
     state: &State,
     catalog: &Catalog,
     request: &ResolutionManaRequest,
+    selection: Option<&Selection>,
     read: impl FnOnce(PaymentWindow<'_>) -> Result<R, Error>,
 ) -> Result<R, Error> {
     let player = live_player(state, request.payer)?;
     let sources = funding::discover(state, catalog, player)?;
+    let effective_cost = if request.hybrid_wb {
+        let chosen = match selection {
+            Some(selection) => selected_hybrid_wb_color(selection)?,
+            None => None,
+        };
+        match chosen {
+            Some(color) => hybrid_wb_cost(color),
+            None => {
+                let pool_color =
+                    solve_complex_mana_pips(player.mana, [0; 6], 0, &EXTORT_PIPS, 0).and_then(
+                        |paid| {
+                            if paid.spent[ManaColor::White.index()] == 1 {
+                                Some(ManaColor::White)
+                            } else if paid.spent[ManaColor::Black.index()] == 1 {
+                                Some(ManaColor::Black)
+                            } else {
+                                None
+                            }
+                        },
+                    );
+                if let Some(color) = pool_color {
+                    let cost = hybrid_wb_cost(color);
+                    let window = PaymentWindow::for_player(
+                        state,
+                        player,
+                        catalog,
+                        SpendScope::Context(SpendContext::RESOLUTION),
+                        Price::new(&cost, 0),
+                        &sources,
+                        None,
+                        false,
+                    )?;
+                    if window.payable() {
+                        return read(window);
+                    }
+                }
+                let white_cost = hybrid_wb_cost(ManaColor::White);
+                let white_window = PaymentWindow::for_player(
+                    state,
+                    player,
+                    catalog,
+                    SpendScope::Context(SpendContext::RESOLUTION),
+                    Price::new(&white_cost, 0),
+                    &sources,
+                    None,
+                    false,
+                )?;
+                if white_window.payable() {
+                    return read(white_window);
+                }
+                let black_cost = hybrid_wb_cost(ManaColor::Black);
+                let black_window = PaymentWindow::for_player(
+                    state,
+                    player,
+                    catalog,
+                    SpendScope::Context(SpendContext::RESOLUTION),
+                    Price::new(&black_cost, 0),
+                    &sources,
+                    None,
+                    false,
+                )?;
+                return read(black_window);
+            }
+        }
+    } else {
+        request.price
+    };
     let payment = PaymentWindow::for_player(
         state,
         player,
         catalog,
         SpendScope::Context(SpendContext::RESOLUTION),
-        Price::new(&request.price, 0),
+        Price::new(&effective_cost, 0),
         &sources,
         None,
         false,
@@ -862,6 +971,7 @@ pub(crate) fn commit_ward_payment(
                 let mut proposals = Vec::with_capacity(chosen.len());
                 for object in chosen {
                     let movement = ZoneProposal::for_object(state, object, Zone::Graveyard, None)
+                        .and_then(|proposal| proposal.with_discard_actor(request.payer))
                         .map_err(Error::from)?;
                     proposals.push((
                         movement,
@@ -881,6 +991,15 @@ pub(crate) fn commit_ward_payment(
                         "Ward discard did not retain each discarded card",
                     ));
                 }
+                publish_effect_discard(
+                    state,
+                    catalog,
+                    request.payer,
+                    request.payer,
+                    &arrivals,
+                    cause,
+                )
+                .map_err(Error::from)?;
                 Ok(WardPaymentAnswer::Discarded {
                     events: arrivals.into_iter().map(|arrival| arrival.event).collect(),
                 })
@@ -1010,6 +1129,8 @@ mod tests {
         let pin = "2".repeat(64);
         let is_creature = card_types.contains(&CardType::Creature);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types,
@@ -1128,6 +1249,8 @@ mod tests {
             counter_target_snapshot: None,
             is_copy: false,
             ward_payment: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
             object: StackObject {
                 controller: SeatId(0),
                 kind: StackKind::Spell,
@@ -1157,6 +1280,8 @@ mod tests {
             counter_target_snapshot: None,
             is_copy: false,
             ward_payment: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
             object: StackObject {
                 controller: SeatId(1),
                 kind: StackKind::TriggeredAbility,

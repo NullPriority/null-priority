@@ -11,8 +11,9 @@ use super::{
     CharacteristicRead, EffectiveCreature, MatchContext, definition, effective_creature, matches,
 };
 use crate::game::artifacts::quantity::{
-    ConditionSubject, EffectiveStat, PublicCondition, QuantityModifier, QueryDomain, QueryQuantity,
-    QueryReduction, TurnMetric, ZoneScope,
+    ConditionSubject, EffectiveStat, HandCountComparison, NumericComparison,
+    PowerAggregateReduction, PreviousTurnSpellMode, PublicCondition, QuantityModifier, QueryDomain,
+    QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
 };
 use crate::game::artifacts::{AbilityKind, CardType, Catalog, ManaColor, ObjectPredicate};
 use crate::game::attachments::current_object_attachment;
@@ -24,6 +25,9 @@ use crate::game::wire::{Error, ErrorCode};
 
 /// Canonical five basic land subtypes for Domain (CR 305.6).
 pub const BASIC_LAND_TYPES: [&str; 5] = ["plains", "island", "swamp", "mountain", "forest"];
+
+/// Canonical four creature subtypes for Party (CR 700.8b).
+const PARTY_TYPES: [&str; 4] = ["cleric", "rogue", "warrior", "wizard"];
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReadStage {
@@ -43,6 +47,7 @@ pub enum ExtendedReduction {
     DistinctSubtypes,
     DistinctColors,
     MaximumManaValue,
+    SumManaValue,
 }
 
 impl From<QueryReduction> for ExtendedReduction {
@@ -57,6 +62,7 @@ impl From<QueryReduction> for ExtendedReduction {
             QueryReduction::DistinctSubtypes => Self::DistinctSubtypes,
             QueryReduction::DistinctColors => Self::DistinctColors,
             QueryReduction::MaximumManaValue => Self::MaximumManaValue,
+            QueryReduction::SumManaValue => Self::SumManaValue,
         }
     }
 }
@@ -112,11 +118,15 @@ pub fn read_quantity_wide(
     context: MatchContext,
     stage: ReadStage,
 ) -> Result<Option<i64>, Error> {
-    let zone_ok = match quantity.domain {
+    let zone_ok = match &quantity.domain {
         QueryDomain::ControllerHandCount
         | QueryDomain::TurnHistory(_)
         | QueryDomain::SourceCounter { .. }
-        | QueryDomain::ControllerExperienceCounters => true,
+        | QueryDomain::SourceTotalCounters
+        | QueryDomain::ControllerExperienceCounters
+        | QueryDomain::ControllerSpeed
+        | QueryDomain::OpponentCount
+        | QueryDomain::PartySize => true,
         domain => domain
             .expected_zone()
             .is_some_and(|expected| quantity.predicate.zones.as_slice() == [expected]),
@@ -132,10 +142,10 @@ pub fn read_quantity_wide(
         ));
     }
     let frame = CharacteristicRead::new(state, catalog);
-    match quantity.domain {
+    match &quantity.domain {
         QueryDomain::ControllerDevotion(color) => {
             quantity.validate()?;
-            count_devotion(state, catalog, context.controller, &[color])
+            count_devotion(state, catalog, context.controller, &[*color])
         }
         QueryDomain::ControllerDevotionColors(colors) => {
             quantity.validate()?;
@@ -143,7 +153,7 @@ pub fn read_quantity_wide(
         }
         QueryDomain::BasicLandTypes { scope } => {
             quantity.validate()?;
-            count_scoped_distinct_basic_land_types(state, catalog, context.controller, scope)
+            count_scoped_distinct_basic_land_types(state, catalog, context.controller, *scope)
         }
         QueryDomain::Graveyard {
             scope: ZoneScope::Controller,
@@ -162,12 +172,13 @@ pub fn read_quantity_wide(
         | QueryDomain::Library { scope }
         | QueryDomain::Hand { scope } => {
             quantity.validate()?;
+            require_bound_scope(*scope)?;
             let zone = quantity
                 .domain
                 .expected_zone()
                 .ok_or_else(|| invalid_state("zone domain lacks expected zone"))?;
             if quantity.reduction != QueryReduction::Count {
-                let seats: Vec<SeatId> = match scope {
+                let seats: Vec<SeatId> = match *scope {
                     ZoneScope::Controller => {
                         let Some(controller) = active_controller(
                             state,
@@ -201,6 +212,9 @@ pub fn read_quantity_wide(
                             .map(|player| player.id)
                             .collect()
                     }
+                    ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                        return Err(unsupported("unbound zone scope requires a seat binding"));
+                    }
                 };
                 let mut card_ids = Vec::new();
                 for seat in seats {
@@ -217,7 +231,7 @@ pub fn read_quantity_wide(
                 )
                 .map(Some);
             }
-            match scope {
+            match *scope {
                 ZoneScope::Controller => count_zone_objects(
                     state,
                     catalog,
@@ -271,11 +285,14 @@ pub fn read_quantity_wide(
                     }
                     Ok(Some(total))
                 }
+                ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                    Err(unsupported("unbound zone scope requires a seat binding"))
+                }
             }
         }
         QueryDomain::TurnHistory(metric) => {
             quantity.validate()?;
-            read_turn_history(state, context.controller, metric)
+            read_turn_history(state, catalog, context.controller, metric)
         }
         QueryDomain::ControllerHandCount => {
             quantity.validate()?;
@@ -301,9 +318,24 @@ pub fn read_quantity_wide(
             };
             let count = card
                 .counters
-                .get(counter_name(counter))
+                .get(counter_name(*counter))
                 .copied()
                 .unwrap_or(0);
+            Ok(Some(i64::from(count)))
+        }
+        QueryDomain::SourceTotalCounters => {
+            quantity.validate()?;
+            let Some(source) = context.source else {
+                return Ok(None);
+            };
+            let Some(card) = battlefield_object(state, source)? else {
+                return Ok(None);
+            };
+            let count = card
+                .counters
+                .values()
+                .copied()
+                .fold(0u32, u32::saturating_add);
             Ok(Some(i64::from(count)))
         }
         QueryDomain::ControllerExperienceCounters => {
@@ -320,6 +352,44 @@ pub fn read_quantity_wide(
                 invalid_state("experience counter count requires a known controller")
             })?;
             Ok(Some(i64::from(count)))
+        }
+        QueryDomain::ControllerSpeed => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "speed count requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let player = state
+                .player(controller)
+                .map_err(|_| invalid_state("speed count requires a known controller"))?;
+            Ok(Some(i64::from(player.speed.unwrap_or(0))))
+        }
+        QueryDomain::OpponentCount => {
+            quantity.validate()?;
+            let Some(controller) = active_controller(
+                state,
+                context.controller,
+                "opponent count requires a known controller",
+            )?
+            else {
+                return Ok(None);
+            };
+            let count = state
+                .players()
+                .iter()
+                .filter(|player| player.in_game && player.id != controller)
+                .count();
+            i64::try_from(count)
+                .map(Some)
+                .map_err(|_| invalid_state("opponent count exceeds the supported integer range"))
+        }
+        QueryDomain::PartySize => {
+            quantity.validate()?;
+            count_party_size(state, catalog, context.controller)
         }
         QueryDomain::Battlefield => reduce_extended(
             &frame,
@@ -513,6 +583,7 @@ fn count_scoped_distinct_basic_land_types(
     controller: SeatId,
     scope: ZoneScope,
 ) -> Result<Option<i64>, Error> {
+    require_bound_scope(scope)?;
     let Some(controller) =
         active_controller(state, controller, "domain requires a known controller")?
     else {
@@ -595,12 +666,25 @@ pub(crate) fn reduce_extended<'a>(
     let mut distinct_subtypes = BTreeSet::<String>::new();
     let mut distinct_colors = [false; 5];
     let mut maximum_mana_value: Option<u32> = None;
+    let mut sum_mana_value = 0i64;
     for member in members {
         let Some(card) = member? else { continue };
         let (completed, stable) = match stage {
             ReadStage::StablePublic => {
                 let early = early_facts(frame.state(), frame.catalog(), card)?;
-                if !PredicateFacts::before_modifiers(card, &early).matches(predicate, context) {
+                let facts = PredicateFacts::before_modifiers_with_state(
+                    frame.state(),
+                    frame.catalog(),
+                    card,
+                    &early,
+                    predicate
+                        .state_predicate
+                        .as_ref()
+                        .is_some_and(|s| s.modified.is_some()),
+                    predicate.combat_state.is_some(),
+                    context.source,
+                );
+                if !facts.matches(predicate, context) {
                     continue;
                 }
                 (None, Some(early))
@@ -684,6 +768,19 @@ pub(crate) fn reduce_extended<'a>(
                 };
                 maximum_mana_value = Some(maximum_mana_value.map_or(value, |prior| prior.max(value)));
             }
+            ExtendedReduction::SumManaValue => {
+                let value = if let Some(early) = &stable {
+                    early.mana_value()
+                } else if let Some(facts) = &completed {
+                    facts.mana_value.ok_or_else(|| {
+                        invalid_state("sum_mana_value requires an available mana value")
+                    })?
+                } else {
+                    continue;
+                };
+                sum_mana_value =
+                    checked_add_i64(sum_mana_value, i64::from(value), "sum_mana_value overflow")?;
+            }
             ExtendedReduction::Maximum(characteristic)
             | ExtendedReduction::Minimum(characteristic)
             | ExtendedReduction::Sum(characteristic) => {
@@ -709,7 +806,8 @@ pub(crate) fn reduce_extended<'a>(
                     | ExtendedReduction::DistinctTypes
                     | ExtendedReduction::DistinctSubtypes
                     | ExtendedReduction::DistinctColors
-                    | ExtendedReduction::MaximumManaValue => {
+                    | ExtendedReduction::MaximumManaValue
+                    | ExtendedReduction::SumManaValue => {
                         unreachable!()
                     }
                 }
@@ -731,6 +829,7 @@ pub(crate) fn reduce_extended<'a>(
                 .map_err(|_| invalid_state("distinct color count overflow"))?
         }
         ExtendedReduction::MaximumManaValue => i64::from(maximum_mana_value.unwrap_or(0)),
+        ExtendedReduction::SumManaValue => sum_mana_value,
     })
 }
 
@@ -751,6 +850,27 @@ pub fn public_condition_holds(
             state,
             context.controller,
         )),
+        PublicCondition::ControllerAttackedThisTurn => {
+            let Some(active) = active_controller(
+                state,
+                context.controller,
+                "attacked condition requires a known controller",
+            )?
+            else {
+                return Ok(false);
+            };
+            let turn_rows = current_turn_events(state)?;
+            Ok(turn_rows.into_iter().any(|row| {
+                if let EventKind::Combat(CombatEvent::AttackersDeclared {
+                    player, attackers, ..
+                }) = &row.kind
+                {
+                    *player == active && !attackers.is_empty()
+                } else {
+                    false
+                }
+            }))
+        }
         PublicCondition::ObjectMatches { subject, predicate } => {
             if predicate.needs_completed_facts() {
                 return Err(unsupported(
@@ -779,7 +899,7 @@ pub fn public_condition_holds(
             quantity,
             minimum,
         } => {
-            let source = match quantity.domain {
+            let source = match &quantity.domain {
                 QueryDomain::Battlefield
                 | QueryDomain::ControllerHandCount
                 | QueryDomain::ControllerDevotion(_)
@@ -791,7 +911,11 @@ pub fn public_condition_holds(
                 | QueryDomain::BasicLandTypes { .. }
                 | QueryDomain::TurnHistory(_)
                 | QueryDomain::SourceCounter { .. }
-                | QueryDomain::ControllerExperienceCounters => context.source,
+                | QueryDomain::SourceTotalCounters
+                | QueryDomain::ControllerExperienceCounters
+                | QueryDomain::ControllerSpeed
+                | QueryDomain::OpponentCount
+                | QueryDomain::PartySize => context.source,
                 QueryDomain::AttachedToSource => Some(
                     subject_ref(*subject)
                         .ok_or_else(|| invalid_state("attached condition has no bound receiver"))?,
@@ -852,6 +976,12 @@ pub fn public_condition_holds(
         PublicCondition::ControllerHasCitysBlessing => {
             Ok(state.has_citys_blessing(context.controller))
         }
+        PublicCondition::ControllerMaxSpeed => {
+            let player = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("max speed condition requires a known seat"))?;
+            Ok(player.in_game && player.speed == Some(4))
+        }
         PublicCondition::SourceEnteredThisTurn => {
             let source = context.source.ok_or_else(|| {
                 invalid_state("entered-this-turn condition requires its exact source")
@@ -891,6 +1021,205 @@ pub fn public_condition_holds(
                     >= *minimum
             }))
         }
+        PublicCondition::UpkeepParticipantHandCount {
+            comparison,
+            threshold,
+        } => {
+            let active = state.active_player();
+            let _ = state
+                .player(active)
+                .map_err(|_| invalid_state("hand count condition requires a known active seat"))?;
+            let count = i32::try_from(state.objects_in(active, Zone::Hand).len())
+                .map_err(|_| invalid_state("hand count exceeds the supported integer range"))?;
+            Ok(match comparison {
+                HandCountComparison::AtLeast => count >= *threshold,
+                HandCountComparison::AtMost => count <= *threshold,
+                HandCountComparison::Equal => count == *threshold,
+            })
+        }
+        PublicCondition::ControllerControlsDistinctCreaturePowersAtLeast { minimum } => {
+            let mut powers = BTreeSet::new();
+            for card in state.battlefield() {
+                if card.controller != context.controller || card.phased_out {
+                    continue;
+                }
+                if let Some(creature) = effective_creature(state, catalog, card.reference())? {
+                    powers.insert(creature.power);
+                }
+            }
+            Ok(powers.len() >= usize::try_from(*minimum).unwrap_or(usize::MAX))
+        }
+        PublicCondition::AbilityResolutionOrdinal { .. } => Err(unsupported(
+            "ability resolution ordinal condition requires an ordinal counter",
+        )),
+        PublicCondition::PreviousTurnSpellCondition { mode } => {
+            let Some(prev_rows) = previous_turn_events(state)? else {
+                return Ok(false);
+            };
+            let mut counts = BTreeMap::<SeatId, u32>::new();
+            let mut total = 0u32;
+            for row in prev_rows {
+                if let EventKind::SpellCast { seat, .. } = &row.kind {
+                    total = total.saturating_add(1);
+                    let entry = counts.entry(*seat).or_insert(0);
+                    *entry = entry.saturating_add(1);
+                }
+            }
+            Ok(match mode {
+                PreviousTurnSpellMode::NoSpells => total == 0,
+                PreviousTurnSpellMode::OnePlayerTwoOrMore => {
+                    counts.values().any(|count| *count >= 2)
+                }
+            })
+        }
+        PublicCondition::ManaSpentAtLeast { .. }
+        | PublicCondition::CastDuringOwnMainPhase
+        | PublicCondition::CastFromOrigin { .. }
+        | PublicCondition::PaidSacrificeCharacteristic { .. }
+        | PublicCondition::DeclaredCastCost { .. } => Err(unsupported(
+            "cast-fact condition requires stack entry context",
+        )),
+        PublicCondition::ControllerCreatureNumericExists {
+            characteristic,
+            comparison,
+            value,
+            exclude_source,
+        } => {
+            if *exclude_source && context.source.is_none() {
+                return Err(invalid_state(
+                    "creature numeric condition exclusion requires an exact bound source",
+                ));
+            }
+            let frame = CharacteristicRead::new(state, catalog);
+            for card in state.battlefield() {
+                if card.controller != context.controller || card.phased_out {
+                    continue;
+                }
+                let card_ref = card.reference();
+                if *exclude_source && context.source == Some(card_ref) {
+                    continue;
+                }
+                let Some(facts) = frame.current(card_ref)? else {
+                    continue;
+                };
+                if !facts.has_type(CardType::Creature) {
+                    continue;
+                }
+                let stat = match characteristic {
+                    EffectiveStat::Power => facts.power,
+                    EffectiveStat::Toughness => facts.toughness,
+                }
+                .ok_or_else(|| {
+                    invalid_state("admitted creature needs fixed power and toughness")
+                })?;
+                let matched = match comparison {
+                    NumericComparison::AtLeast => stat >= *value,
+                    NumericComparison::AtMost => stat <= *value,
+                };
+                if matched {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        PublicCondition::PublicPowerAggregateAtLeast {
+            characteristic,
+            reduction,
+            minimum,
+        } => {
+            let frame = CharacteristicRead::new(state, catalog);
+            let mut sum = 0i64;
+            let mut distinct = BTreeSet::new();
+            for card in state.battlefield() {
+                if card.controller != context.controller || card.phased_out {
+                    continue;
+                }
+                let Some(facts) = frame.current(card.reference())? else {
+                    continue;
+                };
+                if !facts.has_type(CardType::Creature) {
+                    continue;
+                }
+                let stat = match characteristic {
+                    EffectiveStat::Power => facts.power,
+                    EffectiveStat::Toughness => facts.toughness,
+                }
+                .ok_or_else(|| {
+                    invalid_state("admitted creature needs fixed power and toughness")
+                })?;
+                match reduction {
+                    PowerAggregateReduction::Sum => {
+                        sum =
+                            checked_add_i64(sum, i64::from(stat), "power aggregate sum overflow")?;
+                    }
+                    PowerAggregateReduction::DistinctCount => {
+                        distinct.insert(stat);
+                    }
+                }
+            }
+            match reduction {
+                PowerAggregateReduction::Sum => Ok(sum >= i64::from(*minimum)),
+                PowerAggregateReduction::DistinctCount => {
+                    let count = i64::try_from(distinct.len())
+                        .map_err(|_| invalid_state("distinct creature stat count overflow"))?;
+                    Ok(count >= i64::from(*minimum))
+                }
+            }
+        }
+        PublicCondition::SourceAttackedThisTurn => {
+            let source = context.source.ok_or_else(|| {
+                invalid_state("source attacked condition requires its exact source")
+            })?;
+            let turn_rows = current_turn_events(state)?;
+            Ok(turn_rows.into_iter().any(|row| {
+                if let EventKind::Combat(CombatEvent::AttackersDeclared { attackers, .. }) =
+                    &row.kind
+                {
+                    attackers
+                        .iter()
+                        .any(|assignment| assignment.attacker == source)
+                } else {
+                    false
+                }
+            }))
+        }
+        PublicCondition::PermanentColorIsMostCommon { color } => {
+            if *color == ManaColor::Colorless {
+                return Err(unsupported(
+                    "most common color condition requires an actual color",
+                ));
+            }
+            let mut counts = [0u64; 5];
+            for card in state.battlefield() {
+                if card.phased_out {
+                    continue;
+                }
+                let early = early_facts(state, catalog, card)?;
+                let mut seen = [false; 5];
+                for &card_color in early.colors.iter() {
+                    if card_color != ManaColor::Colorless {
+                        let idx = card_color.index();
+                        if !seen[idx] {
+                            seen[idx] = true;
+                            counts[idx] = counts[idx].saturating_add(1);
+                        }
+                    }
+                }
+            }
+            let max_count = counts.into_iter().max().unwrap_or(0);
+            Ok(max_count > 0 && counts[color.index()] == max_count)
+        }
+        PublicCondition::ControllerMoreLifeThanOpponent => {
+            let controller = state
+                .player(context.controller)
+                .map_err(|_| invalid_state("life condition requires a known seat"))?;
+            Ok(controller.in_game
+                && state.players().iter().any(|player| {
+                    player.in_game
+                        && player.id != context.controller
+                        && controller.life > player.life
+                }))
+        }
     }
 }
 
@@ -902,6 +1231,9 @@ pub(super) fn base_values(
     contextual_controller: SeatId,
 ) -> Result<ResultValues, Error> {
     let mut values = ResultValues::printed(early.printed);
+    if card.zone == Zone::Battlefield && card.permanent_statuses().unearthed {
+        grant_keywords(&mut values.keywords, &[crate::game::artifacts::Keyword::Haste]);
+    }
     if card.zone == Zone::Battlefield && catalog.schema_version() >= 6 {
         if let Some(exc) = state
             .copied_token_form(card.reference())
@@ -983,7 +1315,7 @@ pub(super) fn quantity_stat_deltas_excluding_recipient(
     context: MatchContext,
     excluded_recipient: Option<ObjectRef>,
 ) -> Result<Option<(i32, i32)>, Error> {
-    let quantity_opt = match (excluded_recipient, modifier.quantity.domain) {
+    let quantity_opt = match (excluded_recipient, &modifier.quantity.domain) {
         (Some(excluded), QueryDomain::Battlefield) => {
             if modifier.quantity.predicate.zones.as_slice() != [Zone::Battlefield]
                 || modifier.quantity.needs_completed_stats()
@@ -1122,11 +1454,107 @@ pub fn count_controlled_type(
     Ok(count)
 }
 
+/// CR 700.8b: Count the maximum number of party roles (`Cleric`, `Rogue`,
+/// `Warrior`, `Wizard`) that can be filled simultaneously by distinct
+/// phased-in creatures controlled by `controller`, each creature filling at
+/// most one role. Exact bitmask matching over all 16 role subsets (`0..=4`).
+fn count_party_size(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+) -> Result<Option<i64>, Error> {
+    let Some(controller) = active_controller(
+        state,
+        controller,
+        "party size requires a known controller",
+    )?
+    else {
+        return Ok(None);
+    };
+    let mut reachable = [false; 16];
+    reachable[0] = true;
+    for card in state
+        .battlefield()
+        .filter(|card| card.controller == controller && !card.phased_out)
+    {
+        let early = early_facts(state, catalog, card)?;
+        if !early.has_type(CardType::Creature) {
+            continue;
+        }
+        let mut role_mask = 0usize;
+        for (bit, party_type) in PARTY_TYPES.iter().enumerate() {
+            if early.all_creature_types || early.has_subtype(party_type) {
+                role_mask |= 1usize << bit;
+            }
+        }
+        if role_mask == 0 {
+            continue;
+        }
+        for mask in (0..16).rev() {
+            if !reachable[mask] {
+                continue;
+            }
+            let mut rem = role_mask & !mask;
+            while rem != 0 {
+                let bit = rem & rem.wrapping_neg();
+                reachable[mask | bit] = true;
+                rem &= rem - 1;
+            }
+        }
+        if reachable[0b1111] {
+            return Ok(Some(4));
+        }
+    }
+    let max_roles = (0usize..16)
+        .filter(|&mask| reachable[mask])
+        .map(|mask| mask.count_ones())
+        .max()
+        .unwrap_or(0);
+    Ok(Some(i64::from(max_roles)))
+}
+
+fn require_bound_scope(scope: ZoneScope) -> Result<(), Error> {
+    match scope {
+        ZoneScope::Controller | ZoneScope::Opponent | ZoneScope::AllPlayers => Ok(()),
+        ZoneScope::TargetPlayer => Err(unsupported(
+            "target_player scope requires an explicit seat binding",
+        )),
+        ZoneScope::EachPlayer => Err(unsupported(
+            "each_player scope requires an explicit per-player seat binding",
+        )),
+    }
+}
+
+fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
+    match metric {
+        TurnMetric::OpponentsAttacked | TurnMetric::ControlsGreatestPowerCreature => None,
+        TurnMetric::SpellsCast { scope }
+        | TurnMetric::CreatureSpellsCast { scope }
+        | TurnMetric::NoncreatureSpellsCast { scope }
+        | TurnMetric::InstantOrSorcerySpellsCast { scope }
+        | TurnMetric::CardsDrawn { scope }
+        | TurnMetric::LifeGained { scope }
+        | TurnMetric::LifeLost { scope }
+        | TurnMetric::CreaturesDied { scope }
+        | TurnMetric::PermanentsLeft { scope, .. }
+        | TurnMetric::PermanentsEntered { scope, .. }
+        | TurnMetric::CardsArrivedGraveyard { scope, .. }
+        | TurnMetric::CreaturesAttacked { scope }
+        | TurnMetric::SpellsWarped { scope }
+        | TurnMetric::CardsDiscarded { scope }
+        | TurnMetric::CardsLeftGraveyard { scope }
+        | TurnMetric::PermanentsSacrificed { scope, .. }
+        | TurnMetric::CommittedCrime { scope }
+        | TurnMetric::CompletedDungeon { scope } => Some(*scope),
+    }
+}
+
 fn scope_matches(controller: SeatId, scope: ZoneScope, seat: SeatId) -> bool {
     match scope {
         ZoneScope::Controller => seat == controller,
         ZoneScope::Opponent => seat != controller,
         ZoneScope::AllPlayers => true,
+        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => false,
     }
 }
 
@@ -1167,11 +1595,127 @@ fn current_turn_events(state: &State) -> Result<Vec<&Event>, Error> {
     Ok(rows)
 }
 
+fn previous_turn_events(state: &State) -> Result<Option<Vec<&Event>>, Error> {
+    let current_turn = state.turn_sequence();
+    if current_turn <= 1 {
+        return Ok(None);
+    }
+    let prev_turn = current_turn - 1;
+    let journal = events::journal(state);
+    if events::has_event_time(state) {
+        let mut rows = Vec::new();
+        let mut found_prev = false;
+        for row in journal {
+            let stamp = events::event_time(state, row.id)
+                .ok_or_else(|| invalid_state("event time index lacks a retained journal row"))?;
+            if stamp.turn_sequence == prev_turn {
+                found_prev = true;
+                rows.push(row);
+            }
+        }
+        if !found_prev {
+            return Err(invalid_state(
+                "turn history lacks its previous turn boundary",
+            ));
+        }
+        return Ok(Some(rows));
+    }
+    let mut seen_turn: Option<u64> = None;
+    let mut found_prev = false;
+    let mut rows = Vec::new();
+    for row in journal {
+        if let EventKind::Scheduler(SchedulerEvent::TurnBegan { number, .. }) = row.kind {
+            seen_turn = Some(number);
+            if number == prev_turn {
+                found_prev = true;
+            }
+            continue;
+        }
+        if seen_turn == Some(prev_turn) {
+            rows.push(row);
+        }
+    }
+    if !found_prev {
+        return Err(invalid_state(
+            "turn history lacks its previous turn boundary",
+        ));
+    }
+    Ok(Some(rows))
+}
+
+fn zone_change_has_type(
+    state: &State,
+    catalog: &Catalog,
+    object_ref: Option<ObjectRef>,
+    facts: Option<&super::CharacteristicFacts>,
+    card_type: CardType,
+) -> bool {
+    if let Some(facts) = facts {
+        return facts.has_type(card_type);
+    }
+    object_ref
+        .and_then(|reference| state.card(reference.id))
+        .and_then(|card| catalog.card(&card.definition))
+        .is_some_and(|def| def.card_types.contains(&card_type))
+}
+
+fn zone_change_departing_seat(
+    state: &State,
+    event_id: events::EventId,
+    from: Option<ObjectRef>,
+    to: Option<ObjectRef>,
+    details: Option<&events::ZoneDetails>,
+) -> Option<SeatId> {
+    details
+        .and_then(|d| d.before.as_ref().map(|f| f.controller))
+        .or_else(|| events::event_changes(state, event_id).and_then(|c| c.players.last().copied()))
+        .or_else(|| from.and_then(|r| state.card(r.id)).map(|c| c.owner))
+        .or_else(|| to.and_then(|r| state.card(r.id)).map(|c| c.owner))
+}
+
+fn zone_change_entering_seat(
+    state: &State,
+    event_id: events::EventId,
+    to: Option<ObjectRef>,
+    entry: Option<&super::CharacteristicFacts>,
+) -> Option<SeatId> {
+    entry
+        .map(|f| f.controller)
+        .or_else(|| events::event_changes(state, event_id).and_then(|c| c.players.last().copied()))
+        .or_else(|| to.and_then(|r| state.card(r.id)).map(|c| c.controller))
+}
+
+fn zone_change_graveyard_seat(
+    state: &State,
+    event_id: events::EventId,
+    from: Option<ObjectRef>,
+    to: Option<ObjectRef>,
+    details: Option<&events::ZoneDetails>,
+    from_battlefield_only: bool,
+) -> Option<SeatId> {
+    if from_battlefield_only {
+        return zone_change_departing_seat(state, event_id, from, to, details);
+    }
+    events::event_changes(state, event_id)
+        .and_then(|c| c.players.first().copied())
+        .or_else(|| to.and_then(|r| state.card(r.id)).map(|c| c.owner))
+        .or_else(|| from.and_then(|r| state.card(r.id)).map(|c| c.owner))
+        .or_else(|| {
+            details
+                .and_then(|d| d.before.as_ref())
+                .map(|f| f.controller)
+        })
+}
+
 fn read_turn_history(
     state: &State,
+    catalog: &Catalog,
     controller: SeatId,
-    metric: TurnMetric,
+    metric: &TurnMetric,
 ) -> Result<Option<i64>, Error> {
+    if let Some(scope) = metric_scope(metric) {
+        require_bound_scope(scope)?;
+    }
     let Some(active) = active_controller(
         state,
         controller,
@@ -1180,6 +1724,47 @@ fn read_turn_history(
     else {
         return Ok(None);
     };
+    match metric {
+        TurnMetric::ControlsGreatestPowerCreature => {
+            let frame = CharacteristicRead::new(state, catalog);
+            let mut global_max: Option<i32> = None;
+            let mut controller_max: Option<i32> = None;
+            for card in state.battlefield() {
+                if card.phased_out {
+                    continue;
+                }
+                let Some(facts) = frame.current(card.reference())? else {
+                    continue;
+                };
+                if !facts.has_type(CardType::Creature) {
+                    continue;
+                }
+                let power = facts.power.ok_or_else(|| {
+                    invalid_state("admitted creature needs fixed power and toughness")
+                })?;
+                global_max = Some(global_max.map_or(power, |prior| prior.max(power)));
+                if card.controller == active {
+                    controller_max = Some(controller_max.map_or(power, |prior| prior.max(power)));
+                }
+            }
+            let has_greatest = matches!(
+                (controller_max, global_max),
+                (Some(ctrl), Some(all)) if ctrl >= all
+            );
+            return Ok(Some(i64::from(has_greatest)));
+        }
+        TurnMetric::CommittedCrime { .. } => {
+            return Err(unsupported(
+                "committed crime turn history requires a crime event ledger",
+            ));
+        }
+        TurnMetric::CompletedDungeon { .. } => {
+            return Err(unsupported(
+                "completed dungeon turn history requires a dungeon completion ledger",
+            ));
+        }
+        _ => {}
+    }
     let turn_rows = current_turn_events(state)?;
     let value: i64 = match metric {
         TurnMetric::OpponentsAttacked => {
@@ -1204,7 +1789,7 @@ fn read_turn_history(
             let mut count = 0i64;
             for row in turn_rows {
                 if let EventKind::SpellCast { seat, .. } = &row.kind
-                    && scope_matches(active, scope, *seat)
+                    && scope_matches(active, *scope, *seat)
                 {
                     count = count
                         .checked_add(1)
@@ -1213,11 +1798,43 @@ fn read_turn_history(
             }
             count
         }
+        TurnMetric::CreatureSpellsCast { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::SpellCast {
+                    seat,
+                    source,
+                    facts,
+                    ..
+                } = &row.kind
+                    && scope_matches(active, *scope, *seat)
+                {
+                    let is_creature = if let Some(facts) = facts.as_ref() {
+                        facts.has_type(CardType::Creature)
+                    } else if let Some(def) = state
+                        .card(source.id)
+                        .and_then(|card| catalog.card(&card.definition))
+                    {
+                        def.card_types.contains(&CardType::Creature)
+                    } else {
+                        return Err(invalid_state(
+                            "creature spells cast history lacks spell characteristics",
+                        ));
+                    };
+                    if is_creature {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("creature spells cast count overflow")
+                        })?;
+                    }
+                }
+            }
+            count
+        }
         TurnMetric::NoncreatureSpellsCast { scope } => {
             let mut count = 0i64;
             for row in turn_rows {
                 if let EventKind::SpellCast { seat, facts, .. } = &row.kind
-                    && scope_matches(active, scope, *seat)
+                    && scope_matches(active, *scope, *seat)
                 {
                     let facts = facts.as_ref().ok_or_else(|| {
                         invalid_state("noncreature spells cast history lacks spell characteristics")
@@ -1235,7 +1852,7 @@ fn read_turn_history(
             let mut count = 0i64;
             for row in turn_rows {
                 if let EventKind::SpellCast { seat, facts, .. } = &row.kind
-                    && scope_matches(active, scope, *seat)
+                    && scope_matches(active, *scope, *seat)
                 {
                     let facts = facts.as_ref().ok_or_else(|| {
                         invalid_state(
@@ -1255,7 +1872,7 @@ fn read_turn_history(
             let mut count = 0i64;
             for row in turn_rows {
                 if let EventKind::CardDrawn { seat, .. } = &row.kind
-                    && scope_matches(active, scope, *seat)
+                    && scope_matches(active, *scope, *seat)
                 {
                     count = count
                         .checked_add(1)
@@ -1269,12 +1886,12 @@ fn read_turn_history(
             for row in turn_rows {
                 let gained = match &row.kind {
                     EventKind::LifeGained { seat, amount, .. }
-                        if scope_matches(active, scope, *seat) =>
+                        if scope_matches(active, *scope, *seat) =>
                     {
                         i64::from(*amount)
                     }
                     EventKind::LifeChanged { seat, delta }
-                        if *delta > 0 && scope_matches(active, scope, *seat) =>
+                        if *delta > 0 && scope_matches(active, *scope, *seat) =>
                     {
                         i64::from(*delta)
                     }
@@ -1293,12 +1910,12 @@ fn read_turn_history(
                     EventKind::LifeLost { seat, amount, .. }
                     | EventKind::EntryLifePaid { seat, amount }
                     | EventKind::ActivationLifePaid { seat, amount, .. }
-                        if scope_matches(active, scope, *seat) =>
+                        if scope_matches(active, *scope, *seat) =>
                     {
                         i64::from(*amount)
                     }
                     EventKind::LifeChanged { seat, delta }
-                        if *delta < 0 && scope_matches(active, scope, *seat) =>
+                        if *delta < 0 && scope_matches(active, *scope, *seat) =>
                     {
                         i64::from(*delta)
                             .checked_neg()
@@ -1311,6 +1928,379 @@ fn read_turn_history(
                     .ok_or_else(|| invalid_state("life lost total overflow"))?;
             }
             total
+        }
+        TurnMetric::CreaturesDied { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::ZoneChanged {
+                    from,
+                    origin: Zone::Battlefield,
+                    to,
+                    destination: Zone::Graveyard,
+                    details,
+                    ..
+                } = &row.kind
+                {
+                    let before = details.as_ref().and_then(|d| d.before.as_ref());
+                    if !zone_change_has_type(state, catalog, *from, before, CardType::Creature) {
+                        continue;
+                    }
+                    let seat_ok = match *scope {
+                        ZoneScope::AllPlayers => true,
+                        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                            return Err(unsupported("unbound zone scope requires a seat binding"));
+                        }
+                        ZoneScope::Controller | ZoneScope::Opponent => {
+                            let Some(seat) = zone_change_departing_seat(
+                                state,
+                                row.id,
+                                *from,
+                                *to,
+                                details.as_ref(),
+                            ) else {
+                                return Err(invalid_state(
+                                    "creatures died history lacks departing controller",
+                                ));
+                            };
+                            scope_matches(active, *scope, seat)
+                        }
+                    };
+                    if seat_ok {
+                        count = count
+                            .checked_add(1)
+                            .ok_or_else(|| invalid_state("creatures died count overflow"))?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::PermanentsLeft {
+            scope,
+            exclude_lands,
+        } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::ZoneChanged {
+                    from,
+                    origin: Zone::Battlefield,
+                    to,
+                    destination,
+                    details,
+                    ..
+                } = &row.kind
+                    && *destination != Zone::Battlefield
+                {
+                    let before = details.as_ref().and_then(|d| d.before.as_ref());
+                    if *exclude_lands
+                        && zone_change_has_type(state, catalog, *from, before, CardType::Land)
+                    {
+                        continue;
+                    }
+                    let seat_ok = match *scope {
+                        ZoneScope::AllPlayers => true,
+                        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                            return Err(unsupported("unbound zone scope requires a seat binding"));
+                        }
+                        ZoneScope::Controller | ZoneScope::Opponent => {
+                            let Some(seat) = zone_change_departing_seat(
+                                state,
+                                row.id,
+                                *from,
+                                *to,
+                                details.as_ref(),
+                            ) else {
+                                return Err(invalid_state(
+                                    "permanents left history lacks departing controller",
+                                ));
+                            };
+                            scope_matches(active, *scope, seat)
+                        }
+                    };
+                    if seat_ok {
+                        count = count
+                            .checked_add(1)
+                            .ok_or_else(|| invalid_state("permanents left count overflow"))?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::PermanentsEntered {
+            scope,
+            card_type,
+            exclude_lands,
+        } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::ZoneChanged {
+                    origin,
+                    to,
+                    destination: Zone::Battlefield,
+                    entry,
+                    ..
+                } = &row.kind
+                    && *origin != Zone::Battlefield
+                {
+                    if *exclude_lands
+                        && zone_change_has_type(
+                            state,
+                            catalog,
+                            *to,
+                            entry.as_ref(),
+                            CardType::Land,
+                        )
+                    {
+                        continue;
+                    }
+                    if let Some(required) = *card_type
+                        && !zone_change_has_type(state, catalog, *to, entry.as_ref(), required)
+                    {
+                        continue;
+                    }
+                    let seat_ok = match *scope {
+                        ZoneScope::AllPlayers => true,
+                        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                            return Err(unsupported("unbound zone scope requires a seat binding"));
+                        }
+                        ZoneScope::Controller | ZoneScope::Opponent => {
+                            let Some(seat) =
+                                zone_change_entering_seat(state, row.id, *to, entry.as_ref())
+                            else {
+                                return Err(invalid_state(
+                                    "permanents entered history lacks entering controller",
+                                ));
+                            };
+                            scope_matches(active, *scope, seat)
+                        }
+                    };
+                    if seat_ok {
+                        count = count
+                            .checked_add(1)
+                            .ok_or_else(|| invalid_state("permanents entered count overflow"))?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::CardsArrivedGraveyard {
+            scope,
+            from_battlefield_only,
+            exclude_battlefield_origin,
+            types_all,
+            types_any,
+        } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::ZoneChanged {
+                    from,
+                    origin,
+                    to,
+                    destination: Zone::Graveyard,
+                    details,
+                    ..
+                } = &row.kind
+                    && *origin != Zone::Graveyard
+                    && (!*from_battlefield_only || *origin == Zone::Battlefield)
+                    && (!*exclude_battlefield_origin || *origin != Zone::Battlefield)
+                {
+                    if !types_all.is_empty() || !types_any.is_empty() {
+                        let before = details.as_ref().and_then(|d| d.before.as_ref());
+                        let type_ref = to.filter(|r| state.card(r.id).is_some()).or(*from);
+                        let all_ok = types_all.iter().all(|ty| {
+                            zone_change_has_type(state, catalog, type_ref, before, *ty)
+                        });
+                        let any_ok = types_any.is_empty()
+                            || types_any.iter().any(|ty| {
+                                zone_change_has_type(state, catalog, type_ref, before, *ty)
+                            });
+                        if !all_ok || !any_ok {
+                            continue;
+                        }
+                    }
+                    let seat_ok = match *scope {
+                        ZoneScope::AllPlayers => true,
+                        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                            return Err(unsupported("unbound zone scope requires a seat binding"));
+                        }
+                        ZoneScope::Controller | ZoneScope::Opponent => {
+                            let Some(seat) = zone_change_graveyard_seat(
+                                state,
+                                row.id,
+                                *from,
+                                *to,
+                                details.as_ref(),
+                                *from_battlefield_only,
+                            ) else {
+                                return Err(invalid_state(
+                                    "cards arrived graveyard history lacks subject seat",
+                                ));
+                            };
+                            scope_matches(active, *scope, seat)
+                        }
+                    };
+                    if seat_ok {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("cards arrived graveyard count overflow")
+                        })?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::CreaturesAttacked { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::Combat(CombatEvent::AttackersDeclared {
+                    player, attackers, ..
+                }) = &row.kind
+                    && scope_matches(active, *scope, *player)
+                {
+                    let declared = i64::try_from(attackers.len())
+                        .map_err(|_| invalid_state("creatures attacked count overflow"))?;
+                    count = count
+                        .checked_add(declared)
+                        .ok_or_else(|| invalid_state("creatures attacked count overflow"))?;
+                }
+            }
+            count
+        }
+        TurnMetric::SpellsWarped { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::SpellCast {
+                    seat,
+                    warped: true,
+                    ..
+                } = &row.kind
+                    && scope_matches(active, *scope, *seat)
+                {
+                    count = count
+                        .checked_add(1)
+                        .ok_or_else(|| invalid_state("spells warped count overflow"))?;
+                }
+            }
+            count
+        }
+        TurnMetric::CardsDiscarded { scope } => {
+            let mut discarded = BTreeSet::new();
+            for row in turn_rows {
+                match &row.kind {
+                    EventKind::EffectDiscarded { owner, members, .. }
+                        if scope_matches(active, *scope, *owner) =>
+                    {
+                        for member in members {
+                            discarded.insert(*member);
+                        }
+                    }
+                    EventKind::Cycled {
+                        seat,
+                        discard_event,
+                        ..
+                    } if scope_matches(active, *scope, *seat) => {
+                        discarded.insert(*discard_event);
+                    }
+                    _ => {}
+                }
+            }
+            i64::try_from(discarded.len())
+                .map_err(|_| invalid_state("cards discarded count overflow"))?
+        }
+        TurnMetric::CardsLeftGraveyard { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::ZoneChanged {
+                    from,
+                    origin: Zone::Graveyard,
+                    to,
+                    destination,
+                    details,
+                    ..
+                } = &row.kind
+                    && *destination != Zone::Graveyard
+                {
+                    let seat_ok = match *scope {
+                        ZoneScope::AllPlayers => true,
+                        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                            return Err(unsupported("unbound zone scope requires a seat binding"));
+                        }
+                        ZoneScope::Controller | ZoneScope::Opponent => {
+                            let Some(seat) = zone_change_graveyard_seat(
+                                state,
+                                row.id,
+                                *from,
+                                *to,
+                                details.as_ref(),
+                                false,
+                            ) else {
+                                return Err(invalid_state(
+                                    "cards left graveyard history lacks subject seat",
+                                ));
+                            };
+                            scope_matches(active, *scope, seat)
+                        }
+                    };
+                    if seat_ok {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("cards left graveyard count overflow")
+                        })?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::PermanentsSacrificed { scope, card_type } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::ZoneChanged {
+                    from,
+                    origin: Zone::Battlefield,
+                    to,
+                    destination,
+                    details,
+                    ..
+                } = &row.kind
+                    && *destination != Zone::Battlefield
+                    && details.as_ref().is_some_and(|d| d.sacrificed)
+                {
+                    let before = details.as_ref().and_then(|d| d.before.as_ref());
+                    if let Some(required) = *card_type
+                        && !zone_change_has_type(state, catalog, *from, before, required)
+                    {
+                        continue;
+                    }
+                    let seat_ok = match *scope {
+                        ZoneScope::AllPlayers => true,
+                        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                            return Err(unsupported("unbound zone scope requires a seat binding"));
+                        }
+                        ZoneScope::Controller | ZoneScope::Opponent => {
+                            let Some(seat) = zone_change_departing_seat(
+                                state,
+                                row.id,
+                                *from,
+                                *to,
+                                details.as_ref(),
+                            ) else {
+                                return Err(invalid_state(
+                                    "permanents sacrificed history lacks departing controller",
+                                ));
+                            };
+                            scope_matches(active, *scope, seat)
+                        }
+                    };
+                    if seat_ok {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("permanents sacrificed count overflow")
+                        })?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::ControlsGreatestPowerCreature
+        | TurnMetric::CommittedCrime { .. }
+        | TurnMetric::CompletedDungeon { .. } => {
+            unreachable!("handled before turn event lookup")
         }
     };
     Ok(Some(value))
@@ -1351,6 +2341,8 @@ mod tests {
     ) -> CardDefinition {
         let pin = "2".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types,
@@ -2177,6 +3169,7 @@ mod tests {
                     spent: [0; 6],
                     spent_sources: vec![],
                     kicker_paid: false,
+                    warped: false,
                     announced_x: None,
                     addons: vec![],
                     default_destination: None,
@@ -2472,5 +3465,1449 @@ mod tests {
                 .code,
             ErrorCode::UnsupportedCapability
         );
+    }
+
+    #[test]
+    fn v6_zone_history_metrics_and_raid_attack_condition_evaluate_current_turn_events() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::combat::{
+            AttackAssignment, AttackedPermanent, AttackedPermanentKind, CombatEvent,
+        };
+        use crate::game::events::ZoneDetails;
+        use crate::game::layers::CharacteristicFacts;
+        use crate::game::state::ObjectId;
+
+        let catalog = fixture_catalog_v6(vec![
+            def(
+                DUAL_LAND,
+                "Forest",
+                vec![CardType::Land],
+                vec!["forest"],
+                vec![],
+                None,
+                None,
+                AbilityKind::Activated {
+                    activation: ActivationSpec::from_v1(ManaColor::Green),
+                },
+            ),
+            def(
+                SMALL_CREATURE,
+                "Grizzly",
+                vec![CardType::Creature],
+                vec!["bear"],
+                vec![ManaColor::Green],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 0, 0, 0, 1, 0],
+                }),
+                Some((2, 2)),
+                AbilityKind::Spell,
+            ),
+            def(
+                ENCHANTMENT_CARD,
+                "Study",
+                vec![CardType::Enchantment],
+                vec![],
+                vec![ManaColor::Blue],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                }),
+                None,
+                AbilityKind::Spell,
+            ),
+        ])
+        .unwrap();
+        let make = |id: &str, owner: SeatId, zone: Zone| FixtureCard {
+            definition: id.into(),
+            owner,
+            controller: owner,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "v6-turn-history-raid-test".into(),
+                seed: 11,
+                first_player: A,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(SMALL_CREATURE, A, Zone::Graveyard),
+                    make(DUAL_LAND, A, Zone::Battlefield),
+                    make(ENCHANTMENT_CARD, B, Zone::Battlefield),
+                ],
+            },
+        )
+        .unwrap();
+        let facts_for =
+            |reference: ObjectRef, controller: SeatId, zone: Zone, types: Vec<CardType>| {
+                CharacteristicFacts {
+                    reference,
+                    zone,
+                    controller,
+                    name: "Fixture".into(),
+                    types,
+                    subtypes: Vec::new(),
+                    all_creature_types: false,
+                    legendary: false,
+                    basic: false,
+                    snow: false,
+                    world: false,
+                    colors: Vec::new(),
+                    mana_value: None,
+                    power: None,
+                    toughness: None,
+                    keywords: Vec::new(),
+                    protection: Vec::new(),
+                    hexproof_from: Vec::new(),
+                    hexproof_from_qualities: Vec::new(),
+                    toxic_value: 0,
+                    declaration_rules: Vec::new(),
+                    band_qualities: Vec::new(),
+                }
+            };
+        let before_details = |before: CharacteristicFacts| -> ZoneDetails {
+            serde_json::from_value(serde_json::json!({
+                "before": before,
+                "token": false,
+                "mana_value": null,
+            }))
+            .unwrap()
+        };
+        let obj = |id: u64, incarnation: u32| ObjectRef {
+            id: ObjectId(id),
+            incarnation,
+        };
+        let ctx_a = MatchContext {
+            controller: A,
+            source: None,
+        };
+        let ctx_b = MatchContext {
+            controller: B,
+            source: None,
+        };
+
+        // Turn 1 creature death must be ignored once turn 2 begins.
+        events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: Some(obj(10, 0)),
+                origin: Zone::Battlefield,
+                to: Some(obj(10, 1)),
+                destination: Zone::Graveyard,
+                entry: None,
+                details: Some(before_details(facts_for(
+                    obj(10, 0),
+                    A,
+                    Zone::Battlefield,
+                    vec![CardType::Creature],
+                ))),
+            },
+        )
+        .unwrap();
+        state.scheduler.turn.number = 2;
+        state.scheduler.turn.active = A;
+        events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: A,
+                number: 2,
+            }),
+        )
+        .unwrap();
+
+        // A's creature dies (battlefield -> graveyard) with explicit before facts.
+        events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: Some(obj(20, 0)),
+                origin: Zone::Battlefield,
+                to: Some(obj(20, 1)),
+                destination: Zone::Graveyard,
+                entry: None,
+                details: Some(before_details(facts_for(
+                    obj(20, 0),
+                    A,
+                    Zone::Battlefield,
+                    vec![CardType::Creature],
+                ))),
+            },
+        )
+        .unwrap();
+
+        // A's land leaves battlefield to hand (excluded when exclude_lands: true).
+        events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: Some(obj(21, 0)),
+                origin: Zone::Battlefield,
+                to: None,
+                destination: Zone::Hand,
+                entry: None,
+                details: Some(before_details(facts_for(
+                    obj(21, 0),
+                    A,
+                    Zone::Battlefield,
+                    vec![CardType::Land],
+                ))),
+            },
+        )
+        .unwrap();
+
+        // B's enchantment enters battlefield from hand (nonland, not a creature).
+        let ench_ref = state
+            .battlefield()
+            .find(|card| card.definition == ENCHANTMENT_CARD)
+            .unwrap()
+            .reference();
+        events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: None,
+                origin: Zone::Hand,
+                to: Some(ench_ref),
+                destination: Zone::Battlefield,
+                entry: Some(facts_for(
+                    ench_ref,
+                    B,
+                    Zone::Battlefield,
+                    vec![CardType::Enchantment],
+                )),
+                details: None,
+            },
+        )
+        .unwrap();
+
+        // A's land enters battlefield (no entry facts -> falls back to catalog definition).
+        let land_ref = state
+            .battlefield()
+            .find(|card| card.definition == DUAL_LAND)
+            .unwrap()
+            .reference();
+        events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: None,
+                origin: Zone::Hand,
+                to: Some(land_ref),
+                destination: Zone::Battlefield,
+                entry: None,
+                details: None,
+            },
+        )
+        .unwrap();
+
+        // A's creature arrives in graveyard from library (not from battlefield).
+        let gy_ref = state.card(state.objects_in(A, Zone::Graveyard)[0]).unwrap().reference();
+        events::emit(
+            &mut state,
+            EventKind::ZoneChanged {
+                from: None,
+                origin: Zone::Library,
+                to: Some(gy_ref),
+                destination: Zone::Graveyard,
+                entry: None,
+                details: None,
+            },
+        )
+        .unwrap();
+
+        let read = |ctx: MatchContext, metric: TurnMetric| {
+            read_quantity_wide(
+                &state,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::TurnHistory(metric),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                ctx,
+                ReadStage::StablePublic,
+            )
+            .unwrap()
+        };
+
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::CreaturesDied {
+                    scope: ZoneScope::Controller,
+                },
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::CreaturesDied {
+                    scope: ZoneScope::Opponent,
+                },
+            ),
+            Some(0)
+        );
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::CreaturesDied {
+                    scope: ZoneScope::AllPlayers,
+                },
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::PermanentsLeft {
+                    scope: ZoneScope::Controller,
+                    exclude_lands: false,
+                },
+            ),
+            Some(2)
+        );
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::PermanentsLeft {
+                    scope: ZoneScope::Controller,
+                    exclude_lands: true,
+                },
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::PermanentsEntered {
+                    scope: ZoneScope::Controller,
+                    card_type: None,
+                    exclude_lands: true,
+                },
+            ),
+            Some(0)
+        );
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::PermanentsEntered {
+                    scope: ZoneScope::Controller,
+                    card_type: Some(CardType::Land),
+                    exclude_lands: false,
+                },
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            read(
+                ctx_b,
+                TurnMetric::PermanentsEntered {
+                    scope: ZoneScope::Controller,
+                    card_type: None,
+                    exclude_lands: true,
+                },
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::PermanentsEntered {
+                    scope: ZoneScope::AllPlayers,
+                    card_type: Some(CardType::Enchantment),
+                    exclude_lands: true,
+                },
+            ),
+            Some(1)
+        );
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::CardsArrivedGraveyard {
+                    scope: ZoneScope::Controller,
+                    from_battlefield_only: false,
+                    exclude_battlefield_origin: false,
+                    types_all: Vec::new(),
+                    types_any: Vec::new(),
+                },
+            ),
+            Some(2)
+        );
+        assert_eq!(
+            read(
+                ctx_a,
+                TurnMetric::CardsArrivedGraveyard {
+                    scope: ZoneScope::Controller,
+                    from_battlefield_only: true,
+                    exclude_battlefield_origin: false,
+                    types_all: Vec::new(),
+                    types_any: Vec::new(),
+                },
+            ),
+            Some(1)
+        );
+
+        // Raid: false before attackers declared, true even when attacking a planeswalker.
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerAttackedThisTurn,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        events::emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: A,
+                attackers: vec![AttackAssignment {
+                    attacker: obj(30, 0),
+                    defender: B,
+                    permanent: Some(AttackedPermanent {
+                        object: obj(31, 0),
+                        kind: AttackedPermanentKind::Planeswalker,
+                    }),
+                }],
+                declaration: None,
+            }),
+        )
+        .unwrap();
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerAttackedThisTurn,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerAttackedThisTurn,
+                ctx_b,
+                None,
+            )
+            .unwrap()
+        );
+    }
+
+    #[test]
+    fn wave4_speed_opponents_party_sum_mv_max_speed_and_creature_spells_cast() {
+        use crate::game::artifacts::{Keyword, fixture_catalog_v6};
+        use crate::game::layers::CharacteristicFacts;
+        use crate::game::state::ObjectId;
+
+        const C: SeatId = SeatId(2);
+        const CLERIC_ROGUE: &str = "31000000-0000-0000-0000-000000000001";
+        const CLERIC: &str = "31000000-0000-0000-0000-000000000002";
+        const WARRIOR: &str = "31000000-0000-0000-0000-000000000003";
+        const WIZARD: &str = "31000000-0000-0000-0000-000000000004";
+        const CHANGELING: &str = "31000000-0000-0000-0000-000000000005";
+        const KINDRED_ENCHANT: &str = "31000000-0000-0000-0000-000000000006";
+
+        let mut changeling_def = def(
+            CHANGELING,
+            "Chameleon",
+            vec![CardType::Creature],
+            vec![],
+            vec![ManaColor::Blue],
+            Some(ManaCost {
+                generic: 2,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            Some((2, 2)),
+            AbilityKind::Spell,
+        );
+        changeling_def.keywords = vec![Keyword::Changeling];
+
+        let mut kindred_def = def(
+            KINDRED_ENCHANT,
+            "Tribal Enchantment",
+            vec![CardType::Enchantment],
+            vec!["wizard"],
+            vec![ManaColor::White],
+            Some(ManaCost {
+                generic: 1,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            None,
+            AbilityKind::Spell,
+        );
+        kindred_def.keywords = vec![Keyword::Changeling];
+
+        let catalog = fixture_catalog_v6(vec![
+            def(
+                CLERIC_ROGUE,
+                "Shadow Priest",
+                vec![CardType::Creature],
+                vec!["cleric", "rogue"],
+                vec![ManaColor::Black],
+                Some(ManaCost {
+                    generic: 1,
+                    colored: [0, 0, 1, 0, 0, 0],
+                }),
+                Some((1, 1)),
+                AbilityKind::Spell,
+            ),
+            def(
+                CLERIC,
+                "Village Cleric",
+                vec![CardType::Creature],
+                vec!["cleric"],
+                vec![ManaColor::White],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [1, 0, 0, 0, 0, 0],
+                }),
+                Some((1, 2)),
+                AbilityKind::Spell,
+            ),
+            def(
+                WARRIOR,
+                "Blade Runner",
+                vec![CardType::Creature],
+                vec!["warrior"],
+                vec![ManaColor::Red],
+                Some(ManaCost {
+                    generic: 2,
+                    colored: [0, 0, 0, 1, 0, 0],
+                }),
+                Some((3, 2)),
+                AbilityKind::Spell,
+            ),
+            def(
+                WIZARD,
+                "Arcane Sage",
+                vec![CardType::Creature],
+                vec!["wizard"],
+                vec![ManaColor::Blue],
+                Some(ManaCost {
+                    generic: 3,
+                    colored: [0, 1, 0, 0, 0, 0],
+                }),
+                Some((2, 3)),
+                AbilityKind::Spell,
+            ),
+            changeling_def,
+            kindred_def,
+        ])
+        .unwrap();
+
+        let make_state = |cards: Vec<FixtureCard>| {
+            State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "fixture-wave4-qty".into(),
+                    seed: 42,
+                    first_player: A,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "Alice".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "Bob".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "Carol".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards,
+                },
+            )
+            .unwrap()
+        };
+        let bf_card = |id: &str, owner: SeatId| FixtureCard {
+            definition: id.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let ctx_a = MatchContext {
+            controller: A,
+            source: None,
+        };
+        let ctx_b = MatchContext {
+            controller: B,
+            source: None,
+        };
+        let read_scalar = |state: &State, ctx: MatchContext, domain: QueryDomain| {
+            read_quantity(
+                state,
+                &catalog,
+                &QueryQuantity {
+                    domain,
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                ctx,
+                ReadStage::StablePublic,
+            )
+        };
+
+        // ControllerSpeed + ControllerMaxSpeed (CR 702.179) + OpponentCount.
+        let mut state = make_state(vec![bf_card(CLERIC_ROGUE, A)]);
+        assert_eq!(
+            read_scalar(&state, ctx_a, QueryDomain::ControllerSpeed).unwrap(),
+            Some(0)
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerMaxSpeed,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        state.player_mut(A).unwrap().speed = Some(3);
+        assert_eq!(
+            read_scalar(&state, ctx_a, QueryDomain::ControllerSpeed).unwrap(),
+            Some(3)
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerMaxSpeed,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        state.player_mut(A).unwrap().speed = Some(4);
+        assert_eq!(
+            read_scalar(&state, ctx_a, QueryDomain::ControllerSpeed).unwrap(),
+            Some(4)
+        );
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerMaxSpeed,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            read_scalar(&state, ctx_a, QueryDomain::OpponentCount).unwrap(),
+            Some(2)
+        );
+        state.player_mut(C).unwrap().in_game = false;
+        assert_eq!(
+            read_scalar(&state, ctx_a, QueryDomain::OpponentCount).unwrap(),
+            Some(1)
+        );
+        state.player_mut(A).unwrap().in_game = false;
+        assert_eq!(
+            read_scalar(&state, ctx_a, QueryDomain::ControllerSpeed).unwrap(),
+            None
+        );
+        assert_eq!(
+            read_scalar(&state, ctx_a, QueryDomain::OpponentCount).unwrap(),
+            None
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerMaxSpeed,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+
+        // PartySize exact bipartite matching (CR 700.8b).
+        let empty = make_state(vec![bf_card(KINDRED_ENCHANT, A)]);
+        assert_eq!(
+            read_scalar(&empty, ctx_a, QueryDomain::PartySize).unwrap(),
+            Some(0)
+        );
+        let one_dual = make_state(vec![bf_card(CLERIC_ROGUE, A)]);
+        assert_eq!(
+            read_scalar(&one_dual, ctx_a, QueryDomain::PartySize).unwrap(),
+            Some(1)
+        );
+        let dual_plus_cleric = make_state(vec![bf_card(CLERIC_ROGUE, A), bf_card(CLERIC, A)]);
+        assert_eq!(
+            read_scalar(&dual_plus_cleric, ctx_a, QueryDomain::PartySize).unwrap(),
+            Some(2)
+        );
+        let changeling_party = make_state(vec![
+            bf_card(CLERIC_ROGUE, A),
+            bf_card(CLERIC, A),
+            bf_card(CHANGELING, A),
+        ]);
+        assert_eq!(
+            read_scalar(&changeling_party, ctx_a, QueryDomain::PartySize).unwrap(),
+            Some(3)
+        );
+        let mut full_party = make_state(vec![
+            bf_card(CLERIC_ROGUE, A),
+            bf_card(CLERIC, A),
+            bf_card(WARRIOR, A),
+            bf_card(WIZARD, A),
+            bf_card(KINDRED_ENCHANT, A),
+        ]);
+        assert_eq!(
+            read_scalar(&full_party, ctx_a, QueryDomain::PartySize).unwrap(),
+            Some(4)
+        );
+        let wizard_ref = full_party
+            .battlefield()
+            .find(|card| card.definition == WIZARD)
+            .unwrap()
+            .reference();
+        full_party.object_mut(wizard_ref).unwrap().phased_out = true;
+        assert_eq!(
+            read_scalar(&full_party, ctx_a, QueryDomain::PartySize).unwrap(),
+            Some(3)
+        );
+
+        // SumManaValue across battlefield creatures (2 + 1 + 3 + 4 = 10; phased-out Wizard excluded => 6).
+        let sum_mv_qty = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::SumManaValue,
+        };
+        assert_eq!(
+            read_quantity(&full_party, &catalog, &sum_mv_qty, ctx_a, ReadStage::StablePublic)
+                .unwrap(),
+            Some(6)
+        );
+        assert_eq!(
+            read_quantity(&empty, &catalog, &sum_mv_qty, ctx_a, ReadStage::StablePublic).unwrap(),
+            Some(0)
+        );
+
+        // CreatureSpellsCast: counts facts=Some(Creature) AND facts=None catalog fallback.
+        let mut cast_state = make_state(vec![bf_card(CLERIC, A), bf_card(KINDRED_ENCHANT, A)]);
+        let creature_ref = cast_state
+            .battlefield()
+            .find(|card| card.definition == CLERIC)
+            .unwrap()
+            .reference();
+        let enchant_ref = cast_state
+            .battlefield()
+            .find(|card| card.definition == KINDRED_ENCHANT)
+            .unwrap()
+            .reference();
+        cast_state.scheduler.turn.number = 1;
+        cast_state.scheduler.turn.active = A;
+        events::emit(
+            &mut cast_state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: A,
+                number: 1,
+            }),
+        )
+        .unwrap();
+        let emit_spell = |state: &mut State,
+                          seat: SeatId,
+                          source: ObjectRef,
+                          facts: Option<CharacteristicFacts>| {
+            events::emit(
+                state,
+                EventKind::SpellCast {
+                    seat,
+                    source,
+                    origin: Zone::Hand,
+                    ability: "spell:test".into(),
+                    targets: vec![],
+                    spent: [0; 6],
+                    spent_sources: vec![],
+                    kicker_paid: false,
+                    warped: false,
+                    announced_x: None,
+                    addons: vec![],
+                    default_destination: None,
+                    facts,
+                },
+            )
+            .unwrap();
+        };
+        let creature_facts = CharacteristicFacts {
+            reference: ObjectRef {
+                id: ObjectId(99),
+                incarnation: 0,
+            },
+            zone: Zone::Stack,
+            controller: B,
+            name: "Cast Creature".into(),
+            types: vec![CardType::Creature],
+            subtypes: Vec::new(),
+            all_creature_types: false,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            colors: Vec::new(),
+            mana_value: Some(2),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            protection: Vec::new(),
+            hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            toxic_value: 0,
+            declaration_rules: Vec::new(),
+            band_qualities: Vec::new(),
+        };
+        emit_spell(&mut cast_state, A, creature_ref, None);
+        emit_spell(&mut cast_state, A, enchant_ref, None);
+        emit_spell(
+            &mut cast_state,
+            B,
+            ObjectRef {
+                id: ObjectId(99),
+                incarnation: 0,
+            },
+            Some(creature_facts),
+        );
+        assert_eq!(
+            read_scalar(
+                &cast_state,
+                ctx_a,
+                QueryDomain::TurnHistory(TurnMetric::CreatureSpellsCast {
+                    scope: ZoneScope::Controller,
+                }),
+            )
+            .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_scalar(
+                &cast_state,
+                ctx_b,
+                QueryDomain::TurnHistory(TurnMetric::CreatureSpellsCast {
+                    scope: ZoneScope::Controller,
+                }),
+            )
+            .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_scalar(
+                &cast_state,
+                ctx_a,
+                QueryDomain::TurnHistory(TurnMetric::CreatureSpellsCast {
+                    scope: ZoneScope::AllPlayers,
+                }),
+            )
+            .unwrap(),
+            Some(2)
+        );
+
+        // Missing object with facts: None fails closed.
+        emit_spell(
+            &mut cast_state,
+            A,
+            ObjectRef {
+                id: ObjectId(7777),
+                incarnation: 0,
+            },
+            None,
+        );
+        assert!(
+            read_scalar(
+                &cast_state,
+                ctx_a,
+                QueryDomain::TurnHistory(TurnMetric::CreatureSpellsCast {
+                    scope: ZoneScope::Controller,
+                }),
+            )
+            .is_err()
+        );
+
+        // Unbound ZoneScope::{TargetPlayer, EachPlayer} fail closed with UnsupportedCapability.
+        for scope in [ZoneScope::TargetPlayer, ZoneScope::EachPlayer] {
+            let err = read_quantity(
+                &empty,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::BasicLandTypes { scope },
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                ctx_a,
+                ReadStage::StablePublic,
+            )
+            .unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+
+            let err = read_quantity(
+                &empty,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::Graveyard { scope },
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                },
+                ctx_a,
+                ReadStage::StablePublic,
+            )
+            .unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+
+            let err = read_scalar(
+                &empty,
+                ctx_a,
+                QueryDomain::TurnHistory(TurnMetric::CreatureSpellsCast { scope }),
+            )
+            .unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        }
+    }
+
+    #[test]
+    fn wave5a_public_conditions_and_turn_metrics_evaluate_live_state() {
+        const BIG_G: &str = "30000000-0000-0000-0000-000000000501";
+        const MID_UG: &str = "30000000-0000-0000-0000-000000000502";
+        const SMALL_U: &str = "30000000-0000-0000-0000-000000000503";
+        const WALL_W: &str = "30000000-0000-0000-0000-000000000504";
+
+        let catalog = fixture_catalog(vec![
+            def(
+                BIG_G,
+                "Baloth",
+                vec![CardType::Creature],
+                vec!["beast"],
+                vec![ManaColor::Green],
+                Some(ManaCost {
+                    generic: 2,
+                    colored: [0, 0, 0, 0, 2, 0],
+                }),
+                Some((4, 4)),
+                AbilityKind::Spell,
+            ),
+            def(
+                MID_UG,
+                "Coiling",
+                vec![CardType::Creature],
+                vec!["snake"],
+                vec![ManaColor::Blue, ManaColor::Green],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 1, 0],
+                }),
+                Some((2, 3)),
+                AbilityKind::Spell,
+            ),
+            def(
+                SMALL_U,
+                "Merfolk",
+                vec![CardType::Creature],
+                vec!["merfolk"],
+                vec![ManaColor::Blue],
+                Some(ManaCost {
+                    generic: 1,
+                    colored: [0, 1, 0, 0, 0, 0],
+                }),
+                Some((2, 1)),
+                AbilityKind::Spell,
+            ),
+            def(
+                WALL_W,
+                "Wall",
+                vec![CardType::Creature],
+                vec!["wall"],
+                vec![ManaColor::White],
+                Some(ManaCost {
+                    generic: 1,
+                    colored: [1, 0, 0, 0, 0, 0],
+                }),
+                Some((0, 5)),
+                AbilityKind::Spell,
+            ),
+        ])
+        .unwrap();
+
+        let make_card = |id: &str, owner: SeatId| FixtureCard {
+            definition: id.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let make_state = |life_a: i32, life_b: i32, cards: Vec<FixtureCard>| {
+            State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: "wave5a-quantities-test".into(),
+                    seed: 17,
+                    first_player: A,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "A".into(),
+                            life: life_a,
+                        },
+                        FixturePlayer {
+                            label: "B".into(),
+                            life: life_b,
+                        },
+                    ],
+                    cards,
+                },
+            )
+            .unwrap()
+        };
+        let read_metric = |state: &State, controller: SeatId, metric: TurnMetric| {
+            read_quantity(
+                state,
+                &catalog,
+                &QueryQuantity {
+                    domain: QueryDomain::TurnHistory(metric),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                MatchContext {
+                    controller,
+                    source: None,
+                },
+                ReadStage::StablePublic,
+            )
+        };
+
+        let mut state = make_state(
+            25,
+            20,
+            vec![
+                make_card(BIG_G, A),
+                make_card(MID_UG, A),
+                make_card(SMALL_U, A),
+                make_card(WALL_W, B),
+            ],
+        );
+        let big_ref = state
+            .battlefield()
+            .find(|card| card.definition == BIG_G)
+            .unwrap()
+            .reference();
+        let small_ref = state
+            .battlefield()
+            .find(|card| card.definition == SMALL_U)
+            .unwrap()
+            .reference();
+        let ctx_a = MatchContext {
+            controller: A,
+            source: Some(big_ref),
+        };
+        let ctx_b = MatchContext {
+            controller: B,
+            source: None,
+        };
+
+        // ControllerCreatureNumericExists (including exclude_source and at_most).
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerCreatureNumericExists {
+                    characteristic: EffectiveStat::Power,
+                    comparison: NumericComparison::AtLeast,
+                    value: 4,
+                    exclude_source: false,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerCreatureNumericExists {
+                    characteristic: EffectiveStat::Power,
+                    comparison: NumericComparison::AtLeast,
+                    value: 4,
+                    exclude_source: true,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerCreatureNumericExists {
+                    characteristic: EffectiveStat::Power,
+                    comparison: NumericComparison::AtMost,
+                    value: 0,
+                    exclude_source: false,
+                },
+                ctx_b,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerCreatureNumericExists {
+                    characteristic: EffectiveStat::Power,
+                    comparison: NumericComparison::AtLeast,
+                    value: 4,
+                    exclude_source: true,
+                },
+                MatchContext {
+                    controller: A,
+                    source: None,
+                },
+                None,
+            )
+            .is_err()
+        );
+
+        // PublicPowerAggregateAtLeast: A has powers [4, 2, 2] -> sum 8, distinct 2.
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::PublicPowerAggregateAtLeast {
+                    characteristic: EffectiveStat::Power,
+                    reduction: PowerAggregateReduction::Sum,
+                    minimum: 8,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::PublicPowerAggregateAtLeast {
+                    characteristic: EffectiveStat::Power,
+                    reduction: PowerAggregateReduction::Sum,
+                    minimum: 9,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::PublicPowerAggregateAtLeast {
+                    characteristic: EffectiveStat::Power,
+                    reduction: PowerAggregateReduction::DistinctCount,
+                    minimum: 2,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::PublicPowerAggregateAtLeast {
+                    characteristic: EffectiveStat::Power,
+                    reduction: PowerAggregateReduction::DistinctCount,
+                    minimum: 3,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+
+        // SourceAttackedThisTurn matches exact ObjectRef incarnation.
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = A;
+        events::emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: A,
+                number: 1,
+            }),
+        )
+        .unwrap();
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::SourceAttackedThisTurn,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        events::emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: A,
+                attackers: vec![crate::game::combat::AttackAssignment {
+                    attacker: big_ref,
+                    defender: B,
+                    permanent: None,
+                }],
+                declaration: None,
+            }),
+        )
+        .unwrap();
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::SourceAttackedThisTurn,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::SourceAttackedThisTurn,
+                MatchContext {
+                    controller: A,
+                    source: Some(small_ref),
+                },
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::SourceAttackedThisTurn,
+                MatchContext {
+                    controller: A,
+                    source: Some(ObjectRef {
+                        id: big_ref.id,
+                        incarnation: big_ref.incarnation + 1,
+                    }),
+                },
+                None,
+            )
+            .unwrap()
+        );
+
+        // PermanentColorIsMostCommon: G=2, U=2, W=1 (G and U tied for most common).
+        for (color, expected) in [
+            (ManaColor::Green, true),
+            (ManaColor::Blue, true),
+            (ManaColor::White, false),
+            (ManaColor::Black, false),
+        ] {
+            assert_eq!(
+                public_condition_holds(
+                    &state,
+                    &catalog,
+                    &PublicCondition::PermanentColorIsMostCommon { color },
+                    ctx_a,
+                    None,
+                )
+                .unwrap(),
+                expected
+            );
+        }
+        assert_eq!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::PermanentColorIsMostCommon {
+                    color: ManaColor::Colorless,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::UnsupportedCapability
+        );
+        let empty = make_state(20, 20, Vec::new());
+        assert!(
+            !public_condition_holds(
+                &empty,
+                &catalog,
+                &PublicCondition::PermanentColorIsMostCommon {
+                    color: ManaColor::Green,
+                },
+                ctx_b,
+                None,
+            )
+            .unwrap()
+        );
+
+        // ControllerMoreLifeThanOpponent: strict inequality.
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerMoreLifeThanOpponent,
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerMoreLifeThanOpponent,
+                ctx_b,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &empty,
+                &catalog,
+                &PublicCondition::ControllerMoreLifeThanOpponent,
+                ctx_b,
+                None,
+            )
+            .unwrap()
+        );
+
+        // TurnMetric::ControlsGreatestPowerCreature (empty, strict lead, tie, phased out).
+        assert_eq!(
+            read_metric(&empty, A, TurnMetric::ControlsGreatestPowerCreature).unwrap(),
+            Some(0)
+        );
+        assert_eq!(
+            read_metric(&state, A, TurnMetric::ControlsGreatestPowerCreature).unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_metric(&state, B, TurnMetric::ControlsGreatestPowerCreature).unwrap(),
+            Some(0)
+        );
+        let tied = make_state(20, 20, vec![make_card(BIG_G, A), make_card(BIG_G, B)]);
+        assert_eq!(
+            read_metric(&tied, A, TurnMetric::ControlsGreatestPowerCreature).unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_metric(&tied, B, TurnMetric::ControlsGreatestPowerCreature).unwrap(),
+            Some(1)
+        );
+        let losing = make_state(20, 20, vec![make_card(SMALL_U, A), make_card(BIG_G, B)]);
+        assert_eq!(
+            read_metric(&losing, A, TurnMetric::ControlsGreatestPowerCreature).unwrap(),
+            Some(0)
+        );
+        assert_eq!(
+            read_metric(&losing, B, TurnMetric::ControlsGreatestPowerCreature).unwrap(),
+            Some(1)
+        );
+        state.object_mut(big_ref).unwrap().phased_out = true;
+        // Phasing out big_ref (4/4 G) drops A's max power to 2 (still >= B's 0)
+        // and leaves Blue strictly most common (U=2, G=1, W=1).
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::ControllerCreatureNumericExists {
+                    characteristic: EffectiveStat::Power,
+                    comparison: NumericComparison::AtLeast,
+                    value: 4,
+                    exclude_source: false,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::PermanentColorIsMostCommon {
+                    color: ManaColor::Blue,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert!(
+            !public_condition_holds(
+                &state,
+                &catalog,
+                &PublicCondition::PermanentColorIsMostCommon {
+                    color: ManaColor::Green,
+                },
+                ctx_a,
+                None,
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            read_metric(&state, A, TurnMetric::ControlsGreatestPowerCreature).unwrap(),
+            Some(1)
+        );
+
+        // Unimplemented crime/dungeon ledgers fail closed with UnsupportedCapability.
+        for metric in [
+            TurnMetric::CommittedCrime {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::CompletedDungeon {
+                scope: ZoneScope::Controller,
+            },
+        ] {
+            let err = read_metric(&state, A, metric).unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        }
+        for metric in [
+            TurnMetric::CommittedCrime {
+                scope: ZoneScope::TargetPlayer,
+            },
+            TurnMetric::CompletedDungeon {
+                scope: ZoneScope::EachPlayer,
+            },
+        ] {
+            let err = read_metric(&state, A, metric).unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        }
     }
 }

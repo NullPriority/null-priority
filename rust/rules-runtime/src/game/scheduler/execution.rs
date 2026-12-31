@@ -38,8 +38,13 @@ use crate::game::state::{
 };
 use crate::game::wire::{Action, Error, ErrorCode, Offer, Selection};
 use crate::priority::{RoundAdvance, announce_priority_pass, plan_consecutive_pass};
+use serde::{Deserialize, Serialize};
 
-pub(super) enum Work {
+pub(in crate::game) const DRIVE_GUARD_LIMIT: u32 = 4096;
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(in crate::game) enum Work {
     Issue(SeatId, PendingKind),
     Priority(SeatId),
     OpenRound,
@@ -62,13 +67,50 @@ pub(super) enum Work {
     Done,
 }
 
-pub(super) fn drive(catalog: &Catalog, state: &mut State, mut work: Work) -> Result<(), Error> {
+pub(in crate::game) enum DriveOutcome {
+    Settled,
+    Suspended(Work),
+}
+
+pub(super) fn drive(catalog: &Catalog, state: &mut State, work: Work) -> Result<(), Error> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("scheduler.drive");
     // The guard rejects invalid internal repetition. It never manufactures an outcome.
-    for _ in 0..4096 {
+    let mut guard_used = 0u32;
+    match drive_budgeted(catalog, state, work, DRIVE_GUARD_LIMIT, &mut guard_used)? {
+        (DriveOutcome::Settled, _) => Ok(()),
+        (DriveOutcome::Suspended(_), _) => Err(invalid_state(
+            "Automatic gameplay transitions did not settle",
+        )),
+    }
+}
+
+pub(in crate::game) fn drive_budgeted(
+    catalog: &Catalog,
+    state: &mut State,
+    mut work: Work,
+    budget: u32,
+    guard_used: &mut u32,
+) -> Result<(DriveOutcome, u32), Error> {
+    #[cfg(feature = "native-profile")]
+    let _profile = crate::game::profile::scope("scheduler.drive_budgeted");
+    let mut used = 0u32;
+    loop {
+        if used >= budget {
+            return Ok((DriveOutcome::Suspended(work), used));
+        }
+        if *guard_used >= DRIVE_GUARD_LIMIT {
+            return Err(invalid_state(
+                "Automatic gameplay transitions did not settle",
+            ));
+        }
+        *guard_used += 1;
+        used += 1;
         work = match work {
-            Work::Issue(actor, kind) => return issue(state, actor, kind),
+            Work::Issue(actor, kind) => {
+                issue(state, actor, kind)?;
+                return Ok((DriveOutcome::Settled, used));
+            }
             Work::Priority(actor) => policies::open_priority(catalog, state, actor)?,
             Work::OpenRound => open_round(state)?,
             Work::ContinueOpening => continue_opening(catalog, state)?,
@@ -83,12 +125,9 @@ pub(super) fn drive(catalog: &Catalog, state: &mut State, mut work: Work) -> Res
             Work::PlaceBatch { triggers, resume } => {
                 placement::place_batch(catalog, state, triggers, resume)?
             }
-            Work::Done => return Ok(()),
+            Work::Done => return Ok((DriveOutcome::Settled, used)),
         };
     }
-    Err(invalid_state(
-        "Automatic gameplay transitions did not settle",
-    ))
 }
 
 pub(super) fn run_response(
@@ -131,7 +170,10 @@ pub(super) fn run_response(
                 .into_iter()
                 .map(|card| ZoneProposal::for_object(state, card, Zone::Graveyard, None))
                 .collect::<Result<Vec<_>, _>>()?;
-            events::move_zones(state, catalog, proposals)?;
+            let arrivals = events::move_zones(state, catalog, proposals)?;
+            if !arrivals.is_empty() {
+                events::publish_effect_discard(state, catalog, actor, actor, &arrivals, None)?;
+            }
             finish_cleanup(state)
         }
         PendingKind::Combat { prompt, remaining } => {
@@ -891,22 +933,40 @@ fn draw_step(
     actor: SeatId,
     beginning: events::EventId,
 ) -> Result<Work, Error> {
-    let plan = match events::prepare_draw_one(state, catalog, actor, Some(beginning))? {
-        events::DrawProgress::Empty => None,
-        events::DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
-        events::DrawProgress::Zone(ZoneProgress::Awaiting(zone)) => {
-            return hold_entry(EntryFrame {
-                resume: EntryResume::TurnDraw {
-                    actor,
-                    turn_sequence: turn(state).number,
-                    step_occurrence: state.scheduler.step_occurrence,
-                    beginning,
-                },
-                zone,
-            });
+    let draw_count = events::effective_draw_amount(state, catalog, actor, 1)?;
+    for _ in 0..draw_count {
+        let plan = match events::prepare_draw_one(state, catalog, actor, Some(beginning))? {
+            events::DrawProgress::Empty => None,
+            events::DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
+            events::DrawProgress::Zone(ZoneProgress::Awaiting(zone)) => {
+                return hold_entry(EntryFrame {
+                    resume: EntryResume::TurnDraw {
+                        actor,
+                        turn_sequence: turn(state).number,
+                        step_occurrence: state.scheduler.step_occurrence,
+                        beginning,
+                    },
+                    zone,
+                });
+            }
+        };
+        if matches!(
+            events::commit_draw_one_with_replacements(
+                state,
+                catalog,
+                actor,
+                events::DrawMode::DuringPlay,
+                plan,
+                Some(beginning),
+                None,
+            )?,
+            events::DrawWithReplacementResult::Replaced(
+                events::DrawReplacementOutcome::WonEmptyLibrary { .. }
+            )
+        ) {
+            return Ok(Work::Done);
         }
-    };
-    events::commit_draw_one(state, catalog, actor, events::DrawMode::DuringPlay, plan)?;
+    }
     Ok(check_priority(actor))
 }
 
@@ -1313,6 +1373,9 @@ fn finish_cleanup(state: &mut State) -> Result<Work, Error> {
     let number = turn(state).number;
     events::expire_damage_modifiers(state, number);
     events::expire_regeneration_shields(state);
+    let turn_seq = state.turn_sequence();
+    events::expire_death_exile_marks(&mut state.death_exile_marks, turn_seq);
+    state.expire_damage_pairs();
     state.clear_mana_at_boundary(ManaClearBoundary::Cleanup)?;
     Ok(Work::Check(AfterChecks::Cleanup {
         force_priority: false,
@@ -1714,14 +1777,25 @@ fn resume_entry(
                 let arrival = commit_spell_arrival(state, catalog, &entry, draft)?;
                 retire_resolved_stack(catalog, state, &entry, Some(&arrival), true)
             }
-            EntryResume::TurnDraw { actor, .. } => {
-                events::commit_draw_one(
-                    state,
-                    catalog,
-                    actor,
-                    events::DrawMode::DuringPlay,
-                    Some(draft),
-                )?;
+            EntryResume::TurnDraw {
+                actor, beginning, ..
+            } => {
+                if matches!(
+                    events::commit_draw_one_with_replacements(
+                        state,
+                        catalog,
+                        actor,
+                        events::DrawMode::DuringPlay,
+                        Some(draft),
+                        Some(beginning),
+                        None,
+                    )?,
+                    events::DrawWithReplacementResult::Replaced(
+                        events::DrawReplacementOutcome::WonEmptyLibrary { .. }
+                    )
+                ) {
+                    return Ok(Work::Done);
+                }
                 Ok(check_priority(actor))
             }
         },
@@ -1874,6 +1948,8 @@ mod tests {
     fn creature_def(id: &str) -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -1996,6 +2072,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: false,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 

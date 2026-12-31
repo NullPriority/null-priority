@@ -248,6 +248,123 @@ pub enum DevourMultiplier {
     DevouredCount,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThresholdEntrySource {
+    ControllerAttacked,
+    CreaturesDied,
+    ControllerPermanentsLeft,
+    CastFromHand,
+    OpponentsLifeLost,
+    ControllerSpellsCast,
+    Escaped,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThresholdEntryComparison {
+    #[default]
+    AtLeast,
+    Below,
+}
+
+/// Controller relation filter for external permanent entry-tapped replacements.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExternalEntryRelation {
+    All,
+    Controller,
+    Opponents,
+}
+
+/// Counter amount source for external permanent entry-counter replacements.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExternalEntryCounterAmount {
+    FixedOne,
+    FixedTwo,
+    FixedOneLoyalty,
+    SourcePower,
+    SourceToughness,
+    SourcePlusOneCounters,
+    ControllerCreatureDeathsThisTurn,
+    ControlledSubtypeAlreadyPresent,
+}
+
+/// Scope filter for replacements that exile objects instead of putting them in a graveyard.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GraveyardExileScope {
+    CardOrToken,
+    OpponentCard,
+    Permanent,
+    OpponentCreatureCard,
+    InstantOrSorceryCard,
+    OpponentControlledCreature,
+    SourceDies,
+}
+
+/// Draw replacement rule mirroring `events::DrawReplacementSpec` for schema-v6 artifacts
+/// (Dredge, draw-multiplication, and empty-library win replacements).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DrawReplacementRule {
+    /// CR 702.52a: Instead of drawing a card, mill `mill_count` cards and
+    /// return the dredge source card from graveyard to hand.
+    Dredge { mill_count: u32 },
+    /// CR 614.6: Multiply each affected draw by `factor`. When
+    /// `after_first_in_own_draw_step` is true (e.g. Teferi's Ageless Insight),
+    /// the player's first draw in each of their own draw steps is not replaced.
+    MultiplyDraws {
+        factor: u32,
+        #[serde(default)]
+        after_first_in_own_draw_step: bool,
+    },
+    /// Instead of drawing from an empty library, the drawing player wins the
+    /// game (e.g. Laboratory Maniac / Jace, Wielder of Mysteries).
+    WinEmptyLibrary,
+}
+
+impl DrawReplacementRule {
+    pub fn validate(self) -> Result<(), Error> {
+        match self {
+            Self::Dredge { mill_count } => {
+                if !is_bounded_positive(mill_count) {
+                    return Err(invalid_artifact(
+                        "dredge mill count must be positive and bounded",
+                    ));
+                }
+                Ok(())
+            }
+            Self::MultiplyDraws { factor, .. } => {
+                if !is_bounded_positive(factor) {
+                    return Err(invalid_artifact(
+                        "draw multiplier factor must be positive and bounded",
+                    ));
+                }
+                Ok(())
+            }
+            Self::WinEmptyLibrary => Ok(()),
+        }
+    }
+
+    pub const fn to_spec(self) -> crate::game::events::DrawReplacementSpec {
+        match self {
+            Self::Dredge { mill_count } => {
+                crate::game::events::DrawReplacementSpec::Dredge { mill_count }
+            }
+            Self::MultiplyDraws {
+                factor,
+                after_first_in_own_draw_step,
+            } => crate::game::events::DrawReplacementSpec::MultiplyDraws {
+                factor,
+                after_first_in_own_draw_step,
+            },
+            Self::WinEmptyLibrary => crate::game::events::DrawReplacementSpec::WinEmptyLibrary,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EntryRule {
@@ -271,6 +388,14 @@ pub enum EntryRule {
         coefficient: u32,
         #[serde(default)]
         offset: u32,
+    },
+    ThresholdCounters {
+        counter: CounterKind,
+        amount: u32,
+        source: ThresholdEntrySource,
+        minimum: u32,
+        #[serde(default)]
+        comparison: ThresholdEntryComparison,
     },
     IfKickedCounters {
         spec: super::cost::KickerEntryCounterSpec,
@@ -388,6 +513,31 @@ pub enum EntryRule {
         #[serde(default)]
         halve_round_down: bool,
     },
+    ExternalEntryTapped {
+        source_relation: ExternalEntryRelation,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        types_any: Vec<String>,
+    },
+    ControlledLandsEnterUntapped,
+    EntersPrepared,
+    ReadAhead {
+        chapters: Vec<u8>,
+    },
+    ExternalEntryCounters {
+        amount_source: ExternalEntryCounterAmount,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        required_subtype: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        excluded_subtype: Option<String>,
+        #[serde(default)]
+        add_mutant: bool,
+    },
+    GraveyardExileReplacement {
+        scope: GraveyardExileScope,
+    },
+    DrawReplacement {
+        rule: DrawReplacementRule,
+    },
 }
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -402,6 +552,7 @@ pub enum EntryAxis {
     Copy,
     CounterModifier,
     ZoneDestination,
+    ReadAhead,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -445,10 +596,14 @@ impl EntryRule {
             | Self::TappedUnlessControlledBasicType { .. }
             | Self::TappedUnlessControlledBasicTypes { .. }
             | Self::TappedUnlessRevealFromHand { .. }
-            | Self::TappedUnlessControlledLandCount { .. } => EntryAxis::Tapped,
+            | Self::TappedUnlessControlledLandCount { .. }
+            | Self::ExternalEntryTapped { .. }
+            | Self::ControlledLandsEnterUntapped
+            | Self::EntersPrepared => EntryAxis::Tapped,
             Self::PlusOneCounters { .. }
             | Self::Counters { .. }
             | Self::DynamicCounters { .. }
+            | Self::ThresholdCounters { .. }
             | Self::IfKickedCounters { .. }
             | Self::Bloodthirst { .. }
             | Self::Sunburst { .. }
@@ -459,7 +614,9 @@ impl EntryRule {
             | Self::Devour { .. }
             | Self::Amplify { .. } => EntryAxis::Counters,
             Self::IntrinsicCounter { .. } => EntryAxis::IntrinsicCounters,
-            Self::OpponentDiscardToBattlefield { .. } | Self::MadnessDiscard { .. } => {
+            Self::ReadAhead { .. } => EntryAxis::ReadAhead,
+            Self::OpponentDiscardToBattlefield { .. }
+            | Self::MadnessDiscard { .. } => {
                 EntryAxis::ZoneDestination
             }
             Self::EntersAsCopy { .. } => EntryAxis::Copy,
@@ -467,7 +624,10 @@ impl EntryRule {
             Self::ChooseCreatureType { .. } => EntryAxis::CreatureType,
             Self::ChoosePlayer { .. } | Self::ChooseOpponent { .. } => EntryAxis::PlayerChoice,
             Self::ChooseSiegeMode => EntryAxis::SiegeMode,
-            Self::ModifiesEntryCounters { .. } => EntryAxis::CounterModifier,
+            Self::ModifiesEntryCounters { .. }
+            | Self::ExternalEntryCounters { .. }
+            | Self::GraveyardExileReplacement { .. }
+            | Self::DrawReplacement { .. } => EntryAxis::CounterModifier,
         }
     }
 
@@ -482,6 +642,7 @@ impl EntryRule {
             }
             Self::IntrinsicCounter { .. }
             | Self::DynamicCounters { .. }
+            | Self::ThresholdCounters { .. }
             | Self::IfKickedCounters { .. }
             | Self::Bloodthirst { .. }
             | Self::Sunburst { .. }
@@ -502,7 +663,14 @@ impl EntryRule {
             | Self::ChoosePlayer { .. }
             | Self::ChooseOpponent { .. }
             | Self::ChooseSiegeMode
-            | Self::ModifiesEntryCounters { .. } => true,
+            | Self::ModifiesEntryCounters { .. }
+            | Self::ExternalEntryTapped { .. }
+            | Self::ControlledLandsEnterUntapped
+            | Self::EntersPrepared
+            | Self::ReadAhead { .. }
+            | Self::ExternalEntryCounters { .. }
+            | Self::GraveyardExileReplacement { .. }
+            | Self::DrawReplacement { .. } => true,
             Self::Tapped
             | Self::PlusOneCounters { .. }
             | Self::TappedUnlessLifePaid { .. }
@@ -533,7 +701,8 @@ impl EntryRule {
     pub const fn is_discard_replacement(&self) -> bool {
         matches!(
             self,
-            Self::OpponentDiscardToBattlefield { .. } | Self::MadnessDiscard { .. }
+            Self::OpponentDiscardToBattlefield { .. }
+            | Self::MadnessDiscard { .. }
         )
     }
 
@@ -625,9 +794,26 @@ impl EntryRule {
                     "siege entry mode choice requires a Battle Siege card definition",
                 ));
             }
+            Self::ReadAhead { .. }
+                if !definition
+                    .subtypes
+                    .iter()
+                    .any(|subtype| subtype.eq_ignore_ascii_case("saga")) =>
+            {
+                return Err(invalid_artifact(
+                    "read ahead entry rule requires a Saga card definition",
+                ));
+            }
             Self::OpponentDiscardToBattlefield { .. }
+            | Self::ThresholdCounters { .. }
             | Self::EntersAsCopy { .. }
             | Self::ModifiesEntryCounters { .. }
+            | Self::ExternalEntryTapped { .. }
+            | Self::ControlledLandsEnterUntapped
+            | Self::EntersPrepared
+            | Self::ReadAhead { .. }
+            | Self::ExternalEntryCounters { .. }
+            | Self::GraveyardExileReplacement { .. }
             | Self::Bloodthirst { .. }
             | Self::Sunburst { .. }
             | Self::IfMultikickedCounters { .. }
@@ -733,7 +919,8 @@ impl EntryRule {
                             | QueryDomain::TurnHistory(
                                 TurnMetric::LifeGained { .. }
                                     | TurnMetric::LifeLost { .. }
-                                    | TurnMetric::SpellsCast { .. },
+                                    | TurnMetric::SpellsCast { .. }
+                                    | TurnMetric::CreaturesDied { .. },
                             )
                     ) =>
                     {
@@ -746,6 +933,34 @@ impl EntryRule {
                 }
             }
             Self::IfKickedCounters { spec } => spec.validate(),
+            Self::ThresholdCounters {
+                amount,
+                source,
+                minimum,
+                comparison,
+                ..
+            } => {
+                if !is_bounded_positive(*amount) {
+                    return Err(invalid_artifact(
+                        "threshold entry counter amount must be positive and bounded",
+                    ));
+                }
+                if !(1..=16).contains(minimum) {
+                    return Err(invalid_artifact(
+                        "threshold entry counter minimum must be in 1..=16",
+                    ));
+                }
+                if matches!(
+                    source,
+                    ThresholdEntrySource::CastFromHand | ThresholdEntrySource::Escaped
+                ) && (*minimum != 1 || *comparison != ThresholdEntryComparison::AtLeast)
+                {
+                    return Err(invalid_artifact(
+                        "cast-origin threshold entry rule requires minimum 1 and at_least",
+                    ));
+                }
+                Ok(())
+            }
             Self::Bloodthirst { amount }
             | Self::OptionalCounters { amount, .. }
             | Self::Riot { amount } => {
@@ -1027,6 +1242,52 @@ impl EntryRule {
                 {
                     return Err(invalid_artifact(
                         "counter decrement requires the controlled creature -1/-1 counter contract",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ExternalEntryTapped { types_any, .. } => {
+                if !is_normalized_unique(types_any) {
+                    return Err(invalid_artifact(
+                        "external entry tapped types_any must be normalized and unique",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ExternalEntryCounters {
+                required_subtype,
+                excluded_subtype,
+                ..
+            } => {
+                let is_normalized_opt = |opt: &Option<String>| {
+                    opt.as_deref()
+                        .is_none_or(|s| !s.is_empty() && s.trim() == s && s.to_lowercase() == s)
+                };
+                if !is_normalized_opt(required_subtype) || !is_normalized_opt(excluded_subtype) {
+                    return Err(invalid_artifact(
+                        "external entry counters subtypes must be nonempty, trimmed, and lowercase",
+                    ));
+                }
+                if let (Some(req), Some(excl)) = (required_subtype, excluded_subtype)
+                    && req == excl
+                {
+                    return Err(invalid_artifact(
+                        "external entry counters required and excluded subtypes cannot match",
+                    ));
+                }
+                Ok(())
+            }
+            Self::GraveyardExileReplacement { .. }
+            | Self::ControlledLandsEnterUntapped
+            | Self::EntersPrepared => Ok(()),
+            Self::DrawReplacement { rule } => rule.validate(),
+            Self::ReadAhead { chapters } => {
+                if chapters.is_empty()
+                    || chapters[0] == 0
+                    || chapters.windows(2).any(|pair| pair[0] >= pair[1])
+                {
+                    return Err(invalid_artifact(
+                        "read ahead chapters must be nonempty, positive, and strictly increasing",
                     ));
                 }
                 Ok(())
@@ -1587,6 +1848,8 @@ mod tests {
                 commander_legal: true,
             },
                 saga_final_chapter: None,
+                layout: Default::default(),
+                secondary_face: None,
         };
         let instant_def = make_def("inst", "Instant", CardType::Instant);
         let creature_def = make_def("cr", "Creature", CardType::Creature);
@@ -1651,7 +1914,7 @@ mod tests {
                 scope: ZoneScope::AllPlayers,
             },
         ] {
-            let rule = make_rule(QueryDomain::TurnHistory(metric), ObjectPredicate::default());
+            let rule = make_rule(QueryDomain::TurnHistory(metric.clone()), ObjectPredicate::default());
             assert!(rule.validate().is_ok(), "expected ok for {metric:?}");
             let wire = serde_json::to_string(&rule).unwrap();
             assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), rule);
@@ -1682,7 +1945,7 @@ mod tests {
                 scope: ZoneScope::Controller,
             },
         ] {
-            let rule = make_rule(QueryDomain::TurnHistory(metric), ObjectPredicate::default());
+            let rule = make_rule(QueryDomain::TurnHistory(metric.clone()), ObjectPredicate::default());
             assert!(rule.validate().is_err(), "expected err for {metric:?}");
         }
     }
@@ -1749,6 +2012,8 @@ mod tests {
                 commander_legal: true,
             },
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
         let instant_def = make_def("inst", "Instant", CardType::Instant);
         let creature_def = make_def("cr", "Creature", CardType::Creature);
@@ -1842,6 +2107,307 @@ mod tests {
         assert!(
             serde_json::from_str::<EntryRule>(
                 r#"{"kind":"amplify","multiplier":2,"extra":true}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn validates_and_roundtrips_external_entry_and_graveyard_exile_variants() {
+        let make_def = |id: &str, name: &str, card_type: CardType| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: Vec::new(),
+            source: crate::game::artifacts::CardProvenance {
+                oracle_source_hash: "0".into(),
+                rulings_source_hash: "0".into(),
+                card_program_fingerprint: "0".into(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
+        };
+        let instant_def = make_def("inst", "Instant", CardType::Instant);
+        let enchantment_def = make_def("ench", "Enchantment", CardType::Enchantment);
+
+        // ExternalEntryTapped
+        for rule in [
+            EntryRule::ExternalEntryTapped {
+                source_relation: ExternalEntryRelation::Opponents,
+                types_any: vec!["creature".into()],
+            },
+            EntryRule::ExternalEntryTapped {
+                source_relation: ExternalEntryRelation::Opponents,
+                types_any: vec!["artifact".into(), "creature".into()],
+            },
+            EntryRule::ExternalEntryTapped {
+                source_relation: ExternalEntryRelation::All,
+                types_any: Vec::new(),
+            },
+            EntryRule::ExternalEntryTapped {
+                source_relation: ExternalEntryRelation::Controller,
+                types_any: vec!["land".into()],
+            },
+        ] {
+            assert!(rule.validate().is_ok());
+            assert!(rule.validate_for_definition(&enchantment_def).is_ok());
+            assert!(rule.validate_for_definition(&instant_def).is_err());
+            assert_eq!(rule.stacking_axis(), EntryAxis::Tapped);
+            assert!(rule.requires_v6());
+            assert!(!rule.is_tap_replacement());
+            assert!(rule.requires_entry_choice_carrier());
+            let wire = serde_json::to_string(&rule).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), rule);
+        }
+        assert!(
+            EntryRule::ExternalEntryTapped {
+                source_relation: ExternalEntryRelation::Opponents,
+                types_any: vec!["Creature".into()],
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::ExternalEntryTapped {
+                source_relation: ExternalEntryRelation::Opponents,
+                types_any: vec!["creature".into(), "creature".into()],
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<EntryRule>(
+                r#"{"kind":"external_entry_tapped","source_relation":"all","extra":true}"#
+            )
+            .is_err()
+        );
+
+        // ExternalEntryCounters
+        for amount_source in [
+            ExternalEntryCounterAmount::FixedOne,
+            ExternalEntryCounterAmount::FixedTwo,
+            ExternalEntryCounterAmount::FixedOneLoyalty,
+            ExternalEntryCounterAmount::SourcePower,
+            ExternalEntryCounterAmount::SourceToughness,
+            ExternalEntryCounterAmount::SourcePlusOneCounters,
+            ExternalEntryCounterAmount::ControllerCreatureDeathsThisTurn,
+            ExternalEntryCounterAmount::ControlledSubtypeAlreadyPresent,
+        ] {
+            let rule = EntryRule::ExternalEntryCounters {
+                amount_source,
+                required_subtype: None,
+                excluded_subtype: None,
+                add_mutant: false,
+            };
+            assert!(rule.validate().is_ok());
+            assert!(rule.validate_for_definition(&enchantment_def).is_ok());
+            assert!(rule.validate_for_definition(&instant_def).is_err());
+            assert_eq!(rule.stacking_axis(), EntryAxis::CounterModifier);
+            assert!(rule.requires_v6());
+            assert!(!rule.is_tap_replacement());
+            let wire = serde_json::to_string(&rule).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), rule);
+        }
+        let with_subtypes = EntryRule::ExternalEntryCounters {
+            amount_source: ExternalEntryCounterAmount::FixedOne,
+            required_subtype: Some("warrior".into()),
+            excluded_subtype: Some("human".into()),
+            add_mutant: true,
+        };
+        assert!(with_subtypes.validate().is_ok());
+        let wire = serde_json::to_string(&with_subtypes).unwrap();
+        assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), with_subtypes);
+
+        assert!(
+            EntryRule::ExternalEntryCounters {
+                amount_source: ExternalEntryCounterAmount::FixedOne,
+                required_subtype: Some("Warrior".into()),
+                excluded_subtype: None,
+                add_mutant: false,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::ExternalEntryCounters {
+                amount_source: ExternalEntryCounterAmount::FixedOne,
+                required_subtype: None,
+                excluded_subtype: Some(" ".into()),
+                add_mutant: false,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::ExternalEntryCounters {
+                amount_source: ExternalEntryCounterAmount::FixedOne,
+                required_subtype: Some("elf".into()),
+                excluded_subtype: Some("elf".into()),
+                add_mutant: false,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<EntryRule>(
+                r#"{"kind":"external_entry_counters","amount_source":"fixed_one","extra":true}"#
+            )
+            .is_err()
+        );
+
+        // GraveyardExileReplacement
+        for scope in [
+            GraveyardExileScope::CardOrToken,
+            GraveyardExileScope::OpponentCard,
+            GraveyardExileScope::Permanent,
+            GraveyardExileScope::OpponentCreatureCard,
+            GraveyardExileScope::InstantOrSorceryCard,
+            GraveyardExileScope::OpponentControlledCreature,
+            GraveyardExileScope::SourceDies,
+        ] {
+            let rule = EntryRule::GraveyardExileReplacement { scope };
+            assert!(rule.validate().is_ok());
+            assert!(rule.validate_for_definition(&enchantment_def).is_ok());
+            assert!(rule.validate_for_definition(&instant_def).is_err());
+            assert_eq!(rule.stacking_axis(), EntryAxis::CounterModifier);
+            assert!(rule.requires_v6());
+            assert!(!rule.is_tap_replacement());
+            let wire = serde_json::to_string(&rule).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), rule);
+        }
+        assert!(
+            serde_json::from_str::<EntryRule>(
+                r#"{"kind":"graveyard_exile_replacement","scope":"card_or_token","extra":true}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn validates_and_roundtrips_draw_replacement_variants() {
+        let make_def = |id: &str, name: &str, card_type: CardType| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: Vec::new(),
+            source: crate::game::artifacts::CardProvenance {
+                oracle_source_hash: "0".into(),
+                rulings_source_hash: "0".into(),
+                card_program_fingerprint: "0".into(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
+        };
+        let instant_def = make_def("inst", "Instant", CardType::Instant);
+        let creature_def = make_def("cr", "Creature", CardType::Creature);
+
+        for rule in [
+            DrawReplacementRule::Dredge { mill_count: 3 },
+            DrawReplacementRule::MultiplyDraws {
+                factor: 2,
+                after_first_in_own_draw_step: false,
+            },
+            DrawReplacementRule::MultiplyDraws {
+                factor: 2,
+                after_first_in_own_draw_step: true,
+            },
+            DrawReplacementRule::WinEmptyLibrary,
+        ] {
+            let entry = EntryRule::DrawReplacement { rule };
+            assert!(entry.validate().is_ok());
+            // Dredge also appears on instants/sorceries (e.g. Darkblast, Life from the Loam).
+            assert!(entry.validate_for_definition(&instant_def).is_ok());
+            assert!(entry.validate_for_definition(&creature_def).is_ok());
+            assert_eq!(entry.stacking_axis(), EntryAxis::CounterModifier);
+            assert!(entry.requires_v6());
+            assert!(entry.requires_entry_choice_carrier());
+            assert!(!entry.is_tap_replacement());
+            assert!(!entry.is_discard_replacement());
+            assert!(!entry.is_designation_choice());
+            assert!(!entry.is_fail_closed_unimplemented());
+            assert_eq!(entry.fixed_counter(), None);
+            assert!(rule.to_spec().validate().is_ok());
+            let wire = serde_json::to_string(&entry).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), entry);
+        }
+
+        // Preserve default false for after_first_in_own_draw_step.
+        let defaulted: DrawReplacementRule =
+            serde_json::from_str(r#"{"kind":"multiply_draws","factor":2}"#).unwrap();
+        assert_eq!(
+            defaulted,
+            DrawReplacementRule::MultiplyDraws {
+                factor: 2,
+                after_first_in_own_draw_step: false,
+            }
+        );
+
+        // Validation failure cases.
+        assert!(DrawReplacementRule::Dredge { mill_count: 0 }.validate().is_err());
+        assert!(
+            DrawReplacementRule::Dredge {
+                mill_count: u32::MAX,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            DrawReplacementRule::MultiplyDraws {
+                factor: 0,
+                after_first_in_own_draw_step: false,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            DrawReplacementRule::MultiplyDraws {
+                factor: u32::MAX,
+                after_first_in_own_draw_step: true,
+            }
+            .validate()
+            .is_err()
+        );
+
+        // Reject unknown fields at both EntryRule and DrawReplacementRule levels.
+        assert!(
+            serde_json::from_str::<EntryRule>(
+                r#"{"kind":"draw_replacement","rule":{"kind":"win_empty_library"},"extra":true}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<DrawReplacementRule>(
+                r#"{"kind":"dredge","mill_count":3,"extra":true}"#
             )
             .is_err()
         );

@@ -1,8 +1,5 @@
 //! Native Commander execution through the shared authoritative game.
 
-#[cfg(feature = "python")]
-compile_error!("Build np_native with --no-default-features --features native-game");
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::env;
 use std::fmt::Write as _;
@@ -1370,6 +1367,7 @@ fn main() -> ExitCode {
 }
 
 #[cfg(windows)]
+#[allow(unsafe_code)]
 fn process_cpu() -> Option<Duration> {
     use std::ffi::c_void;
 
@@ -1393,7 +1391,7 @@ fn process_cpu() -> Option<Duration> {
     }
 
     let (mut created, mut exited, mut kernel, mut user) = Default::default();
-    // The process pseudo-handle and writable FILETIME buffers are live for the call.
+    // SAFETY: The process pseudo-handle and writable FILETIME buffers are live for the call.
     let status = unsafe {
         GetProcessTimes(
             GetCurrentProcess(),
@@ -1414,6 +1412,7 @@ fn process_cpu() -> Option<Duration> {
 }
 
 #[cfg(all(target_os = "linux", target_pointer_width = "64"))]
+#[allow(unsafe_code)]
 fn process_cpu() -> Option<Duration> {
     use std::ffi::{c_int, c_long};
 
@@ -1432,7 +1431,7 @@ fn process_cpu() -> Option<Duration> {
         seconds: 0,
         nanos: 0,
     };
-    // The output is a live writable Linux timespec for the native process clock.
+    // SAFETY: The output is a live writable Linux timespec for the native process clock.
     if unsafe { clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &mut time) } != 0 {
         return None;
     }

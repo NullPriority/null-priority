@@ -296,6 +296,8 @@ mod tests {
     fn test_card_def(card_id: &str, name: &str) -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: card_id.into(),
@@ -364,6 +366,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 

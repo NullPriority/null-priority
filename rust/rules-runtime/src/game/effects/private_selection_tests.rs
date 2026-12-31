@@ -204,6 +204,84 @@ fn real_ponder_retains_order_before_authorized_shuffle_decline_and_draws_once() 
 }
 
 #[test]
+#[ignore = "requires real Ponder in the exact M2.3 pack"]
+fn real_ponder_four_seat_retains_order_before_shuffle_decline_and_draws_once() {
+    use crate::game::state::SeatId;
+
+    const C: SeatId = SeatId(2);
+    const D: SeatId = SeatId(3);
+
+    let catalog = pack();
+    let mut game = game(
+        &catalog,
+        4,
+        vec![
+            fixture_card(&catalog, "Forest", A, A, Zone::Library),
+            fixture_card(&catalog, "Mountain", A, A, Zone::Library),
+            fixture_card(&catalog, "Plains", A, A, Zone::Library),
+            fixture_card(&catalog, "Island", A, A, Zone::Battlefield),
+            fixture_card(&catalog, "Ponder", A, A, Zone::Hand),
+        ],
+    );
+    let forest = object(&game, &catalog, A, Zone::Library, "Forest");
+    let mountain = object(&game, &catalog, A, Zone::Library, "Mountain");
+    let plains = object(&game, &catalog, A, Zone::Library, "Plains");
+    let island = object(&game, &catalog, A, Zone::Battlefield, "Island");
+    let ponder = object(&game, &catalog, A, Zone::Hand, "Ponder");
+    tap(&mut game, A, island);
+    cast(&mut game, A, ponder, None);
+    pass_round(&mut game);
+
+    for viewer in [
+        Viewer::Seat(B),
+        Viewer::Seat(C),
+        Viewer::Seat(D),
+        Viewer::Spectator,
+    ] {
+        let obs = game.observe(viewer).unwrap();
+        assert!(obs.decision.is_none());
+        for hidden in [forest, mountain, plains] {
+            assert!(obs.visible_card(hidden).is_none());
+        }
+    }
+    assert!(game.state.objects_in(A, Zone::Hand).is_empty());
+
+    let reorder = choose_cards(&game, &[mountain, plains, forest]);
+    let mut foreign = reorder.clone();
+    foreign.pilot = B;
+    assert_eq!(rejected(&mut game, &foreign).code, ErrorCode::ForeignPilot);
+    let invalid_order = choose_cards(&game, &[mountain, mountain, forest]);
+    assert_eq!(
+        rejected(&mut game, &invalid_order).code,
+        ErrorCode::InvalidSelection
+    );
+
+    let mut restored = Game::restore(catalog.clone(), game.snapshot()).unwrap();
+    restored.submit(&reorder).unwrap();
+    assert!(restored.state.objects_in(A, Zone::Hand).is_empty());
+    assert_eq!(restored.state.top_of_library(A), Some(mountain));
+    let held = restored.snapshot();
+    let mut restored = Game::restore(catalog.clone(), held).unwrap();
+    let decline = command(
+        &restored,
+        A,
+        |action| *action == Action::Choose,
+        named_option("optional_effect", "decline"),
+    );
+    let after = restored.submit(&decline).unwrap();
+    assert_eq!(
+        after
+            .events
+            .iter()
+            .filter(|event| matches!(event.kind, EventKind::CardDrawn { seat: A, .. }))
+            .count(),
+        1
+    );
+    assert_eq!(restored.state.card(mountain.id).unwrap().zone, Zone::Hand);
+    assert_eq!(restored.state.top_of_library(A), Some(plains));
+}
+
+#[test]
 #[ignore = "requires real Faithless Looting in the exact M2.3 pack"]
 fn real_effect_discard_uses_only_its_current_private_hand_after_draw() {
     let catalog = pack();
@@ -727,6 +805,7 @@ fn echo_and_mentor_reject_the_nearest_wrong_occurrence_and_result() {
     subscription.timing = Timing::Step {
         step: Step::Upkeep,
         player: StepPlayer::Controller(PlayerRelation::Controller),
+        only_first_postcombat_main: false,
     };
     assert_eq!(
         super::validate_ability_operations(&catalog, &wrong)

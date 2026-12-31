@@ -7,6 +7,13 @@ use super::quantity::AmountExpr;
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct RoleDamage {
+    pub group: TargetGroupId,
+    pub amount: u32,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AllocatedDamage {
@@ -27,6 +34,9 @@ pub enum AllocatedDamage {
         group: TargetGroupId,
         amount: AmountExpr,
     },
+    FixedTargetRoles {
+        roles: Vec<RoleDamage>,
+    },
 }
 
 fn invalid_selection(detail: &str) -> Error {
@@ -34,12 +44,13 @@ fn invalid_selection(detail: &str) -> Error {
 }
 
 impl AllocatedDamage {
-    pub(crate) fn group(&self) -> TargetGroupId {
+    pub(crate) fn group(&self) -> Option<TargetGroupId> {
         match self {
             Self::Split { group, .. }
             | Self::SplitAmount { group, .. }
             | Self::MultiKickerEach { group, .. }
-            | Self::EachTarget { group, .. } => *group,
+            | Self::EachTarget { group, .. } => Some(*group),
+            Self::FixedTargetRoles { .. } => None,
         }
     }
 
@@ -118,7 +129,7 @@ impl AllocatedDamage {
 
     pub(crate) fn amount_operand(&self) -> Option<&AmountExpr> {
         match self {
-            Self::Split { .. } => None,
+            Self::Split { .. } | Self::FixedTargetRoles { .. } => None,
             Self::SplitAmount { total, .. } => Some(total),
             Self::MultiKickerEach { amount, .. } | Self::EachTarget { amount, .. } => Some(amount),
         }
@@ -148,6 +159,27 @@ impl AllocatedDamage {
             Self::EachTarget { amount, .. } => {
                 validate_positive_amount_expr(amount, "per-target damage amount must be positive")
             }
+            Self::FixedTargetRoles { roles } => {
+                if roles.is_empty() {
+                    return Err(invalid_artifact(
+                        "fixed target role damage requires at least one role",
+                    ));
+                }
+                let mut seen = std::collections::BTreeSet::new();
+                for role in roles {
+                    if !seen.insert(role.group) {
+                        return Err(invalid_artifact(
+                            "fixed target role damage repeats a target group",
+                        ));
+                    }
+                    validate_positive_u32(
+                        role.amount,
+                        "fixed target role damage amount must be positive",
+                    )
+                    .map_err(invalid_artifact)?;
+                }
+                Ok(())
+            }
         }
     }
 
@@ -156,12 +188,15 @@ impl AllocatedDamage {
         declaration: &CostDeclaration,
         count: u16,
     ) -> Result<(), Error> {
+        let group = self
+            .group()
+            .ok_or_else(|| invalid_selection("allocated damage requires a single target group"))?;
         let [declared] = declaration.target_groups.as_slice() else {
             return Err(invalid_selection(
                 "allocated damage requires its exact declared target group",
             ));
         };
-        if declared.group != self.group() || declared.count != count {
+        if declared.group != group || declared.count != count {
             return Err(invalid_selection(
                 "allocated damage has a different announced target cohort",
             ));
@@ -217,6 +252,9 @@ impl AllocatedDamage {
                 let each = resolve_amount(amount)?;
                 Ok(vec![each; usize::from(count)])
             }
+            Self::FixedTargetRoles { .. } => Err(invalid_selection(
+                "fixed target role damage resolves per role group",
+            )),
         }
     }
 }
@@ -249,7 +287,7 @@ mod tests {
         ];
         for (index, allocation) in cases.iter().enumerate() {
             assert!(allocation.requires_v6());
-            assert_eq!(allocation.group(), TargetGroupId(index as u16));
+            assert_eq!(allocation.group(), Some(TargetGroupId(index as u16)));
             assert!(allocation.validate().is_ok());
             let encoded = serde_json::to_value(allocation).unwrap();
             let decoded: AllocatedDamage = serde_json::from_value(encoded).unwrap();
@@ -386,5 +424,67 @@ mod tests {
         assert!(cases[1].expects_shares());
         assert!(cases[3].is_uniform());
         assert!(!cases[3].expects_shares());
+    }
+
+    #[test]
+    fn fixed_target_roles_round_trips_and_validates() {
+        let valid = AllocatedDamage::FixedTargetRoles {
+            roles: vec![
+                RoleDamage {
+                    group: TargetGroupId(0),
+                    amount: 4,
+                },
+                RoleDamage {
+                    group: TargetGroupId(1),
+                    amount: 3,
+                },
+            ],
+        };
+        assert!(valid.requires_v6());
+        assert_eq!(valid.group(), None);
+        assert!(!valid.is_split());
+        assert!(!valid.is_uniform());
+        assert!(!valid.expects_shares());
+        assert!(valid.amount_operand().is_none());
+        assert!(valid.validate().is_ok());
+
+        let encoded = serde_json::to_value(&valid).unwrap();
+        let decoded: AllocatedDamage = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, valid);
+
+        // Empty roles rejected.
+        assert!(AllocatedDamage::FixedTargetRoles { roles: vec![] }
+            .validate()
+            .is_err());
+        // Duplicate group IDs rejected.
+        assert!(AllocatedDamage::FixedTargetRoles {
+            roles: vec![
+                RoleDamage {
+                    group: TargetGroupId(0),
+                    amount: 4,
+                },
+                RoleDamage {
+                    group: TargetGroupId(0),
+                    amount: 3,
+                },
+            ],
+        }
+        .validate()
+        .is_err());
+        // Zero amount rejected.
+        assert!(AllocatedDamage::FixedTargetRoles {
+            roles: vec![RoleDamage {
+                group: TargetGroupId(0),
+                amount: 0,
+            }],
+        }
+        .validate()
+        .is_err());
+        // Unknown fields rejected on RoleDamage.
+        assert!(serde_json::from_value::<AllocatedDamage>(serde_json::json!({
+            "kind": "fixed_target_roles",
+            "roles": [{ "group": 0, "amount": 4, "extra": 1 }]
+        }))
+        .is_err());
     }
 }

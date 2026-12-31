@@ -1,11 +1,6 @@
 //! Two optional, disjoint destinations for a revealed library prefix.
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-#[cfg(feature = "python")]
-use pyo3::types::PyModule;
 
-#[cfg_attr(feature = "python", pyfunction)]
-fn native_revealed_land_hand_subtype(text: &str) -> Option<String> {
+pub fn native_revealed_land_hand_subtype(text: &str) -> Option<String> {
     let lower = text.to_ascii_lowercase();
     let subtype = lower
         .strip_prefix(concat!(
@@ -20,8 +15,7 @@ fn native_revealed_land_hand_subtype(text: &str) -> Option<String> {
         .then(|| subtype.to_owned())
 }
 
-#[cfg_attr(feature = "python", pyfunction)]
-fn native_top_six_graveyard(text: &str) -> Option<&'static str> {
+pub fn native_top_six_graveyard(text: &str) -> Option<&'static str> {
     let lower = text.to_ascii_lowercase();
     match lower.strip_prefix("reveal the top six cards of your library. ")? {
         concat!(
@@ -38,8 +32,7 @@ fn native_top_six_graveyard(text: &str) -> Option<&'static str> {
 }
 
 // Indices are one-based positions in the committed public reveal. Zero declines a role.
-#[cfg_attr(feature = "python", pyfunction)]
-fn native_revealed_land_hand_pairs(rows: Vec<(bool, bool, bool)>) -> Vec<(usize, usize)> {
+pub fn native_revealed_land_hand_pairs(rows: Vec<(bool, bool, bool)>) -> Vec<(usize, usize)> {
     if rows.len() > 6 {
         return vec![];
     }
@@ -55,14 +48,6 @@ fn native_revealed_land_hand_pairs(rows: Vec<(bool, bool, bool)>) -> Vec<(usize,
         }
     }
     pairs
-}
-
-#[cfg(feature = "python")]
-pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(native_top_six_graveyard, module)?)?;
-    module.add_function(wrap_pyfunction!(native_revealed_land_hand_subtype, module)?)?;
-    module.add_function(wrap_pyfunction!(native_revealed_land_hand_pairs, module)?)?;
-    Ok(())
 }
 
 #[cfg(test)]

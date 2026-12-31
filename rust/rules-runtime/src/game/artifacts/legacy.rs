@@ -140,9 +140,12 @@ fn convert_instruction(
             target: modifier.target,
             condition: None,
             modifier: Modifier {
+                granted_abilities: Vec::new(),
                 power: modifier.power,
                 toughness: modifier.toughness,
                 keywords: modifier.keywords,
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         }),
     }
@@ -226,6 +229,8 @@ fn convert_card(card: V1Card) -> Result<CardDefinition, ArtifactError> {
         ));
     }
     Ok(CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: card.id,
         name: card.name,
         card_types: card.card_types,
@@ -277,6 +282,7 @@ pub(super) fn load_v1(bytes: &[u8]) -> Result<Pack, ArtifactError> {
             .collect::<Result<_, _>>()?,
         decks: legacy.decks,
         token_definitions: Vec::new(),
+        emblems: Vec::new(),
         source_slots: None,
         registered_decks: Vec::new(),
     })
@@ -396,9 +402,12 @@ mod tests {
             vec![StaticModifier {
                 selector: RecipientSelector::AllCreatures,
                 modifier: Modifier {
+                    granted_abilities: Vec::new(),
                     power: 1,
                     toughness: 1,
                     keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             }],
         );

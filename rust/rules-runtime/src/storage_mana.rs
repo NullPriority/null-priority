@@ -1,7 +1,6 @@
 /// Check an announced split against the printed mana colors (two-color pair or WUBRG).
 /// Availability belongs to named_counter_activation_x, before the cost is committed.
-#[cfg_attr(feature = "python", pyo3::pyfunction)]
-pub(crate) fn storage_split(colors: &str, x: u64, amounts: [u64; 6]) -> Option<[u64; 6]> {
+pub fn storage_split(colors: &str, x: u64, amounts: [u64; 6]) -> Option<[u64; 6]> {
     let allowed: &[u8] = if colors == "WUBRG" {
         b"WUBRG"
     } else {

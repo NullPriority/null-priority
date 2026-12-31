@@ -310,6 +310,8 @@ mod tests {
         let is_spell = matches!(card_type, CardType::Instant | CardType::Sorcery);
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -373,6 +375,9 @@ mod tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Mana(ManaOutput::FixedBundle([
                                 0, 0, 1, 0, 0, 0,

@@ -148,13 +148,14 @@ impl State {
             self.timestamp
                 .checked_add(1)
                 .ok_or(StateError::Limit("attachment timestamp"))?;
-            self.detach(source)?;
+            self.detach_raw(source)?;
             let timestamp = self.next_timestamp()?;
             let attachment = self.object_mut(source)?;
             attachment.attached_to = Some(AttachmentTarget::Object(target));
             attachment.attachment_timestamp = Some(timestamp);
             attachment.attachment_effect = effect;
             self.object_mut(target)?.attachments.insert(source);
+            self.sync_control_effects_on_link_change()?;
         }
         Ok(())
     }
@@ -291,6 +292,17 @@ impl State {
         &mut self,
         reference: ObjectRef,
     ) -> Result<Option<AttachmentTarget>, StateError> {
+        let target = self.detach_raw(reference)?;
+        if target.is_some() {
+            self.sync_control_effects_on_link_change()?;
+        }
+        Ok(target)
+    }
+
+    fn detach_raw(
+        &mut self,
+        reference: ObjectRef,
+    ) -> Result<Option<AttachmentTarget>, StateError> {
         let target = self.object(reference)?.attached_to;
         match target {
             Some(AttachmentTarget::Object(target)) => {
@@ -313,6 +325,32 @@ impl State {
         }
         self.object_mut(reference)?.clear_attachment();
         Ok(target)
+    }
+
+    /// Synchronize persisted Layer 2 control effects after an attachment edge
+    /// changes when attached-source entries exist and combat removal is safe.
+    fn sync_control_effects_on_link_change(&mut self) -> Result<(), StateError> {
+        if !self
+            .control_effects
+            .iter()
+            .any(crate::game::effects::gain_control::is_attached_source_control)
+        {
+            return Ok(());
+        }
+        let unsafe_combat = self.control_effects.iter().any(|effect| {
+            self.object(effect.target)
+                .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+                && crate::game::combat::validate_removal_from_combat(self, effect.target).is_err()
+        });
+        if unsafe_combat {
+            return Ok(());
+        }
+        let mut journal = std::mem::take(&mut self.control_effects);
+        let result = crate::game::effects::synchronize_control_effects(self, &mut journal, None);
+        self.control_effects = journal;
+        result
+            .map(|_| ())
+            .map_err(|_| StateError::InvalidMutation("failed to synchronize control effects"))
     }
 
     /// CR 704.5q: equal +1/+1 and -1/-1 counters are removed as one SBA.

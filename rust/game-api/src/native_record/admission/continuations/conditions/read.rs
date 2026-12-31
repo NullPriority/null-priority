@@ -337,7 +337,8 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
         InterveningCondition::OpponentHasMoreLands
         | InterveningCondition::SoulbondOwnEntry
         | InterveningCondition::SoulbondOtherEntry
-        | InterveningCondition::EntrantNameAbsent => return Ok(()),
+        | InterveningCondition::EntrantNameAbsent
+        | InterveningCondition::EvolveEntrantLarger => return Ok(()),
         InterveningCondition::SourceCounterAtLeast { counter, minimum } => {
             if !is_valid_counter_name(counter) || *minimum == 0 {
                 return Err(unsupported(
@@ -350,6 +351,22 @@ pub(crate) fn validate_intervening_condition(condition: &InterveningCondition) -
             if !is_valid_counter_name(counter) {
                 return Err(unsupported(
                     "conditions.intervening: source counter absence needs a normalized name",
+                ));
+            }
+            return Ok(());
+        }
+        InterveningCondition::Public { condition } => {
+            return validate_public_condition(condition);
+        }
+        InterveningCondition::SourceEntryCast { origin, .. } => {
+            if origin.is_some_and(|zone| {
+                !matches!(
+                    zone,
+                    Zone::Library | Zone::Hand | Zone::Graveyard | Zone::Exile | Zone::Command
+                )
+            }) {
+                return Err(unsupported(
+                    "conditions.intervening: source entry cast origin must be a castable non-battlefield zone",
                 ));
             }
             return Ok(());
@@ -542,6 +559,9 @@ pub(crate) fn evaluate_restored_public_condition(
         PublicCondition::ControllerHasCitysBlessing => {
             Err(unsupported("conditions.public.controller_has_citys_blessing"))
         }
+        PublicCondition::ControllerMaxSpeed => {
+            Err(unsupported("conditions.public.controller_max_speed"))
+        }
         PublicCondition::ControllerIsMonarch => {
             Err(unsupported("conditions.public.controller_is_monarch"))
         }
@@ -553,6 +573,51 @@ pub(crate) fn evaluate_restored_public_condition(
         }
         PublicCondition::OpponentLifeAtMost { .. } => {
             Err(unsupported("conditions.public.opponent_life_at_most"))
+        }
+        PublicCondition::ControllerAttackedThisTurn => {
+            Err(unsupported("conditions.public.controller_attacked_this_turn"))
+        }
+        PublicCondition::UpkeepParticipantHandCount { .. } => {
+            Err(unsupported("conditions.public.upkeep_participant_hand_count"))
+        }
+        PublicCondition::ControllerControlsDistinctCreaturePowersAtLeast { .. } => {
+            Err(unsupported("conditions.public.controller_controls_distinct_creature_powers_at_least"))
+        }
+        PublicCondition::ManaSpentAtLeast { .. } => {
+            Err(unsupported("conditions.public.mana_spent_at_least"))
+        }
+        PublicCondition::CastDuringOwnMainPhase => {
+            Err(unsupported("conditions.public.cast_during_own_main_phase"))
+        }
+        PublicCondition::CastFromOrigin { .. } => {
+            Err(unsupported("conditions.public.cast_from_origin"))
+        }
+        PublicCondition::PaidSacrificeCharacteristic { .. } => {
+            Err(unsupported("conditions.public.paid_sacrifice_characteristic"))
+        }
+        PublicCondition::DeclaredCastCost { .. } => {
+            Err(unsupported("conditions.public.declared_cast_cost"))
+        }
+        PublicCondition::AbilityResolutionOrdinal { .. } => {
+            Err(unsupported("conditions.public.ability_resolution_ordinal"))
+        }
+        PublicCondition::PreviousTurnSpellCondition { .. } => {
+            Err(unsupported("conditions.public.previous_turn_spell_condition"))
+        }
+        PublicCondition::ControllerCreatureNumericExists { .. } => {
+            Err(unsupported("conditions.public.controller_creature_numeric_exists"))
+        }
+        PublicCondition::PublicPowerAggregateAtLeast { .. } => {
+            Err(unsupported("conditions.public.public_power_aggregate_at_least"))
+        }
+        PublicCondition::SourceAttackedThisTurn => {
+            Err(unsupported("conditions.public.source_attacked_this_turn"))
+        }
+        PublicCondition::PermanentColorIsMostCommon { .. } => {
+            Err(unsupported("conditions.public.permanent_color_is_most_common"))
+        }
+        PublicCondition::ControllerMoreLifeThanOpponent => {
+            Err(unsupported("conditions.public.controller_more_life_than_opponent"))
         }
     }
 }

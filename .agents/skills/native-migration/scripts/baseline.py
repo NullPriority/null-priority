@@ -67,7 +67,7 @@ def main():
     for path in ("rules/manifest.json","platform/capability-evidence-declarations.json",
                  "platform/test-shards.json","platform/rules-subsystems.json","server/campaign_data/starter_decks.json",
                  "server/campaign_data/starter_cards.json",root+"capability-registry.json",
-                 "rust/rules-runtime/Cargo.lock","rust/game-api/Cargo.lock","rust/game-api/python-host/Cargo.lock"):
+                 "Cargo.lock"):
         files[path]=sha(body(rev,path))
     args.out.mkdir(parents=True,exist_ok=False)
     ledger=args.out/"capability-baseline.jsonl.gz"

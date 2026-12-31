@@ -133,12 +133,14 @@ pub(crate) fn prepare_optional_mana(
         resolving,
         payer,
         price: price.clone(),
+        hybrid_wb: false,
         target_spell,
     })
 }
 
 /// Validate that a held resolution mana request still anchors the exact active
-/// instruction, payer, authored price, and optional target spell.
+/// instruction, payer, authored price, optional target spell, and non-hybrid
+/// mode.
 #[allow(dead_code)]
 pub(crate) fn validate_optional_mana(
     entry: &StackEntry,
@@ -153,6 +155,48 @@ pub(crate) fn validate_optional_mana(
         || request.payer != expected_payer
         || &request.price != expected_price
         || request.target_spell != expected_target
+        || request.hybrid_wb
+    {
+        return Err(invalid_state(error_detail));
+    }
+    Ok(())
+}
+
+/// Build an anchored resolution-time hybrid `{W/B}` mana payment request
+/// (CR 702.101 Extort).
+#[allow(dead_code)]
+pub(crate) fn prepare_optional_hybrid_wb_mana(
+    entry: &StackEntry,
+    payer: SeatId,
+    price: &ManaCost,
+) -> Result<ResolutionManaRequest, Error> {
+    let (resolving, _) = optional_choice_anchor(entry)?;
+    Ok(ResolutionManaRequest {
+        resolving,
+        payer,
+        price: price.clone(),
+        hybrid_wb: true,
+        target_spell: None,
+    })
+}
+
+/// Validate that a held hybrid `{W/B}` resolution mana request still anchors
+/// the exact active instruction, payer, authored price, no target spell, and
+/// `hybrid_wb: true`.
+#[allow(dead_code)]
+pub(crate) fn validate_optional_hybrid_wb_mana(
+    entry: &StackEntry,
+    request: &ResolutionManaRequest,
+    expected_payer: SeatId,
+    expected_price: &ManaCost,
+    error_detail: &'static str,
+) -> Result<(), Error> {
+    let (resolving, _) = optional_choice_anchor(entry)?;
+    if request.resolving != resolving
+        || request.payer != expected_payer
+        || &request.price != expected_price
+        || request.target_spell.is_some()
+        || !request.hybrid_wb
     {
         return Err(invalid_state(error_detail));
     }
@@ -573,6 +617,8 @@ mod tests {
             },
             instruction: 2,
             targets_checked,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 
@@ -609,6 +655,45 @@ mod tests {
         assert!(validate_optional_mana(&entry, &request, SeatId(1), &price, None, "bad").is_err());
         assert_eq!(answer_from_mana(&ResolutionPaymentAnswer::Declined), OptionalAnswer::Decline);
         assert_eq!(answer_from_mana(&ResolutionPaymentAnswer::Paid([0; 6])), OptionalAnswer::Apply);
+
+        let extort_price = ManaCost {
+            generic: 1,
+            colored: [0; 6],
+        };
+        assert!(prepare_optional_hybrid_wb_mana(&unchecked, SeatId(0), &extort_price).is_err());
+        let hybrid = prepare_optional_hybrid_wb_mana(&entry, SeatId(0), &extort_price).unwrap();
+        assert!(hybrid.hybrid_wb);
+        assert_eq!(hybrid.target_spell, None);
+        assert!(
+            validate_optional_hybrid_wb_mana(&entry, &hybrid, SeatId(0), &extort_price, "bad")
+                .is_ok()
+        );
+        assert!(
+            validate_optional_hybrid_wb_mana(&entry, &hybrid, SeatId(1), &extort_price, "bad")
+                .is_err()
+        );
+        assert!(
+            validate_optional_hybrid_wb_mana(&entry, &hybrid, SeatId(0), &other_price, "bad")
+                .is_err()
+        );
+        assert!(
+            validate_optional_hybrid_wb_mana(&entry, &request, SeatId(1), &price, "bad").is_err()
+        );
+        assert!(
+            validate_optional_mana(&entry, &hybrid, SeatId(0), &extort_price, None, "bad").is_err()
+        );
+        let mut targeted_hybrid = hybrid;
+        targeted_hybrid.target_spell = Some(StackId(9));
+        assert!(
+            validate_optional_hybrid_wb_mana(
+                &entry,
+                &targeted_hybrid,
+                SeatId(0),
+                &extort_price,
+                "bad"
+            )
+            .is_err()
+        );
     }
 
     #[test]
@@ -722,6 +807,8 @@ mod tests {
                 commander_legal: true,
             },
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         }])
         .unwrap();
 
@@ -784,6 +871,8 @@ mod tests {
                 },
                 instruction: 0,
                 targets_checked: true,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
             };
             state.scheduler.stack.push(entry.clone());
             state.set_mana(controller, [0, 0, 0, 0, 0, 1]).unwrap();

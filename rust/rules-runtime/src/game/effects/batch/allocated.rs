@@ -35,12 +35,14 @@ fn validate_distinct_targets(
             ));
         }
     }
-    let [declared] = declaration.target_groups.as_slice() else {
-        return Err(invalid_selection(
-            "allocated damage requires its exact declared target group",
-        ));
-    };
-    if declared.group != group.id || usize::from(declared.count) != announced.len() {
+    let declared = declaration
+        .target_groups
+        .iter()
+        .find(|item| item.group == group.id)
+        .ok_or_else(|| {
+            invalid_selection("allocated damage requires its exact declared target group")
+        })?;
+    if usize::from(declared.count) != announced.len() {
         return Err(invalid_selection(
             "allocated damage has a different announced target cohort",
         ));
@@ -117,12 +119,15 @@ fn checked_doses(
     count: u16,
     resolve_amount: impl FnOnce(&AmountExpr) -> Result<u32, Error>,
 ) -> Result<Vec<u32>, Error> {
+    let group = operand
+        .group()
+        .ok_or_else(|| invalid_selection("allocated damage requires a single target group"))?;
     let [declared] = declaration.target_groups.as_slice() else {
         return Err(invalid_selection(
             "allocated damage requires its exact declared target group",
         ));
     };
-    if declared.group != operand.group() || declared.count != count {
+    if declared.group != group || declared.count != count {
         return Err(invalid_selection(
             "allocated damage has a different announced target cohort",
         ));
@@ -143,6 +148,11 @@ fn checked_doses(
                 ));
             }
             doses
+        }
+        AllocatedDamage::FixedTargetRoles { .. } => {
+            return Err(invalid_selection(
+                "fixed target role damage resolves per role group",
+            ));
         }
     };
     doses
@@ -173,10 +183,76 @@ pub(crate) fn prepare(
     }
     let ability = super::super::resolution_ability(catalog, entry)?
         .ok_or_else(|| invalid_state("allocated damage has no bound ability"))?;
+    let view = bindings::target_context(entry);
+    if let AllocatedDamage::FixedTargetRoles { roles } = operand {
+        if roles.is_empty() {
+            return Err(invalid_selection(
+                "fixed target role damage requires at least one role",
+            ));
+        }
+        if !receipt.declaration.damage_shares.is_empty() {
+            return Err(invalid_selection(
+                "fixed target role damage cannot carry split shares",
+            ));
+        }
+        let mut seen_groups = BTreeSet::new();
+        let mut targets = Vec::new();
+        for role in roles {
+            if !seen_groups.insert(role.group) {
+                return Err(invalid_selection(
+                    "fixed target role damage repeats a target group",
+                ));
+            }
+            if role.amount == 0 {
+                return Err(invalid_selection(
+                    "fixed target role damage amount must be positive",
+                ));
+            }
+            let group = ability
+                .target_groups
+                .iter()
+                .find(|item| item.id == role.group)
+                .ok_or_else(|| {
+                    invalid_state("allocated damage missing its authored target group")
+                })?;
+            let announced = crate::game::actions::bound_group(
+                &receipt.declaration.target_groups,
+                &entry.object.targets,
+                group.id,
+            )?;
+            validate_distinct_targets(group, &receipt.declaration, announced)?;
+            for target in announced {
+                if !crate::game::actions::target_is_legal(
+                    state,
+                    catalog,
+                    view,
+                    &group.requirement,
+                    target,
+                )? {
+                    continue;
+                }
+                let damage_target = damage_target_from_wire(
+                    *target,
+                    "allocated damage has a non-damageable target",
+                )?;
+                validate_damageable_target(state, catalog, damage_target)?;
+                targets.push((damage_target, role.amount));
+            }
+        }
+        let source = damage_source_or(state, catalog, entry, || {
+            invalid_state("allocated damage lost its exact source facts")
+        })?;
+        let result = damage_proposals_from_targets(source, targets);
+        checked_damage_total(&result)?;
+        return Ok(result);
+    }
+    let group_id = operand
+        .group()
+        .ok_or_else(|| invalid_selection("allocated damage requires a single target group"))?;
     let group = ability
         .target_groups
         .iter()
-        .find(|item| item.id == operand.group())
+        .find(|item| item.id == group_id)
         .ok_or_else(|| invalid_state("allocated damage missing its authored target group"))?;
     let announced = crate::game::actions::bound_group(
         &receipt.declaration.target_groups,
@@ -184,7 +260,6 @@ pub(crate) fn prepare(
         group.id,
     )?;
     validate_distinct_targets(group, &receipt.declaration, announced)?;
-    let view = bindings::target_context(entry);
     let surviving = announced
         .iter()
         .map(|target| {

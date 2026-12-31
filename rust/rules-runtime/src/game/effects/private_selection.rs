@@ -60,6 +60,7 @@ pub(crate) enum AcceptedPrivateChoice {
     },
     SelectTopAndRest {
         chosen: Vec<ChosenMove>,
+        keep_top: Vec<ObjectRef>,
         put_bottom: Vec<ObjectRef>,
         put_graveyard: Vec<ChosenMove>,
     },
@@ -81,6 +82,10 @@ fn is_executable_library_selection(selection: &LibrarySelection) -> bool {
                 selection,
                 LibrarySelection::TopToHandAndRest { .. }
                     | LibrarySelection::TopFilteredToHandAndRest { .. }
+                    | LibrarySelection::TopAllMatchingToHandAndRest { .. }
+                    | LibrarySelection::TopOptionalSlotsToHandAndRest { .. }
+                    | LibrarySelection::TopToHandAndTop { .. }
+                    | LibrarySelection::TopOptionalGraveyard { .. }
                     | LibrarySelection::SearchLibrary { .. }
                     | LibrarySelection::SearchLand {
                         search: LandSearch {
@@ -134,6 +139,26 @@ impl PrivateOperand {
                 }
             }
             Self::Library(LibrarySelection::TopFilteredToHandAndRest { look_count, .. }) => {
+                PrivateZoneScope::LibraryTop {
+                    requested: usize::from(*look_count),
+                }
+            }
+            Self::Library(LibrarySelection::TopAllMatchingToHandAndRest { look_count, .. }) => {
+                PrivateZoneScope::LibraryTop {
+                    requested: usize::from(*look_count),
+                }
+            }
+            Self::Library(LibrarySelection::TopOptionalSlotsToHandAndRest {
+                look_count, ..
+            }) => PrivateZoneScope::LibraryTop {
+                requested: usize::from(*look_count),
+            },
+            Self::Library(LibrarySelection::TopToHandAndTop { look, .. }) => {
+                PrivateZoneScope::LibraryTop {
+                    requested: usize::from(*look),
+                }
+            }
+            Self::Library(LibrarySelection::TopOptionalGraveyard { look_count, .. }) => {
                 PrivateZoneScope::LibraryTop {
                     requested: usize::from(*look_count),
                 }
@@ -243,6 +268,24 @@ pub(super) fn matches_library_card_filter(
     {
         return false;
     }
+    if !filter.keywords_all.iter().all(|wanted| {
+        definition
+            .keywords
+            .iter()
+            .any(|actual| actual.label().eq_ignore_ascii_case(wanted))
+    }) {
+        return false;
+    }
+    if !filter.keywords_any.is_empty()
+        && !filter.keywords_any.iter().any(|wanted| {
+            definition
+                .keywords
+                .iter()
+                .any(|actual| actual.label().eq_ignore_ascii_case(wanted))
+        })
+    {
+        return false;
+    }
     if !filter.colors_any.is_empty()
         && !filter
             .colors_any
@@ -317,6 +360,107 @@ pub(super) fn matches_land_selector(
         }
 }
 
+fn collect_library_search_permissions(
+    state: &State,
+    catalog: &Catalog,
+) -> Result<Vec<super::w9_static_permissions::StaticPermissionSource>, Error> {
+    use super::w9_static_permissions::{StaticActionPermission, StaticPermissionSource};
+    let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let mut sources = Vec::new();
+    for card in state.battlefield() {
+        if card.phased_out || card.face_down {
+            continue;
+        }
+        let Some(active) =
+            crate::game::layers::active_source_abilities(&frame, card.reference())?
+        else {
+            continue;
+        };
+        for program in active.programs {
+            if let crate::game::artifacts::AbilityKind::StaticActionPermission {
+                permission: permission @ StaticActionPermission::FixedLibrarySearchRule { .. },
+            } = program.kind
+            {
+                sources.push(StaticPermissionSource {
+                    source: card.reference(),
+                    controller: card.controller,
+                    permission,
+                });
+            }
+        }
+    }
+    Ok(sources)
+}
+
+fn is_library_search_operand(operand: &PrivateOperand) -> bool {
+    matches!(
+        operand,
+        PrivateOperand::Library(
+            LibrarySelection::SearchLibrary { .. } | LibrarySelection::SearchLand { .. }
+        )
+    )
+}
+
+fn evaluate_search_decision(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    searcher: SeatId,
+) -> Result<super::w9_static_permissions::LibrarySearchDecision, Error> {
+    let sources = collect_library_search_permissions(state, catalog)?;
+    Ok(super::w9_static_permissions::evaluate_library_search_permission(
+        state,
+        searcher,
+        entry.object.controller,
+        &sources,
+    ))
+}
+
+fn effective_scope(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    searcher: SeatId,
+    operand: &PrivateOperand,
+) -> Result<PrivateZoneScope, Error> {
+    if is_library_search_operand(operand) {
+        match evaluate_search_decision(state, catalog, entry, searcher)? {
+            super::w9_static_permissions::LibrarySearchDecision::Allowed => {
+                return Ok(PrivateZoneScope::Library);
+            }
+            super::w9_static_permissions::LibrarySearchDecision::TopOnly { count } => {
+                let requested = usize::try_from(count).map_err(|_| {
+                    invalid_state("library search top_count exceeds platform usize")
+                })?;
+                return Ok(PrivateZoneScope::LibraryTop { requested });
+            }
+            super::w9_static_permissions::LibrarySearchDecision::Prohibited => {
+                return Ok(PrivateZoneScope::LibraryTop { requested: 0 });
+            }
+        }
+    }
+    Ok(operand.scope())
+}
+
+fn can_assign_distinct_slots(candidate_slots: &[Vec<usize>]) -> bool {
+    fn backtrack(idx: usize, candidate_slots: &[Vec<usize>], used: &mut BTreeSet<usize>) -> bool {
+        if idx == candidate_slots.len() {
+            return true;
+        }
+        for &slot in &candidate_slots[idx] {
+            if used.insert(slot) {
+                if backtrack(idx + 1, candidate_slots, used) {
+                    return true;
+                }
+                used.remove(&slot);
+            }
+        }
+        false
+    }
+    let mut used = BTreeSet::new();
+    backtrack(0, candidate_slots, &mut used)
+}
+
 impl PrivateChoice {
     pub(crate) fn begin(
         state: &State,
@@ -333,8 +477,9 @@ impl PrivateChoice {
         }
         let actor = private_actor(state, catalog, entry, &path)?
             .ok_or_else(|| invalid_state("private selection has no live authorized viewer"))?;
+        let scope = effective_scope(state, catalog, entry, actor, &operand)?;
         let domain = state
-            .inspect_private_domain(actor, actor, operand.scope())
+            .inspect_private_domain(actor, actor, scope)
             .map_err(|error| effect_error(entry, error))?;
         Ok(Self {
             stack: entry.id,
@@ -359,12 +504,14 @@ impl PrivateChoice {
         entry: &StackEntry,
     ) -> Result<(), Error> {
         let actual = PrivateOperand::of(path::operation_at(catalog, entry, &self.path)?);
+        let expected_scope =
+            effective_scope(state, catalog, entry, self.domain.actor(), &self.operand)?;
         if !entry.targets_checked
             || actual.as_ref() != Some(&self.operand)
             || entry.id != self.stack
             || Some(self.domain.actor()) != private_actor(state, catalog, entry, &self.path)?
             || self.domain.owner() != self.domain.actor()
-            || self.domain.scope() != self.operand.scope()
+            || self.domain.scope() != expected_scope
         {
             return Err(invalid_state(
                 "private selection changed its source, actor, or authored scope",
@@ -408,10 +555,11 @@ impl PrivateChoice {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<Vec<ObjectRef>, Error> {
-        if let PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest {
-            predicate,
-            ..
-        }) = &self.operand
+        if let PrivateOperand::Library(
+            LibrarySelection::TopFilteredToHandAndRest { predicate, .. }
+            | LibrarySelection::TopAllMatchingToHandAndRest { predicate, .. }
+            | LibrarySelection::TopOptionalGraveyard { predicate, .. },
+        ) = &self.operand
         {
             let context = crate::game::layers::MatchContext {
                 controller: self.actor(),
@@ -430,6 +578,31 @@ impl PrivateChoice {
             }
             return Ok(candidates);
         }
+        if let PrivateOperand::Library(LibrarySelection::TopOptionalSlotsToHandAndRest {
+            slot_predicates,
+            ..
+        }) = &self.operand
+        {
+            let context = crate::game::layers::MatchContext {
+                controller: self.actor(),
+                source: entry.object.source,
+            };
+            let mut candidates = Vec::new();
+            for reference in self.presentation_subjects() {
+                let Some(facts) =
+                    crate::game::layers::current_characteristics(state, catalog, reference)?
+                else {
+                    continue;
+                };
+                if slot_predicates
+                    .iter()
+                    .any(|predicate| crate::game::layers::matches(&facts, predicate, context))
+                {
+                    candidates.push(reference);
+                }
+            }
+            return Ok(candidates);
+        }
         let (land_selector, card_filter) = match &self.operand {
             PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {
                 (Some(search.selector), None)
@@ -437,6 +610,7 @@ impl PrivateChoice {
             PrivateOperand::Library(LibrarySelection::SearchLibrary { filter, .. }) => {
                 (None, Some(filter))
             }
+            PrivateOperand::Hand(HandSelection::PutCard { filter, .. }) => (None, Some(filter)),
             PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped) => {
                 (None, None)
             }
@@ -510,6 +684,48 @@ impl PrivateChoice {
         let bounds = self.operand.bounds(offered.len());
         let selected =
             replies::decode_selection_cards(selection, &offered, bounds.minimum, bounds.maximum)?;
+        if let PrivateOperand::Library(LibrarySelection::TopOptionalSlotsToHandAndRest {
+            slot_predicates,
+            ..
+        }) = &self.operand
+            && !selected.is_empty()
+        {
+            let context = crate::game::layers::MatchContext {
+                controller: self.actor(),
+                source: entry.object.source,
+            };
+            let mut candidate_slots = Vec::with_capacity(selected.len());
+            for &reference in &selected {
+                let Some(facts) =
+                    crate::game::layers::current_characteristics(state, catalog, reference)?
+                else {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "selected slot card has no live characteristics",
+                    ));
+                };
+                let matching: Vec<usize> = slot_predicates
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, predicate)| {
+                        crate::game::layers::matches(&facts, predicate, context).then_some(idx)
+                    })
+                    .collect();
+                if matching.is_empty() {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "selected card does not match any authored slot predicate",
+                    ));
+                }
+                candidate_slots.push(matching);
+            }
+            if !can_assign_distinct_slots(&candidate_slots) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "selected cards cannot be assigned to distinct authored slots",
+                ));
+            }
+        }
         state
             .validate_private_selection(&self.domain, &selected)
             .map_err(|error| effect_error(entry, error))?;
@@ -568,6 +784,7 @@ impl PrivateChoice {
                 };
                 Ok(AcceptedPrivateChoice::SelectTopAndRest {
                     chosen: chosen_moves,
+                    keep_top: Vec::new(),
                     put_bottom,
                     put_graveyard,
                 })
@@ -613,7 +830,170 @@ impl PrivateChoice {
                 };
                 Ok(AcceptedPrivateChoice::SelectTopAndRest {
                     chosen: chosen_moves,
+                    keep_top: Vec::new(),
                     put_bottom,
+                    put_graveyard,
+                })
+            }
+            PrivateOperand::Library(LibrarySelection::TopAllMatchingToHandAndRest {
+                rest, ..
+            }) => {
+                let mut seen = BTreeSet::new();
+                for &object in &selected {
+                    if !self.domain.subjects().contains(&object) || !seen.insert(object) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "selected matching library card is duplicate or outside inspected domain",
+                        ));
+                    }
+                }
+                let chosen_moves = selected
+                    .iter()
+                    .copied()
+                    .map(|object| chosen(object, Placement::Hand, false))
+                    .collect();
+                let remaining: Vec<ObjectRef> = self
+                    .domain
+                    .subjects()
+                    .iter()
+                    .copied()
+                    .filter(|object| !seen.contains(object))
+                    .collect();
+                let (put_bottom, put_graveyard) = match *rest {
+                    LibraryRestDestination::Bottom => (remaining, Vec::new()),
+                    LibraryRestDestination::Graveyard => (
+                        Vec::new(),
+                        remaining
+                            .into_iter()
+                            .map(|object| chosen(object, Placement::Graveyard, false))
+                            .collect(),
+                    ),
+                };
+                Ok(AcceptedPrivateChoice::SelectTopAndRest {
+                    chosen: chosen_moves,
+                    keep_top: Vec::new(),
+                    put_bottom,
+                    put_graveyard,
+                })
+            }
+            PrivateOperand::Library(LibrarySelection::TopOptionalSlotsToHandAndRest {
+                rest,
+                selected_reveal,
+                public_reveal,
+                ..
+            }) => {
+                let mut seen = BTreeSet::new();
+                for &object in &selected {
+                    if !self.domain.subjects().contains(&object) || !seen.insert(object) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "selected slot library card is duplicate or outside inspected domain",
+                        ));
+                    }
+                }
+                let chosen_moves = selected
+                    .iter()
+                    .copied()
+                    .map(|object| {
+                        chosen(object, Placement::Hand, *selected_reveal && !*public_reveal)
+                    })
+                    .collect();
+                let remaining: Vec<ObjectRef> = self
+                    .domain
+                    .subjects()
+                    .iter()
+                    .copied()
+                    .filter(|object| !seen.contains(object))
+                    .collect();
+                let (put_bottom, put_graveyard) = match *rest {
+                    LibraryRestDestination::Bottom => (remaining, Vec::new()),
+                    LibraryRestDestination::Graveyard => (
+                        Vec::new(),
+                        remaining
+                            .into_iter()
+                            .map(|object| chosen(object, Placement::Graveyard, false))
+                            .collect(),
+                    ),
+                };
+                Ok(AcceptedPrivateChoice::SelectTopAndRest {
+                    chosen: chosen_moves,
+                    keep_top: Vec::new(),
+                    put_bottom,
+                    put_graveyard,
+                })
+            }
+            PrivateOperand::Library(LibrarySelection::TopToHandAndTop {
+                take_hand, rest, ..
+            }) => {
+                let mut seen = BTreeSet::new();
+                for &object in &selected {
+                    if !self.domain.subjects().contains(&object) || !seen.insert(object) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "selected library card is duplicate or outside inspected domain",
+                        ));
+                    }
+                }
+                let hand_count = selected.len().min(usize::from(*take_hand));
+                let chosen_moves = selected[..hand_count]
+                    .iter()
+                    .copied()
+                    .map(|object| chosen(object, Placement::Hand, false))
+                    .collect();
+                let keep_top = selected[hand_count..].to_vec();
+                let remaining: Vec<ObjectRef> = self
+                    .domain
+                    .subjects()
+                    .iter()
+                    .copied()
+                    .filter(|object| !seen.contains(object))
+                    .collect();
+                let (put_bottom, put_graveyard) = match *rest {
+                    LibraryRestDestination::Bottom => (remaining, Vec::new()),
+                    LibraryRestDestination::Graveyard => (
+                        Vec::new(),
+                        remaining
+                            .into_iter()
+                            .map(|object| chosen(object, Placement::Graveyard, false))
+                            .collect(),
+                    ),
+                };
+                Ok(AcceptedPrivateChoice::SelectTopAndRest {
+                    chosen: chosen_moves,
+                    keep_top,
+                    put_bottom,
+                    put_graveyard,
+                })
+            }
+            PrivateOperand::Library(LibrarySelection::TopOptionalGraveyard {
+                selected_reveal,
+                ..
+            }) => {
+                let mut seen = BTreeSet::new();
+                for &object in &selected {
+                    if !self.domain.subjects().contains(&object) || !seen.insert(object) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "selected graveyard library card is duplicate or outside inspected domain",
+                        ));
+                    }
+                }
+                let put_graveyard = selected
+                    .iter()
+                    .copied()
+                    .map(|object| chosen(object, Placement::Graveyard, *selected_reveal))
+                    .collect();
+                let keep_top = self
+                    .domain
+                    .subjects()
+                    .iter()
+                    .copied()
+                    .filter(|object| !seen.contains(object))
+                    .collect();
+                Ok(AcceptedPrivateChoice::SelectTopAndRest {
+                    chosen: Vec::new(),
+                    keep_top,
+                    put_bottom: Vec::new(),
                     put_graveyard,
                 })
             }
@@ -667,6 +1047,19 @@ impl PrivateChoice {
                     .map(|object| chosen(object, Placement::Battlefield, false))
                     .collect(),
             )),
+            PrivateOperand::Hand(HandSelection::PutCard { tapped, .. }) => {
+                let placement = if *tapped {
+                    Placement::BattlefieldTapped
+                } else {
+                    Placement::Battlefield
+                };
+                Ok(AcceptedPrivateChoice::Hand(
+                    selected
+                        .into_iter()
+                        .map(|object| chosen(object, placement, false))
+                        .collect(),
+                ))
+            }
             PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { count }) => {
                 let cards = crate::game::artifacts::private_selection::plan_put_to_library_top(
                     self.domain.subjects(),
@@ -783,17 +1176,27 @@ impl PrivateChoice {
     }
 
     pub(super) fn expose_look(&self, state: &mut State, entry: &StackEntry) -> Result<(), Error> {
-        if let PrivateZoneScope::LibraryTop { requested } = self.domain.scope() {
+        if !is_library_search_operand(&self.operand)
+            && let PrivateZoneScope::LibraryTop { requested } = self.domain.scope()
+        {
             state
                 .begin_scry_knowledge(self.actor(), requested, self.domain.subjects())
                 .map_err(|error| effect_error(entry, error))?;
         }
         if matches!(
             &self.operand,
-            PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest {
-                public_reveal: true,
-                ..
-            })
+            PrivateOperand::Library(
+                LibrarySelection::TopFilteredToHandAndRest {
+                    public_reveal: true,
+                    ..
+                } | LibrarySelection::TopAllMatchingToHandAndRest {
+                    public_reveal: true,
+                    ..
+                } | LibrarySelection::TopOptionalSlotsToHandAndRest {
+                    public_reveal: true,
+                    ..
+                }
+            )
         ) {
             crate::game::events::publish_selected_library_reveal(
                 state,
@@ -812,6 +1215,12 @@ impl PrivateChoice {
         catalog: &Catalog,
         entry: &StackEntry,
     ) -> Result<bool, Error> {
+        if is_library_search_operand(&self.operand) {
+            return Ok(
+                evaluate_search_decision(state, catalog, entry, self.actor())?
+                    != super::w9_static_permissions::LibrarySearchDecision::Prohibited,
+            );
+        }
         let options = self.eligible(state, catalog, entry)?;
         Ok(!options.is_empty() || self.domain.scope() == PrivateZoneScope::Library)
     }
@@ -825,6 +1234,12 @@ impl PrivateChoice {
         grant: crate::game::scheduler::NativeDecisionReceipt,
     ) -> Result<super::EffectProgress, Error> {
         use crate::game::events;
+        if is_library_search_operand(&self.operand)
+            && evaluate_search_decision(state, catalog, entry, self.actor())?
+                == super::w9_static_permissions::LibrarySearchDecision::Prohibited
+        {
+            return Ok(super::completed(false));
+        }
         let selected = self.read_selection(state, catalog, entry, selection)?;
         let plan = self.plan(selected.clone())?;
         if let AcceptedPrivateChoice::OrderedTop(order) = plan {
@@ -902,10 +1317,15 @@ impl PrivateChoice {
         let owner = self.domain.owner();
         let random_remainder = matches!(
             &self.operand,
-            PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest {
-                random_remainder: true,
-                ..
-            })
+            PrivateOperand::Library(
+                LibrarySelection::TopFilteredToHandAndRest {
+                    random_remainder: true,
+                    ..
+                } | LibrarySelection::TopOptionalSlotsToHandAndRest {
+                    random_remainder: true,
+                    ..
+                }
+            )
         );
         let parcel = match &plan {
             AcceptedPrivateChoice::SelectTop { chosen, put_bottom } => {
@@ -921,11 +1341,13 @@ impl PrivateChoice {
             }
             AcceptedPrivateChoice::SelectTopAndRest {
                 chosen,
+                keep_top,
                 put_bottom,
                 put_graveyard,
-            } if put_graveyard.is_empty() => {
+            } => {
                 let removals = chosen
                     .iter()
+                    .chain(put_graveyard.iter())
                     .map(|move_card| move_card.object)
                     .collect::<Vec<_>>();
                 let mut bottom = put_bottom.clone();
@@ -933,11 +1355,15 @@ impl PrivateChoice {
                     let stream = format!("library-bottom-order:{}", owner.0);
                     shuffle_objects(state, entry, &stream, &mut bottom)?;
                 }
-                Some(
-                    state
-                        .prepare_library_parcel(&self.domain, &removals, &[], &bottom)
-                        .map_err(|error| effect_error(entry, error))?,
-                )
+                if !keep_top.is_empty() || !bottom.is_empty() {
+                    Some(
+                        state
+                            .prepare_library_parcel(&self.domain, &removals, keep_top, &bottom)
+                            .map_err(|error| effect_error(entry, error))?,
+                    )
+                } else {
+                    None
+                }
             }
             _ => None,
         };
@@ -1250,10 +1676,20 @@ fn ordered_apnap_seats(
     entry: &StackEntry,
     selection: &ApnapSelection,
 ) -> Result<Vec<SeatId>, Error> {
-    let bound: BTreeSet<SeatId> = super::batch::Binding::new(state, catalog, entry)
-        .bind_players(&selection.players, "APNAP selection requires player recipients")?
-        .into_iter()
-        .collect();
+    let bound: BTreeSet<SeatId> = match selection.players {
+        // Annihilator (CR 702.86a): resolve the defending player from the
+        // original attack declaration (CR 508.5), matching bindings.rs:383,761.
+        // Fails closed when the stack entry has no valid attack trigger context.
+        crate::game::artifacts::RecipientRef::DeclaredAttack => {
+            super::bindings::declared_attack_defending_player(state, entry)?
+                .into_iter()
+                .collect()
+        }
+        _ => super::batch::Binding::new(state, catalog, entry)
+            .bind_players(&selection.players, "APNAP selection requires player recipients")?
+            .into_iter()
+            .collect(),
+    };
     Ok(crate::game::scheduler::apnap_order(state)
         .into_iter()
         .filter(|seat| bound.contains(seat))
@@ -1698,7 +2134,10 @@ impl ApnapMove {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::artifacts::ManaCost;
+    use crate::game::artifacts::{
+        ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
+        ManaCost, ManaOutput,
+    };
     use crate::game::state::ObjectId;
 
     #[test]
@@ -1761,6 +2200,8 @@ mod tests {
         let pin = "1".repeat(64);
         let card_id = "20000000-0000-0000-0000-000000000001";
         let def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: card_id.into(),
@@ -1781,7 +2222,7 @@ mod tests {
             }),
             aura_enchant: None,
             abilities: vec![AbilityDefinition {
-                id: format!("{card_id}:spell"),
+                id: "20000000-0000-0000-0000-000000000010:spell".into(),
                 kind: AbilityKind::Spell,
                 targets: vec![],
                 instructions: vec![],
@@ -1861,6 +2302,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
 
         let discard = AcceptedPrivateChoice::Hand(vec![ChosenMove {
@@ -1890,6 +2333,7 @@ mod tests {
 
         let top_rest_graveyard = AcceptedPrivateChoice::SelectTopAndRest {
             chosen: Vec::new(),
+            keep_top: Vec::new(),
             put_bottom: Vec::new(),
             put_graveyard: vec![ChosenMove {
                 object: card,
@@ -2041,10 +2485,12 @@ mod tests {
     #[test]
     fn library_card_filter_evaluates_all_fields_and_announced_x() {
         use crate::game::artifacts::object_predicate::ManaValueFilter;
-        use crate::game::artifacts::{CardProvenance, ManaColor, ManaCost};
+        use crate::game::artifacts::{AbilityDefinition, AbilityKind, CardProvenance, ManaColor, ManaCost};
 
         let pin = "1".repeat(64);
         let creature = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: true,
             world: false,
             id: "20000000-0000-0000-0000-000000000010".into(),
@@ -2064,7 +2510,16 @@ mod tests {
                 colored: [0, 0, 0, 0, 1, 0],
             }),
             aura_enchant: None,
-            abilities: vec![],
+            abilities: vec![AbilityDefinition {
+                id: "20000000-0000-0000-0000-000000000010:spell".into(),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }],
             source: CardProvenance {
                 oracle_source_hash: pin.clone(),
                 rulings_source_hash: pin.clone(),
@@ -2170,6 +2625,8 @@ mod tests {
         let land_id = "20000000-0000-0000-0000-000000000021";
         let creature_id = "20000000-0000-0000-0000-000000000022";
         let land_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: land_id.into(),
@@ -2207,6 +2664,8 @@ mod tests {
                 saga_final_chapter: None,
         };
         let creature_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: creature_id.into(),
@@ -2320,6 +2779,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
 
         let selection = LibrarySelection::TopFilteredToHandAndRest {
@@ -2371,6 +2832,7 @@ mod tests {
         match plan {
             AcceptedPrivateChoice::SelectTopAndRest {
                 chosen,
+                keep_top,
                 put_bottom,
                 put_graveyard,
             } => {
@@ -2382,6 +2844,7 @@ mod tests {
                         reveal: true,
                     }]
                 );
+                assert!(keep_top.is_empty());
                 assert!(put_bottom.is_empty());
                 assert_eq!(put_graveyard.len(), 2);
                 assert!(put_graveyard
@@ -2396,10 +2859,12 @@ mod tests {
         match fail_to_find {
             AcceptedPrivateChoice::SelectTopAndRest {
                 chosen,
+                keep_top,
                 put_bottom,
                 put_graveyard,
             } => {
                 assert!(chosen.is_empty());
+                assert!(keep_top.is_empty());
                 assert!(put_bottom.is_empty());
                 assert_eq!(put_graveyard.len(), 3);
             }
@@ -2416,5 +2881,919 @@ mod tests {
         assert!(rng_after > rng_before);
         let shuffled_set: BTreeSet<ObjectRef> = to_shuffle.iter().copied().collect();
         assert_eq!(shuffled_set, original_set);
+    }
+
+    #[test]
+    fn annihilator_declared_attack_resolves_defending_player_and_fails_closed() {
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardProvenance, ObjectPredicate, RecipientRef,
+            fixture_catalog_with_tokens,
+        };
+        use crate::game::combat::{self, AttackAssignment, AttackRecipient};
+        use crate::game::events::TriggerContext;
+        use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let pin = "1".repeat(64);
+        let eldrazi_id = "20000000-0000-0000-0000-000000000031";
+        let eldrazi_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: eldrazi_id.into(),
+            name: "Eldrazi Attacker".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["Eldrazi".into()],
+            power: Some(5),
+            toughness: Some(5),
+            keywords: vec![],
+            colors: vec![],
+            color_identity: vec![],
+            mana_cost: Some(ManaCost {
+                generic: 6,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{eldrazi_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_with_tokens(vec![eldrazi_def], vec![]).unwrap();
+        let attacker_seat = SeatId(0);
+        let defender_seat = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "annihilator-declared-attack".into(),
+                seed: 31,
+                first_player: attacker_seat,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: eldrazi_id.into(),
+                    owner: attacker_seat,
+                    controller: attacker_seat,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let attacker_id = state.objects_in(attacker_seat, Zone::Battlefield)[0];
+        let attacker = state.card(attacker_id).unwrap().reference();
+
+        let make_selection = |count| ApnapSelection {
+            players: RecipientRef::DeclaredAttack,
+            zone: ApnapZone::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            count,
+            minimum: None,
+            hidden: false,
+            action: ApnapAction::Sacrifice,
+        };
+        let annihilator_1 = make_selection(1);
+        let annihilator_2 = make_selection(2);
+
+        let mut entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: attacker_seat,
+                kind: StackKind::TriggeredAbility,
+                source: Some(attacker),
+                program: ProgramRef {
+                    card: eldrazi_id.into(),
+                    ability: Some(format!("{eldrazi_id}:spell")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+
+        // Fail closed when no attack trigger context exists.
+        assert!(ordered_apnap_seats(&state, &catalog, &entry, &annihilator_1).is_err());
+
+        // With a live attack declaration, both Annihilator 1 and 2 resolve the
+        // defending player only.
+        state.begin_player_turn(attacker_seat).unwrap();
+        combat::begin_combat(&mut state);
+        combat::declare_attackers(
+            &catalog,
+            &mut state,
+            attacker_seat,
+            &[AttackAssignment {
+                attacker,
+                defender: defender_seat,
+                permanent: None,
+            }],
+        )
+        .unwrap();
+        let declaration = combat::attack_scope_receipt(&state).unwrap();
+        entry.trigger_context = TriggerContext::Attack {
+            declaration,
+            member: 0,
+            attacker,
+            recipient: AttackRecipient::Player(defender_seat),
+        };
+        assert_eq!(
+            ordered_apnap_seats(&state, &catalog, &entry, &annihilator_1).unwrap(),
+            vec![defender_seat]
+        );
+        assert_eq!(
+            ordered_apnap_seats(&state, &catalog, &entry, &annihilator_2).unwrap(),
+            vec![defender_seat]
+        );
+        assert_eq!(
+            apnap_bounds(&annihilator_1, 3),
+            ChoiceBounds {
+                minimum: 1,
+                maximum: 1,
+                ordered: false,
+            }
+        );
+        assert_eq!(
+            apnap_bounds(&annihilator_2, 3),
+            ChoiceBounds {
+                minimum: 2,
+                maximum: 2,
+                ordered: false,
+            }
+        );
+    }
+
+    #[test]
+    fn fixed_library_search_rule_gates_scope_needs_choice_and_validate() {
+        use super::super::w9_static_permissions::{
+            LibrarySearchPlayerScope, LibrarySearchRuleMode, StaticActionPermission,
+        };
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardProvenance, ManaColor,
+            fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let pin = "1".repeat(64);
+        let tutor_id = "20000000-0000-0000-0000-000000000041";
+        let orb_id = "20000000-0000-0000-0000-000000000042";
+        let ashiok_id = "20000000-0000-0000-0000-000000000043";
+        let mindcensor_id = "20000000-0000-0000-0000-000000000044";
+        let card_id = "20000000-0000-0000-0000-000000000045";
+
+        let search_op = Operation::Library {
+            instruction: LibraryInstruction::Selection {
+                selection: LibrarySelection::SearchLibrary {
+                    filter: LibraryCardFilter::default(),
+                    max_count: 1,
+                    destination: LibrarySearchDestination::Hand,
+                    reveal: false,
+                },
+            },
+        };
+        let make_perm_card = |id: &str, name: &str, permission: StaticActionPermission| {
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                snow: false,
+                world: false,
+                id: id.into(),
+                name: name.into(),
+                card_types: vec![CardType::Artifact],
+                legendary: false,
+                basic: false,
+                token: false,
+                subtypes: vec![],
+                power: None,
+                toughness: None,
+                keywords: vec![],
+                colors: vec![],
+                color_identity: vec![],
+                mana_cost: Some(ManaCost {
+                    generic: 3,
+                    colored: [0; 6],
+                }),
+                aura_enchant: None,
+                abilities: vec![
+                    AbilityDefinition {
+                        id: format!("{id}:spell"),
+                        kind: AbilityKind::Spell,
+                        targets: vec![],
+                        instructions: vec![],
+                        costs: None,
+                        modes: vec![],
+                        mode_count: None,
+                        target_groups: vec![],
+                    },
+                    AbilityDefinition {
+                        id: format!("{id}:perm"),
+                        kind: AbilityKind::StaticActionPermission { permission },
+                        targets: vec![],
+                        instructions: vec![],
+                        costs: None,
+                        modes: vec![],
+                        mode_count: None,
+                        target_groups: vec![],
+                    },
+                ],
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin.clone(),
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            }
+        };
+        let tutor_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: tutor_id.into(),
+            name: "Tutor".into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Black],
+            color_identity: vec![ManaColor::Black],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{tutor_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![search_op],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let filler_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: card_id.into(),
+            name: "Filler".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: vec![],
+            colors: vec![],
+            color_identity: vec![],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: "20000000-0000-0000-0000-000000000010:spell".into(),
+                kind: AbilityKind::Spell,
+                targets: vec![],
+                instructions: vec![],
+                costs: None,
+                modes: vec![],
+                mode_count: None,
+                target_groups: vec![],
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let orb_def = make_perm_card(
+            orb_id,
+            "Mindlock Orb",
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::Prohibit,
+                player_scope: LibrarySearchPlayerScope::All,
+                top_count: None,
+            },
+        );
+        let ashiok_def = make_perm_card(
+            ashiok_id,
+            "Ashiok, Dream Render",
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::ProhibitControllerEffect,
+                player_scope: LibrarySearchPlayerScope::Opponents,
+                top_count: None,
+            },
+        );
+        let mindcensor_def = make_perm_card(
+            mindcensor_id,
+            "Aven Mindcensor",
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::Top,
+                player_scope: LibrarySearchPlayerScope::Opponents,
+                top_count: Some(4),
+            },
+        );
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![tutor_def, orb_def, ashiok_def, mindcensor_def, filler_def],
+            vec![],
+        )
+        .unwrap();
+        let p0 = SeatId(0);
+        let p1 = SeatId(1);
+        let make_entry = |controller| StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller,
+                kind: StackKind::Spell,
+                source: None,
+                program: ProgramRef {
+                    card: tutor_id.into(),
+                    ability: Some(format!("{tutor_id}:spell")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+        let library_cards = |owner: SeatId, count: usize| {
+            (0..count)
+                .map(|_| FixtureCard {
+                    definition: card_id.into(),
+                    owner,
+                    controller: owner,
+                    zone: Zone::Library,
+                    tapped: false,
+                    commander: false,
+                })
+                .collect::<Vec<_>>()
+        };
+
+        // Mindlock Orb prohibits even its own controller from searching.
+        let mut orb_cards = library_cards(p0, 6);
+        orb_cards.push(FixtureCard {
+            definition: orb_id.into(),
+            owner: p0,
+            controller: p0,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        });
+        let orb_state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "search-rule-orb".into(),
+                seed: 1,
+                first_player: p0,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: orb_cards,
+            },
+        )
+        .unwrap();
+        let orb_entry = make_entry(p0);
+        let orb_choice =
+            PrivateChoice::begin(&orb_state, &catalog, &orb_entry, InstructionPath::flat(0).unwrap())
+                .unwrap();
+        assert_eq!(
+            orb_choice.domain.scope(),
+            PrivateZoneScope::LibraryTop { requested: 0 }
+        );
+        assert!(orb_choice.domain.subjects().is_empty());
+        assert!(!orb_choice.needs_choice(&orb_state, &catalog, &orb_entry).unwrap());
+        orb_choice.validate(&orb_state, &catalog, &orb_entry).unwrap();
+
+        // Ashiok allows its controller to search, and prohibits opponents searching due to Ashiok's controller.
+        let mut ashiok_cards = library_cards(p0, 6);
+        ashiok_cards.extend(library_cards(p1, 6));
+        ashiok_cards.push(FixtureCard {
+            definition: ashiok_id.into(),
+            owner: p0,
+            controller: p0,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        });
+        let ashiok_state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "search-rule-ashiok".into(),
+                seed: 2,
+                first_player: p0,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: ashiok_cards,
+            },
+        )
+        .unwrap();
+        let p0_entry = make_entry(p0);
+        let p0_choice = PrivateChoice::begin(
+            &ashiok_state,
+            &catalog,
+            &p0_entry,
+            InstructionPath::flat(0).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(p0_choice.domain.scope(), PrivateZoneScope::Library);
+        assert_eq!(p0_choice.domain.subjects().len(), 6);
+        assert!(p0_choice.needs_choice(&ashiok_state, &catalog, &p0_entry).unwrap());
+
+        // Aven Mindcensor restricts opponent's search to top 4 cards of a 6-card library.
+        let mut mc_cards = library_cards(p1, 6);
+        mc_cards.push(FixtureCard {
+            definition: mindcensor_id.into(),
+            owner: p0,
+            controller: p0,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        });
+        let mut mc_state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "search-rule-mindcensor".into(),
+                seed: 3,
+                first_player: p0,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: mc_cards,
+            },
+        )
+        .unwrap();
+        let p1_entry = make_entry(p1);
+        let mc_choice = PrivateChoice::begin(
+            &mc_state,
+            &catalog,
+            &p1_entry,
+            InstructionPath::flat(0).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            mc_choice.domain.scope(),
+            PrivateZoneScope::LibraryTop { requested: 4 }
+        );
+        assert_eq!(mc_choice.domain.subjects().len(), 4);
+        assert!(mc_choice.needs_choice(&mc_state, &catalog, &p1_entry).unwrap());
+        mc_choice.expose_look(&mut mc_state, &p1_entry).unwrap();
+        mc_choice.validate(&mc_state, &catalog, &p1_entry).unwrap();
+    }
+
+    #[test]
+    fn wave3_library_selection_variants_execute_and_plan_cleanly() {
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardProvenance, ObjectPredicate,
+            fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        assert!(can_assign_distinct_slots(&[vec![0], vec![1]]));
+        assert!(can_assign_distinct_slots(&[vec![0, 1], vec![0]]));
+        assert!(!can_assign_distinct_slots(&[vec![0], vec![0]]));
+
+        let pin = "1".repeat(64);
+        let make_card = |id: &str, name: &str, types: Vec<CardType>| {
+            let abilities = if types.contains(&CardType::Land) {
+                vec![AbilityDefinition {
+                    id: format!("{id}:mana"),
+                    kind: AbilityKind::Activated {
+                        activation: ActivationSpec {
+                            access: ActivationAccess::BattlefieldController,
+                            timing: ActivationTiming::Priority,
+                            cost: ActivationCost {
+                                mana: ManaCost {
+                                    generic: 0,
+                                    colored: [0; 6],
+                                },
+                                tap_source: true,
+                                sacrifice_source: false,
+                                exile_source: false,
+                                life_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
+                            },
+                            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+                            spend_restriction: None,
+                            requirements: Default::default(),
+                        },
+                    },
+                    targets: vec![],
+                    instructions: vec![],
+                    costs: None,
+                    modes: vec![],
+                    mode_count: None,
+                    target_groups: vec![],
+                }]
+            } else {
+                vec![AbilityDefinition {
+                    id: format!("{id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: vec![],
+                    instructions: vec![],
+                    costs: None,
+                    modes: vec![],
+                    mode_count: None,
+                    target_groups: vec![],
+                }]
+            };
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                snow: false,
+                world: false,
+                id: id.into(),
+                name: name.into(),
+                card_types: types.clone(),
+                legendary: false,
+                basic: false,
+                token: false,
+                subtypes: vec![],
+                power: types.contains(&CardType::Creature).then_some(1),
+                toughness: types.contains(&CardType::Creature).then_some(1),
+                keywords: vec![],
+                colors: vec![],
+                color_identity: vec![],
+                mana_cost: None,
+                aura_enchant: None,
+                abilities,
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin.clone(),
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            }
+        };
+        let land_id = "20000000-0000-0000-0000-000000000051";
+        let creature_id = "20000000-0000-0000-0000-000000000052";
+        let ench_id = "20000000-0000-0000-0000-000000000053";
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                make_card(land_id, "Land", vec![CardType::Land]),
+                make_card(creature_id, "Creature", vec![CardType::Creature]),
+                make_card(ench_id, "Enchantment", vec![CardType::Enchantment]),
+            ],
+            vec![],
+        )
+        .unwrap();
+        let owner = SeatId(0);
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "wave3-lib-selection".into(),
+                seed: 9,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: ench_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: creature_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: land_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: land_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: owner,
+                kind: StackKind::Spell,
+                source: None,
+                program: ProgramRef {
+                    card: creature_id.into(),
+                    ability: Some(format!("{creature_id}:spell")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        };
+        let domain = state
+            .inspect_private_domain(owner, owner, PrivateZoneScope::LibraryTop { requested: 4 })
+            .unwrap();
+        let subjects = domain.subjects().to_vec();
+        assert_eq!(subjects.len(), 4);
+
+        // 1. TopAllMatchingToHandAndRest (Mulch)
+        let mulch = LibrarySelection::TopAllMatchingToHandAndRest {
+            look_count: 4,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Library],
+                types_all: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            },
+            rest: LibraryRestDestination::Graveyard,
+            public_reveal: true,
+        };
+        assert!(is_executable_library_selection(&mulch));
+        let mulch_choice = PrivateChoice {
+            stack: entry.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand: PrivateOperand::Library(mulch),
+            domain: domain.clone(),
+        };
+        let mulch_eligible = mulch_choice.eligible(&state, &catalog, &entry).unwrap();
+        assert_eq!(mulch_eligible.len(), 2);
+        match mulch_choice.plan(mulch_eligible).unwrap() {
+            AcceptedPrivateChoice::SelectTopAndRest {
+                chosen,
+                keep_top,
+                put_bottom,
+                put_graveyard,
+            } => {
+                assert_eq!(chosen.len(), 2);
+                assert!(chosen.iter().all(|m| m.placement == Placement::Hand && !m.reveal));
+                assert!(keep_top.is_empty());
+                assert!(put_bottom.is_empty());
+                assert_eq!(put_graveyard.len(), 2);
+            }
+            other => panic!("unexpected mulch plan: {other:?}"),
+        }
+
+        // 2. TopOptionalSlotsToHandAndRest (Benefaction of Rhonas)
+        let benefaction = LibrarySelection::TopOptionalSlotsToHandAndRest {
+            look_count: 4,
+            slot_predicates: vec![
+                ObjectPredicate {
+                    zones: vec![Zone::Library],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                ObjectPredicate {
+                    zones: vec![Zone::Library],
+                    types_all: vec![CardType::Enchantment],
+                    ..ObjectPredicate::default()
+                },
+            ],
+            rest: LibraryRestDestination::Graveyard,
+            random_remainder: false,
+            public_reveal: true,
+            selected_reveal: false,
+        };
+        assert!(is_executable_library_selection(&benefaction));
+        let ben_choice = PrivateChoice {
+            stack: entry.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand: PrivateOperand::Library(benefaction),
+            domain: domain.clone(),
+        };
+        let ben_eligible = ben_choice.eligible(&state, &catalog, &entry).unwrap();
+        assert_eq!(ben_eligible.len(), 2);
+        match ben_choice.plan(ben_eligible).unwrap() {
+            AcceptedPrivateChoice::SelectTopAndRest {
+                chosen,
+                keep_top,
+                put_bottom,
+                put_graveyard,
+            } => {
+                assert_eq!(chosen.len(), 2);
+                assert!(keep_top.is_empty());
+                assert!(put_bottom.is_empty());
+                assert_eq!(put_graveyard.len(), 2);
+            }
+            other => panic!("unexpected benefaction plan: {other:?}"),
+        }
+
+        // 3. TopToHandAndTop (Telling Time)
+        let telling = LibrarySelection::TopToHandAndTop {
+            look: 4,
+            take_hand: 1,
+            take_top: 2,
+            rest: LibraryRestDestination::Bottom,
+        };
+        assert!(is_executable_library_selection(&telling));
+        let telling_choice = PrivateChoice {
+            stack: entry.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand: PrivateOperand::Library(telling),
+            domain: domain.clone(),
+        };
+        match telling_choice
+            .plan(vec![subjects[0], subjects[1], subjects[2]])
+            .unwrap()
+        {
+            AcceptedPrivateChoice::SelectTopAndRest {
+                chosen,
+                keep_top,
+                put_bottom,
+                put_graveyard,
+            } => {
+                assert_eq!(chosen.len(), 1);
+                assert_eq!(chosen[0].object, subjects[0]);
+                assert_eq!(keep_top, vec![subjects[1], subjects[2]]);
+                assert_eq!(put_bottom, vec![subjects[3]]);
+                assert!(put_graveyard.is_empty());
+            }
+            other => panic!("unexpected telling time plan: {other:?}"),
+        }
+
+        // 4. TopOptionalGraveyard (Sarinth Steelseeker)
+        let steelseeker = LibrarySelection::TopOptionalGraveyard {
+            look_count: 4,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Library],
+                types_all: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            },
+            selected_reveal: true,
+        };
+        assert!(is_executable_library_selection(&steelseeker));
+        let steel_choice = PrivateChoice {
+            stack: entry.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand: PrivateOperand::Library(steelseeker),
+            domain,
+        };
+        let steel_eligible = steel_choice.eligible(&state, &catalog, &entry).unwrap();
+        assert_eq!(steel_eligible.len(), 2);
+        match steel_choice.plan(vec![steel_eligible[0]]).unwrap() {
+            AcceptedPrivateChoice::SelectTopAndRest {
+                chosen,
+                keep_top,
+                put_bottom,
+                put_graveyard,
+            } => {
+                assert!(chosen.is_empty());
+                assert_eq!(keep_top.len(), 3);
+                assert!(put_bottom.is_empty());
+                assert_eq!(
+                    put_graveyard,
+                    vec![ChosenMove {
+                        object: steel_eligible[0],
+                        placement: Placement::Graveyard,
+                        reveal: true,
+                    }]
+                );
+            }
+            other => panic!("unexpected steelseeker plan: {other:?}"),
+        }
     }
 }

@@ -33,7 +33,9 @@ pub(super) fn selection(
             && matches!(
                 &advice.operand,
                 PrivateOperand::Library(LibrarySelection::TopToHand { look: 3 })
-                    | PrivateOperand::Hand(HandSelection::PutLandTapped)
+                    | PrivateOperand::Hand(
+                        HandSelection::PutLandTapped | HandSelection::PutCard { .. },
+                    )
             )
         {
             return Some(None);
@@ -141,6 +143,8 @@ fn optional_effect(
         [Operation::AddOneMana]
         | [Operation::UntapSource]
         | [Operation::ReanimateSourceTapped]
+        | [Operation::ReanimateSourceUntapped]
+        | [Operation::UnearthSource]
         | [Operation::CreateTokenAttackThisCombat { .. }]
         | [Operation::CreateTokenThenAttachSource { .. }]
         | [Operation::CreateTokenFightOpponents { .. }] => true,

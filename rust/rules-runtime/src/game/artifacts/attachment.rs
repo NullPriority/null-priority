@@ -38,7 +38,7 @@ pub struct AuraEnchant {
 }
 
 impl AuraEnchant {
-    fn parse_source_face(&self, card_id: &str) -> Option<DerivativeFace> {
+    fn parse_source_face(&self, card_id: &str) -> Option<&str> {
         let right = self
             .ability
             .strip_prefix(card_id)?
@@ -47,10 +47,10 @@ impl AuraEnchant {
         let valid_line = line
             .parse::<u32>()
             .is_ok_and(|number| number > 0 && number.to_string() == line);
-        if !valid_line {
+        if !valid_line || !is_trimmed_no_control(face_id) || face_id.contains(':') {
             return None;
         }
-        DerivativeFace::parse(face_id)
+        Some(face_id)
     }
 
     pub fn validate(&self, card_id: &str) -> Result<(), Error> {
@@ -77,7 +77,9 @@ impl AuraEnchant {
         self.validate(card_id)?;
         let face_requires_v6 = self
             .parse_source_face(card_id)
-            .is_some_and(DerivativeFace::requires_v6);
+            .is_some_and(|face_id| {
+                DerivativeFace::parse(face_id).map_or(true, DerivativeFace::requires_v6)
+            });
         if version < 3
             || (version < 4
                 && self
@@ -125,7 +127,7 @@ fn has_only_aura_enchant_state_predicate_fields(predicate: &ObjectPredicate) -> 
     predicate
         .state_predicate
         .as_ref()
-        .is_none_or(|state_pred| state_pred.modified.is_none() && state_pred.monstrous.is_none())
+        .is_none_or(|state_pred| state_pred.monstrous.is_none())
 }
 
 fn has_only_aura_enchant_fields(predicate: &ObjectPredicate) -> bool {
@@ -812,6 +814,14 @@ mod tests {
                 }),
                 ..ObjectStatePredicate::default()
             },
+            ObjectStatePredicate {
+                modified: Some(true),
+                ..ObjectStatePredicate::default()
+            },
+            ObjectStatePredicate {
+                modified: Some(false),
+                ..ObjectStatePredicate::default()
+            },
         ];
         for state_pred in projected_states {
             let spec = aura(
@@ -827,18 +837,6 @@ mod tests {
         }
 
         // Unprojected state_predicate fields stay strictly rejected.
-        let modified = aura(
-            Some(ObjectPredicate {
-                state_predicate: Some(ObjectStatePredicate {
-                    modified: Some(true),
-                    ..ObjectStatePredicate::default()
-                }),
-                ..base()
-            }),
-            None,
-        );
-        assert!(modified.validate(CARD_ID).is_err());
-
         let monstrous = aura(
             Some(ObjectPredicate {
                 state_predicate: Some(ObjectStatePredicate {
@@ -931,8 +929,21 @@ mod tests {
         );
         assert!(any_of_with_nonbasic.validate(CARD_ID).is_err());
 
-        // Skin Invasion // Skin Shedder: non-front face IDs are admitted on v6 only.
-        for face in ["back", "transform", "melded", "adventure"] {
+        // Skin Invasion // Skin Shedder and printed-face multi-face Auras:
+        // non-front face IDs are admitted on v6 only.
+        for face in [
+            "back",
+            "transform",
+            "melded",
+            "adventure",
+            "Strength of the Harvest",
+            "Glasswing Grace",
+            "Dorothea's Retribution",
+            "Katilda's Rising Dawn",
+            "Journey to Eternity",
+            "Ghastly Mimicry",
+            "Skin Invasion",
+        ] {
             let spec = AuraEnchant {
                 ability: format!("{CARD_ID}:static:{face}:n1"),
                 predicate: Some(enchant_predicate(
@@ -948,7 +959,10 @@ mod tests {
         }
 
         for bad_ability in [
-            format!("{CARD_ID}:static:unknown:n1"),
+            format!("{CARD_ID}:static::n1"),
+            format!("{CARD_ID}:static: Skin Invasion:n1"),
+            format!("{CARD_ID}:static:Skin Invasion :n1"),
+            format!("{CARD_ID}:static:Skin\nInvasion:n1"),
             format!("{CARD_ID}:static:back:n0"),
             format!("{CARD_ID}:static:back:n01"),
             format!("{CARD_ID}:static:front:extra:n1"),

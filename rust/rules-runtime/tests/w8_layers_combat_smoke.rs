@@ -30,9 +30,12 @@ fn power_predicate_on_battlefield_recipient_validates_and_requires_v6() {
     let cm = ContinuousModifier {
         recipients: RecipientBinding::Battlefield { predicate },
         modifier: Modifier {
+            granted_abilities: Vec::new(),
             power: 2,
             toughness: 0,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     };
     assert!(cm.validate().is_ok());
@@ -110,6 +113,7 @@ fn offer_optional_payment_accepts_else_only_and_rejects_both_empty() {
         cost: OptionalPaymentCost::PayLife { amount: 2 },
         then_body: Vec::new(),
         else_body: vec![Operation::SacrificeSource],
+        mandatory: false,
     };
     assert!(else_only.validate().is_ok());
 
@@ -118,6 +122,7 @@ fn offer_optional_payment_accepts_else_only_and_rejects_both_empty() {
         cost: OptionalPaymentCost::PayLife { amount: 2 },
         then_body: Vec::new(),
         else_body: Vec::new(),
+        mandatory: false,
     };
     let err = both_empty.validate().unwrap_err();
     assert_eq!(

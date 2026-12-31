@@ -1,0 +1,1372 @@
+//! Mana spend restrictions, fixed modes, self-damage mana, chosen color, and public quantity mana.
+
+use serde_json::{Map, Value, json};
+use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_str, exact_u32, is_version_one};
+use crate::lowering::costs::checked_mana_vector;
+use crate::lowering::input::AbilityIR;
+use crate::lowering::predicates::lower_object_predicate_ext;
+use crate::lowering::quantities::lower_public_query;
+use _np_rules_native::game::artifacts::activation::{ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction};
+use _np_rules_native::game::artifacts::cost::ObjectCost;
+use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ManaColor, ManaCost};
+use _np_rules_native::game::state::Zone;
+
+use super::catalog::{CHOSEN_COLOR, CHOSEN_COLOR_CAPABILITY, COLOR_KEYS, CONTROLLED_CREATURE_THRESHOLD_CAPABILITY, CONTROLLED_LAND_SUBTYPE_PAIR_CAPABILITY, FIXED, FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY, FIXED_RESULT, IDENTITY, PUBLIC_QUANTITY, PUBLIC_QUANTITY_MANA_CAPABILITY, RESTRICTED_MANA_CAPABILITY, SourceMeta, handler_id, mana_cost_to_json, mana_is_nonzero, parse_color_bundle, parse_handler_envelope};
+use super::selected_costs::lower_single_selected_choice;
+
+#[allow(dead_code)]
+pub(super) const SELECTED_COST_V3: &str = "ability.activated.mana.selected-cost.v3";
+
+const SELECTED_COST_V3_REQUIRED_KEYS: &[&str] = &[
+    "ability_id",
+    "choices",
+    "cost_text",
+    "effect_text",
+    "life_payment",
+    "line_index",
+    "mana_cost",
+    "modes",
+    "oracle_line",
+    "sacrifice_source",
+    "tap_source",
+];
+
+fn parse_spell_types_any(raw: &str, types_csv: &str) -> LoweringResult<ManaSpendRestriction> {
+    if types_csv.is_empty() || types_csv.contains('|') {
+        return Err(LoweringError::native(format!(
+            "mana spend restriction `{raw}` contains unsupported or composite clauses"
+        )));
+    }
+    let mut types = Vec::new();
+    for part in types_csv.split(',') {
+        let name = part.trim().to_ascii_lowercase();
+        let card_type = card_type_from_name(&name).ok_or_else(|| {
+            LoweringError::native(format!(
+                "mana spend restriction `{raw}` has unsupported card type `{part}`"
+            ))
+        })?;
+        if !types.contains(&card_type) {
+            types.push(card_type);
+        }
+    }
+    if types.is_empty() {
+        return Err(LoweringError::native(format!(
+            "mana spend restriction `{raw}` is not supported"
+        )));
+    }
+    Ok(ManaSpendRestriction::SpellTypesAny(types))
+}
+
+fn parse_spell_subtypes_any(raw: &str, subtypes_csv: &str) -> LoweringResult<ManaSpendRestriction> {
+    if subtypes_csv.is_empty() || subtypes_csv.contains('|') {
+        return Err(LoweringError::native(format!(
+            "mana spend restriction `{raw}` contains unsupported or composite clauses"
+        )));
+    }
+    let mut subtypes = Vec::new();
+    for part in subtypes_csv.split(',') {
+        let name = part.trim().to_ascii_lowercase();
+        if name.is_empty() || !name.is_ascii() {
+            return Err(LoweringError::native(format!(
+                "mana spend restriction `{raw}` has unsupported subtype `{part}`"
+            )));
+        }
+        if !subtypes.contains(&name) {
+            subtypes.push(name);
+        }
+    }
+    if subtypes.is_empty() {
+        return Err(LoweringError::native(format!(
+            "mana spend restriction `{raw}` is not supported"
+        )));
+    }
+    Ok(ManaSpendRestriction::SpellSubtypesAny(subtypes))
+}
+
+pub(super) fn parse_mana_spend_restriction(
+    schema_version: u16,
+    value: &Value,
+    mana_ability: bool,
+    has_capability: bool,
+) -> LoweringResult<ManaSpendRestriction> {
+    if schema_version < 4 || !mana_ability || !has_capability {
+        return Err(LoweringError::native(
+            "mana restriction lacks its exact V4 creature-only producer proof",
+        ));
+    }
+    let raw = value
+        .as_str()
+        .ok_or_else(|| LoweringError::native("mana spend restriction must be a string"))?;
+    if raw == "creature_spell_only" {
+        return Ok(ManaSpendRestriction::CreatureSpellOnly);
+    }
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "mana restriction lacks its exact V4 creature-only producer proof",
+        ));
+    }
+    match raw {
+        "nonartifact_spell_prohibited" => Ok(ManaSpendRestriction::NonartifactSpellProhibited),
+        "kicked_spell_only" => Ok(ManaSpendRestriction::KickedSpellOnly),
+        "artifact_spell_only" => Ok(ManaSpendRestriction::SpellTypesAny(vec![
+            CardType::Artifact,
+        ])),
+        _ => {
+            if let Some(clause) = raw.strip_prefix("mana-restriction-v1|") {
+                if clause == "ability.any=*" {
+                    return Ok(ManaSpendRestriction::AbilityAny);
+                }
+                if let Some(types_csv) = clause.strip_prefix("ability.any=*|spell.types_any=") {
+                    let types_restriction = parse_spell_types_any(raw, types_csv)?;
+                    return Ok(ManaSpendRestriction::AnyOf(vec![
+                        ManaSpendRestriction::AbilityAny,
+                        types_restriction,
+                    ]));
+                }
+                if let Some(types_csv) = clause.strip_prefix("spell.types_any=") {
+                    return parse_spell_types_any(raw, types_csv);
+                }
+                if let Some(subtypes_csv) = clause.strip_prefix("spell.subtypes_any=") {
+                    return parse_spell_subtypes_any(raw, subtypes_csv);
+                }
+            }
+            Err(LoweringError::native(format!(
+                "mana spend restriction `{raw}` is not supported"
+            )))
+        }
+    }
+}
+
+pub(super) fn lower_fixed_modes(modes: &Value) -> LoweringResult<ManaOutput> {
+    let list = modes
+        .as_array()
+        .ok_or_else(|| LoweringError::native("fixed mana provider has no declared output modes"))?;
+    if list.is_empty() {
+        return Err(LoweringError::native(
+            "fixed mana provider has no declared output modes",
+        ));
+    }
+    let mut bundles: Vec<ManaBundle> = Vec::with_capacity(list.len());
+    for mode in list {
+        let obj = mode.as_object().ok_or_else(|| {
+            LoweringError::native("a mana mode carries an unported restriction or result")
+        })?;
+        if obj.len() != 1 || !obj.contains_key("bundle") {
+            return Err(LoweringError::native(
+                "a mana mode carries an unported restriction or result",
+            ));
+        }
+        let bundle = parse_color_bundle(&obj["bundle"])?;
+        if !bundle.iter().any(|&q| q > 0) || bundles.contains(&bundle) {
+            return Err(LoweringError::native(
+                "fixed mana modes must be positive and distinct",
+            ));
+        }
+        bundles.push(bundle);
+    }
+    if bundles.len() == 1 {
+        return Ok(ManaOutput::FixedBundle(bundles[0]));
+    }
+    let single_slot_amount = |bundle: &ManaBundle| -> Option<u32> {
+        let mut nonzero = bundle.iter().copied().filter(|&q| q > 0);
+        let amount = nonzero.next()?;
+        if nonzero.next().is_some() {
+            return None;
+        }
+        Some(amount)
+    };
+    let Some(first_amount) = single_slot_amount(&bundles[0]) else {
+        return Err(LoweringError::native(
+            "alternative multi-unit bundles require a different funding closure",
+        ));
+    };
+    if bundles
+        .iter()
+        .any(|bundle| single_slot_amount(bundle) != Some(first_amount))
+    {
+        return Err(LoweringError::native(
+            "alternative multi-unit bundles require a different funding closure",
+        ));
+    }
+    let colors: Vec<ManaColor> = ManaColor::ALL
+        .into_iter()
+        .filter(|color| bundles.iter().any(|bundle| bundle[color.index()] > 0))
+        .collect();
+    if colors.len() != bundles.len() {
+        return Err(LoweringError::native(
+            "alternative multi-unit bundles require a different funding closure",
+        ));
+    }
+    if first_amount == 1 {
+        Ok(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
+    } else {
+        Ok(ManaOutput::MultipleOfOneColor {
+            amount: first_amount,
+            domain: ManaColorDomain::FixedColors(colors),
+        })
+    }
+}
+
+fn mana_self_damage_result(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+) -> LoweringResult<(ManaOutput, u32)> {
+    if ctx.schema_version < 6
+        || !ability.has_capability(FIXED_MANA_RESULT_CAPABILITY)
+        || !ability.has_capability(FIXED_MANA_OUTPUT_CAPABILITY)
+    {
+        return Err(LoweringError::native(
+            "mana self-damage requires schema-v6 fixed-result v2 authority",
+        ));
+    }
+    let spec = parse_handler_envelope(descriptor, FIXED_RESULT, 2, None, "mana self-damage")?;
+    let result = spec
+        .get("result")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native(
+                "fixed mana result is outside the admitted damage_controller shape",
+            )
+        })?;
+    if !is_version_one(result.get("schema_version").unwrap_or(&Value::Null))
+        || result.get("kind").and_then(Value::as_str) != Some("damage_controller")
+    {
+        return Err(LoweringError::native(
+            "fixed mana result is outside the admitted damage_controller shape",
+        ));
+    }
+    let amount = exact_u32(
+        result.get("amount").unwrap_or(&Value::Null),
+        "mana self-damage amount",
+    )?;
+    if amount == 0 {
+        return Err(LoweringError::native(
+            "fixed mana result damage amount must be positive",
+        ));
+    }
+    let spec_mana = spec
+        .get("mana_cost")
+        .ok_or_else(|| LoweringError::native("mana self-damage descriptor missing mana_cost"))?;
+    let spec_mana_cost = checked_mana_vector(spec_mana, true, "mana self-damage mana_cost")?;
+    let empty_array = json!([]);
+    if spec.get("tap_source") != Some(&json!(true))
+        || spec.get("sacrifice_source") != Some(&json!(false))
+        || spec.get("life_payment") != Some(&json!(0))
+        || spec.get("spend_restriction").unwrap_or(&Value::Null) != &Value::Null
+        || spec.get("choices").unwrap_or(&empty_array) != &empty_array
+        || spec.get("activation_conditions").unwrap_or(&empty_array) != &empty_array
+        || spec.get("activation_limit").unwrap_or(&Value::Null) != &Value::Null
+        || spec
+            .get("source_counter_removal_cost")
+            .unwrap_or(&Value::Null)
+            != &Value::Null
+        || spec.get("mana_cost_options").unwrap_or(&empty_array) != &empty_array
+        || mana_is_nonzero(spec_mana_cost)
+        || mana_is_nonzero(mana)
+        || spec_mana_cost != mana
+        || raw
+            .get("fixed_mana_result")
+            .is_some_and(|value| Some(value) != spec.get("result"))
+        || raw.get("life_payment") != Some(&json!(0))
+        || raw.get("color_set_mana_output") != Some(&Value::Null)
+        || raw.get("dynamic_mana_output") != Some(&Value::Null)
+        || raw.get("mana_spend_restriction") != Some(&Value::Null)
+        || spec.get("ability_id").and_then(Value::as_str) != Some(meta.ability_id.as_str())
+        || spec.get("line_index").and_then(Value::as_u64) != Some(u64::from(meta.line_index))
+        || spec.get("oracle_line").and_then(Value::as_str) != Some(meta.oracle_line.as_str())
+        || spec.get("cost_text").and_then(Value::as_str) != Some(meta.cost_text.as_str())
+        || spec.get("effect_text").and_then(Value::as_str) != Some(meta.effect_text.as_str())
+        || raw.get("fixed_mana_outputs") != spec.get("modes")
+    {
+        return Err(LoweringError::native(
+            "mana self-damage descriptor and activation catalog disagree",
+        ));
+    }
+    let output = lower_fixed_modes(
+        raw.get("fixed_mana_outputs")
+            .ok_or_else(|| LoweringError::native("fixed mana provider has no output modes"))?,
+    )?;
+    Ok((output, amount))
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn lower_mana_result(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+    tap_source: bool,
+    sacrifice_source: bool,
+    life_payment: u32,
+) -> LoweringResult<(ManaOutput, Option<u32>)> {
+    let tag = handler_id(descriptor);
+    if tag == Some(FIXED_RESULT) {
+        if !tap_source || sacrifice_source {
+            return Err(LoweringError::native(
+                "mana self-damage requires a tap-only non-sacrifice cost",
+            ));
+        }
+        let (output, damage) = mana_self_damage_result(ctx, ability, descriptor, raw, meta, mana)?;
+        return Ok((output, Some(damage)));
+    }
+    let mana_json = mana_cost_to_json(mana);
+    let mut body = Map::new();
+    body.insert("ability_id".into(), json!(meta.ability_id));
+    body.insert("line_index".into(), json!(meta.line_index));
+    body.insert("oracle_line".into(), json!(meta.oracle_line));
+    body.insert("cost_text".into(), json!(meta.cost_text));
+    body.insert("effect_text".into(), json!(meta.effect_text));
+    body.insert("mana_cost".into(), mana_json);
+    body.insert("tap_source".into(), json!(tap_source));
+    body.insert("sacrifice_source".into(), json!(sacrifice_source));
+    body.insert("life_payment".into(), json!(life_payment));
+
+    match tag {
+        Some(FIXED) => {
+            let raw_modes = raw.get("fixed_mana_outputs").ok_or_else(|| {
+                LoweringError::native("fixed mana provider has no declared output modes")
+            })?;
+            let output = lower_fixed_modes(raw_modes)?;
+            let is_sacrifice_admitted = (tap_source || ctx.schema_version >= 6)
+                && sacrifice_source
+                && raw.get("mana_spend_restriction").is_none_or(Value::is_null)
+                && (matches!(
+                    &output,
+                    ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
+                        if colors.as_slice() == &ManaColor::ALL[..5]
+                ) || matches!(
+                    &output,
+                    ManaOutput::MultipleOfOneColor {
+                        domain: ManaColorDomain::FixedColors(colors),
+                        ..
+                    } if colors.as_slice() == &ManaColor::ALL[..5]
+                ) || matches!(&output, ManaOutput::FixedBundle(_)));
+            let is_tap_free_paid_admitted = ctx.schema_version >= 6
+                && !tap_source
+                && !sacrifice_source
+                && (mana_is_nonzero(mana) || life_payment > 0)
+                && output.validate().is_ok();
+            if (!tap_source
+                && !(ctx.schema_version >= 6
+                    && (is_sacrifice_admitted || is_tap_free_paid_admitted)))
+                || (sacrifice_source && !is_sacrifice_admitted)
+            {
+                return Err(LoweringError::native(
+                    "fixed mana output requires tap-only or admitted sacrifice cost",
+                ));
+            }
+            body.insert("modes".into(), raw_modes.clone());
+            if let Some(restriction) = raw.get("mana_spend_restriction").filter(|v| !v.is_null()) {
+                body.insert("spend_restriction".into(), restriction.clone());
+            }
+            if let Some(counter_cost) = raw
+                .get("source_counter_removal_cost")
+                .filter(|v| !v.is_null())
+            {
+                body.insert("source_counter_removal_cost".into(), counter_cost.clone());
+            }
+            if let Some(energy) = raw
+                .get("energy_payment")
+                .filter(|v| v.as_u64().is_some_and(|n| n > 0))
+            {
+                body.insert("energy_payment".into(), energy.clone());
+            }
+            if let Some(limit) = raw.get("activation_limit").filter(|v| !v.is_null()) {
+                body.insert("activation_limit".into(), limit.clone());
+            }
+            if let Some(conds) = raw
+                .get("activation_conditions")
+                .filter(|v| v.as_array().is_some_and(|a| !a.is_empty()))
+            {
+                body.insert("activation_conditions".into(), conds.clone());
+            }
+            let expected = json!({
+                "handler_id": FIXED,
+                "schema_version": 1,
+                "event": "activate",
+                "ability": body,
+            });
+            if descriptor != &expected
+                || raw.get("color_set_mana_output") != Some(&Value::Null)
+                || !ability.has_capability(FIXED_MANA_OUTPUT_CAPABILITY)
+            {
+                return Err(LoweringError::native(
+                    "fixed output and activation catalog must agree",
+                ));
+            }
+            Ok((output, None))
+        }
+        Some(IDENTITY) => {
+            if !tap_source || sacrifice_source {
+                return Err(LoweringError::native(
+                    "commander identity mana requires a tap-only non-sacrifice cost",
+                ));
+            }
+            if raw
+                .get("mana_spend_restriction")
+                .is_some_and(|v| !v.is_null())
+            {
+                return Err(LoweringError::native(
+                    "commander identity has no supported combined spending restriction",
+                ));
+            }
+            body.insert("relation".into(), json!("commander_identity"));
+            body.insert("selection".into(), json!("choose_one"));
+            body.insert("query".into(), Value::Null);
+            let body_value = Value::Object(body);
+            let expected = json!({
+                "handler_id": IDENTITY,
+                "schema_version": 1,
+                "event": "activate",
+                "ability": body_value,
+            });
+            if descriptor != &expected
+                || raw.get("color_set_mana_output") != Some(&body_value)
+                || raw.get("fixed_mana_outputs") != Some(&json!([]))
+                || !ability.has_capability("mana.activated.color_set")
+                || !ability.has_capability("mana.activated.commander_identity")
+            {
+                return Err(LoweringError::native(
+                    "commander identity and activation catalog must agree",
+                ));
+            }
+            Ok((
+                ManaOutput::OneFrom(ManaColorDomain::CommanderIdentity),
+                None,
+            ))
+        }
+        _ => Err(LoweringError::native(
+            "the mana source has no admitted native output authority",
+        )),
+    }
+}
+
+pub(super) fn source_chosen_color(
+    ability: &AbilityIR,
+    descriptor: &Value,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+) -> LoweringResult<ManaOutput> {
+    if !ability.has_capability(CHOSEN_COLOR_CAPABILITY) {
+        return Err(LoweringError::native(
+            "chosen-color output has an unsupported stock authority",
+        ));
+    }
+    let spec = parse_handler_envelope(descriptor, CHOSEN_COLOR, 1, None, "chosen-color")?;
+    let expected_output = json!({
+        "kind": "source_chosen_color_mana",
+        "schema_version": 1,
+        "amount": 1,
+        "fixed_alternative": null,
+        "restriction": null,
+    });
+    let output = spec.get("output").unwrap_or(&Value::Null);
+    let costs = spec
+        .get("costs")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("chosen-color descriptor missing costs"))?;
+    let cost_mana = costs
+        .get("mana_cost")
+        .ok_or_else(|| LoweringError::native("chosen-color costs missing mana_cost"))?;
+    let cost_mana_parsed = checked_mana_vector(cost_mana, true, "chosen-color mana_cost")?;
+    if output != &expected_output
+        || raw.get("dynamic_mana_output") != Some(&expected_output)
+        || raw.get("fixed_mana_outputs") != Some(&json!([]))
+        || raw.get("color_set_mana_output") != Some(&Value::Null)
+        || raw.get("mana_spend_restriction") != Some(&Value::Null)
+        || meta.cost_text != "{T}"
+        || raw.get("tap_source") != Some(&json!(true))
+        || mana_is_nonzero(mana)
+        || raw.get("sacrifice_source") != Some(&json!(false))
+        || raw.get("life_payment") != Some(&json!(0))
+        || cost_mana_parsed != mana
+        || costs.get("ability_id").and_then(Value::as_str) != Some(meta.ability_id.as_str())
+        || costs.get("line_index").and_then(Value::as_u64) != Some(u64::from(meta.line_index))
+        || costs.get("cost_text").and_then(Value::as_str) != Some(meta.cost_text.as_str())
+        || costs.get("effect_text").and_then(Value::as_str) != Some(meta.effect_text.as_str())
+        || costs.get("oracle_line").and_then(Value::as_str) != Some(meta.oracle_line.as_str())
+        || costs.get("tap_source") != Some(&json!(true))
+        || costs.get("sacrifice_source") != Some(&json!(false))
+        || costs.get("life_payment") != Some(&json!(0))
+    {
+        return Err(LoweringError::native(
+            "chosen-color output falls outside the bound single-unit ordinary tap",
+        ));
+    }
+    Ok(ManaOutput::ChosenColor)
+}
+
+fn parse_single_fixed_color(output: &Map<String, Value>, label: &str) -> LoweringResult<ManaColor> {
+    let selection = output.get("selection").and_then(Value::as_str);
+    if selection == Some("combination") {
+        return Err(LoweringError::native(format!(
+            "{label} selection \"combination\" has no ManaOutput::Combination variant"
+        )));
+    }
+    if selection != Some("fixed") {
+        return Err(LoweringError::native(format!(
+            "{label} requires fixed single-color selection (ManaOutput has no ColorChoice variant)"
+        )));
+    }
+    let colors = output
+        .get("colors")
+        .and_then(Value::as_array)
+        .ok_or_else(|| LoweringError::native(format!("{label} missing colors array")))?;
+    if colors.len() != 1 {
+        return Err(LoweringError::native(format!(
+            "{label} requires exactly one output color"
+        )));
+    }
+    let sym = exact_str(&colors[0], "mana output color")?;
+    COLOR_KEYS
+        .iter()
+        .find(|(code, _)| *code == sym)
+        .map(|(_, color)| *color)
+        .ok_or_else(|| LoweringError::native(format!("{label} has unsupported color {sym:?}")))
+}
+
+pub(super) fn public_quantity_mana(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    raw: &Map<String, Value>,
+    meta: &SourceMeta,
+    mana: ManaCost,
+) -> LoweringResult<ManaOutput> {
+    if ctx.schema_version < 6 || !ability.has_capability(PUBLIC_QUANTITY_MANA_CAPABILITY) {
+        return Err(LoweringError::native(
+            "dynamic mana quantity requires schema-v6 public-quantity v1 authority",
+        ));
+    }
+    let spec =
+        parse_handler_envelope(descriptor, PUBLIC_QUANTITY, 1, None, "public-quantity mana")?;
+    let costs = spec
+        .get("costs")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("public-quantity mana descriptor missing costs"))?;
+    let output = spec
+        .get("output")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("public-quantity mana descriptor missing output"))?;
+    let cost_mana = costs
+        .get("mana_cost")
+        .ok_or_else(|| LoweringError::native("public-quantity costs missing mana_cost"))?;
+    let cost_mana_parsed = checked_mana_vector(cost_mana, true, "public-quantity mana_cost")?;
+    if spec.get("output") != raw.get("dynamic_mana_output")
+        || raw.get("fixed_mana_outputs") != Some(&json!([]))
+        || raw.get("color_set_mana_output") != Some(&Value::Null)
+        || raw.get("mana_spend_restriction").unwrap_or(&Value::Null)
+            != output.get("restriction").unwrap_or(&Value::Null)
+        || costs.get("ability_id").and_then(Value::as_str) != Some(meta.ability_id.as_str())
+        || costs.get("line_index").and_then(Value::as_u64) != Some(u64::from(meta.line_index))
+        || costs.get("oracle_line").and_then(Value::as_str) != Some(meta.oracle_line.as_str())
+        || costs.get("cost_text").and_then(Value::as_str) != Some(meta.cost_text.as_str())
+        || costs.get("effect_text").and_then(Value::as_str) != Some(meta.effect_text.as_str())
+        || cost_mana_parsed != mana
+        || costs.get("tap_source") != raw.get("tap_source")
+        || costs.get("sacrifice_source") != raw.get("sacrifice_source")
+        || costs.get("life_payment") != raw.get("life_payment")
+    {
+        return Err(LoweringError::native(
+            "dynamic mana quantity descriptor and activation catalog disagree",
+        ));
+    }
+
+    if let Some(restriction) = output.get("restriction").filter(|v| !v.is_null()) {
+        parse_mana_spend_restriction(
+            ctx.schema_version,
+            restriction,
+            true,
+            ability.has_capability(RESTRICTED_MANA_CAPABILITY),
+        )?;
+    }
+    if output.get("selection").and_then(Value::as_str) == Some("combination") {
+        return Err(LoweringError::native(
+            "dynamic mana selection \"combination\" has no ManaOutput::Combination variant",
+        ));
+    }
+
+    let amount = output
+        .get("amount")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("dynamic mana quantity missing amount object"))?;
+    let mana_output = match amount.get("kind").and_then(Value::as_str) {
+        Some("controlled_land_subtype_pair_mana") => {
+            if !ability.has_capability(CONTROLLED_LAND_SUBTYPE_PAIR_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "controlled_land_subtype_pair_mana lacks capability proof",
+                ));
+            }
+            let raw_subtypes = amount
+                .get("land_subtypes")
+                .and_then(Value::as_array)
+                .ok_or_else(|| {
+                    LoweringError::native(
+                        "controlled_land_subtype_pair_mana missing land_subtypes array",
+                    )
+                })?;
+            if raw_subtypes.len() != 2 {
+                return Err(LoweringError::native(
+                    "controlled_land_subtype_pair_mana requires exactly two land subtypes",
+                ));
+            }
+            let s0 = exact_str(&raw_subtypes[0], "land_subtypes[0]")?.to_ascii_lowercase();
+            let s1 = exact_str(&raw_subtypes[1], "land_subtypes[1]")?.to_ascii_lowercase();
+            let enhanced = exact_u32(
+                amount.get("enhanced_amount").unwrap_or(&Value::Null),
+                "enhanced_amount",
+            )?;
+            let color = parse_single_fixed_color(output, "controlled_land_subtype_pair_mana")?;
+            let mut bundle = [0u32; 6];
+            bundle[color.index()] = enhanced;
+            ManaOutput::ControlledLandSubtypePair {
+                subtypes: [s0, s1],
+                output: bundle,
+            }
+        }
+        Some("controlled_creature_threshold_mana") => {
+            if !ability.has_capability(CONTROLLED_CREATURE_THRESHOLD_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "controlled_creature_threshold_mana lacks capability proof",
+                ));
+            }
+            let minimum_count = exact_u32(
+                amount.get("minimum_creatures").unwrap_or(&Value::Null),
+                "minimum_creatures",
+            )?;
+            let bundle = if let Some(raw_bundle) = amount.get("output").filter(|v| !v.is_null()) {
+                parse_color_bundle(raw_bundle)?
+            } else if let Some(raw_enhanced) =
+                amount.get("enhanced_amount").filter(|v| !v.is_null())
+            {
+                let color = parse_single_fixed_color(output, "controlled_creature_threshold_mana")?;
+                let enhanced = exact_u32(raw_enhanced, "enhanced_amount")?;
+                let mut out = [0u32; 6];
+                out[color.index()] = enhanced;
+                out
+            } else {
+                return Err(LoweringError::native(
+                    "controlled_creature_threshold_mana missing explicit output bundle or enhanced_amount",
+                ));
+            };
+            let predicate = match amount.get("predicate").filter(|v| !v.is_null()) {
+                None => None,
+                Some(raw_pred) => Some(lower_object_predicate_ext(
+                    raw_pred,
+                    Some(&[Zone::Battlefield]),
+                    Some(ControllerRelation::ContextController),
+                    Some(false),
+                    ctx.schema_version,
+                    true,
+                    false,
+                    false,
+                )?),
+            };
+            ManaOutput::ControlledCreatureThreshold {
+                minimum_count,
+                output: bundle,
+                predicate,
+            }
+        }
+        Some("public_board_mana") => {
+            let query_value = amount
+                .get("quantity")
+                .or_else(|| amount.get("query"))
+                .ok_or_else(|| {
+                    LoweringError::native(
+                        "public_board_mana {fact, names} lacks a QueryQuantity representation for ManaOutput::PublicBoard",
+                    )
+                })?;
+            let quantity = lower_public_query(query_value, ctx.schema_version)?;
+            let color = parse_single_fixed_color(output, "public_board_mana")?;
+            let per_unit = match amount.get("per_unit").filter(|v| !v.is_null()) {
+                None => 1,
+                Some(val) => exact_u32(val, "public_board_mana.per_unit")?,
+            };
+            ManaOutput::PublicBoard {
+                quantity,
+                color,
+                per_unit,
+            }
+        }
+        Some("opponents_attacked_this_turn") => {
+            let color = parse_single_fixed_color(output, "opponents_attacked_this_turn")?;
+            let per_opponent = match amount.get("per_opponent").filter(|v| !v.is_null()) {
+                None => 1,
+                Some(val) => exact_u32(val, "opponents_attacked_this_turn.per_opponent")?,
+            };
+            ManaOutput::OpponentsAttackedThisTurn {
+                color,
+                per_opponent,
+            }
+        }
+        Some("public_query_effect_amount") => {
+            let query_value = amount.get("quantity").ok_or_else(|| {
+                LoweringError::native("public_query_effect_amount dynamic mana missing quantity")
+            })?;
+            let quantity = lower_public_query(query_value, ctx.schema_version)?;
+            ManaOutput::Quantity { quantity }
+        }
+        _ if amount.contains_key("query") => {
+            let quantity = lower_public_query(
+                output.get("amount").expect("checked Some"),
+                ctx.schema_version,
+            )?;
+            ManaOutput::Quantity { quantity }
+        }
+        other => {
+            let kind = other.unwrap_or("unknown");
+            return Err(LoweringError::native(format!(
+                "dynamic mana amount {kind:?} has no QueryQuantity representation in artifacts::ManaOutput"
+            )));
+        }
+    };
+    mana_output.validate().map_err(LoweringError::native)?;
+    Ok(mana_output)
+}
+
+/// Strictly parsed `ability.activated.mana.selected-cost.v3` payload, ready for
+/// wiring onto `ActivationCost.selected_cost` in Wave 4b.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ParsedSelectedCostMana {
+    pub(super) mana_cost: ManaCost,
+    pub(super) tap_source: bool,
+    pub(super) sacrifice_source: bool,
+    pub(super) life_payment: u32,
+    pub(super) choices: Vec<ObjectCost>,
+    pub(super) output: ManaOutput,
+    pub(super) spend_restriction: Option<ManaSpendRestriction>,
+}
+
+/// Parses and validates a closed `ability.activated.mana.selected-cost.v3`
+/// handler envelope against the bound source metadata and capability proofs.
+#[allow(dead_code)]
+pub(super) fn parse_selected_cost_mana_v3(
+    schema_version: u16,
+    ability: &AbilityIR,
+    descriptor: &Value,
+    meta: &SourceMeta,
+) -> LoweringResult<ParsedSelectedCostMana> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "selected-cost mana v3 requires schema-v6",
+        ));
+    }
+    let spec = parse_handler_envelope(descriptor, SELECTED_COST_V3, 3, None, "selected-cost mana")?;
+    let has_spend_restriction = spec.contains_key("spend_restriction");
+    let expected_len = SELECTED_COST_V3_REQUIRED_KEYS.len() + usize::from(has_spend_restriction);
+    if spec.len() != expected_len
+        || !SELECTED_COST_V3_REQUIRED_KEYS
+            .iter()
+            .all(|key| spec.contains_key(*key))
+    {
+        return Err(LoweringError::native(
+            "selected-cost mana v3 ability body has unexpected or missing keys",
+        ));
+    }
+    if spec["ability_id"].as_str() != Some(meta.ability_id.as_str())
+        || spec["line_index"].as_u64() != Some(u64::from(meta.line_index))
+        || spec["oracle_line"].as_str() != Some(meta.oracle_line.as_str())
+        || spec["cost_text"].as_str() != Some(meta.cost_text.as_str())
+        || spec["effect_text"].as_str() != Some(meta.effect_text.as_str())
+    {
+        return Err(LoweringError::native(
+            "selected-cost mana v3 descriptor and activation catalog disagree",
+        ));
+    }
+    let mana_cost = checked_mana_vector(&spec["mana_cost"], true, "selected-cost mana_cost")?;
+    let tap_source = exact_bool(&spec["tap_source"], "selected-cost tap_source")?;
+    let sacrifice_source = exact_bool(&spec["sacrifice_source"], "selected-cost sacrifice_source")?;
+    let life_payment = exact_u32(&spec["life_payment"], "selected-cost life_payment")?;
+    let raw_choices = spec["choices"].as_array().ok_or_else(|| {
+        LoweringError::native("selected-cost mana v3 choices must be an array")
+    })?;
+    if raw_choices.is_empty() {
+        return Err(LoweringError::native(
+            "selected-cost mana v3 requires at least one selected cost choice",
+        ));
+    }
+    let mut choices = Vec::with_capacity(raw_choices.len());
+    for entry in raw_choices {
+        let choice = entry.as_object().ok_or_else(|| {
+            LoweringError::native("selected-cost mana v3 choice entry must be an object")
+        })?;
+        let (_, object_cost) = lower_single_selected_choice(ability, choice, schema_version)?;
+        choices.push(object_cost);
+    }
+    let output = lower_fixed_modes(&spec["modes"])?;
+    output.validate().map_err(LoweringError::native)?;
+    let spend_restriction = match spec.get("spend_restriction").filter(|v| !v.is_null()) {
+        None => None,
+        Some(restriction) => Some(parse_mana_spend_restriction(
+            schema_version,
+            restriction,
+            true,
+            ability.has_capability(RESTRICTED_MANA_CAPABILITY),
+        )?),
+    };
+    Ok(ParsedSelectedCostMana {
+        mana_cost,
+        tap_source,
+        sacrifice_source,
+        life_payment,
+        choices,
+        output,
+        spend_restriction,
+    })
+}
+
+#[cfg(test)]
+mod selected_cost_v3_tests {
+    use super::*;
+    use _np_rules_native::game::artifacts::selected_cost::{
+        PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
+    };
+
+    fn test_ability(caps: &[&str]) -> AbilityIR {
+        AbilityIR {
+            key: "test:ability:ab1".to_string(),
+            ability_id: "ability:ab1".to_string(),
+            face_id: Some("front".to_string()),
+            event: "activate".to_string(),
+            active_zone: "battlefield".to_string(),
+            destination: None,
+            trust_level: "strict".to_string(),
+            requires_arbiter: false,
+            coverage: Vec::new(),
+            capability_dependencies: caps.iter().map(|s| (*s).to_string()).collect(),
+            effects: Vec::new(),
+            modes: Vec::new(),
+            handlers: Vec::new(),
+            target_schema: None,
+            cost_schema: None,
+            event_condition: None,
+            trigger_limit: None,
+            provenance: json!({}),
+        }
+    }
+
+    fn zero_mana_json() -> Value {
+        json!({"B": 0, "C": 0, "G": 0, "GENERIC": 0, "R": 0, "U": 0, "W": 0})
+    }
+
+    fn wubrg_modes() -> Value {
+        json!([
+            {"bundle": {"B": 0, "C": 0, "G": 0, "R": 0, "U": 0, "W": 1}},
+            {"bundle": {"B": 0, "C": 0, "G": 0, "R": 0, "U": 1, "W": 0}},
+            {"bundle": {"B": 1, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}},
+            {"bundle": {"B": 0, "C": 0, "G": 0, "R": 1, "U": 0, "W": 0}},
+            {"bundle": {"B": 0, "C": 0, "G": 1, "R": 0, "U": 0, "W": 0}},
+        ])
+    }
+
+    fn test_meta(cost_text: &str, effect_text: &str, oracle_line: &str) -> SourceMeta {
+        SourceMeta {
+            ability_id: "ab1".to_string(),
+            line_index: 0,
+            oracle_line: oracle_line.to_string(),
+            cost_text: cost_text.to_string(),
+            effect_text: effect_text.to_string(),
+        }
+    }
+
+    #[test]
+    fn parses_phyrexian_altar_sacrifice_one() {
+        let ability = test_ability(&[
+            "activation.selected_tap.fixed",
+            "activation.selected_zone_change.fixed",
+            "mana.activated.fixed_output",
+        ]);
+        let meta = test_meta(
+            "Sacrifice a creature",
+            "Add one mana of any color.",
+            "Sacrifice a creature: Add one mana of any color.",
+        );
+        let descriptor = json!({
+            "handler_id": SELECTED_COST_V3,
+            "schema_version": 3,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": meta.oracle_line,
+                "cost_text": meta.cost_text,
+                "effect_text": meta.effect_text,
+                "mana_cost": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": 0,
+                "choices": [{
+                    "another": false,
+                    "card_type": null,
+                    "count": 1,
+                    "kind": "sacrifice_one",
+                    "predicate": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": "$actor",
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": true,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": [],
+                        "types_any": ["creature"],
+                        "zones": ["battlefield"],
+                    },
+                    "zone": "battlefield",
+                }],
+                "modes": wubrg_modes(),
+            }
+        });
+        let parsed = parse_selected_cost_mana_v3(6, &ability, &descriptor, &meta)
+            .expect("Phyrexian Altar selected-cost v3 should parse");
+        assert!(!parsed.tap_source);
+        assert!(!parsed.sacrifice_source);
+        assert_eq!(parsed.life_payment, 0);
+        assert_eq!(parsed.spend_restriction, None);
+        assert_eq!(
+            parsed.output,
+            ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()))
+        );
+        assert_eq!(parsed.choices.len(), 1);
+        assert!(matches!(
+            &parsed.choices[0],
+            ObjectCost::Selected {
+                term: SelectedCost {
+                    operation: SelectedOperation::Sacrifice,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: SourceRelation::Eligible,
+                    count: 1,
+                    ..
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_heritage_druid_tap_three() {
+        let ability = test_ability(&["activation.selected_tap.fixed"]);
+        let meta = test_meta(
+            "Tap three untapped Elves you control",
+            "Add {G}{G}{G}.",
+            "Tap three untapped Elves you control: Add {G}{G}{G}.",
+        );
+        let descriptor = json!({
+            "handler_id": SELECTED_COST_V3,
+            "schema_version": 3,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": meta.oracle_line,
+                "cost_text": meta.cost_text,
+                "effect_text": meta.effect_text,
+                "mana_cost": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": 0,
+                "choices": [{
+                    "another": false,
+                    "card_type": null,
+                    "count": 3,
+                    "kind": "tap",
+                    "predicate": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": "$actor",
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": true,
+                        "owner": null,
+                        "subtypes_all": ["elf"],
+                        "supertypes_all": [],
+                        "tapped": false,
+                        "token": null,
+                        "types_all": [],
+                        "types_any": [],
+                        "zones": ["battlefield"],
+                    },
+                    "zone": "battlefield",
+                }],
+                "modes": [{"bundle": {"B": 0, "C": 0, "G": 3, "R": 0, "U": 0, "W": 0}}],
+            }
+        });
+        let parsed = parse_selected_cost_mana_v3(6, &ability, &descriptor, &meta)
+            .expect("Heritage Druid selected-cost v3 should parse");
+        assert_eq!(parsed.output, ManaOutput::FixedBundle([0, 0, 0, 0, 3, 0]));
+        assert!(matches!(
+            &parsed.choices[0],
+            ObjectCost::Selected {
+                term: SelectedCost {
+                    operation: SelectedOperation::Tap,
+                    count: 3,
+                    ..
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_master_of_dark_rites_with_subtype_restriction() {
+        let ability = test_ability(&[
+            "activation.selected_zone_change.fixed",
+            RESTRICTED_MANA_CAPABILITY,
+        ]);
+        let meta = test_meta(
+            "Sacrifice another creature",
+            "Add {B}{B}{B}. Spend this mana only to cast Vampire, Demon, or Cleric spells.",
+            "Sacrifice another creature: Add {B}{B}{B}. Spend this mana only to cast Vampire, Demon, or Cleric spells.",
+        );
+        let descriptor = json!({
+            "handler_id": SELECTED_COST_V3,
+            "schema_version": 3,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": meta.oracle_line,
+                "cost_text": meta.cost_text,
+                "effect_text": meta.effect_text,
+                "mana_cost": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": 0,
+                "spend_restriction": "mana-restriction-v1|spell.subtypes_any=cleric,demon,vampire",
+                "choices": [{
+                    "another": true,
+                    "card_type": null,
+                    "count": 1,
+                    "kind": "sacrifice_one",
+                    "predicate": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": "$actor",
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": true,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": [],
+                        "types_any": ["creature"],
+                        "zones": ["battlefield"],
+                    },
+                    "zone": "battlefield",
+                }],
+                "modes": [{"bundle": {"B": 3, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}}],
+            }
+        });
+        let parsed = parse_selected_cost_mana_v3(6, &ability, &descriptor, &meta)
+            .expect("Master of Dark Rites selected-cost v3 should parse");
+        assert_eq!(
+            parsed.spend_restriction,
+            Some(ManaSpendRestriction::SpellSubtypesAny(vec![
+                "cleric".to_string(),
+                "demon".to_string(),
+                "vampire".to_string(),
+            ]))
+        );
+        assert!(matches!(
+            &parsed.choices[0],
+            ObjectCost::Selected {
+                term: SelectedCost {
+                    operation: SelectedOperation::Sacrifice,
+                    source_relation: SourceRelation::Another,
+                    count: 1,
+                    ..
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn rejects_unsupported_restriction_and_unknown_key() {
+        let ability = test_ability(&[
+            "activation.selected_tap.fixed",
+            RESTRICTED_MANA_CAPABILITY,
+        ]);
+        let meta = test_meta(
+            "Tap an untapped blue creature you control",
+            "Add {C}{C}. Spend this mana only to cast artifact spells or activate abilities of artifacts.",
+            "Tap an untapped blue creature you control: Add {C}{C}. Spend this mana only to cast artifact spells or activate abilities of artifacts.",
+        );
+        let grand_architect = json!({
+            "handler_id": SELECTED_COST_V3,
+            "schema_version": 3,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": meta.oracle_line,
+                "cost_text": meta.cost_text,
+                "effect_text": meta.effect_text,
+                "mana_cost": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": 0,
+                "spend_restriction": "artifact_spell_or_ability",
+                "choices": [{
+                    "another": false,
+                    "card_type": null,
+                    "count": 1,
+                    "kind": "tap",
+                    "predicate": {
+                        "colors_all": [],
+                        "colors_any": ["U"],
+                        "controller": "$actor",
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": true,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": false,
+                        "token": null,
+                        "types_all": ["creature"],
+                        "types_any": [],
+                        "zones": ["battlefield"],
+                    },
+                    "zone": "battlefield",
+                }],
+                "modes": [{"bundle": {"B": 0, "C": 2, "G": 0, "R": 0, "U": 0, "W": 0}}],
+            }
+        });
+        assert!(parse_selected_cost_mana_v3(6, &ability, &grand_architect, &meta).is_err());
+
+        let mut with_extra = grand_architect;
+        with_extra["ability"]["extra_field"] = json!(true);
+        assert!(parse_selected_cost_mana_v3(6, &ability, &with_extra, &meta).is_err());
+    }
+
+    #[test]
+    fn rejects_empty_choices_and_combination_modes() {
+        let ability = test_ability(&["activation.selected_zone_change.fixed"]);
+        let meta = test_meta(
+            "{T}, Sacrifice a Forest",
+            "Add three mana in any combination of {R} and/or {G}.",
+            "{T}, Sacrifice a Forest: Add three mana in any combination of {R} and/or {G}.",
+        );
+        let combo = json!({
+            "handler_id": SELECTED_COST_V3,
+            "schema_version": 3,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": meta.oracle_line,
+                "cost_text": meta.cost_text,
+                "effect_text": meta.effect_text,
+                "mana_cost": zero_mana_json(),
+                "tap_source": true,
+                "sacrifice_source": false,
+                "life_payment": 0,
+                "choices": [{
+                    "another": false,
+                    "card_type": null,
+                    "count": 1,
+                    "kind": "sacrifice_one",
+                    "predicate": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": "$actor",
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": true,
+                        "owner": null,
+                        "subtypes_all": ["forest"],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": [],
+                        "types_any": [],
+                        "zones": ["battlefield"],
+                    },
+                    "zone": "battlefield",
+                }],
+                "modes": [
+                    {"bundle": {"B": 0, "C": 0, "G": 0, "R": 3, "U": 0, "W": 0}},
+                    {"bundle": {"B": 0, "C": 0, "G": 1, "R": 2, "U": 0, "W": 0}},
+                    {"bundle": {"B": 0, "C": 0, "G": 2, "R": 1, "U": 0, "W": 0}},
+                    {"bundle": {"B": 0, "C": 0, "G": 3, "R": 0, "U": 0, "W": 0}},
+                ],
+            }
+        });
+        assert!(parse_selected_cost_mana_v3(6, &ability, &combo, &meta).is_err());
+
+        let mut empty_choices = combo;
+        empty_choices["ability"]["choices"] = json!([]);
+        empty_choices["ability"]["modes"] = json!([
+            {"bundle": {"B": 0, "C": 0, "G": 3, "R": 0, "U": 0, "W": 0}}
+        ]);
+        assert!(parse_selected_cost_mana_v3(6, &ability, &empty_choices, &meta).is_err());
+    }
+
+    #[test]
+    fn parses_relic_of_legends_tap_schema_version_3() {
+        let ability = test_ability(&["activation.selected_tap.fixed"]);
+        let meta = test_meta(
+            "Tap an untapped legendary creature you control",
+            "Add one mana of any color.",
+            "Tap an untapped legendary creature you control: Add one mana of any color.",
+        );
+        let descriptor = json!({
+            "handler_id": SELECTED_COST_V3,
+            "schema_version": 3,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab2",
+                "line_index": 1,
+                "oracle_line": meta.oracle_line,
+                "cost_text": meta.cost_text,
+                "effect_text": meta.effect_text,
+                "mana_cost": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": 0,
+                "choices": [{
+                    "another": false,
+                    "card_type": null,
+                    "count": 1,
+                    "kind": "tap",
+                    "predicate": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": "$actor",
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": true,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": ["legendary"],
+                        "tapped": false,
+                        "token": null,
+                        "types_all": ["creature"],
+                        "types_any": [],
+                        "zones": ["battlefield"],
+                    },
+                    "tap_schema_version": 3,
+                    "zone": "battlefield",
+                }],
+                "modes": wubrg_modes(),
+            }
+        });
+        let meta_ab2 = SourceMeta {
+            ability_id: "ab2".to_string(),
+            line_index: 1,
+            oracle_line: meta.oracle_line,
+            cost_text: meta.cost_text,
+            effect_text: meta.effect_text,
+        };
+        let parsed = parse_selected_cost_mana_v3(6, &ability, &descriptor, &meta_ab2)
+            .expect("Relic of Legends selected-cost v3 should parse");
+        assert_eq!(
+            parsed.output,
+            ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()))
+        );
+        assert!(matches!(
+            &parsed.choices[0],
+            ObjectCost::Selected {
+                term: SelectedCost {
+                    operation: SelectedOperation::Tap,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: SourceRelation::Eligible,
+                    count: 1,
+                    ..
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn parses_skirge_familiar_discard_one() {
+        let ability = test_ability(&["activation.selected_zone_change.fixed"]);
+        let meta = test_meta(
+            "Discard a card",
+            "Add {B}.",
+            "Discard a card: Add {B}.",
+        );
+        let descriptor = json!({
+            "handler_id": SELECTED_COST_V3,
+            "schema_version": 3,
+            "event": "activate",
+            "ability": {
+                "ability_id": "ab1",
+                "line_index": 0,
+                "oracle_line": meta.oracle_line,
+                "cost_text": meta.cost_text,
+                "effect_text": meta.effect_text,
+                "mana_cost": zero_mana_json(),
+                "tap_source": false,
+                "sacrifice_source": false,
+                "life_payment": 0,
+                "choices": [{
+                    "another": false,
+                    "card_type": null,
+                    "count": 1,
+                    "kind": "discard_one",
+                    "predicate": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": true,
+                        "owner": "$actor",
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": null,
+                        "types_all": [],
+                        "types_any": [],
+                        "zones": ["hand"],
+                    },
+                    "zone": "hand",
+                }],
+                "modes": [{"bundle": {"B": 1, "C": 0, "G": 0, "R": 0, "U": 0, "W": 0}}],
+            }
+        });
+        let parsed = parse_selected_cost_mana_v3(6, &ability, &descriptor, &meta)
+            .expect("Skirge Familiar selected-cost v3 should parse");
+        assert_eq!(parsed.output, ManaOutput::FixedBundle([0, 0, 1, 0, 0, 0]));
+        assert!(matches!(
+            &parsed.choices[0],
+            ObjectCost::Selected {
+                term: SelectedCost {
+                    operation: SelectedOperation::Discard,
+                    access: PayerAccess::OwnHand,
+                    source_relation: SourceRelation::Eligible,
+                    count: 1,
+                    ..
+                }
+            }
+        ));
+    }
+}

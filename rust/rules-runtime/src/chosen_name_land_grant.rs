@@ -22,17 +22,6 @@ pub fn chosen_name_lands(chosen_name: &str, objects: Vec<LandFacts>) -> Option<V
     Some(recipients.into_iter().collect())
 }
 
-#[cfg(feature = "python")]
-pub mod python {
-    #[pyo3::pyfunction]
-    pub fn chosen_name_lands(
-        chosen_name: &str,
-        objects: Vec<super::LandFacts>,
-    ) -> Option<Vec<super::Identity>> {
-        super::chosen_name_lands(chosen_name, objects)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::chosen_name_lands;

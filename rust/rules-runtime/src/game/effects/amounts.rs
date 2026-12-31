@@ -13,7 +13,7 @@ use crate::game::events::{self, Event, EventKind, PaidDepartureKind, QuantityDem
 use crate::game::layers::{self, CharacteristicRead, ExtendedReduction, ReadStage};
 use crate::game::scheduler::{SchedulerEvent, StackEntry};
 use crate::game::state::{SeatId, State, Zone};
-use crate::game::wire::{Error, ErrorCode};
+use crate::game::wire::{Error, ErrorCode, Target};
 
 /// Resolution-time snapshot receipt for a typed public quantity read.
 /// Preserves the signed raw value alongside the CR 107.1b clamped magnitude.
@@ -36,15 +36,57 @@ fn is_in_game(state: &State, seat: SeatId) -> bool {
     state.player(seat).is_ok_and(|player| player.in_game)
 }
 
+fn unsupported(detail: &'static str) -> Error {
+    Error::new(ErrorCode::UnsupportedCapability, detail)
+}
+
+fn require_bound_scope(scope: ZoneScope) -> Result<(), Error> {
+    match scope {
+        ZoneScope::Controller | ZoneScope::Opponent | ZoneScope::AllPlayers => Ok(()),
+        ZoneScope::TargetPlayer => Err(unsupported(
+            "target_player scope requires an explicit seat binding",
+        )),
+        ZoneScope::EachPlayer => Err(unsupported(
+            "each_player scope requires an explicit per-player seat binding",
+        )),
+    }
+}
+
+fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
+    match metric {
+        TurnMetric::OpponentsAttacked | TurnMetric::ControlsGreatestPowerCreature => None,
+        TurnMetric::SpellsCast { scope }
+        | TurnMetric::CreatureSpellsCast { scope }
+        | TurnMetric::NoncreatureSpellsCast { scope }
+        | TurnMetric::InstantOrSorcerySpellsCast { scope }
+        | TurnMetric::CardsDrawn { scope }
+        | TurnMetric::LifeGained { scope }
+        | TurnMetric::LifeLost { scope }
+        | TurnMetric::CreaturesDied { scope }
+        | TurnMetric::PermanentsLeft { scope, .. }
+        | TurnMetric::PermanentsEntered { scope, .. }
+        | TurnMetric::CardsArrivedGraveyard { scope, .. }
+        | TurnMetric::CreaturesAttacked { scope }
+        | TurnMetric::SpellsWarped { scope }
+        | TurnMetric::CardsDiscarded { scope }
+        | TurnMetric::CardsLeftGraveyard { scope }
+        | TurnMetric::PermanentsSacrificed { scope, .. }
+        | TurnMetric::CommittedCrime { scope }
+        | TurnMetric::CompletedDungeon { scope } => Some(*scope),
+    }
+}
+
 fn scope_matches(controller: SeatId, scope: ZoneScope, seat: SeatId) -> bool {
     match scope {
         ZoneScope::Controller => seat == controller,
         ZoneScope::Opponent => seat != controller,
         ZoneScope::AllPlayers => true,
+        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => false,
     }
 }
 
 fn scoped_seats(state: &State, controller: SeatId, scope: ZoneScope) -> Result<Option<Vec<SeatId>>, Error> {
+    require_bound_scope(scope)?;
     match scope {
         ZoneScope::Controller => Ok(active_controller_seat(state, controller)?.map(|seat| vec![seat])),
         ZoneScope::Opponent => {
@@ -68,6 +110,9 @@ fn scoped_seats(state: &State, controller: SeatId, scope: ZoneScope) -> Result<O
                 .map(|player| player.id)
                 .collect(),
         )),
+        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+            Err(unsupported("unbound zone scope requires a seat binding"))
+        }
     }
 }
 
@@ -77,6 +122,7 @@ fn read_basic_land_types_wide(
     controller: SeatId,
     scope: ZoneScope,
 ) -> Result<Option<i32>, Error> {
+    require_bound_scope(scope)?;
     let Some(active) = active_controller_seat(state, controller)? else {
         return Ok(None);
     };
@@ -193,8 +239,11 @@ fn current_turn_events(state: &State) -> Result<Vec<&Event>, Error> {
 fn read_turn_history(
     state: &State,
     controller: SeatId,
-    metric: TurnMetric,
+    metric: &TurnMetric,
 ) -> Result<Option<i32>, Error> {
+    if let Some(scope) = metric_scope(metric) {
+        require_bound_scope(scope)?;
+    }
     let Some(active) = active_controller_seat(state, controller)? else {
         return Ok(None);
     };
@@ -222,7 +271,7 @@ fn read_turn_history(
             let mut count = 0i64;
             for row in turn_rows {
                 if let EventKind::SpellCast { seat, .. } = &row.kind
-                    && scope_matches(active, scope, *seat)
+                    && scope_matches(active, *scope, *seat)
                 {
                     count = count
                         .checked_add(1)
@@ -231,11 +280,29 @@ fn read_turn_history(
             }
             count
         }
+        TurnMetric::CreatureSpellsCast { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::SpellCast { seat, facts, .. } = &row.kind
+                    && scope_matches(active, *scope, *seat)
+                {
+                    let facts = facts.as_ref().ok_or_else(|| {
+                        invalid_state("creature spells cast history lacks spell characteristics")
+                    })?;
+                    if facts.has_type(CardType::Creature) {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("creature spells cast count overflow")
+                        })?;
+                    }
+                }
+            }
+            count
+        }
         TurnMetric::NoncreatureSpellsCast { scope } => {
             let mut count = 0i64;
             for row in turn_rows {
                 if let EventKind::SpellCast { seat, facts, .. } = &row.kind
-                    && scope_matches(active, scope, *seat)
+                    && scope_matches(active, *scope, *seat)
                 {
                     let facts = facts.as_ref().ok_or_else(|| {
                         invalid_state("noncreature spells cast history lacks spell characteristics")
@@ -253,7 +320,7 @@ fn read_turn_history(
             let mut count = 0i64;
             for row in turn_rows {
                 if let EventKind::SpellCast { seat, facts, .. } = &row.kind
-                    && scope_matches(active, scope, *seat)
+                    && scope_matches(active, *scope, *seat)
                 {
                     let facts = facts.as_ref().ok_or_else(|| {
                         invalid_state(
@@ -273,7 +340,7 @@ fn read_turn_history(
             let mut count = 0i64;
             for row in turn_rows {
                 if let EventKind::CardDrawn { seat, .. } = &row.kind
-                    && scope_matches(active, scope, *seat)
+                    && scope_matches(active, *scope, *seat)
                 {
                     count = count
                         .checked_add(1)
@@ -287,12 +354,12 @@ fn read_turn_history(
             for row in turn_rows {
                 let gained = match &row.kind {
                     EventKind::LifeGained { seat, amount, .. }
-                        if scope_matches(active, scope, *seat) =>
+                        if scope_matches(active, *scope, *seat) =>
                     {
                         i64::from(*amount)
                     }
                     EventKind::LifeChanged { seat, delta }
-                        if *delta > 0 && scope_matches(active, scope, *seat) =>
+                        if *delta > 0 && scope_matches(active, *scope, *seat) =>
                     {
                         i64::from(*delta)
                     }
@@ -311,12 +378,12 @@ fn read_turn_history(
                     EventKind::LifeLost { seat, amount, .. }
                     | EventKind::EntryLifePaid { seat, amount }
                     | EventKind::ActivationLifePaid { seat, amount, .. }
-                        if scope_matches(active, scope, *seat) =>
+                        if scope_matches(active, *scope, *seat) =>
                     {
                         i64::from(*amount)
                     }
                     EventKind::LifeChanged { seat, delta }
-                        if *delta < 0 && scope_matches(active, scope, *seat) =>
+                        if *delta < 0 && scope_matches(active, *scope, *seat) =>
                     {
                         i64::from(*delta)
                             .checked_neg()
@@ -329,6 +396,189 @@ fn read_turn_history(
                     .ok_or_else(|| invalid_state("life lost total overflow"))?;
             }
             total
+        }
+        TurnMetric::CreaturesDied { .. }
+        | TurnMetric::PermanentsLeft { .. }
+        | TurnMetric::PermanentsEntered { .. }
+        | TurnMetric::CardsArrivedGraveyard { .. } => {
+            return Err(invalid_state(
+                "zone turn-history metric requires catalog via read_quantity",
+            ));
+        }
+        TurnMetric::CreaturesAttacked { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::Combat(CombatEvent::AttackersDeclared {
+                    player, attackers, ..
+                }) = &row.kind
+                    && scope_matches(active, *scope, *player)
+                {
+                    let declared = i64::try_from(attackers.len())
+                        .map_err(|_| invalid_state("creatures attacked count overflow"))?;
+                    count = count
+                        .checked_add(declared)
+                        .ok_or_else(|| invalid_state("creatures attacked count overflow"))?;
+                }
+            }
+            count
+        }
+        TurnMetric::SpellsWarped { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::SpellCast {
+                    seat,
+                    warped: true,
+                    ..
+                } = &row.kind
+                    && scope_matches(active, *scope, *seat)
+                {
+                    count = count
+                        .checked_add(1)
+                        .ok_or_else(|| invalid_state("spells warped count overflow"))?;
+                }
+            }
+            count
+        }
+        TurnMetric::CardsDiscarded { scope } => {
+            let mut discarded = BTreeSet::new();
+            for row in turn_rows {
+                match &row.kind {
+                    EventKind::EffectDiscarded { owner, members, .. }
+                        if scope_matches(active, *scope, *owner) =>
+                    {
+                        for member in members {
+                            discarded.insert(*member);
+                        }
+                    }
+                    EventKind::Cycled {
+                        seat,
+                        discard_event,
+                        ..
+                    } if scope_matches(active, *scope, *seat) => {
+                        discarded.insert(*discard_event);
+                    }
+                    _ => {}
+                }
+            }
+            i64::try_from(discarded.len())
+                .map_err(|_| invalid_state("cards discarded count overflow"))?
+        }
+        TurnMetric::CardsLeftGraveyard { scope } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::ZoneChanged {
+                    from,
+                    origin: Zone::Graveyard,
+                    to,
+                    destination,
+                    details,
+                    ..
+                } = &row.kind
+                    && *destination != Zone::Graveyard
+                {
+                    let seat_ok = match *scope {
+                        ZoneScope::AllPlayers => true,
+                        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                            return Err(unsupported("unbound zone scope requires a seat binding"));
+                        }
+                        ZoneScope::Controller | ZoneScope::Opponent => {
+                            let Some(seat) = events::event_changes(state, row.id)
+                                .and_then(|c| c.players.first().copied())
+                                .or_else(|| to.and_then(|r| state.card(r.id)).map(|c| c.owner))
+                                .or_else(|| from.and_then(|r| state.card(r.id)).map(|c| c.owner))
+                                .or_else(|| {
+                                    details
+                                        .as_ref()
+                                        .and_then(|d| d.before.as_ref())
+                                        .map(|f| f.controller)
+                                })
+                            else {
+                                return Err(invalid_state(
+                                    "cards left graveyard history lacks subject seat",
+                                ));
+                            };
+                            scope_matches(active, *scope, seat)
+                        }
+                    };
+                    if seat_ok {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("cards left graveyard count overflow")
+                        })?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::PermanentsSacrificed { scope, card_type } => {
+            let mut count = 0i64;
+            for row in turn_rows {
+                if let EventKind::ZoneChanged {
+                    from,
+                    origin: Zone::Battlefield,
+                    to,
+                    destination,
+                    details,
+                    ..
+                } = &row.kind
+                    && *destination != Zone::Battlefield
+                    && details.as_ref().is_some_and(|d| d.sacrificed)
+                {
+                    if let Some(required) = *card_type {
+                        let Some(before) = details.as_ref().and_then(|d| d.before.as_ref()) else {
+                            return Err(invalid_state(
+                                "permanents sacrificed history lacks departing characteristics",
+                            ));
+                        };
+                        if !before.has_type(required) {
+                            continue;
+                        }
+                    }
+                    let seat_ok = match *scope {
+                        ZoneScope::AllPlayers => true,
+                        ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                            return Err(unsupported("unbound zone scope requires a seat binding"));
+                        }
+                        ZoneScope::Controller | ZoneScope::Opponent => {
+                            let Some(seat) = details
+                                .as_ref()
+                                .and_then(|d| d.before.as_ref().map(|f| f.controller))
+                                .or_else(|| {
+                                    events::event_changes(state, row.id)
+                                        .and_then(|c| c.players.last().copied())
+                                })
+                                .or_else(|| from.and_then(|r| state.card(r.id)).map(|c| c.owner))
+                                .or_else(|| to.and_then(|r| state.card(r.id)).map(|c| c.owner))
+                            else {
+                                return Err(invalid_state(
+                                    "permanents sacrificed history lacks departing controller",
+                                ));
+                            };
+                            scope_matches(active, *scope, seat)
+                        }
+                    };
+                    if seat_ok {
+                        count = count.checked_add(1).ok_or_else(|| {
+                            invalid_state("permanents sacrificed count overflow")
+                        })?;
+                    }
+                }
+            }
+            count
+        }
+        TurnMetric::ControlsGreatestPowerCreature => {
+            return Err(unsupported(
+                "controls greatest power creature metric is not yet supported in turn history evaluation",
+            ));
+        }
+        TurnMetric::CommittedCrime { .. } => {
+            return Err(unsupported(
+                "committed crime turn history requires a crime event ledger",
+            ));
+        }
+        TurnMetric::CompletedDungeon { .. } => {
+            return Err(unsupported(
+                "completed dungeon turn history requires a dungeon completion ledger",
+            ));
         }
     };
     i32::try_from(value)
@@ -343,10 +593,16 @@ fn read_query_raw(
     context: layers::MatchContext,
     stage: ReadStage,
 ) -> Result<Option<i32>, Error> {
-    match quantity.domain {
+    match &quantity.domain {
         QueryDomain::BasicLandTypes {
             scope: scope @ (ZoneScope::Opponent | ZoneScope::AllPlayers),
-        } => read_basic_land_types_wide(state, catalog, context.controller, scope),
+        } => read_basic_land_types_wide(state, catalog, context.controller, *scope),
+        QueryDomain::BasicLandTypes {
+            scope: scope @ (ZoneScope::TargetPlayer | ZoneScope::EachPlayer),
+        } => {
+            require_bound_scope(*scope)?;
+            Ok(None)
+        }
         QueryDomain::Graveyard {
             scope: ZoneScope::Controller,
         } if quantity.reduction == QueryReduction::DistinctTypes
@@ -364,8 +620,16 @@ fn read_query_raw(
         | QueryDomain::Hand { scope }
             if quantity.reduction != QueryReduction::Count =>
         {
-            read_zone_reduction(state, catalog, quantity, context, stage, scope)
+            read_zone_reduction(state, catalog, quantity, context, stage, *scope)
         }
+        QueryDomain::TurnHistory(
+            TurnMetric::CreaturesDied { .. }
+            | TurnMetric::PermanentsLeft { .. }
+            | TurnMetric::PermanentsEntered { .. }
+            | TurnMetric::CardsArrivedGraveyard { .. }
+            | TurnMetric::CreatureSpellsCast { .. }
+            | TurnMetric::ControlsGreatestPowerCreature,
+        ) => layers::read_quantity(state, catalog, quantity, context, stage),
         QueryDomain::TurnHistory(metric) => read_turn_history(state, context.controller, metric),
         QueryDomain::SourceCounter { counter } => {
             let Some(source) = context.source else {
@@ -379,9 +643,28 @@ fn read_query_raw(
             }
             let count = card
                 .counters
-                .get(events::counter_name(counter))
+                .get(events::counter_name(*counter))
                 .copied()
                 .unwrap_or(0);
+            i32::try_from(count)
+                .map(Some)
+                .map_err(|_| invalid_state("source counter quantity exceeds signed i32 range"))
+        }
+        QueryDomain::SourceTotalCounters => {
+            let Some(source) = context.source else {
+                return Err(invalid_state("source counter quantity has no exact source"));
+            };
+            let Ok(card) = state.object(source) else {
+                return Ok(None);
+            };
+            if card.zone != Zone::Battlefield || card.phased_out {
+                return Ok(None);
+            }
+            let count = card
+                .counters
+                .values()
+                .copied()
+                .fold(0u32, u32::saturating_add);
             i32::try_from(count)
                 .map(Some)
                 .map_err(|_| invalid_state("source counter quantity exceeds signed i32 range"))
@@ -408,7 +691,10 @@ fn read_query_raw(
         | QueryDomain::Graveyard { .. }
         | QueryDomain::Exile { .. }
         | QueryDomain::Library { .. }
-        | QueryDomain::Hand { .. } => {
+        | QueryDomain::Hand { .. }
+        | QueryDomain::ControllerSpeed
+        | QueryDomain::OpponentCount
+        | QueryDomain::PartySize => {
             layers::read_quantity(state, catalog, quantity, context, stage)
         }
     }
@@ -505,10 +791,78 @@ pub(super) fn magnitude(
                 .ok_or_else(|| invalid_state("paid addon quantity has no paid cast receipt"))?;
             return paid.checked_addon_count(Some(costs), *slot);
         }
+        AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
+            return committed_event_amount(state, entry);
+        }
         _ => signed_value(state, catalog, entry, expr)?,
     };
     // CR 107.1b: Damage, life magnitude, and token counts use zero for negative results.
     Ok(value.max(0) as u32)
+}
+
+fn committed_cast_mana_value(state: &State, entry: &StackEntry) -> Result<u32, Error> {
+    use crate::game::events::TriggerContext;
+    let TriggerContext::Cast { spell, caster } = entry.trigger_context else {
+        return Err(invalid_state(
+            "committed_cast_mana_value requires a cast trigger context",
+        ));
+    };
+    let receipt = entry.trigger_occurrence.ok_or_else(|| {
+        invalid_state("committed_cast_mana_value requires a triggering occurrence")
+    })?;
+    let ev = events::event_at(state, receipt.cause)
+        .ok_or_else(|| invalid_state("committed_cast_mana_value event missing from journal"))?;
+    match &ev.kind {
+        EventKind::SpellCast {
+            source,
+            seat,
+            facts: Some(facts),
+            ..
+        } if (*source, *seat) == (spell, caster) => facts.mana_value.ok_or_else(|| {
+            invalid_state("committed_cast_mana_value event facts lack mana_value")
+        }),
+        _ => Err(invalid_state(
+            "committed_cast_mana_value event lacks matching committed cast facts",
+        )),
+    }
+}
+
+fn committed_event_amount(state: &State, entry: &StackEntry) -> Result<u32, Error> {
+    use crate::game::events::TriggerContext;
+    let event_id = match &entry.trigger_context {
+        TriggerContext::Damage { event }
+        | TriggerContext::CombatHits { event, .. }
+        | TriggerContext::Life { event }
+        | TriggerContext::CounterPlaced { event, .. }
+        | TriggerContext::CounterRemoved { event, .. }
+        | TriggerContext::Delayed { event } => *event,
+        TriggerContext::None => {
+            entry
+                .trigger_occurrence
+                .ok_or_else(|| {
+                    invalid_state("committed_event_amount requires a triggering occurrence")
+                })?
+                .cause
+        }
+        _ => {
+            return Err(invalid_state(
+                "committed_event_amount triggering context carries no scalar amount",
+            ));
+        }
+    };
+    let ev = events::event_at(state, event_id)
+        .ok_or_else(|| invalid_state("committed_event_amount event missing from journal"))?;
+    match &ev.kind {
+        EventKind::Damage { dealt, .. } => Ok(*dealt),
+        EventKind::LifeGained { amount, .. }
+        | EventKind::LifeLost { amount, .. }
+        | EventKind::CounterPlaced { amount, .. }
+        | EventKind::CounterRemoved { amount, .. } => Ok(*amount),
+        EventKind::LifeChanged { delta, .. } => Ok(delta.unsigned_abs()),
+        _ => Err(invalid_state(
+            "committed_event_amount event kind carries no scalar amount",
+        )),
+    }
 }
 
 /// Evaluate a signed `AmountExpr` without clamping negative results (CR 107.1a).
@@ -645,6 +999,34 @@ fn signed_value_at_depth(
                 .and_then(|sealed| sealed.value)
                 .ok_or_else(|| invalid_state("prior zone result has no authorized retained stat"))
         }
+        AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+            slot,
+            characteristic,
+        }) => {
+            let target = super::bindings::current_bound_target(state, entry, usize::from(*slot))?
+                .ok_or_else(|| invalid_state("bound target is no longer available"))?;
+            let Target::Object { object } = target else {
+                return Err(invalid_state(
+                    "bound target characteristic requires an object target",
+                ));
+            };
+            match characteristic {
+                PaidObjectCharacteristic::Power => {
+                    layers::read_target_stat(state, catalog, object, EffectiveStat::Power)?
+                        .ok_or_else(|| invalid_state("bound target lacks current power"))
+                }
+                PaidObjectCharacteristic::Toughness => {
+                    layers::read_target_stat(state, catalog, object, EffectiveStat::Toughness)?
+                        .ok_or_else(|| invalid_state("bound target lacks current toughness"))
+                }
+                PaidObjectCharacteristic::ManaValue => {
+                    let value = layers::predicates::mana_value_of(state, catalog, object)?
+                        .ok_or_else(|| invalid_state("bound target lacks current mana value"))?;
+                    i32::try_from(value)
+                        .map_err(|_| invalid_state("target mana value exceeds signed i32 range"))
+                }
+            }
+        }
         AmountExpr::Captured(BoundAmountRef::PaidAddonCount { slot }) => {
             let (costs, _declaration) = super::bindings::paid_spell_declaration(catalog, entry)?;
             let paid = entry
@@ -655,16 +1037,24 @@ fn signed_value_at_depth(
             i32::try_from(count)
                 .map_err(|_| invalid_state("paid addon quantity exceeds signed i32 range"))
         }
-        AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue) => Err(Error::unsupported(
-            "resolution.effect_amount.captured",
-            entry
-                .object
-                .program
-                .ability
-                .as_deref()
-                .unwrap_or(&entry.object.program.card),
-            "announced and paid cast quantity need their exact authorized input",
-        )),
+        AmountExpr::Captured(BoundAmountRef::CommittedEventAmount) => {
+            let amount = committed_event_amount(state, entry)?;
+            i32::try_from(amount)
+                .map_err(|_| invalid_state("committed_event_amount exceeds signed i32 range"))
+        }
+        AmountExpr::Captured(BoundAmountRef::CommittedCastManaValue) => {
+            let mv = committed_cast_mana_value(state, entry)?;
+            i32::try_from(mv)
+                .map_err(|_| invalid_state("committed_cast_mana_value exceeds signed i32 range"))
+        }
+        AmountExpr::Captured(BoundAmountRef::SourceEntryX) => {
+            return Err(unsupported("source_entry_x requires an entry-X receipt"));
+        }
+        AmountExpr::FractionOfSubject { .. } => {
+            return Err(unsupported(
+                "fraction_of_subject requires a subject binding",
+            ));
+        }
         AmountExpr::Adjusted { expr, arithmetic } => {
             if arithmetic.is_identity() {
                 return Err(Error::new(
@@ -774,6 +1164,7 @@ mod tests {
                 spent: [0; 6],
                 spent_sources: vec![],
                 kicker_paid: false,
+                warped: false,
                 announced_x: None,
                 addons: vec![],
                 default_destination: None,
@@ -826,7 +1217,7 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::NoncreatureSpellsCast {
+                &TurnMetric::NoncreatureSpellsCast {
                     scope: ZoneScope::Controller,
                 },
             )
@@ -837,7 +1228,7 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::NoncreatureSpellsCast {
+                &TurnMetric::NoncreatureSpellsCast {
                     scope: ZoneScope::Opponent,
                 },
             )
@@ -848,7 +1239,7 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::NoncreatureSpellsCast {
+                &TurnMetric::NoncreatureSpellsCast {
                     scope: ZoneScope::AllPlayers,
                 },
             )
@@ -859,7 +1250,7 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::InstantOrSorcerySpellsCast {
+                &TurnMetric::InstantOrSorcerySpellsCast {
                     scope: ZoneScope::Controller,
                 },
             )
@@ -870,7 +1261,7 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::InstantOrSorcerySpellsCast {
+                &TurnMetric::InstantOrSorcerySpellsCast {
                     scope: ZoneScope::AllPlayers,
                 },
             )
@@ -881,7 +1272,7 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::CardsDrawn {
+                &TurnMetric::CardsDrawn {
                     scope: ZoneScope::Controller,
                 },
             )
@@ -892,7 +1283,7 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::CardsDrawn {
+                &TurnMetric::CardsDrawn {
                     scope: ZoneScope::Opponent,
                 },
             )
@@ -903,7 +1294,7 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::CardsDrawn {
+                &TurnMetric::CardsDrawn {
                     scope: ZoneScope::AllPlayers,
                 },
             )
@@ -921,7 +1312,7 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::NoncreatureSpellsCast {
+                &TurnMetric::NoncreatureSpellsCast {
                     scope: ZoneScope::Controller,
                 },
             )
@@ -931,11 +1322,327 @@ mod tests {
             read_turn_history(
                 &state,
                 ALICE,
-                TurnMetric::InstantOrSorcerySpellsCast {
+                &TurnMetric::InstantOrSorcerySpellsCast {
                     scope: ZoneScope::Controller,
                 },
             )
             .is_err()
         );
+    }
+
+    fn target_char_fixture() -> (Catalog, State, ObjectRef) {
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, ManaColor, ManaCost,
+            Operation,
+        };
+        use crate::game::state::FixtureCard;
+
+        let pin = "1".repeat(64);
+        let spell_id = "99000000-0000-0000-0000-000000000001";
+        let creature_id = "99000000-0000-0000-0000-000000000002";
+        let catalog = fixture_catalog_v6(vec![
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: spell_id.into(),
+                name: "Test Spell".into(),
+                card_types: vec![CardType::Sorcery],
+                world: false,
+                legendary: false,
+                snow: false,
+                basic: false,
+                token: false,
+                subtypes: vec![],
+                power: None,
+                toughness: None,
+                keywords: vec![],
+                colors: vec![ManaColor::Green],
+                color_identity: vec![ManaColor::Green],
+                mana_cost: Some(ManaCost {
+                    generic: 1,
+                    colored: [0, 0, 0, 0, 1, 0],
+                }),
+                aura_enchant: None,
+                abilities: vec![AbilityDefinition {
+                    id: format!("{spell_id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: vec![Operation::Draw { amount: 1 }],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                }],
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin.clone(),
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            },
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: creature_id.into(),
+                name: "Target Creature".into(),
+                card_types: vec![CardType::Creature],
+                world: false,
+                legendary: false,
+                snow: false,
+                basic: false,
+                token: false,
+                subtypes: vec![],
+                power: Some(3),
+                toughness: Some(4),
+                keywords: vec![],
+                colors: vec![ManaColor::Green],
+                color_identity: vec![ManaColor::Green],
+                mana_cost: Some(ManaCost {
+                    generic: 2,
+                    colored: [0, 0, 0, 0, 1, 0],
+                }),
+                aura_enchant: None,
+                abilities: vec![AbilityDefinition {
+                    id: format!("{creature_id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                }],
+                source: CardProvenance {
+                    oracle_source_hash: pin.clone(),
+                    rulings_source_hash: pin.clone(),
+                    card_program_fingerprint: pin,
+                    commander_legal: true,
+                },
+                saga_final_chapter: None,
+            },
+        ])
+        .unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "fixture-target-char".into(),
+                seed: 23,
+                first_player: ALICE,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Alice".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "Bob".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: creature_id.into(),
+                    owner: BOB,
+                    controller: BOB,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let target_ref = state.battlefield().next().unwrap().reference();
+        (catalog, state, target_ref)
+    }
+
+    fn target_char_entry(targets: Vec<Target>) -> StackEntry {
+        use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+        use crate::game::state::StackId;
+
+        let spell_id = "99000000-0000-0000-0000-000000000001";
+        StackEntry {
+            id: StackId(1),
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: None,
+            action_announcement: None,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            ward_payment: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            object: StackObject {
+                controller: ALICE,
+                kind: StackKind::Spell,
+                source: None,
+                program: ProgramRef {
+                    card: spell_id.into(),
+                    ability: Some(format!("{spell_id}:spell")),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        }
+    }
+
+    #[test]
+    fn target_characteristic_reads_power_toughness_and_mana_value_of_bound_object() {
+        let (catalog, mut state, target_ref) = target_char_fixture();
+        let entry = target_char_entry(vec![Target::Object { object: target_ref }]);
+        let power = AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+            slot: 0,
+            characteristic: PaidObjectCharacteristic::Power,
+        });
+        let toughness = AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+            slot: 0,
+            characteristic: PaidObjectCharacteristic::Toughness,
+        });
+        let mana_value = AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+            slot: 0,
+            characteristic: PaidObjectCharacteristic::ManaValue,
+        });
+
+        assert_eq!(signed_value(&state, &catalog, &entry, &power).unwrap(), 3);
+        assert_eq!(
+            signed_value(&state, &catalog, &entry, &toughness).unwrap(),
+            4
+        );
+        assert_eq!(
+            signed_value(&state, &catalog, &entry, &mana_value).unwrap(),
+            3
+        );
+
+        state
+            .object_mut(target_ref)
+            .unwrap()
+            .counters
+            .insert("+1/+1".into(), 1);
+        assert_eq!(signed_value(&state, &catalog, &entry, &power).unwrap(), 4);
+        assert_eq!(
+            signed_value(&state, &catalog, &entry, &toughness).unwrap(),
+            5
+        );
+        assert_eq!(
+            signed_value(&state, &catalog, &entry, &mana_value).unwrap(),
+            3
+        );
+    }
+
+    #[test]
+    fn target_characteristic_fails_closed_for_non_object_missing_slot_and_departed_target() {
+        let (catalog, mut state, target_ref) = target_char_fixture();
+        let power = AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+            slot: 0,
+            characteristic: PaidObjectCharacteristic::Power,
+        });
+        let missing_slot = AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
+            slot: 1,
+            characteristic: PaidObjectCharacteristic::ManaValue,
+        });
+
+        let player_entry = target_char_entry(vec![Target::Player { seat: BOB }]);
+        assert!(signed_value(&state, &catalog, &player_entry, &power).is_err());
+
+        let object_entry = target_char_entry(vec![Target::Object { object: target_ref }]);
+        assert!(signed_value(&state, &catalog, &object_entry, &missing_slot).is_err());
+
+        state
+            .move_object(target_ref, Zone::Graveyard, Some(BOB))
+            .unwrap();
+        assert!(signed_value(&state, &catalog, &object_entry, &power).is_err());
+    }
+
+    #[test]
+    fn wave4_creature_spells_cast_and_unsupported_amounts_and_scopes() {
+        let mut state = turn_history_state();
+        emit_cast(
+            &mut state,
+            10,
+            ALICE,
+            Some(spell_facts(10, ALICE, vec![CardType::Creature])),
+        );
+        emit_cast(
+            &mut state,
+            11,
+            ALICE,
+            Some(spell_facts(11, ALICE, vec![CardType::Instant])),
+        );
+        emit_cast(
+            &mut state,
+            12,
+            BOB,
+            Some(spell_facts(
+                12,
+                BOB,
+                vec![CardType::Artifact, CardType::Creature],
+            )),
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                &TurnMetric::CreatureSpellsCast {
+                    scope: ZoneScope::Controller,
+                },
+            )
+            .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                &TurnMetric::CreatureSpellsCast {
+                    scope: ZoneScope::Opponent,
+                },
+            )
+            .unwrap(),
+            Some(1)
+        );
+        assert_eq!(
+            read_turn_history(
+                &state,
+                ALICE,
+                &TurnMetric::CreatureSpellsCast {
+                    scope: ZoneScope::AllPlayers,
+                },
+            )
+            .unwrap(),
+            Some(2)
+        );
+
+        let empty_state = turn_history_state();
+        for scope in [ZoneScope::TargetPlayer, ZoneScope::EachPlayer] {
+            let err = read_turn_history(
+                &empty_state,
+                ALICE,
+                &TurnMetric::CreatureSpellsCast { scope },
+            )
+            .unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+            let err = scoped_seats(&empty_state, ALICE, scope).unwrap_err();
+            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+        }
+
+        let (catalog, state, target_ref) = target_char_fixture();
+        let entry = target_char_entry(vec![Target::Object { object: target_ref }]);
+        let entry_x = AmountExpr::Captured(BoundAmountRef::SourceEntryX);
+        let err = signed_value(&state, &catalog, &entry, &entry_x).unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+
+        let frac = AmountExpr::FractionOfSubject {
+            divisor: 2,
+            rounding: crate::game::artifacts::quantity::RoundingMode::Down,
+        };
+        let err = signed_value(&state, &catalog, &entry, &frac).unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
     }
 }

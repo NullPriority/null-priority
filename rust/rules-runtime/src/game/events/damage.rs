@@ -552,6 +552,19 @@ struct ScopeObjectFacts {
     power: Option<i32>,
 }
 
+/// CR 615/616 static prevention-and-counter-removal tracking for one damage batch.
+/// Each applied prevention effect removes at most 1 counter of `counter_name`
+/// from `subject` across a simultaneous damage cohort.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CounterRemovalSpec {
+    pub subject: ObjectRef,
+    pub counter_name: String,
+    #[serde(default)]
+    pub require_counter: bool,
+    pub remaining: u32,
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DamageBasis {
@@ -574,6 +587,8 @@ struct DamageBasis {
     scoped_prevention_prohibitions: Vec<modifiers::ScopedPreventionRule>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     scope_objects: Vec<ScopeObjectFacts>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    counter_removal_specs: Vec<(ModifierId, CounterRemovalSpec)>,
 }
 
 impl DamageBasis {
@@ -615,6 +630,7 @@ impl DamageBasis {
                 prevention_prohibitions: Vec::new(),
                 scoped_prevention_prohibitions: Vec::new(),
                 scope_objects: Vec::new(),
+                counter_removal_specs: Vec::new(),
             });
         }
         let mut references = BTreeSet::new();
@@ -636,79 +652,28 @@ impl DamageBasis {
             }
         }
         let mut objects = Vec::new();
-        for object in references {
-            let Ok(card) = state.object(object) else {
-                continue;
-            };
-            if card.zone != Zone::Battlefield || card.phased_out {
-                continue;
+        for object in &references {
+            if let Some(facts) = Self::capture_object_facts(state, catalog, *object)? {
+                objects.push(facts);
             }
-            let live_facts = if catalog.schema_version() >= 4 {
-                current_characteristics(state, catalog, object)
-                    .map_err(EventError::Dependency)?
-            } else {
-                None
-            };
-            let card_types = if let Some(facts) = &live_facts {
-                facts.types.clone()
-            } else {
-                catalog
-                    .card(&card.definition)
-                    .map_or_else(Vec::new, |def| def.card_types.clone())
-            };
-            let (is_creature, is_planeswalker, is_battle) = (
-                card_types.contains(&CardType::Creature),
-                card_types.contains(&CardType::Planeswalker),
-                card_types.contains(&CardType::Battle),
-            );
-            let protection = live_facts.map_or_else(Vec::new, |facts| facts.protection);
-            let loyalty_counters = if is_planeswalker {
-                card.counters
-                    .get(CounterKind::Loyalty.name())
-                    .copied()
-                    .unwrap_or_default()
-            } else {
-                0
-            };
-            let defense_counters = if is_battle {
-                card.counters
-                    .get(CounterKind::Defense.name())
-                    .copied()
-                    .unwrap_or_default()
-            } else {
-                0
-            };
-            let minus_one_counters = if is_creature {
-                card.counters
-                    .get(CounterKind::MinusOneMinusOne.name())
-                    .copied()
-                    .unwrap_or_default()
-            } else {
-                0
-            };
-            objects.push(ObjectFacts {
-                object,
-                controller: card.controller,
-                marked_damage: card.marked_damage,
-                deathtouch_damage: card.deathtouch_damage,
-                protection,
-                shield_counters: if state.rules_profile().edition()
-                    == crate::game::rules_profile::RulesEdition::StateAuthority
-                {
-                    card.counters.get(CounterKind::Shield.name()).copied().unwrap_or_default()
-                } else {
-                    0
-                },
-                is_creature,
-                is_planeswalker,
-                is_battle,
-                loyalty_counters,
-                defense_counters,
-                minus_one_counters,
-                card_types,
-            });
         }
-        let catalog_modifiers = modifiers::gather(state, catalog, proposals, &modifiers.active)?;
+        let (catalog_modifiers, counter_removal_specs) =
+            modifiers::gather_with_counter_removals(state, catalog, proposals, &modifiers.active)?;
+        let mut redirect_targets = BTreeSet::new();
+        for provider in &catalog_modifiers {
+            if let DamageModifierEffect::Redirect {
+                target: DamageTarget::Object(object),
+            } = provider.modifier.spec.effect
+                && references.insert(object)
+            {
+                redirect_targets.insert(object);
+            }
+        }
+        for object in redirect_targets {
+            if let Some(facts) = Self::capture_object_facts(state, catalog, object)? {
+                objects.push(facts);
+            }
+        }
         let prevention_prohibitions = modifiers::gather_prevention_prohibitions(state, catalog)?;
         let scoped_prevention_prohibitions = modifiers::gather_scoped_prevention_prohibitions(
             state,
@@ -859,11 +824,92 @@ impl DamageBasis {
             prevention_prohibitions,
             scoped_prevention_prohibitions,
             scope_objects,
+            counter_removal_specs,
         };
         for proposal in proposals {
             basis.validate_proposal(proposal)?;
         }
         Ok(basis)
+    }
+
+    fn capture_object_facts(
+        state: &State,
+        catalog: &Catalog,
+        object: ObjectRef,
+    ) -> Result<Option<ObjectFacts>, EventError> {
+        let Ok(card) = state.object(object) else {
+            return Ok(None);
+        };
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Ok(None);
+        }
+        let live_facts = if catalog.schema_version() >= 4 {
+            current_characteristics(state, catalog, object)
+                .map_err(EventError::Dependency)?
+        } else {
+            None
+        };
+        let card_types = if let Some(facts) = &live_facts {
+            facts.types.clone()
+        } else {
+            catalog
+                .card(&card.definition)
+                .map_or_else(Vec::new, |def| def.card_types.clone())
+        };
+        let (is_creature, is_planeswalker, is_battle) = (
+            card_types.contains(&CardType::Creature),
+            card_types.contains(&CardType::Planeswalker),
+            card_types.contains(&CardType::Battle),
+        );
+        let protection = live_facts.map_or_else(Vec::new, |facts| facts.protection);
+        let loyalty_counters = if is_planeswalker {
+            card.counters
+                .get(CounterKind::Loyalty.name())
+                .copied()
+                .unwrap_or_default()
+        } else {
+            0
+        };
+        let defense_counters = if is_battle {
+            card.counters
+                .get(CounterKind::Defense.name())
+                .copied()
+                .unwrap_or_default()
+        } else {
+            0
+        };
+        let minus_one_counters = if is_creature {
+            card.counters
+                .get(CounterKind::MinusOneMinusOne.name())
+                .copied()
+                .unwrap_or_default()
+        } else {
+            0
+        };
+        Ok(Some(ObjectFacts {
+            object,
+            controller: card.controller,
+            marked_damage: card.marked_damage,
+            deathtouch_damage: card.deathtouch_damage,
+            protection,
+            shield_counters: if state.rules_profile().edition()
+                == crate::game::rules_profile::RulesEdition::StateAuthority
+            {
+                card.counters
+                    .get(CounterKind::Shield.name())
+                    .copied()
+                    .unwrap_or_default()
+            } else {
+                0
+            },
+            is_creature,
+            is_planeswalker,
+            is_battle,
+            loyalty_counters,
+            defense_counters,
+            minus_one_counters,
+            card_types,
+        }))
     }
 
     fn chooser(&self, target: DamageTarget) -> Result<SeatId, EventError> {
@@ -980,6 +1026,50 @@ impl CounterShieldBatch {
     }
 }
 
+/// CR 615/616 batching for `DamageRule::PreventAndRemoveCounter`: removes at
+/// most 1 counter per applied prevention effect across a simultaneous cohort.
+struct CounterRemovalBatch {
+    specs: BTreeMap<ModifierId, CounterRemovalSpec>,
+}
+
+impl CounterRemovalBatch {
+    fn from_basis(basis: &DamageBasis) -> Self {
+        Self {
+            specs: basis.counter_removal_specs.iter().cloned().collect(),
+        }
+    }
+
+    fn charge(
+        &mut self,
+        rows: &mut [DamageRow],
+        modifiers: &mut Vec<DamageModifier>,
+    ) -> Result<(), EventError> {
+        let mut charged = BTreeSet::new();
+        let mut spent = BTreeSet::new();
+        for application in rows.iter_mut().flat_map(|row| &mut row.applied) {
+            let Some(spec) = self.specs.get_mut(&application.modifier) else {
+                continue;
+            };
+            // CR 615.12: only remove a counter when the prevention effect
+            // actually prevented damage.
+            if application.prevented == 0 {
+                continue;
+            }
+            if charged.insert(application.modifier) {
+                if spec.remaining > 0 {
+                    spec.remaining -= 1;
+                    application.removes_named_counter = true;
+                }
+                if spec.require_counter && spec.remaining == 0 {
+                    spent.insert(application.modifier);
+                }
+            }
+        }
+        modifiers.retain(|modifier| !spent.contains(&modifier.id));
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct Application {
     modifier: ModifierId,
@@ -990,6 +1080,7 @@ struct Application {
     prevented: u32,
     aftermath: Option<PreventionAftermath>,
     spends_shield_counter: bool,
+    removes_named_counter: bool,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -1069,6 +1160,14 @@ fn applicable(
     {
         return Ok(false);
     }
+    if basis
+        .counter_removal_specs
+        .iter()
+        .find(|(id, _)| *id == modifier.id)
+        .is_some_and(|(_, spec)| spec.require_counter && spec.remaining == 0)
+    {
+        return Ok(false);
+    }
     if let Some(offset) = modifier
         .id
         .0
@@ -1087,20 +1186,26 @@ fn applicable(
         {
             return Ok(false);
         }
-        let (target_controller, target_is_player, target_types) = match row.current {
-            DamageTarget::Player(seat) => (seat, true, &[][..]),
+        let (target_object, target_controller, target_is_player, target_types) = match row.current {
+            DamageTarget::Player(seat) => (None, seat, true, &[][..]),
             DamageTarget::Object(object) => {
                 let recipient = basis
                     .objects
                     .iter()
                     .find(|facts| facts.object == object)
                     .ok_or(EventError::Invalid("damage recipient is missing"))?;
-                (recipient.controller, false, recipient.card_types.as_slice())
+                (
+                    Some(object),
+                    recipient.controller,
+                    false,
+                    recipient.card_types.as_slice(),
+                )
             }
         };
         return Ok(provider.matches(
             row.source_for_matching(),
             row.proposal.combat,
+            target_object,
             target_controller,
             target_is_player,
             target_types,
@@ -1427,6 +1532,7 @@ fn apply_selection(
         prevented: 0,
         aftermath: None,
         spends_shield_counter: false,
+        removes_named_counter: false,
     };
     let spent = match effect {
         DamageModifierEffect::Add { amount } => {
@@ -1561,6 +1667,7 @@ mod protection_tests {
             prevention_prohibitions: Vec::new(),
             scoped_prevention_prohibitions: Vec::new(),
             scope_objects: Vec::new(),
+            counter_removal_specs: Vec::new(),
         };
         for prevention_prohibited in [false, true] {
             let proposal = DamageProposal {
@@ -1641,6 +1748,7 @@ mod protection_tests {
             prevention_prohibitions: vec![(alice, rule)],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let make_proposal = |controller, creature, combat| DamageProposal {
             source: DamageSource {
@@ -1715,6 +1823,7 @@ mod protection_tests {
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let make = |prevention_prohibited| DamageProposal {
             source: DamageSource {
@@ -1806,6 +1915,7 @@ mod protection_tests {
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let proposal = DamageProposal {
             source: DamageSource {
@@ -1894,6 +2004,7 @@ mod protection_tests {
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let source = DamageSource {
             object: Some(source_obj),
@@ -1965,6 +2076,7 @@ mod protection_tests {
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let make = |amount, prevention_prohibited| DamageProposal {
             source: DamageSource {
@@ -2082,6 +2194,7 @@ mod protection_tests {
             },
             qualified_sources: vec![source],
             recipient: DamageRecipientPredicate::Any,
+            attached_object: None,
             combat: Some(true),
             application_group: Some("fog-static".into()),
         };
@@ -2103,6 +2216,7 @@ mod protection_tests {
                 qualified_sources: vec![],
             }],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let proposal = DamageProposal {
             source,
@@ -2188,6 +2302,7 @@ mod protection_tests {
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let make = |prevention_prohibited| DamageProposal {
             source: DamageSource {
@@ -2274,6 +2389,7 @@ mod protection_tests {
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let make = |object, combat| DamageProposal {
             source: DamageSource {
@@ -2359,6 +2475,7 @@ mod protection_tests {
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let make = |combat| DamageProposal {
             source: DamageSource {
@@ -2441,6 +2558,7 @@ mod protection_tests {
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let proposal = DamageProposal {
             source: DamageSource {
@@ -2534,6 +2652,7 @@ mod protection_tests {
             prevention_prohibitions: vec![],
             scoped_prevention_prohibitions: vec![],
             scope_objects: vec![],
+            counter_removal_specs: vec![],
         };
         let make = |combat| DamageProposal {
             source: DamageSource {
@@ -2569,6 +2688,497 @@ mod protection_tests {
             assert_eq!(draft.results[0].applied.len(), 2);
             assert_eq!(draft.results[0].amount, 0);
         }
+    }
+
+    #[test]
+    fn counter_removal_batch_removes_one_counter_per_applied_prevention_effect() {
+        let p0 = SeatId(0);
+        let p1 = SeatId(1);
+        let phantom = ObjectRef {
+            id: ObjectId(42),
+            incarnation: 1,
+        };
+        let mod_id = ModifierId(77);
+        let make_modifier = || DamageModifier {
+            id: mod_id,
+            spec: NewDamageModifier {
+                scope: DamageScope::Target(DamageTarget::Object(phantom)),
+                effect: DamageModifierEffect::Prevent {
+                    amount: PreventionAmount::All,
+                    aftermath: None,
+                },
+                label: "Phantom prevent and remove +1/+1 counter".into(),
+                expires_after_turn: None,
+                combat: None,
+                application_group: None,
+                source: None,
+                scope_filter: None,
+            },
+        };
+        let make_row = |id, prevented, prohibited| DamageRow {
+            id: EventId(id),
+            parent: None,
+            proposal: DamageProposal {
+                source: DamageSource {
+                    object: None,
+                    controller: p1,
+                    keywords: DamageKeywords {
+                        prevention_prohibited: prohibited,
+                        ..DamageKeywords::default()
+                    },
+                    colors: SourceColors::default(),
+                    protection_creature: None,
+                },
+                target: DamageTarget::Object(phantom),
+                amount: 0,
+                combat: true,
+            },
+            original_prevention_prohibited: prohibited,
+            current: DamageTarget::Object(phantom),
+            amount: 0,
+            applied: vec![Application {
+                modifier: mod_id,
+                previous_target: DamageTarget::Object(phantom),
+                new_target: DamageTarget::Object(phantom),
+                previous_amount: 3,
+                new_amount: 3 - prevented,
+                prevented,
+                aftermath: None,
+                spends_shield_counter: false,
+                removes_named_counter: false,
+            }],
+        };
+
+        let basis = DamageBasis {
+            apnap: vec![p0, p1],
+            life: vec![(p0, 20), (p1, 20)],
+            objects: vec![],
+            modifiers: ModifierState::default(),
+            catalog_modifiers: vec![],
+            combat_sources: vec![],
+            source_creatures: vec![],
+            protection_sources: vec![],
+            prevention_prohibitions: vec![],
+            scoped_prevention_prohibitions: vec![],
+            scope_objects: vec![],
+            counter_removal_specs: vec![(
+                mod_id,
+                CounterRemovalSpec {
+                    subject: phantom,
+                    counter_name: "+1/+1".into(),
+                    require_counter: true,
+                    remaining: 2,
+                },
+            )],
+        };
+
+        let mut batch = CounterRemovalBatch::from_basis(&basis);
+        let mut active = vec![make_modifier()];
+
+        // Prohibited cohort (prevented == 0): must NOT remove a counter.
+        let mut prohibited_rows = vec![make_row(1, 0, true)];
+        batch.charge(&mut prohibited_rows, &mut active).unwrap();
+        assert!(!prohibited_rows[0].applied[0].removes_named_counter);
+        assert_eq!(batch.specs[&mod_id].remaining, 2);
+        assert_eq!(active.len(), 1);
+
+        // First simultaneous cohort with two damage rows: only ONE counter removed.
+        let mut cohort_1 = vec![make_row(2, 3, false), make_row(3, 3, false)];
+        batch.charge(&mut cohort_1, &mut active).unwrap();
+        let charged_count = cohort_1
+            .iter()
+            .flat_map(|r| &r.applied)
+            .filter(|a| a.removes_named_counter)
+            .count();
+        assert_eq!(charged_count, 1);
+        assert_eq!(batch.specs[&mod_id].remaining, 1);
+        assert_eq!(active.len(), 1);
+
+        // Second cohort removes the last counter and exhausts the modifier.
+        let mut cohort_2 = vec![make_row(4, 3, false)];
+        batch.charge(&mut cohort_2, &mut active).unwrap();
+        assert!(cohort_2[0].applied[0].removes_named_counter);
+        assert_eq!(batch.specs[&mod_id].remaining, 0);
+        assert!(active.is_empty());
+    }
+
+    #[test]
+    fn damage_capture_wires_prevent_and_remove_counter_and_redirect_to_source() {
+        use crate::game::artifacts::damage_rules::DamageRecipientPredicate;
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardDefinition, DamageRule,
+            ObjectPredicate, fixture_ability, fixture_card_provenance, fixture_catalog_v6,
+        };
+        use crate::game::combat::AttackAssignment;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let make_creature = |id: &str, name: &str, mut extra_abilities: Vec<AbilityDefinition>| {
+            let mut abilities = vec![fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )];
+            abilities.append(&mut extra_abilities);
+            CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: id.into(),
+                name: name.into(),
+                card_types: vec![CardType::Creature],
+                legendary: false,
+                basic: false,
+                snow: false,
+                world: false,
+                token: false,
+                subtypes: Vec::new(),
+                power: Some(2),
+                toughness: Some(2),
+                keywords: Vec::new(),
+                colors: Vec::new(),
+                color_identity: Vec::new(),
+                mana_cost: Some(crate::game::artifacts::ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                }),
+                aura_enchant: None,
+                abilities,
+                source: fixture_card_provenance(),
+                saga_final_chapter: None,
+            }
+        };
+
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let phantom_id = "00000000-0000-0000-0000-000000000301";
+        let redirector_id = "00000000-0000-0000-0000-000000000302";
+        let attacker_id = "00000000-0000-0000-0000-000000000303";
+
+        let phantom_def = make_creature(
+            phantom_id,
+            "Phantom E2E",
+            vec![fixture_ability(
+                format!("{phantom_id}:static"),
+                AbilityKind::DamageRule {
+                    rule: DamageRule::PreventAndRemoveCounter {
+                        source: ObjectPredicate::default(),
+                        recipient: DamageRecipientPredicate::SelfSource,
+                        combat: None,
+                        counter_name: "+1/+1".into(),
+                        amount: None,
+                        require_counter: true,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let redirector_def = make_creature(
+            redirector_id,
+            "Redirector E2E",
+            vec![fixture_ability(
+                format!("{redirector_id}:static"),
+                AbilityKind::DamageRule {
+                    rule: DamageRule::RedirectToSource {
+                        source: ObjectPredicate {
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                        recipient: DamageRecipientPredicate::Controller,
+                        combat: Some(true),
+                        redirector_untapped: true,
+                        source_unblocked: true,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let attacker_def = make_creature(attacker_id, "Attacker E2E", Vec::new());
+        let catalog = fixture_catalog_v6(vec![phantom_def, redirector_def, attacker_def]).unwrap();
+
+        let make_card = |def_id: &str, seat: SeatId| FixtureCard {
+            definition: def_id.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "damage-mod-hook-e2e".into(),
+                seed: 1,
+                first_player: alice,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Alice".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "Bob".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![
+                    make_card(phantom_id, alice),
+                    make_card(redirector_id, alice),
+                    make_card(attacker_id, bob),
+                ],
+            },
+        )
+        .unwrap();
+
+        let phantom = state
+            .battlefield()
+            .find(|card| card.definition == phantom_id)
+            .unwrap()
+            .reference();
+        let redirector = state
+            .battlefield()
+            .find(|card| card.definition == redirector_id)
+            .unwrap()
+            .reference();
+        let attacker = state
+            .battlefield()
+            .find(|card| card.definition == attacker_id)
+            .unwrap()
+            .reference();
+        let src = DamageSource {
+            object: Some(attacker),
+            controller: bob,
+            keywords: DamageKeywords::default(),
+            colors: SourceColors::default(),
+            protection_creature: Some(true),
+        };
+
+        // 1. PreventAndRemoveCounter end-to-end through prepare_damage_with_catalog.
+        state
+            .object_mut(phantom)
+            .unwrap()
+            .counters
+            .insert("+1/+1".into(), 2);
+        let phantom_progress = prepare_damage_with_catalog(
+            &state,
+            &catalog,
+            vec![DamageProposal {
+                source: src,
+                target: DamageTarget::Object(phantom),
+                amount: 4,
+                combat: true,
+            }],
+        )
+        .unwrap();
+        let DamageProgress::Complete(phantom_draft) = phantom_progress else {
+            panic!("expected single PreventAndRemoveCounter modifier to complete");
+        };
+        assert_eq!(phantom_draft.basis.counter_removal_specs.len(), 1);
+        assert_eq!(phantom_draft.basis.counter_removal_specs[0].1.subject, phantom);
+        assert_eq!(phantom_draft.basis.counter_removal_specs[0].1.remaining, 2);
+        assert_eq!(phantom_draft.results[0].amount, 0);
+        assert!(
+            phantom_draft.results[0]
+                .applied
+                .iter()
+                .any(|app| app.prevented == 4 && app.removes_named_counter)
+        );
+
+        // 2. RedirectToSource to an untargeted provider captures its ObjectFacts and redirects.
+        let assignment = AttackAssignment {
+            attacker,
+            defender: alice,
+            permanent: None,
+        };
+        state.combat = serde_json::from_value(serde_json::json!({
+            "attacking_player": bob,
+            "declaration": null,
+            "attackers_declared": true,
+            "had_attackers": true,
+            "blockers_declared": [alice],
+            "attacks": [{ "assignment": assignment, "was_blocked": false }],
+            "blocks": [],
+            "ordinary_second_damage": [],
+            "damage": null,
+        }))
+        .unwrap();
+        let redirect_progress = prepare_damage_with_catalog(
+            &state,
+            &catalog,
+            vec![DamageProposal {
+                source: src,
+                target: DamageTarget::Player(alice),
+                amount: 3,
+                combat: true,
+            }],
+        )
+        .unwrap();
+        let DamageProgress::Complete(redirect_draft) = redirect_progress else {
+            panic!("expected single RedirectToSource modifier to complete");
+        };
+        assert!(
+            redirect_draft
+                .basis
+                .objects
+                .iter()
+                .any(|facts| facts.object == redirector && facts.controller == alice)
+        );
+        assert_eq!(redirect_draft.results[0].current, DamageTarget::Object(redirector));
+        assert_eq!(redirect_draft.results[0].amount, 3);
+    }
+
+    #[test]
+    fn commit_damage_records_positive_object_damage_pairs() {
+        use crate::game::artifacts::{
+            AbilityKind, CardDefinition, fixture_ability, fixture_card_provenance,
+            fixture_catalog_v6,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let make_creature = |id: &str, name: &str| CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(2),
+            toughness: Some(3),
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let source_id = "00000000-0000-0000-0000-000000000401";
+        let target_id = "00000000-0000-0000-0000-000000000402";
+        let catalog = fixture_catalog_v6(vec![
+            make_creature(source_id, "Vampire"),
+            make_creature(target_id, "Victim"),
+        ])
+        .unwrap();
+        let make_card = |def_id: &str, seat: SeatId| FixtureCard {
+            definition: def_id.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "damage-pairs-commit".into(),
+                seed: 1,
+                first_player: alice,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Alice".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "Bob".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![make_card(source_id, alice), make_card(target_id, bob)],
+            },
+        )
+        .unwrap();
+
+        let source_ref = state
+            .battlefield()
+            .find(|card| card.definition == source_id)
+            .unwrap()
+            .reference();
+        let target_ref = state
+            .battlefield()
+            .find(|card| card.definition == target_id)
+            .unwrap()
+            .reference();
+        let object_source = DamageSource {
+            object: Some(source_ref),
+            controller: alice,
+            keywords: DamageKeywords::default(),
+            colors: SourceColors::default(),
+            protection_creature: Some(true),
+        };
+        let anonymous_source = DamageSource {
+            object: None,
+            controller: alice,
+            keywords: DamageKeywords::default(),
+            colors: SourceColors::default(),
+            protection_creature: None,
+        };
+
+        // Zero damage, anonymous source damage, and player damage are not recorded.
+        let ignored = prepare_damage_with_catalog(
+            &state,
+            &catalog,
+            vec![
+                DamageProposal {
+                    source: object_source,
+                    target: DamageTarget::Object(target_ref),
+                    amount: 0,
+                    combat: false,
+                },
+                DamageProposal {
+                    source: anonymous_source,
+                    target: DamageTarget::Object(target_ref),
+                    amount: 1,
+                    combat: false,
+                },
+                DamageProposal {
+                    source: object_source,
+                    target: DamageTarget::Player(bob),
+                    amount: 1,
+                    combat: false,
+                },
+            ],
+        )
+        .unwrap();
+        let DamageProgress::Complete(ignored_draft) = ignored else {
+            panic!("expected ignored damage batch to complete");
+        };
+        commit_damage_with_catalog(&mut state, &catalog, ignored_draft).unwrap();
+        assert!(state.damage_pairs_this_turn.is_empty());
+
+        // Positive damage from an object source to a permanent records the exact pair.
+        let hit = prepare_damage_with_catalog(
+            &state,
+            &catalog,
+            vec![DamageProposal {
+                source: object_source,
+                target: DamageTarget::Object(target_ref),
+                amount: 1,
+                combat: false,
+            }],
+        )
+        .unwrap();
+        let DamageProgress::Complete(hit_draft) = hit else {
+            panic!("expected object damage batch to complete");
+        };
+        commit_damage_with_catalog(&mut state, &catalog, hit_draft).unwrap();
+        assert_eq!(state.damage_pairs_this_turn, vec![(source_ref, target_ref)]);
     }
 }
 
@@ -2640,6 +3250,7 @@ fn run(
 ) -> Result<DamageProgress, EventError> {
     let mut modifiers = basis.collect_modifiers();
     let mut shields = CounterShieldBatch::from_basis(&basis);
+    let mut counter_removals = CounterRemovalBatch::from_basis(&basis);
     let mut results = proposals
         .iter()
         .copied()
@@ -2680,6 +3291,7 @@ fn run(
             apply_selection(&mut results[start..], &mut modifiers, selection)?;
         }
         shields.charge(&mut results[start..], &mut modifiers)?;
+        counter_removals.charge(&mut results[start..], &mut modifiers)?;
         reflections.extend(reflected_proposals(&results[start..]));
         let next = std::iter::from_fn(|| reflections.pop_front())
             .find(|(_, proposal)| basis.chooser(proposal.target).is_ok());
@@ -3142,6 +3754,31 @@ fn commit_damage_transaction(
         .checked_add(1)
         .ok_or(EventError::Invalid("damage transaction IDs exhausted"))?;
     state.commit_ordered_counter_amounts(&shields)?;
+    let mut named_counter_removals: BTreeMap<(EventId, ModifierId), (ObjectRef, String, u32)> =
+        BTreeMap::new();
+    for row in &draft.results {
+        for application in row
+            .applied
+            .iter()
+            .filter(|app| app.removes_named_counter)
+        {
+            if let Some((_, spec)) = draft
+                .basis
+                .counter_removal_specs
+                .iter()
+                .find(|(id, _)| *id == application.modifier)
+            {
+                let removed =
+                    state.remove_counters_of_name(spec.subject, &spec.counter_name, 1)?;
+                if removed > 0 {
+                    named_counter_removals.insert(
+                        (row.id, application.modifier),
+                        (spec.subject, spec.counter_name.clone(), removed),
+                    );
+                }
+            }
+        }
+    }
     let mut counter_events = plan.apply(state)?;
     state.events.damage.active = draft.modifiers;
     state.events.damage.last_committed = committed;
@@ -3192,6 +3829,11 @@ fn commit_damage_transaction(
         };
         damage_events.insert(row.id, root);
         if row.amount > 0 {
+            if let (Some(source), DamageTarget::Object(target)) =
+                (row.proposal.source.object, row.current)
+            {
+                state.record_damage_pair(source, target);
+            }
             if capture_combat && row.proposal.combat {
                 combat_hits.push(root);
             }
@@ -3276,6 +3918,20 @@ fn commit_damage_transaction(
                 emit_caused(state, receipt, EventKind::CounterRemoved {
                     subject, counter: CounterKind::Shield.name().into(), amount: 1, payment: None,
                 })?;
+            }
+            if let Some((subject, counter, amount)) =
+                named_counter_removals.remove(&(row.id, application.modifier))
+            {
+                emit_caused(
+                    state,
+                    receipt,
+                    EventKind::CounterRemoved {
+                        subject,
+                        counter,
+                        amount,
+                        payment: None,
+                    },
+                )?;
             }
         }
     }

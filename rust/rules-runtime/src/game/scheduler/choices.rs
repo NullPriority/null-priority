@@ -477,6 +477,47 @@ pub(crate) fn decode_apnap_card_choice(
 ) -> Result<Vec<ObjectRef>, Error> {
     super::replies::decode_apnap_cards(selection, candidates, count, count)
 }
+
+/// Slot and closed domain for `ChooseDamageSource` selections.
+pub(super) const DAMAGE_SOURCE_CHOICE_SLOT: &str = "damage_source";
+
+pub(crate) fn damage_source_choice_slot(candidates: &[ObjectRef]) -> Result<ChoiceSlot, Error> {
+    if candidates.is_empty() {
+        return Err(invalid_state(
+            "Damage source choice requires at least one candidate",
+        ));
+    }
+    let distinct: BTreeSet<_> = candidates.iter().copied().collect();
+    if distinct.len() != candidates.len() {
+        return Err(invalid_state(
+            "Damage source choice contains duplicate object incarnations",
+        ));
+    }
+    Ok(choice_slot(
+        DAMAGE_SOURCE_CHOICE_SLOT,
+        1,
+        candidates.iter().copied().map(object_option),
+    ))
+}
+
+pub(crate) fn decode_damage_source_choice(
+    candidates: &[ObjectRef],
+    selection: &Selection,
+) -> Result<ObjectRef, Error> {
+    let values = exact_slot_values(selection, DAMAGE_SOURCE_CHOICE_SLOT)?;
+    let [ChoiceValue::Target {
+        target: Target::Object { object },
+    }] = values
+    else {
+        return Err(selection_error(
+            "Expected exactly one damage source object",
+        ));
+    };
+    if !candidates.contains(object) {
+        return Err(selection_error("Damage source is not offered"));
+    }
+    Ok(*object)
+}
 const REPLACEMENT_SLOT: &str = "replacement";
 const ZONE_REPLACEMENTS: [(&str, ZoneSelection); 2] = [
     ("normal", ZoneSelection::Normal),
@@ -716,6 +757,8 @@ mod tests {
             context: TriggerContext::None,
             source_damage: None,
             discovery: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 
@@ -957,6 +1000,8 @@ mod tests {
                          keywords: Vec<Keyword>,
                          abilities: Vec<AbilityDefinition>| {
             CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
                 snow: false,
                 world: false,
                 id: id.into(),
@@ -1025,6 +1070,9 @@ mod tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Mana(ManaOutput::FixedBundle([
                                 0, 0, 0, 0, 1, 0,
@@ -1057,6 +1105,9 @@ mod tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Stack,
                             spend_restriction: None,
@@ -1111,6 +1162,8 @@ mod tests {
             counter_target_snapshot: None,
             is_copy: false,
             ward_payment: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
             object: StackObject {
                 controller: SeatId(0),
                 kind: super::super::StackKind::Spell,
@@ -1230,5 +1283,30 @@ mod tests {
             }],
         };
         assert!(decode_apnap_card_choice(&[a, b, c], 2, &short).is_err());
+    }
+
+    #[test]
+    fn damage_source_choice_enforces_closed_domain() {
+        let [a, b, c] = [obj(1, 1), obj(2, 1), obj(3, 1)];
+        assert!(damage_source_choice_slot(&[]).is_err());
+        assert!(damage_source_choice_slot(&[a, a]).is_err());
+        let slot = damage_source_choice_slot(&[a, b]).unwrap();
+        assert_eq!(slot.id, DAMAGE_SOURCE_CHOICE_SLOT);
+
+        let valid = Selection {
+            choices: vec![ChoiceInput {
+                slot: DAMAGE_SOURCE_CHOICE_SLOT.into(),
+                values: vec![object_option(b)],
+            }],
+        };
+        assert_eq!(decode_damage_source_choice(&[a, b], &valid).unwrap(), b);
+
+        let unoffered = Selection {
+            choices: vec![ChoiceInput {
+                slot: DAMAGE_SOURCE_CHOICE_SLOT.into(),
+                values: vec![object_option(c)],
+            }],
+        };
+        assert!(decode_damage_source_choice(&[a, b], &unoffered).is_err());
     }
 }

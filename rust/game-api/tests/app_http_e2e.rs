@@ -121,6 +121,8 @@ fn mountain_def(pin_char: &str) -> CardDefinition {
     let mut bundle = [0u32; 6];
     bundle[ManaColor::Red.index()] = 1;
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: MOUNTAIN_ID.into(),
         name: "Mountain".into(),
         card_types: vec![CardType::Land],
@@ -150,9 +152,13 @@ fn mountain_def(pin_char: &str) -> CardDefinition {
                         },
                         tap_source: true,
                         sacrifice_source: false,
+                        exile_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                     spend_restriction: None,
@@ -173,6 +179,8 @@ fn mountain_def(pin_char: &str) -> CardDefinition {
 
 fn commander_bear_def(pin_char: &str) -> CardDefinition {
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: COMMANDER_BEAR_ID.into(),
         name: "App E2E Bear".into(),
         card_types: vec![CardType::Creature],
@@ -209,6 +217,8 @@ fn commander_bear_def(pin_char: &str) -> CardDefinition {
 
 fn spark_def(pin_char: &str) -> CardDefinition {
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: SPARK_ID.into(),
         name: "App E2E Spark".into(),
         card_types: vec![CardType::Instant],

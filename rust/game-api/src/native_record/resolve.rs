@@ -51,6 +51,7 @@ pub(super) fn unsupported_resolution_event_reason(kind: &EventKind) -> Option<&'
             Some("resolution placing Saga lore counters (chapter progression)")
         }
         EventKind::PermanentGoaded { .. } => Some("resolution goading a permanent"),
+        EventKind::Mutated { .. } => Some("resolution mutating a permanent"),
         EventKind::PermanentPhased { .. } => Some("resolution phasing a permanent"),
         EventKind::ControlChanged { .. } => Some("resolution changing permanent control"),
         EventKind::SoulbondPaired { .. } => Some("resolution pairing soulbond creatures"),

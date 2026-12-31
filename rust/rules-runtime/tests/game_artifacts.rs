@@ -752,6 +752,8 @@ mod v6_artifacts_tests {
 
     fn base_card(id: String, name: &str, card_types: Vec<CardType>) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id,
             name: name.into(),
             card_types,
@@ -791,6 +793,9 @@ mod v6_artifacts_tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                     spend_restriction: None,
@@ -858,6 +863,9 @@ mod v6_artifacts_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result,
                         spend_restriction: None,
@@ -969,6 +977,9 @@ mod v6_artifacts_tests {
                             life_payment: 0,
                             loyalty_delta: Some(1),
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -1316,15 +1327,16 @@ mod v6_artifacts_tests {
             .push(spell_ability(&format!("{}:spell:front", bad_world.id), vec![], vec![]));
         assert!(Catalog::from_json(&build_pack_bytes(6, &[bad_world], &[])).is_err());
 
-        // Snow on an instant fails closed.
-        let mut bad_snow = base_card(uuid(42), "Bad Snow", vec![CardType::Instant]);
-        bad_snow.snow = true;
-        bad_snow.abilities.push(spell_ability(
-            &format!("{}:spell:front", bad_snow.id),
+        // Snow on an instant passes v5/v6 (CR 205.4g / Frost Bite), fails closed on v4.
+        let mut snow_instant = base_card(uuid(42), "Snow Instant", vec![CardType::Instant]);
+        snow_instant.snow = true;
+        snow_instant.abilities.push(spell_ability(
+            &format!("{}:spell:front", snow_instant.id),
             vec![],
             vec![Operation::GainLife { amount: 1 }],
         ));
-        assert!(Catalog::from_json(&build_pack_bytes(6, &[bad_snow], &[])).is_err());
+        assert!(Catalog::from_json(&build_pack_bytes(6, &[snow_instant.clone()], &[])).is_ok());
+        assert!(Catalog::from_json(&build_pack_bytes(4, &[snow_instant], &[])).is_err());
 
         // Loyalty activation on a non-Planeswalker fails closed.
         let mut bad_loyalty = base_card(uuid(43), "Bad Loyalty", vec![CardType::Artifact]);
@@ -1344,6 +1356,9 @@ mod v6_artifacts_tests {
                             life_payment: 0,
                             loyalty_delta: Some(1),
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -1378,6 +1393,9 @@ mod v6_artifacts_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: Some(2),
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -1452,6 +1470,9 @@ mod v6_artifacts_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -1497,6 +1518,9 @@ mod v6_artifacts_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -1578,6 +1602,7 @@ mod v6_artifacts_tests {
             source_counter: Some(SourceCounterCost {
                 counter: CounterKind::Loyalty,
                 amount: 0,
+                any_kind: false,
             }),
             ..ActivationRequirements::default()
         };
@@ -1645,6 +1670,10 @@ mod v6_artifacts_tests {
             tapped: true,
             attacking: false,
             cleanup: Some(TokenCleanup::ExileAtEndStep),
+            origin: Default::default(),
+            copy_exception: None,
+            temporary_keywords: Vec::new(),
+            keyword_duration: None,
         };
         assert!(copy_ok.validate().is_ok());
         let copy_opts = copy_ok.token_creation_options().unwrap();
@@ -1663,6 +1692,10 @@ mod v6_artifacts_tests {
                 tapped: false,
                 attacking: false,
                 cleanup: None,
+                origin: Default::default(),
+                copy_exception: None,
+                temporary_keywords: Vec::new(),
+                keyword_duration: None,
             }
             .validate()
             .is_err()

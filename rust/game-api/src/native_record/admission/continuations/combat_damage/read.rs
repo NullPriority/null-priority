@@ -22,9 +22,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 
-use _np_rules_native::game::combat::{
-    CombatDamageTraits, DamageOutcomeBreakdown, DamageRecipientKind,
-};
+use _np_rules_native::game::combat::{CombatDamageTraits, DamageRecipientKind};
 use _np_rules_native::game::state::CommanderDesignationId;
 use serde_json::value::RawValue;
 

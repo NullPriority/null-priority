@@ -5,8 +5,11 @@ use crate::game::artifacts::activation_requirements::{
     SourceCounterCost,
 };
 use crate::game::artifacts::cost::CostSlotId;
-use crate::game::artifacts::{AbilityId, CardType, Catalog};
+use crate::game::artifacts::{AbilityId, CardType, Catalog, CounterKind};
 use crate::game::attachments::current_object_attachment;
+use crate::game::effects::w9_static_permissions::{
+    StaticPermissionSource, can_activate_equip_at_instant,
+};
 use crate::game::events::{
     PaidCounterRemoval, commit_counters, counter_name, prepare_counter_payment,
 };
@@ -33,6 +36,17 @@ pub(super) fn limits_permit(
     requirements: &ActivationRequirements,
     context: Option<super::PriorityContext>,
 ) -> Result<bool, Error> {
+    limits_permit_with_permissions(state, card, ability, requirements, context, &[])
+}
+
+pub(super) fn limits_permit_with_permissions(
+    state: &State,
+    card: &Card,
+    ability: &AbilityId,
+    requirements: &ActivationRequirements,
+    context: Option<super::PriorityContext>,
+    static_permissions: &[StaticPermissionSource],
+) -> Result<bool, Error> {
     requirements.validate_limits()?;
     if !requirements.has_limits() {
         return Ok(true);
@@ -40,7 +54,9 @@ pub(super) fn limits_permit(
     if requirements.all_limits().any(|limit| {
         matches!(
             limit,
-            ActivationUseLimit::ExhaustOnce | ActivationUseLimit::OncePerObject
+            ActivationUseLimit::ExhaustOnce
+                | ActivationUseLimit::OncePerObject
+                | ActivationUseLimit::PowerUpOnce
         )
     }) && state.activation_exhausted(card.reference(), ability)
     {
@@ -48,7 +64,10 @@ pub(super) fn limits_permit(
     }
     let uses = state.activation_uses_this_turn(card.reference(), ability);
     let your_turn = context.is_some_and(|ctx| ctx.is_active_player);
-    let sorcery_timing = context.is_some_and(super::PriorityContext::sorcery_timing);
+    let equip_at_instant = requirements.attachment == Some(AttachmentActivation::Equip)
+        && can_activate_equip_at_instant(state, card.controller, static_permissions);
+    let sorcery_timing =
+        context.is_some_and(super::PriorityContext::sorcery_timing) || equip_at_instant;
     let in_combat = in_combat_phase(state);
     Ok(requirements.limits_permit(uses, your_turn, in_combat, sorcery_timing))
 }
@@ -128,11 +147,19 @@ pub(super) fn holds(
         ));
     }
     if let Some(cost) = requirements.source_counter {
-        let current = source
-            .counters
-            .get(counter_name(cost.counter))
-            .copied()
-            .unwrap_or_default();
+        let current = if cost.any_kind {
+            source
+                .counters
+                .values()
+                .copied()
+                .fold(0u32, u32::saturating_add)
+        } else {
+            source
+                .counters
+                .get(counter_name(cost.counter))
+                .copied()
+                .unwrap_or_default()
+        };
         if current < cost.amount {
             return Ok(false);
         }
@@ -173,6 +200,39 @@ pub(super) fn pay_source_counter(
             "Source counter payment must be positive",
         ));
     }
+    let chosen_counter = if price.any_kind {
+        let source_card = state.object(source)?;
+        let mut present = source_card
+            .counters
+            .iter()
+            .filter(|(_, count)| **count > 0);
+        let Some((name, &count)) = present.next() else {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Source counter cost can no longer be paid",
+            ));
+        };
+        if present.next().is_some() {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "Any-kind source counter payment with multiple counter kinds requires interactive counter choice",
+            ));
+        }
+        if count < price.amount {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "Source counter cost can no longer be paid",
+            ));
+        }
+        CounterKind::for_name(name).ok_or_else(|| {
+            Error::new(
+                ErrorCode::UnsupportedCapability,
+                "Any-kind source counter payment encountered an unrecognized counter kind",
+            )
+        })?
+    } else {
+        price.counter
+    };
     let exact = prepare_counter_payment(
         state,
         &PaidCounterRemoval {
@@ -180,7 +240,7 @@ pub(super) fn pay_source_counter(
             ability: ability.clone(),
             slot: CostSlotId::SOURCE,
             subject: source,
-            counter: price.counter,
+            counter: chosen_counter,
             amount: price.amount,
         },
     )?;
@@ -193,7 +253,7 @@ pub(super) fn pay_source_counter(
     };
     Ok(Some(PaidCounterCost {
         object: source,
-        counter: price.counter,
+        counter: chosen_counter,
         amount: price.amount,
         removal: actual.event,
     }))
@@ -293,6 +353,78 @@ mod tests {
                 Some(own_main),
             )
             .expect("limits_permit after zone change")
+        );
+    }
+
+    #[test]
+    fn limits_permit_allows_equip_at_instant_with_static_permission() {
+        use crate::game::effects::w9_static_permissions::StaticActionPermission;
+
+        let mut state = State::empty(
+            "equip-instant-limits".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 20), ("p1".into(), 20)],
+        )
+        .expect("empty state");
+        let equipment = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-equipment".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert equipment");
+        let shikari = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-leonin-shikari".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert shikari");
+        let instant_ctx = PriorityContext {
+            is_active_player: false,
+            in_main_phase: false,
+            stack_is_empty: false,
+        };
+        let equip_req = ActivationRequirements {
+            attachment: Some(AttachmentActivation::Equip),
+            limit: Some(ActivationUseLimit::SorceryTiming),
+            ..ActivationRequirements::default()
+        };
+        let card = state.object(equipment).expect("equipment");
+        let ability_id = "equip-ab".to_string();
+        assert!(
+            !limits_permit(&state, card, &ability_id, &equip_req, Some(instant_ctx))
+                .expect("without permission")
+        );
+        let perms = [StaticPermissionSource {
+            source: shikari,
+            controller: SeatId(0),
+            permission: StaticActionPermission::ActivateEquipAtInstant,
+        }];
+        assert!(
+            limits_permit_with_permissions(
+                &state,
+                card,
+                &ability_id,
+                &equip_req,
+                Some(instant_ctx),
+                &perms,
+            )
+            .expect("with ActivateEquipAtInstant")
         );
     }
 }

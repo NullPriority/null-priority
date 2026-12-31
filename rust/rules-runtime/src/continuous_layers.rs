@@ -2,19 +2,7 @@
 
 use crate::battlefield::{Plan, Row, matches};
 use crate::locked_effects::RecipientMask;
-#[cfg(feature = "python")]
-use crate::locked_effects::{EffectRecipients, RecipientScope};
 use crate::{layer_order as order, stat_operations};
-#[cfg(feature = "python")]
-use pyo3::exceptions::PyTypeError;
-#[cfg(feature = "python")]
-use pyo3::intern;
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-#[cfg(feature = "python")]
-use pyo3::sync::PyOnceLock;
-#[cfg(feature = "python")]
-use pyo3::types::{PyDict, PyFrozenSet, PyList, PySet, PyString, PyTuple};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{
     Arc, Mutex,
@@ -176,58 +164,30 @@ pub type ResultRow = (
     ),
     bool,
 );
-#[cfg(feature = "python")]
-type FragmentResult = (
-    (Vec<String>, Vec<String>),
-    Vec<usize>,
-    usize,
-    bool,
-    bool,
-    Vec<String>,
-    bool,
-);
-struct CachedLayerResult {
-    row: ResultRow,
-    #[cfg(feature = "python")]
-    immutable: PyOnceLock<Py<PyTuple>>,
-    #[cfg(feature = "python")]
-    with_effect_ids: PyOnceLock<Py<PyTuple>>,
+pub struct CachedLayerResult {
+    pub id: u64,
+    pub row: ResultRow,
 }
 
 impl CachedLayerResult {
-    fn new(row: ResultRow) -> Self {
-        Self {
-            row,
-            #[cfg(feature = "python")]
-            immutable: PyOnceLock::new(),
-            #[cfg(feature = "python")]
-            with_effect_ids: PyOnceLock::new(),
-        }
+    fn uncached(row: ResultRow) -> Self {
+        Self { id: 0, row }
     }
 
-    #[cfg(feature = "python")]
-    fn immutable_wire<'py>(
-        &self,
-        py: Python<'py>,
-        program: Option<&LayerProgram>,
-    ) -> PyResult<Bound<'py, PyTuple>> {
-        let output = if program.is_some() {
-            &self.with_effect_ids
-        } else {
-            &self.immutable
-        };
-        output
-            .get_or_try_init(py, || immutable_layer_wire(py, &self.row, program))
-            .map(|wire| wire.bind(py).clone())
+    fn cached(row: ResultRow) -> Self {
+        Self {
+            id: NEXT_CACHE_ENTRY.fetch_add(1, Ordering::Relaxed),
+            row,
+        }
     }
 }
 
 type CacheKey = (u64, Base, RecipientMask, bool, bool);
-const CACHE_CAPACITY: usize = 1536;
-const MAX_CACHED_PROGRAM_EFFECTS: usize = 80;
+pub const CACHE_CAPACITY: usize = 1536;
+pub const MAX_CACHED_PROGRAM_EFFECTS: usize = 80;
 static NEXT_PROGRAM: AtomicU64 = AtomicU64::new(1);
+static NEXT_CACHE_ENTRY: AtomicU64 = AtomicU64::new(1);
 
-#[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct VocabularyWire {
     pub correlated: HashMap<String, HashSet<String>>,
     pub creature_subtypes: HashSet<String>,
@@ -238,7 +198,6 @@ pub struct VocabularyWire {
     pub hexproof: HashSet<String>,
 }
 
-#[cfg_attr(feature = "python", pyclass(frozen))]
 pub struct Vocabulary {
     wire: VocabularyWire,
     read_cache: Mutex<HashMap<CacheKey, Arc<CachedLayerResult>>>,
@@ -251,10 +210,31 @@ impl Vocabulary {
             read_cache: Mutex::new(HashMap::new()),
         }
     }
+
+    pub fn wire(&self) -> &VocabularyWire {
+        &self.wire
+    }
+
+    pub fn cached_entry(
+        &self,
+        base: Base,
+        program: &LayerProgram,
+        identity: Vec<bool>,
+        legacy: bool,
+        track_temporary: bool,
+    ) -> (Option<Arc<CachedLayerResult>>, bool) {
+        cached_mask(
+            base,
+            program,
+            RecipientMask::from_bools(identity),
+            self,
+            legacy,
+            track_temporary,
+        )
+    }
 }
 
 #[derive(Clone, Eq, Hash, PartialEq)]
-#[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct Base {
     pub card_types: Vec<String>,
     pub subtypes: Vec<String>,
@@ -286,7 +266,6 @@ impl Base {
     }
 }
 
-#[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct Effect {
     pub order: order::EffectRow,
     pub plan: Plan,
@@ -304,164 +283,12 @@ pub struct Effect {
 
 type PreparedOrder = (Vec<usize>, Vec<Vec<usize>>);
 
-#[cfg(feature = "python")]
-fn collect_layer_words<'py>(
-    values: impl ExactSizeIterator<Item = Bound<'py, PyAny>>,
-) -> PyResult<Vec<String>> {
-    let mut words = Vec::with_capacity(values.len());
-    for value in values {
-        let text = value.cast_exact::<PyString>()?.to_str()?;
-        if !text.bytes().all(|byte| (b' '..=b'~').contains(&byte)) {
-            return Err(PyTypeError::new_err(
-                "Prepared layer terms require printable ASCII",
-            ));
-        }
-        words.push(text.to_owned());
-    }
-    Ok(words)
-}
-
-#[cfg(feature = "python")]
-fn read_layer_words(value: &Bound<'_, PyAny>) -> PyResult<Vec<String>> {
-    if let Ok(words) = value.cast_exact::<PySet>() {
-        return collect_layer_words(words.iter());
-    }
-    if let Ok(words) = value.cast_exact::<PyList>() {
-        return collect_layer_words(words.iter());
-    }
-    if let Ok(words) = value.cast_exact::<PyTuple>() {
-        return collect_layer_words(words.iter());
-    }
-    if let Ok(words) = value.cast_exact::<PyFrozenSet>() {
-        return collect_layer_words(words.iter());
-    }
-    Err(PyTypeError::new_err(
-        "Unsupported prepared layer term collection",
-    ))
-}
-
-#[cfg(feature = "python")]
-type ScopedBaseInput<'py> = (
-    Categories<Bound<'py, PyAny>>,
-    (Stats, Option<i64>),
-    (Bound<'py, PyAny>, Option<BTreeMap<usize, Vec<usize>>>),
-    (Option<String>, String, String, String, Bound<'py, PyAny>),
-    Bound<'py, PyAny>,
-);
-
-#[cfg(feature = "python")]
-type Occurrence = (String, Option<String>, String, String, bool, bool);
-
-#[cfg(feature = "python")]
-fn decode_occurrence(value: &Bound<'_, PyAny>) -> PyResult<Occurrence> {
-    let Ok(context) = value.cast_exact::<PyDict>() else {
-        return value.extract();
-    };
-    let py = context.py();
-    let text = |key| -> PyResult<Option<String>> {
-        if let Some(item) = context.get_item(key)?
-            && item.is_truthy()?
-        {
-            let text = match item.cast_exact::<PyString>() {
-                Ok(text) => text.clone(),
-                Err(_) => item.str()?,
-            };
-            return Ok(Some(text.to_str()?.to_owned()));
-        }
-        Ok(None)
-    };
-    let flag = |key| -> PyResult<bool> {
-        match context.get_item(key)? {
-            Some(item) => item.is_truthy(),
-            None => Ok(false),
-        }
-    };
-    Ok((
-        text(intern!(py, "zone"))?.unwrap_or_else(|| "battlefield".into()),
-        text(intern!(py, "owner"))?,
-        text(intern!(py, "controller"))?.unwrap_or_default(),
-        text(intern!(py, "ref"))?.unwrap_or_else(|| "unrepresented".into()),
-        flag(intern!(py, "phased_out"))?,
-        flag(intern!(py, "token"))?,
-    ))
-}
-
-#[cfg(feature = "python")]
-fn decode_scoped_base(input: &Bound<'_, PyAny>) -> PyResult<(Base, bool)> {
-    // Existing SDK and diagnostic callers may still supply the named fields.
-    let Ok(fields) = input.cast_exact::<PyTuple>() else {
-        return Ok((input.extract()?, false));
-    };
-    let (
-        (card_types, subtypes, supertypes, colors),
-        (pt, mana_value),
-        (fragments, fragment_removals),
-        (controller, name, text, executable_text, abilities),
-        occurrence,
-    ): ScopedBaseInput<'_> = fields.extract()?;
-    let (zone, context_owner, context_controller, reference, phased_out, token) =
-        decode_occurrence(&occurrence)?;
-    // The old named abilities field accepted sequences. The live adapter uses
-    // an exact list, and uncommon representations can return to Python.
-    if !(abilities.is_exact_instance_of::<PyList>() || abilities.is_exact_instance_of::<PyTuple>())
-    {
-        return Err(PyTypeError::new_err(
-            "Prepared layer abilities require a sequence",
-        ));
-    }
-    let positions_only = fragment_removals.is_none();
-    let (fragments, fragment_removals) = if let Some(removals) = fragment_removals {
-        (fragments.extract()?, removals)
-    } else {
-        // No individual fragment participates in this program. The kernel
-        // only needs the original positions, which it can retain or clear.
-        let count = if let Ok(values) = fragments.cast_exact::<PyList>() {
-            values.len()
-        } else {
-            fragments.cast_exact::<PyTuple>()?.len()
-        };
-        (
-            (0..count).map(|index| (String::new(), index)).collect(),
-            BTreeMap::new(),
-        )
-    };
-    let base = Base {
-        card_types: read_layer_words(&card_types)?,
-        subtypes: read_layer_words(&subtypes)?,
-        supertypes: read_layer_words(&supertypes)?,
-        colors: read_layer_words(&colors)?,
-        pt,
-        mana_value,
-        fragments,
-        fragment_removals,
-        controller,
-        name,
-        text,
-        executable_text,
-        abilities: read_layer_words(&abilities)?,
-        zone,
-        context_owner,
-        context_controller,
-        reference,
-        phased_out,
-        token,
-    };
-    Ok((base, positions_only))
-}
-
-#[cfg_attr(feature = "python", pyclass(frozen))]
 pub struct LayerProgram {
     identity: u64,
     effects: Vec<Effect>,
     sorted: Option<PreparedOrder>,
     legacy: Option<PreparedOrder>,
     absent: Vec<usize>,
-    #[cfg(feature = "python")]
-    individual_fragments: bool,
-    #[cfg(feature = "python")]
-    recipients: Option<EffectRecipients>,
-    #[cfg(feature = "python")]
-    wire_effect_ids: PyOnceLock<Vec<Py<PyString>>>,
 }
 
 impl LayerProgram {
@@ -487,18 +314,6 @@ impl LayerProgram {
                 None => (None, None),
             }
         };
-        #[cfg(feature = "python")]
-        let individual_fragments = effects.iter().any(|effect| {
-            effect.operations.iter().any(|op| {
-                matches!(
-                    op.0,
-                    ADD_FRAGMENT
-                        | REMOVE_FRAGMENT
-                        | REMOVE_COLOR_PROTECTION
-                        | REMOVE_DEFENSIVE_KEYWORD_FAMILIES
-                )
-            })
-        });
         let identity = NEXT_PROGRAM.fetch_add(1, Ordering::Relaxed);
         Self {
             identity,
@@ -506,256 +321,20 @@ impl LayerProgram {
             sorted,
             legacy,
             absent,
-            #[cfg(feature = "python")]
-            individual_fragments,
-            #[cfg(feature = "python")]
-            recipients: None,
-            #[cfg(feature = "python")]
-            wire_effect_ids: PyOnceLock::new(),
         }
+    }
+
+    pub fn effect_count(&self) -> usize {
+        self.effects.len()
+    }
+
+    pub fn effect_id(&self, index: usize) -> &str {
+        &self.effects[index].order.4
     }
 }
 
 fn lower(items: &BTreeSet<String>) -> Vec<String> {
     items.iter().map(|s| s.to_ascii_lowercase()).collect()
-}
-
-#[cfg(feature = "python")]
-#[pyfunction]
-pub fn evaluate_layers(
-    base: Base,
-    program: PyRef<'_, LayerProgram>,
-    identity: Vec<bool>,
-    vocab: PyRef<'_, Vocabulary>,
-    legacy: bool,
-    track_temporary: bool,
-) -> Option<ResultRow> {
-    evaluate(
-        base,
-        &program,
-        &identity,
-        &vocab.wire,
-        legacy,
-        track_temporary,
-    )
-}
-
-#[cfg(feature = "python")]
-fn immutable_layer_wire(
-    py: Python<'_>,
-    row: &ResultRow,
-    program: Option<&LayerProgram>,
-) -> PyResult<Py<PyTuple>> {
-    let (
-        (types, subtypes, supertypes, colors),
-        pt,
-        fragments,
-        (used, skipped, cycles),
-        power,
-        temporary,
-        details,
-        sorted,
-    ) = row;
-    let categories = (
-        PyTuple::new(py, types)?,
-        PyTuple::new(py, subtypes)?,
-        PyTuple::new(py, supertypes)?,
-        PyTuple::new(py, colors)?,
-    );
-    // Result rows differ by recipient and base characteristics. The immutable
-    // effect names belong to their program, independent of those row inputs.
-    let wire_effect_ids = program
-        .filter(|program| program.effects.len() <= MAX_CACHED_PROGRAM_EFFECTS)
-        .map(|program| {
-            program.wire_effect_ids.get_or_init(py, || {
-                program
-                    .effects
-                    .iter()
-                    .map(|effect| PyString::new(py, &effect.order.4).unbind())
-                    .collect()
-            })
-        });
-    let effect_values = |positions: &[usize]| match (wire_effect_ids, program) {
-        (Some(ids), _) => PyTuple::new(py, positions.iter().map(|&i| ids[i].bind(py))),
-        (None, Some(program)) => {
-            PyTuple::new(py, positions.iter().map(|&i| &program.effects[i].order.4))
-        }
-        (None, None) => PyTuple::new(py, positions),
-    };
-    let cycles = cycles
-        .iter()
-        .map(|cycle| effect_values(cycle))
-        .collect::<PyResult<Vec<_>>>()?;
-    let application = (
-        effect_values(used)?,
-        effect_values(skipped)?,
-        PyTuple::new(py, cycles)?,
-    );
-    let (name, controller, text, executable, abilities, prohibited, cleared, intrinsic, removed) =
-        details;
-    let details = (
-        name,
-        controller,
-        text,
-        executable,
-        PyTuple::new(py, abilities)?,
-        PyTuple::new(py, prohibited)?,
-        cleared,
-        intrinsic,
-        PyTuple::new(py, removed)?,
-    );
-    (
-        categories,
-        pt,
-        PyTuple::new(py, fragments)?,
-        application,
-        power,
-        temporary,
-        details,
-        sorted,
-    )
-        .into_pyobject(py)
-        .map(Bound::unbind)
-}
-
-#[cfg(feature = "python")]
-fn to_cached_wire<'py>(
-    py: Python<'py>,
-    (result, hit): (Option<Arc<CachedLayerResult>>, bool),
-    immutable_output: bool,
-    effect_ids: Option<&LayerProgram>,
-) -> PyResult<(Option<Bound<'py, PyTuple>>, bool)> {
-    let wire = result
-        .as_deref()
-        .map(|entry| {
-            if !immutable_output && effect_ids.is_none() {
-                (&entry.row).into_pyobject(py)
-            } else if hit {
-                entry.immutable_wire(py, effect_ids)
-            } else {
-                // A one-use Rust result does not retain a Python allocation.
-                immutable_layer_wire(py, &entry.row, effect_ids).map(|wire| wire.into_bound(py))
-            }
-        })
-        .transpose()?;
-    Ok((wire, hit))
-}
-
-#[cfg(feature = "python")]
-#[pyfunction]
-pub fn evaluate_cached_layers<'py>(
-    py: Python<'py>,
-    base: Base,
-    program: PyRef<'_, LayerProgram>,
-    identity: Vec<bool>,
-    vocab: PyRef<'_, Vocabulary>,
-    legacy: bool,
-    track_temporary: bool,
-) -> PyResult<(Option<Bound<'py, PyTuple>>, bool)> {
-    to_cached_wire(
-        py,
-        cached_mask(
-            base,
-            &program,
-            RecipientMask::from_bools(identity),
-            &vocab,
-            legacy,
-            track_temporary,
-        ),
-        false,
-        None,
-    )
-}
-
-#[cfg(feature = "python")]
-#[pyfunction]
-#[pyo3(signature = (base, program, identity, vocab, legacy, track_temporary, *, immutable_output=false, effect_ids=false))]
-pub fn evaluate_scoped_layers<'py>(
-    py: Python<'py>,
-    #[pyo3(from_py_with = decode_scoped_base)] base: (Base, bool),
-    program: PyRef<'_, LayerProgram>,
-    identity: (&str, &str),
-    vocab: PyRef<'_, Vocabulary>,
-    legacy: bool,
-    track_temporary: bool,
-    immutable_output: bool,
-    effect_ids: bool,
-) -> PyResult<(Option<Bound<'py, PyTuple>>, bool)> {
-    let (base, positions_only) = base;
-    if positions_only && program.individual_fragments {
-        return Err(PyTypeError::new_err(
-            "Fragment operations require prepared fragment descriptors",
-        ));
-    }
-    let Some(recipients) = &program.recipients else {
-        return Ok((None, false));
-    };
-    let active = recipients.active_mask(identity.0, identity.1);
-    to_cached_wire(
-        py,
-        cached_mask(base, &program, active, &vocab, legacy, track_temporary),
-        immutable_output,
-        effect_ids.then_some(&*program),
-    )
-}
-
-#[cfg(feature = "python")]
-#[pyfunction]
-pub fn scoped_layer_fragment_batch(
-    rows: Vec<(Bound<'_, PyAny>, String, String)>,
-    program: PyRef<'_, LayerProgram>,
-    vocab: PyRef<'_, Vocabulary>,
-    legacy: bool,
-) -> Vec<Option<Vec<usize>>> {
-    let Some(recipients) = &program.recipients else {
-        return vec![None; rows.len()];
-    };
-    rows.into_iter()
-        .map(|(input, object, incarnation)| {
-            let (base, positions_only) = decode_scoped_base(&input).ok()?;
-            if positions_only && program.individual_fragments {
-                return None;
-            }
-            let active = recipients.active_mask(&object, &incarnation);
-            cached_mask(base, &program, active, &vocab, legacy, false)
-                .0
-                .map(|result| result.row.2.clone())
-        })
-        .collect()
-}
-
-#[cfg(feature = "python")]
-#[pyfunction]
-pub fn evaluate_layer_fragments(
-    base: Base,
-    program: PyRef<'_, LayerProgram>,
-    identity: Vec<bool>,
-    vocab: PyRef<'_, Vocabulary>,
-    legacy: bool,
-    memoize: bool,
-) -> (Option<FragmentResult>, bool) {
-    let (result, hit) = if memoize {
-        cached(base, &program, identity, &vocab, legacy, false)
-    } else {
-        (
-            evaluate(base, &program, &identity, &vocab.wire, legacy, false),
-            false,
-        )
-    };
-    let fragments = result.map(
-        |((types, subtypes, _, _), _, indices, (used, _, _), _, _, details, sorted)| {
-            (
-                (types, subtypes),
-                indices,
-                used.len(),
-                details.6,
-                details.7,
-                details.8,
-                sorted,
-            )
-        },
-    );
-    (fragments, hit)
 }
 
 pub fn cached(
@@ -802,7 +381,7 @@ fn cached_mask(
                 legacy,
                 track_temporary,
             )
-            .map(|row| Arc::new(CachedLayerResult::new(row))),
+            .map(|row| Arc::new(CachedLayerResult::uncached(row))),
             false,
         );
     }
@@ -820,7 +399,7 @@ fn cached_mask(
         legacy,
         track_temporary,
     )
-    .map(|row| Arc::new(CachedLayerResult::new(row)));
+    .map(|row| Arc::new(CachedLayerResult::cached(row)));
     if let (Some(answer), Ok(mut cache)) = (&result, vocab.read_cache.lock()) {
         if cache.len() >= CACHE_CAPACITY {
             cache.clear();
@@ -1433,39 +1012,6 @@ fn subtract(value: Option<i64>, baseline: Option<i64>) -> Option<Option<i64>> {
     match (value, baseline) {
         (Some(value), Some(baseline)) => Some(Some(value.checked_sub(baseline)?)),
         _ => Some(None),
-    }
-}
-
-#[cfg(feature = "python")]
-#[pymethods]
-impl Vocabulary {
-    #[new]
-    fn from_python(wire: VocabularyWire) -> Self {
-        Self::new(wire)
-    }
-}
-
-#[cfg(feature = "python")]
-#[pymethods]
-impl LayerProgram {
-    #[new]
-    #[pyo3(signature = (effects, presorted=false, recipients=None))]
-    fn from_python(
-        effects: Vec<Effect>,
-        presorted: bool,
-        recipients: Option<Vec<RecipientScope>>,
-    ) -> PyResult<Self> {
-        if recipients
-            .as_ref()
-            .is_some_and(|scopes| scopes.len() != effects.len())
-        {
-            return Err(pyo3::exceptions::PyValueError::new_err(
-                "Each continuous effect requires one recipient scope",
-            ));
-        }
-        let mut program = Self::new(effects, presorted);
-        program.recipients = recipients.map(EffectRecipients::prepare);
-        Ok(program)
     }
 }
 

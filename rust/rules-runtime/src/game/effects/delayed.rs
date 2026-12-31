@@ -19,6 +19,7 @@ pub struct DelayedTriggerRef(DelayedTriggerId);
 #[serde(tag = "boundary", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DelayClock {
     EndStep { turn: u64 },
+    EndOfCombat { turn: u64 },
     Upkeep { turn: u64, active: SeatId },
     AnyUpkeep { turn: u64 },
 }
@@ -27,6 +28,7 @@ impl DelayClock {
     fn from_step(turn: u64, active: SeatId, step: Step) -> Option<Self> {
         match step {
             Step::Upkeep => Some(Self::Upkeep { turn, active }),
+            Step::EndCombat => Some(Self::EndOfCombat { turn }),
             Step::End => Some(Self::EndStep { turn }),
             _ => None,
         }
@@ -34,13 +36,17 @@ impl DelayClock {
 
     fn first_turn(self) -> u64 {
         match self {
-            Self::EndStep { turn } | Self::Upkeep { turn, .. } | Self::AnyUpkeep { turn } => turn,
+            Self::EndStep { turn }
+            | Self::EndOfCombat { turn }
+            | Self::Upkeep { turn, .. }
+            | Self::AnyUpkeep { turn } => turn,
         }
     }
 
     fn is_due(self, boundary: Self) -> bool {
         match (self, boundary) {
             (Self::EndStep { turn }, Self::EndStep { turn: actual }) => actual >= turn,
+            (Self::EndOfCombat { turn }, Self::EndOfCombat { turn: actual }) => actual >= turn,
             (
                 Self::Upkeep { turn, active },
                 Self::Upkeep {
@@ -58,14 +64,14 @@ impl DelayClock {
 /// endings that are outside the legacy `DelayClock` wire enum.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd, Serialize, Deserialize)]
 #[serde(tag = "boundary", rename_all = "snake_case", deny_unknown_fields)]
-pub enum CleanupBoundary {
+pub(crate) enum CleanupBoundary {
     EndStep { turn: u64 },
     EndOfCombat { turn: u64 },
     NextOwnUpkeep { turn: u64, active: SeatId },
 }
 
 impl CleanupBoundary {
-    pub fn from_step(turn: u64, active: SeatId, step: Step) -> Option<Self> {
+    pub(crate) fn from_step(turn: u64, active: SeatId, step: Step) -> Option<Self> {
         match step {
             Step::End => Some(Self::EndStep { turn }),
             Step::EndCombat => Some(Self::EndOfCombat { turn }),
@@ -74,7 +80,7 @@ impl CleanupBoundary {
         }
     }
 
-    pub const fn from_token_cleanup(cleanup: TokenCleanup, turn: u64) -> Self {
+    pub(crate) const fn from_token_cleanup(cleanup: TokenCleanup, turn: u64) -> Self {
         match cleanup {
             TokenCleanup::SacrificeAtEndStep | TokenCleanup::ExileAtEndStep => {
                 Self::EndStep { turn }
@@ -85,7 +91,7 @@ impl CleanupBoundary {
         }
     }
 
-    pub const fn turn(self) -> u64 {
+    pub(crate) const fn turn(self) -> u64 {
         match self {
             Self::EndStep { turn }
             | Self::EndOfCombat { turn }
@@ -93,7 +99,7 @@ impl CleanupBoundary {
         }
     }
 
-    pub fn is_due(self, boundary: Self) -> bool {
+    pub(crate) fn is_due(self, boundary: Self) -> bool {
         match (self, boundary) {
             (Self::EndStep { turn }, Self::EndStep { turn: actual }) => actual >= turn,
             (Self::EndOfCombat { turn }, Self::EndOfCombat { turn: actual }) => actual >= turn,
@@ -109,13 +115,11 @@ impl CleanupBoundary {
     }
 
     /// Map boundaries representable in the current `DelayClock` wire enum.
-    /// `EndOfCombat` remains explicit in `CleanupBoundary` so cross-crate
-    /// `DelayClock` consumers stay exhaustive.
-    pub const fn as_delay_clock(self) -> Option<DelayClock> {
+    pub(crate) const fn as_delay_clock(self) -> Option<DelayClock> {
         match self {
             Self::EndStep { turn } => Some(DelayClock::EndStep { turn }),
+            Self::EndOfCombat { turn } => Some(DelayClock::EndOfCombat { turn }),
             Self::NextOwnUpkeep { turn, active } => Some(DelayClock::Upkeep { turn, active }),
-            Self::EndOfCombat { .. } => None,
         }
     }
 }
@@ -123,7 +127,7 @@ impl CleanupBoundary {
 /// Closed delayed cleanup / keyword action scheduled for a future step boundary.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum DelayedCleanupKind {
+pub(crate) enum DelayedCleanupKind {
     TokenSacrificeAtEndStep,
     TokenExileAtEndStep,
     TokenSacrificeAtEndOfCombat,
@@ -135,7 +139,7 @@ pub enum DelayedCleanupKind {
 }
 
 impl DelayedCleanupKind {
-    pub const fn from_token_cleanup(cleanup: TokenCleanup) -> Self {
+    pub(crate) const fn from_token_cleanup(cleanup: TokenCleanup) -> Self {
         match cleanup {
             TokenCleanup::SacrificeAtEndStep => Self::TokenSacrificeAtEndStep,
             TokenCleanup::ExileAtEndStep => Self::TokenExileAtEndStep,
@@ -144,7 +148,7 @@ impl DelayedCleanupKind {
         }
     }
 
-    pub const fn origin_zone(self) -> Zone {
+    pub(crate) const fn origin_zone(self) -> Zone {
         match self {
             Self::ReboundCastNextUpkeep => Zone::Exile,
             Self::TokenSacrificeAtEndStep
@@ -157,7 +161,7 @@ impl DelayedCleanupKind {
         }
     }
 
-    pub const fn destination(self) -> Zone {
+    pub(crate) const fn destination(self) -> Zone {
         match self {
             Self::TokenSacrificeAtEndStep
             | Self::TokenSacrificeAtEndOfCombat
@@ -170,7 +174,7 @@ impl DelayedCleanupKind {
         }
     }
 
-    pub fn boundary_for_turn(self, turn: u64, active: SeatId) -> Result<CleanupBoundary, EventError> {
+    pub(crate) fn boundary_for_turn(self, turn: u64, active: SeatId) -> Result<CleanupBoundary, EventError> {
         if turn == 0 {
             return Err(EventError::Invalid(
                 "delayed cleanup requires an active turn sequence",
@@ -197,18 +201,18 @@ impl DelayedCleanupKind {
         })
     }
 
-    pub const fn is_end_of_combat(self) -> bool {
+    pub(crate) const fn is_end_of_combat(self) -> bool {
         matches!(
             self,
             Self::TokenSacrificeAtEndOfCombat | Self::TokenExileAtEndOfCombat
         )
     }
 
-    pub const fn is_upkeep(self) -> bool {
+    pub(crate) const fn is_upkeep(self) -> bool {
         matches!(self, Self::ReboundCastNextUpkeep)
     }
 
-    pub const fn is_sacrifice(self) -> bool {
+    pub(crate) const fn is_sacrifice(self) -> bool {
         matches!(
             self,
             Self::TokenSacrificeAtEndStep
@@ -217,16 +221,16 @@ impl DelayedCleanupKind {
         )
     }
 
-    pub const fn grants_rebound_cast(self) -> bool {
+    pub(crate) const fn grants_rebound_cast(self) -> bool {
         matches!(self, Self::ReboundCastNextUpkeep)
     }
 
-    pub const fn grants_warp_exile(self) -> bool {
+    pub(crate) const fn grants_warp_exile(self) -> bool {
         matches!(self, Self::WarpExileAtEndStep)
     }
 
     /// CR 702.152a: Blitz grants "When this creature dies, draw a card."
-    pub const fn grants_blitz_draw_on_departure(self) -> bool {
+    pub(crate) const fn grants_blitz_draw_on_departure(self) -> bool {
         matches!(self, Self::BlitzSacrificeAtEndStep)
     }
 }
@@ -234,7 +238,7 @@ impl DelayedCleanupKind {
 /// Authenticated record of a scheduled delayed cleanup or keyword action.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ScheduledCleanup {
+pub(crate) struct ScheduledCleanup {
     pub kind: DelayedCleanupKind,
     pub boundary: CleanupBoundary,
     pub controller: SeatId,
@@ -245,7 +249,7 @@ pub struct ScheduledCleanup {
 }
 
 impl ScheduledCleanup {
-    pub fn validate(&self, state: &State) -> Result<(), EventError> {
+    pub(crate) fn validate(&self, state: &State) -> Result<(), EventError> {
         if self.cause.0 == 0 || events::event_at(state, self.cause).is_none() {
             return Err(EventError::Invalid(
                 "scheduled cleanup lacks a committed cause event",
@@ -283,7 +287,7 @@ impl ScheduledCleanup {
         Ok(())
     }
 
-    pub fn live_objects(&self, state: &State) -> Vec<ObjectRef> {
+    pub(crate) fn live_objects(&self, state: &State) -> Vec<ObjectRef> {
         let origin = self.kind.origin_zone();
         self.objects
             .iter()
@@ -1058,11 +1062,34 @@ mod tests {
     }
 
     #[test]
+    fn end_of_combat_clock_matches_step_and_serde_round_trips() {
+        let eoc = DelayClock::EndOfCombat { turn: 3 };
+        assert_eq!(eoc.first_turn(), 3);
+        assert_eq!(
+            DelayClock::from_step(3, SeatId(0), Step::EndCombat),
+            Some(eoc)
+        );
+        assert!(!eoc.is_due(DelayClock::EndOfCombat { turn: 2 }));
+        assert!(eoc.is_due(DelayClock::EndOfCombat { turn: 3 }));
+        assert!(eoc.is_due(DelayClock::EndOfCombat { turn: 4 }));
+        assert!(!eoc.is_due(DelayClock::EndStep { turn: 3 }));
+        assert!(!eoc.is_due(DelayClock::Upkeep {
+            turn: 3,
+            active: SeatId(0),
+        }));
+
+        let json = serde_json::to_string(&eoc).unwrap();
+        assert_eq!(json, r#"{"boundary":"end_of_combat","turn":3}"#);
+        let decoded: DelayClock = serde_json::from_str(&json).unwrap();
+        assert_eq!(decoded, eoc);
+    }
+
+    #[test]
     fn cleanup_boundaries_map_tokens_warp_dash_blitz_and_rebound() {
         let seat = SeatId(0);
         let eoc = CleanupBoundary::from_token_cleanup(TokenCleanup::ExileAtEndOfCombat, 3);
         assert_eq!(eoc, CleanupBoundary::EndOfCombat { turn: 3 });
-        assert_eq!(eoc.as_delay_clock(), None);
+        assert_eq!(eoc.as_delay_clock(), Some(DelayClock::EndOfCombat { turn: 3 }));
         assert!(eoc.is_due(CleanupBoundary::EndOfCombat { turn: 3 }));
         assert!(!eoc.is_due(CleanupBoundary::EndStep { turn: 3 }));
 

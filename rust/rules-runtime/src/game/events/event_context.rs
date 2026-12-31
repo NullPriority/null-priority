@@ -83,6 +83,8 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::LibraryShuffled { .. }
         | EventKind::LibraryTopRevealed { .. }
         | EventKind::SelectedLibraryRevealed { .. }
+        | EventKind::HandRevealed { .. }
+        | EventKind::HandLooked { .. }
         | EventKind::EffectDiscarded { .. }
         | EventKind::FaceUpExiled { .. }
         | EventKind::ObjectManifested { .. }
@@ -96,6 +98,7 @@ pub fn event_scope(event: &Event) -> EventScope {
         | EventKind::ControlChanged { .. }
         | EventKind::PermanentPhased { .. }
         | EventKind::PermanentGoaded { .. }
+        | EventKind::Mutated { .. }
         | EventKind::SoulbondPaired { .. }
         | EventKind::AttachmentChanged { .. }
         | EventKind::PlayerAttachmentChanged { .. }
@@ -304,6 +307,7 @@ pub fn event_changes(state: &State, id: EventId) -> Option<EventChanges> {
             }
         }
         E::PermanentGoaded { permanent, .. } => result.object(*permanent),
+        E::Mutated { permanent, .. } => result.object(*permanent),
         E::SoulbondPaired { first, second, .. } => {
             result.object(*first);
             result.object(*second);

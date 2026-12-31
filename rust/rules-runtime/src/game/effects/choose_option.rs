@@ -322,6 +322,8 @@ mod tests {
     fn test_catalog(instructions: Vec<Operation>, targets: Vec<TargetRequirement>) -> Catalog {
         let pin = "1".repeat(64);
         fixture_catalog_v6(vec![CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: SOURCE_ID.into(),
@@ -436,6 +438,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 

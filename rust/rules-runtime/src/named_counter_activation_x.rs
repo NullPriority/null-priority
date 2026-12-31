@@ -5,14 +5,6 @@ pub fn named_counter_activation_x(available: u64, requested: Option<u64>) -> Opt
     (amount <= available).then_some(amount)
 }
 
-#[cfg(feature = "python")]
-pub mod python {
-    #[pyo3::pyfunction(signature = (available, requested=None))]
-    pub fn named_counter_activation_x(available: u64, requested: Option<u64>) -> Option<u64> {
-        super::named_counter_activation_x(available, requested)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::named_counter_activation_x as amount;

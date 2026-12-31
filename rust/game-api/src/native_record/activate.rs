@@ -104,7 +104,9 @@ pub(super) fn validate_selected_object_activation_receipt(
         let Some(paid_counter) = paid.counter else {
             return Err(malformed("activation receipt missing source_counter payment"));
         };
-        if paid_counter.counter != required.counter || paid_counter.amount != required.amount {
+        if (!required.any_kind && paid_counter.counter != required.counter)
+            || paid_counter.amount != required.amount
+        {
             return Err(malformed("activation receipt source_counter mismatch"));
         }
     } else if paid.counter.is_some() {
@@ -325,9 +327,13 @@ mod tests {
                 },
                 tap_source: true,
                 sacrifice_source: false,
+                exile_source: false,
                 life_payment: 0,
                 loyalty_delta: None,
                 crew_power: None,
+                energy_payment: 0,
+                selected_cost: None,
+                station: None,
             },
             result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0])),
             spend_restriction: None,

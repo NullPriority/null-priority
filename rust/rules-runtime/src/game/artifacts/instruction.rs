@@ -2,6 +2,7 @@
 
 use super::action_targets::{is_false, validate_battlefield_predicate, validate_positive_u32};
 use super::allocated_damage::AllocatedDamage;
+use super::emblem::CreateEmblemSpec;
 use super::instruction_path::EffectCondition;
 use super::library::LibraryInstruction;
 use super::private_selection::{ApnapSelection, HandSelection};
@@ -9,12 +10,14 @@ use super::quantity::{AmountExpr, BoundAmountRef};
 pub use super::recipient::RecipientRef;
 use super::recipient::{
     CompanionGain, DamageBatch, DestructionBatch, LifeBatch, OptionalControlled,
+    RegenerationPolicy,
 };
+use super::token::TokenDefinition;
 use super::{
     AbilityId, CardId, CardType, Keyword, ManaColor, ManaCost, ManaSpendRestriction,
     ObjectPredicate,
 };
-use crate::game::combat::creature_damage::CreatureDamageMode;
+use crate::game::combat::creature_damage::{CreatureDamageMode, PowerDamageParticipant};
 use crate::game::layers::{Duration, Modifier};
 use crate::game::state::{ExileLinkLifetime, LibraryPosition, PlayerCounterName, Zone};
 use crate::game::wire::{Error, ErrorCode};
@@ -37,6 +40,8 @@ pub(super) fn is_player_recipient(recipient: &RecipientRef) -> bool {
             | RecipientRef::AnnouncedPlayerSet { .. }
             | RecipientRef::OpponentGroup { .. }
             | RecipientRef::TargetControllers { .. }
+            | RecipientRef::ContextPlayer
+            | RecipientRef::DeclaredAttack
     )
 }
 
@@ -138,6 +143,67 @@ pub enum CounterKind {
     Coin,
     Bounty,
     Slime,
+    Divinity,
+    PlusTwoPlusTwo,
+    Corpse,
+    PlusOnePlusZero,
+    Fire,
+    Strife,
+    Feather,
+    Ki,
+    Book,
+    PlusZeroPlusOne,
+    MinusZeroMinusOne,
+    Hoofprint,
+    Suspect,
+    Unity,
+    Petal,
+    Burden,
+    Rev,
+    Acorn,
+    Incubation,
+    Vitality,
+    Foreshadow,
+    Carrion,
+    Stash,
+    Blessing,
+    Crystal,
+    Pressure,
+    Gold,
+    Devotion,
+    Fuse,
+    Palliation,
+    Gem,
+    Feeding,
+    Scream,
+    Study,
+    Enlightened,
+    MinusTwoMinusTwo,
+    Supply,
+    Story,
+    Blight,
+    Point,
+    Revival,
+    Loot,
+    Fellowship,
+    Plague,
+    Tower,
+    Soot,
+    Landmark,
+    Descent,
+    Ribbon,
+    Night,
+    Invitation,
+    PlusOnePlusTwo,
+    Chorus,
+    Muster,
+    Shadow,
+    Knowledge,
+    Rally,
+    Exalted,
+    Hone,
+    MinusZeroMinusTwo,
+    Decayed,
     Keyword(CounterKeyword),
 }
 
@@ -196,6 +262,67 @@ impl CounterKind {
             Self::Coin => "coin",
             Self::Bounty => "bounty",
             Self::Slime => "slime",
+            Self::Divinity => "divinity",
+            Self::PlusTwoPlusTwo => "+2/+2",
+            Self::Corpse => "corpse",
+            Self::PlusOnePlusZero => "+1/+0",
+            Self::Fire => "fire",
+            Self::Strife => "strife",
+            Self::Feather => "feather",
+            Self::Ki => "ki",
+            Self::Book => "book",
+            Self::PlusZeroPlusOne => "+0/+1",
+            Self::MinusZeroMinusOne => "-0/-1",
+            Self::Hoofprint => "hoofprint",
+            Self::Suspect => "suspect",
+            Self::Unity => "unity",
+            Self::Petal => "petal",
+            Self::Burden => "burden",
+            Self::Rev => "rev",
+            Self::Acorn => "acorn",
+            Self::Incubation => "incubation",
+            Self::Vitality => "vitality",
+            Self::Foreshadow => "foreshadow",
+            Self::Carrion => "carrion",
+            Self::Stash => "stash",
+            Self::Blessing => "blessing",
+            Self::Crystal => "crystal",
+            Self::Pressure => "pressure",
+            Self::Gold => "gold",
+            Self::Devotion => "devotion",
+            Self::Fuse => "fuse",
+            Self::Palliation => "palliation",
+            Self::Gem => "gem",
+            Self::Feeding => "feeding",
+            Self::Scream => "scream",
+            Self::Study => "study",
+            Self::Enlightened => "enlightened",
+            Self::MinusTwoMinusTwo => "-2/-2",
+            Self::Supply => "supply",
+            Self::Story => "story",
+            Self::Blight => "blight",
+            Self::Point => "point",
+            Self::Revival => "revival",
+            Self::Loot => "loot",
+            Self::Fellowship => "fellowship",
+            Self::Plague => "plague",
+            Self::Tower => "tower",
+            Self::Soot => "soot",
+            Self::Landmark => "landmark",
+            Self::Descent => "descent",
+            Self::Ribbon => "ribbon",
+            Self::Night => "night",
+            Self::Invitation => "invitation",
+            Self::PlusOnePlusTwo => "+1/+2",
+            Self::Chorus => "chorus",
+            Self::Muster => "muster",
+            Self::Shadow => "shadow",
+            Self::Knowledge => "knowledge",
+            Self::Rally => "rally",
+            Self::Exalted => "exalted",
+            Self::Hone => "hone",
+            Self::MinusZeroMinusTwo => "-0/-2",
+            Self::Decayed => "decayed",
             Self::Keyword(keyword) => keyword.name(),
         }
     }
@@ -254,6 +381,67 @@ impl CounterKind {
             "coin" => Some(Self::Coin),
             "bounty" => Some(Self::Bounty),
             "slime" => Some(Self::Slime),
+            "divinity" => Some(Self::Divinity),
+            "+2/+2" => Some(Self::PlusTwoPlusTwo),
+            "corpse" => Some(Self::Corpse),
+            "+1/+0" => Some(Self::PlusOnePlusZero),
+            "fire" => Some(Self::Fire),
+            "strife" => Some(Self::Strife),
+            "feather" => Some(Self::Feather),
+            "ki" => Some(Self::Ki),
+            "book" => Some(Self::Book),
+            "+0/+1" => Some(Self::PlusZeroPlusOne),
+            "-0/-1" => Some(Self::MinusZeroMinusOne),
+            "hoofprint" => Some(Self::Hoofprint),
+            "suspect" => Some(Self::Suspect),
+            "unity" => Some(Self::Unity),
+            "petal" => Some(Self::Petal),
+            "burden" => Some(Self::Burden),
+            "rev" => Some(Self::Rev),
+            "acorn" => Some(Self::Acorn),
+            "incubation" => Some(Self::Incubation),
+            "vitality" => Some(Self::Vitality),
+            "foreshadow" => Some(Self::Foreshadow),
+            "carrion" => Some(Self::Carrion),
+            "stash" => Some(Self::Stash),
+            "blessing" => Some(Self::Blessing),
+            "crystal" => Some(Self::Crystal),
+            "pressure" => Some(Self::Pressure),
+            "gold" => Some(Self::Gold),
+            "devotion" => Some(Self::Devotion),
+            "fuse" => Some(Self::Fuse),
+            "palliation" => Some(Self::Palliation),
+            "gem" => Some(Self::Gem),
+            "feeding" => Some(Self::Feeding),
+            "scream" => Some(Self::Scream),
+            "study" => Some(Self::Study),
+            "enlightened" => Some(Self::Enlightened),
+            "-2/-2" => Some(Self::MinusTwoMinusTwo),
+            "supply" => Some(Self::Supply),
+            "story" => Some(Self::Story),
+            "blight" => Some(Self::Blight),
+            "point" => Some(Self::Point),
+            "revival" => Some(Self::Revival),
+            "loot" => Some(Self::Loot),
+            "fellowship" => Some(Self::Fellowship),
+            "plague" => Some(Self::Plague),
+            "tower" => Some(Self::Tower),
+            "soot" => Some(Self::Soot),
+            "landmark" => Some(Self::Landmark),
+            "descent" => Some(Self::Descent),
+            "ribbon" => Some(Self::Ribbon),
+            "night" => Some(Self::Night),
+            "invitation" => Some(Self::Invitation),
+            "+1/+2" => Some(Self::PlusOnePlusTwo),
+            "chorus" => Some(Self::Chorus),
+            "muster" => Some(Self::Muster),
+            "shadow" => Some(Self::Shadow),
+            "knowledge" => Some(Self::Knowledge),
+            "rally" => Some(Self::Rally),
+            "exalted" => Some(Self::Exalted),
+            "hone" => Some(Self::Hone),
+            "-0/-2" => Some(Self::MinusZeroMinusTwo),
+            "decayed" => Some(Self::Decayed),
             _ => CounterKeyword::from_name(name).map(Self::Keyword),
         }
     }
@@ -364,6 +552,8 @@ pub enum CopySpecOrigin {
     Target,
     GraveyardTarget,
     Source,
+    EventObject,
+    SourceAttachment,
 }
 
 /// Duration for `copy_spec.temporary_keywords`.
@@ -399,6 +589,8 @@ pub struct TokenCopyException {
     pub toughness: Option<i32>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub remove_legendary: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub remove_mana_cost: bool,
 }
 
 impl TokenCopyException {
@@ -414,6 +606,7 @@ impl TokenCopyException {
             && self.power.is_none()
             && self.toughness.is_none()
             && !self.remove_legendary
+            && !self.remove_mana_cost
     }
 
     /// Returns `Some(self)` when non-empty, or `None` when no exception applies.
@@ -562,6 +755,55 @@ impl CounterTargetDestination {
     }
 }
 
+/// Attachment relation for `Operation::ModifySourceAttachment`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceAttachmentRelation {
+    EnchantedObject,
+    EquippedObject,
+}
+
+/// Binding for an event-carried object that receives counters from `AddEventObjectCounters`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventCounterBinding {
+    EntryObject,
+    CounterObject,
+    DamageRecipientObject,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandVisibility {
+    Reveal,
+    Look,
+    RevealSelectedThree,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandInspectionAction {
+    Observe,
+    Discard,
+    DiscardAll,
+    Exile,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HandInspectionTarget {
+    TargetSlot { slot: u8 },
+    TargetGroupClause { group: u16, slot: u8 },
+    DefendingPlayer,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum HandChooser {
+    Controller,
+    TargetSelectsRevealThenControllerChooses,
+}
+
 /// Cost offered in `Operation::OfferOptionalPayment`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -598,6 +840,9 @@ pub enum OptionalPaymentCost {
     PayLife {
         amount: u16,
     },
+    PayEnergy {
+        amount: u16,
+    },
 }
 
 impl OptionalPaymentCost {
@@ -618,7 +863,9 @@ impl OptionalPaymentCost {
                 Ok(())
             }
             Self::SacrificeSource => Ok(()),
-            Self::RemoveSourceCounter { amount, .. } | Self::PayLife { amount } => {
+            Self::RemoveSourceCounter { amount, .. }
+            | Self::PayLife { amount }
+            | Self::PayEnergy { amount } => {
                 if *amount == 0 {
                     return Err(invalid_artifact(
                         "optional payment cost amount must be positive",
@@ -645,6 +892,7 @@ pub enum DamagePreventionSubject {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DamagePreventionMode {
     All,
+    NextInstance,
     Amount { amount: AmountExpr },
 }
 
@@ -669,6 +917,7 @@ pub enum LinkedExileSubject {
 #[serde(rename_all = "snake_case")]
 pub enum DelayedScheduleTiming {
     NextAnyUpkeep,
+    EndOfCombat,
     NextEndStep,
 }
 
@@ -724,6 +973,591 @@ impl StackCopyTargetMode {
     }
 }
 
+/// Library placement policy for `Operation::RecycleGraveyardsIntoLibraries`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RecycleLibraryPlacement {
+    Shuffle,
+    RandomBottom,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, tag = "kind", rename_all = "snake_case")]
+pub enum ConniveCardRef {
+    Source,
+    Target { slot: u8 },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, tag = "kind", rename_all = "snake_case")]
+pub enum ConnivePlayerRef {
+    SourceConniveController,
+    TargetCurrentController { slot: u8 },
+}
+
+const MAX_CREATURE_TYPE_LEN: usize = 256;
+
+/// Target set affected by `CreatureTypeChoiceEffect::SetSubtypes`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum CreatureTypeTargetSet {
+    SourceZoneObject,
+    Target0,
+    SourceEnchantedPermanent,
+    BattlefieldCreatures { controller_only: bool },
+}
+
+/// Stat delta amount for `CreatureTypeChoiceEffect::ModifyMatching`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum CreatureTypeAmount {
+    Fixed(i32),
+    CastX { coefficient: i32 },
+}
+
+/// Closed set of observed `chosen_creature_type_result` outcomes.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ChosenCreatureTypeResult {
+    ControlledPermanentDraw,
+    NonmatchingCreatureStats,
+    NonmatchingCreatureReturn,
+    ControlledCreaturePowerIndestructible,
+    ControlledCreatureTreasure,
+    OtherControlledPermanentProtection,
+    TargetPlayerCreatureDrawAndLoss,
+    OwnGraveyardCreatureReturn,
+    RevealUntilEntry,
+    ControlledCountRevealEntry,
+}
+
+/// Typed effect payload for `Operation::ChooseCreatureType`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum CreatureTypeChoiceEffect {
+    SetSubtypes {
+        targets: CreatureTypeTargetSet,
+    },
+    ModifyMatching {
+        power: CreatureTypeAmount,
+        toughness: CreatureTypeAmount,
+        trample: bool,
+    },
+    Destroy {
+        matching: bool,
+    },
+    Result {
+        kind: ChosenCreatureTypeResult,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target_player: Option<RecipientRef>,
+    },
+    ApnapGraveyardReturn,
+}
+
+/// Target life total value expression for `Operation::SetLifeTotal`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SetLifeTotalValue {
+    Fixed(u32),
+    TwiceCurrent,
+    LowestActiveLife,
+    HighestActiveLife,
+    StartingLife,
+    StartingLifeHalfRoundedUp,
+    ControlledCreaturesCount,
+    ControlledPermanentsCount,
+    LibraryCount,
+    ControlledCreatureMaxToughness,
+    SourceChargeCounters,
+}
+
+/// Counter count mode for `Operation::AddCountersToTargets`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MultiTargetCounterAmount {
+    Fixed(u32),
+    SplitTwo,
+}
+
+/// Source context for support-style counter distribution in `Operation::AddCountersToTargets`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SupportSourceContext {
+    Permanent,
+    Spell,
+}
+
+/// Delayed departure action scheduled by a reanimation followup.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReanimateDeparture {
+    Exile,
+    Bounce,
+    Sacrifice,
+}
+
+/// End-step timing for delayed departure triggers in a reanimation followup.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReanimateEndStep {
+    Next,
+    ControllersNext,
+}
+
+/// Duration of haste granted by a reanimation followup.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReanimateHasteDuration {
+    ZoneObject,
+    UntilEndOfTurn,
+}
+
+/// Delayed departure schedule attached to a reanimated permanent.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReanimateDelayedDeparture {
+    pub departure: ReanimateDeparture,
+    pub end_step: ReanimateEndStep,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub exile_on_leave: bool,
+}
+
+/// Subtype-matching bonus token payload for a reanimation followup.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReanimateSubtypeBonusTokens {
+    pub count: u32,
+    pub subtype: String,
+    pub token: CardId,
+}
+
+impl ReanimateSubtypeBonusTokens {
+    pub fn validate(&self) -> Result<(), Error> {
+        validate_positive_u32(
+            self.count,
+            "reanimate subtype bonus token count must be positive",
+        )
+        .map_err(invalid_artifact)?;
+        if self.subtype.trim().is_empty() || self.subtype.trim() != self.subtype {
+            return Err(invalid_artifact(
+                "reanimate subtype bonus token subtype must be non-empty and trimmed",
+            ));
+        }
+        if self.token.is_empty() {
+            return Err(invalid_artifact(
+                "reanimate subtype bonus token id must be non-empty",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Base stat, entry counter, keyword, and subtype override for a reanimation followup.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReanimateTransformOverride {
+    pub base_power: i32,
+    pub base_toughness: i32,
+    pub entry_counter: EntryCounterOperand,
+    pub keyword: Keyword,
+    pub subtype: String,
+}
+
+impl ReanimateTransformOverride {
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.base_power < 0 || self.base_toughness < 0 {
+            return Err(invalid_artifact(
+                "reanimate transform override base stats must be non-negative",
+            ));
+        }
+        self.entry_counter.validate()?;
+        if self.subtype.trim().is_empty() || self.subtype.trim() != self.subtype {
+            return Err(invalid_artifact(
+                "reanimate transform override subtype must be non-empty and trimmed",
+            ));
+        }
+        Ok(())
+    }
+}
+
+fn is_zero_i32(value: &i32) -> bool {
+    *value == 0
+}
+
+/// Followup clauses applied when returning a card via reanimation.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ReanimateFollowup {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub delayed_departure: Option<ReanimateDelayedDeparture>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub haste_duration: Option<ReanimateHasteDuration>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub indestructible_own_turn_scry: bool,
+    #[serde(default, skip_serializing_if = "is_zero_i32")]
+    pub power_boost: i32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub entry_counter: Option<EntryCounterOperand>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtype_bonus_tokens: Option<ReanimateSubtypeBonusTokens>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transform_override: Option<ReanimateTransformOverride>,
+}
+
+impl ReanimateFollowup {
+    pub fn is_empty(&self) -> bool {
+        self.delayed_departure.is_none()
+            && self.haste_duration.is_none()
+            && !self.indestructible_own_turn_scry
+            && self.power_boost == 0
+            && self.entry_counter.is_none()
+            && self.subtype_bonus_tokens.is_none()
+            && self.transform_override.is_none()
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.is_empty() {
+            return Err(invalid_artifact("reanimate followup must be non-empty"));
+        }
+        if let Some(entry) = self.entry_counter {
+            entry.validate()?;
+        }
+        if let Some(bonus) = &self.subtype_bonus_tokens {
+            bonus.validate()?;
+        }
+        if let Some(override_spec) = &self.transform_override {
+            override_spec.validate()?;
+        }
+        Ok(())
+    }
+}
+
+/// Controller policy for `$context.card` LKI reanimation.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ReanimateReturnController {
+    ContextOwner,
+    Controller,
+}
+
+/// Graveyard scope for attachment departure return instructions.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentReturnGraveyardScope {
+    Any,
+    Controller,
+}
+
+/// Return timing for attachment departure return instructions.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttachmentReturnTiming {
+    Immediate,
+    NextEndStep,
+}
+
+/// Token source for `Operation::ChooseAttackingTokenDestinations`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum AttackingTokenSource {
+    Fixed {
+        token: CardId,
+    },
+    CopyOf {
+        target: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy_exception: Option<TokenCopyException>,
+    },
+}
+
+/// Allowed attack destination scope for `Operation::ChooseAttackingTokenDestinations`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AttackDestinationScope {
+    AnyOpponentOrPlaneswalker,
+    OpponentPlayer,
+    OpponentPlayerOrPlaneswalker,
+}
+
+/// Event-carried object reference for `Operation::TapEventObject` and
+/// `Operation::DestroyEventObject`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EventObjectRef {
+    PermanentObject,
+    DamagedPermanent,
+    BlockCounterpart,
+    DamageDealer,
+    DamageDealerPermanent,
+    EntryObject,
+}
+
+/// Follow-up action applied after `Operation::DestroyAllWithFollowup` destroys permanents.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum DestroyAllFollowup {
+    GainLifePerDestroyed { multiplier: u32 },
+    CreateTokenPerDestroyed { token: CardId, tapped: bool },
+    AddSourceCountersPerDestroyed { counter: CounterKind, amount: u32 },
+    DrawPerDestroyed { amount: u32 },
+    CullingRitualMana,
+    SeedsOfInnocenceLife,
+    DeadlyTempestLifeLoss,
+    NecromanticSelectionReturn,
+}
+
+impl DestroyAllFollowup {
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::GainLifePerDestroyed { multiplier } => validate_positive_u32(
+                *multiplier,
+                "destroy-all life gain multiplier must be positive",
+            )
+            .map_err(invalid_artifact),
+            Self::CreateTokenPerDestroyed { token, .. } => {
+                if token.is_empty() {
+                    return Err(invalid_artifact(
+                        "destroy-all followup token definition id must be non-empty",
+                    ));
+                }
+                Ok(())
+            }
+            Self::AddSourceCountersPerDestroyed { amount, .. } => validate_positive_u32(
+                *amount,
+                "destroy-all counter amount must be positive",
+            )
+            .map_err(invalid_artifact),
+            Self::DrawPerDestroyed { amount } => {
+                validate_positive_u32(*amount, "destroy-all draw amount must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::CullingRitualMana
+            | Self::SeedsOfInnocenceLife
+            | Self::DeadlyTempestLifeLoss
+            | Self::NecromanticSelectionReturn => Ok(()),
+        }
+    }
+}
+
+/// Incarnation scope whose subsequent death is replaced with exile by
+/// `Operation::DamageWithDeathExile`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeathExileScope {
+    TargetIncarnation,
+    TargetCreatureOrPlaneswalkerIncarnation,
+    DealtCreatureIncarnations,
+    DealtPermanentIncarnations,
+}
+
+/// Serde-serializable mirror of [`PowerDamageParticipant`] for
+/// `Operation::CreaturePowerDamageBy`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PowerDamageParticipantRef {
+    Target { slot: u8 },
+    Source,
+    EachCreature,
+    EachOtherCreature,
+}
+
+impl PowerDamageParticipantRef {
+    pub const fn target_slot(self) -> Option<usize> {
+        match self {
+            Self::Target { slot } => Some(slot as usize),
+            Self::Source | Self::EachCreature | Self::EachOtherCreature => None,
+        }
+    }
+}
+
+impl From<PowerDamageParticipantRef> for PowerDamageParticipant {
+    fn from(value: PowerDamageParticipantRef) -> Self {
+        match value {
+            PowerDamageParticipantRef::Target { slot } => Self::Target(slot),
+            PowerDamageParticipantRef::Source => Self::Source,
+            PowerDamageParticipantRef::EachCreature => Self::EachCreature,
+            PowerDamageParticipantRef::EachOtherCreature => Self::EachOtherCreature,
+        }
+    }
+}
+
+impl From<PowerDamageParticipant> for PowerDamageParticipantRef {
+    fn from(value: PowerDamageParticipant) -> Self {
+        match value {
+            PowerDamageParticipant::Target(slot) => Self::Target { slot },
+            PowerDamageParticipant::Source => Self::Source,
+            PowerDamageParticipant::EachCreature => Self::EachCreature,
+            PowerDamageParticipant::EachOtherCreature => Self::EachOtherCreature,
+        }
+    }
+}
+
+/// Source predicate for `Operation::ChooseDamageSource`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChooseDamageSourcePredicate {
+    Object { predicate: ObjectPredicate },
+    SourceEntryDesignation { designation: String },
+}
+
+impl ChooseDamageSourcePredicate {
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::Object { predicate } => predicate.validate(),
+            Self::SourceEntryDesignation { designation } => {
+                if designation.trim().is_empty() {
+                    return Err(invalid_artifact(
+                        "choose_damage_source designation must be non-empty",
+                    ));
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Outcome applied against the player's chosen damage source in
+/// `Operation::ChooseDamageSource`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ChooseDamageSourceOutcome {
+    Shield {
+        subject: DamagePreventionSubject,
+        mode: DamagePreventionMode,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration: Option<Duration>,
+    },
+    Redirection {
+        subject: DamagePreventionSubject,
+        destination: DamagePreventionSubject,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration: Option<Duration>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chosen_source_redirection_version: Option<u32>,
+    },
+}
+
+impl ChooseDamageSourceOutcome {
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::Shield { subject, mode, .. } => match mode {
+                DamagePreventionMode::All | DamagePreventionMode::NextInstance => Ok(()),
+                DamagePreventionMode::Amount { amount } => {
+                    if *subject == DamagePreventionSubject::Any {
+                        return Err(invalid_artifact(
+                            "finite choose_damage_source prevention shield requires a single recipient",
+                        ));
+                    }
+                    validate_positive_amount_expr(
+                        amount,
+                        "choose_damage_source shield amount must be positive",
+                    )
+                }
+            },
+            Self::Redirection {
+                destination,
+                chosen_source_redirection_version,
+                ..
+            } => {
+                if *destination == DamagePreventionSubject::Any {
+                    return Err(invalid_artifact(
+                        "choose_damage_source redirection destination must be a single recipient",
+                    ));
+                }
+                if let Some(version) = chosen_source_redirection_version {
+                    if *version != 1 && *version != 2 {
+                        return Err(invalid_artifact(
+                            "choose_damage_source redirection version must be 1 or 2",
+                        ));
+                    }
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+/// Receiver and model scope for `Operation::CopyUntilEndOfTurn` (CR 707.2).
+///
+/// Mirrors the primary closed families observed in `w9_copy_clone_phase.rs` and
+/// `w9_exact_copy_phase_ops.rs`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TemporaryCopyScope {
+    SourceFromTarget {
+        model: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy_exception: Option<TokenCopyException>,
+    },
+    SourceFromGraveyardTarget {
+        model: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        copy_exception: Option<TokenCopyException>,
+    },
+    TargetFromTarget {
+        receiver: u8,
+        model: u8,
+    },
+    OtherControlledCreaturesNonlegendary {
+        model: u8,
+    },
+    AllOtherCreatures {
+        model: u8,
+    },
+    AllOtherCreaturesNonlegendary {
+        model: u8,
+    },
+    OtherControlledArtifacts {
+        model: u8,
+    },
+}
+
+impl TemporaryCopyScope {
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::SourceFromTarget { copy_exception, .. }
+            | Self::SourceFromGraveyardTarget { copy_exception, .. } => {
+                if let Some(exc) = copy_exception {
+                    exc.validate()?;
+                }
+                Ok(())
+            }
+            Self::TargetFromTarget { .. }
+            | Self::OtherControlledCreaturesNonlegendary { .. }
+            | Self::AllOtherCreatures { .. }
+            | Self::AllOtherCreaturesNonlegendary { .. }
+            | Self::OtherControlledArtifacts { .. } => Ok(()),
+        }
+    }
+
+    pub const fn target_slot(&self) -> Option<usize> {
+        match self {
+            Self::SourceFromTarget { model, .. }
+            | Self::SourceFromGraveyardTarget { model, .. }
+            | Self::OtherControlledCreaturesNonlegendary { model }
+            | Self::AllOtherCreatures { model }
+            | Self::AllOtherCreaturesNonlegendary { model }
+            | Self::OtherControlledArtifacts { model } => Some(*model as usize),
+            Self::TargetFromTarget { receiver, .. } => Some(*receiver as usize),
+        }
+    }
+
+    pub fn target_slots(&self) -> Vec<usize> {
+        match self {
+            Self::TargetFromTarget { receiver, model } => {
+                let first = usize::from(*receiver);
+                let second = usize::from(*model);
+                if first == second {
+                    vec![first]
+                } else {
+                    vec![first, second]
+                }
+            }
+            _ => self.target_slot().into_iter().collect(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
@@ -764,6 +1598,9 @@ pub enum Operation {
     ReturnToHand {
         target: u8,
     },
+    ReturnToHandTargets {
+        targets: Vec<u8>,
+    },
     Destroy {
         target: u8,
     },
@@ -787,6 +1624,8 @@ pub enum Operation {
         entry_counter: Option<EntryCounterOperand>,
     },
     ReanimateSourceTapped,
+    ReanimateSourceUntapped,
+    UnearthSource,
     ReturnLinkedExiled {
         lifetime: ExileLinkLifetime,
         #[serde(default, skip_serializing_if = "LinkedReturnDestination::is_default")]
@@ -831,6 +1670,20 @@ pub enum Operation {
         count: u32,
     },
     AddSourceCounters {
+        kind: CounterKind,
+        count: u32,
+    },
+    AddCountersAmount {
+        target: u8,
+        kind: CounterKind,
+        amount: AmountExpr,
+    },
+    AddSourceCountersAmount {
+        kind: CounterKind,
+        amount: AmountExpr,
+    },
+    AddEventObjectCounters {
+        binding: EventCounterBinding,
         kind: CounterKind,
         count: u32,
     },
@@ -973,8 +1826,105 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         condition: Option<ObjectPredicate>,
     },
+    ModifyTargetSubtypes {
+        target: u8,
+        subtypes: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        modifier: Option<Modifier>,
+    },
     ModifySource {
         modifier: Modifier,
+    },
+    ModifyTargetDynamic {
+        target: u8,
+        power: AmountExpr,
+        toughness: AmountExpr,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords: Vec<Keyword>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        condition: Option<ObjectPredicate>,
+    },
+    ModifySourceDynamic {
+        power: AmountExpr,
+        toughness: AmountExpr,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords: Vec<Keyword>,
+    },
+    ModifySourceCharacteristics {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_power: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_toughness: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_types: Option<Vec<CardType>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        colors: Option<Vec<ManaColor>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtypes: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords: Vec<Keyword>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        retain_types: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        retain_creature_subtypes: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        remove_all_abilities: bool,
+    },
+    ModifySelectionCharacteristics {
+        predicate: ObjectPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_power: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_toughness: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_types: Option<Vec<CardType>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        colors: Option<Vec<ManaColor>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtypes: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords: Vec<Keyword>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        retain_types: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        retain_creature_subtypes: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        remove_all_abilities: bool,
+    },
+    ModifyTargetCharacteristics {
+        target: u8,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_power: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        base_toughness: Option<i32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_types: Option<Vec<CardType>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        colors: Option<Vec<ManaColor>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        subtypes: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords: Vec<Keyword>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        retain_types: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        retain_creature_subtypes: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        remove_all_abilities: bool,
+    },
+    ModifySourceAttachment {
+        relation: SourceAttachmentRelation,
+        modifier: Modifier,
+    },
+    InspectHandAndAct {
+        target: HandInspectionTarget,
+        visibility: HandVisibility,
+        chooser: HandChooser,
+        action: HandInspectionAction,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        optional_owner_play_tax: Option<ManaCost>,
     },
     ModifySelection {
         predicate: ObjectPredicate,
@@ -1004,6 +1954,8 @@ pub enum Operation {
         then_body: Vec<Operation>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         else_body: Vec<Operation>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        mandatory: bool,
     },
     SetPublicTapState {
         predicate: ObjectPredicate,
@@ -1057,6 +2009,12 @@ pub enum Operation {
         #[serde(default, skip_serializing_if = "is_false")]
         optional: bool,
     },
+    SearchTargetNamedLibrary {
+        slot: u8,
+        name: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        optional: bool,
+    },
     ProhibitNextUntap {
         target: u8,
         steps: u8,
@@ -1090,6 +2048,16 @@ pub enum Operation {
         predicate: ObjectPredicate,
         kind: CounterKind,
         count: u32,
+    },
+    PlacePlayerCountersAmount {
+        recipient: RecipientRef,
+        counter: PlayerCounterName,
+        amount: AmountExpr,
+    },
+    PlaceCountersOnSetAmount {
+        predicate: ObjectPredicate,
+        kind: CounterKind,
+        amount: AmountExpr,
     },
     Proliferate,
     GainControl {
@@ -1162,6 +2130,323 @@ pub enum Operation {
     /// CR 701.34: manifest the top card of the controller's library face down
     /// as a 2/2 creature permanent.
     ManifestTop,
+    /// CR 702.43a (Modular): optionally move the source's +1/+1 counters from
+    /// its LKI departure snapshot onto the targeted artifact creature.
+    OfferModularCounterTransfer {
+        target: u8,
+    },
+    /// CR 702.116a (Myriad): for each opponent other than the defending
+    /// player, optionally create a tapped and attacking token copy of the
+    /// source attacking that opponent, exiled at end of combat.
+    ChooseMyriadTokenDestinations,
+    /// CR 702.101a (Extort): optionally pay {W/B}; if paid, each opponent
+    /// loses 1 life and the controller gains life equal to the total lost.
+    Extort,
+    /// Move cards from the specified players' graveyards (and optionally hands
+    /// and/or the source) into their owners' libraries, optionally returning
+    /// owned commanders to the command zone.
+    RecycleGraveyardsIntoLibraries {
+        players: RecipientRef,
+        #[serde(default, skip_serializing_if = "is_false")]
+        include_hand: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        include_source: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        nonland_only: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        return_owned_commanders: bool,
+        placement: RecycleLibraryPlacement,
+    },
+    /// Mark the source permanent as prepared.
+    PrepareSource,
+    /// CR 716.2a (Class): advance the source Class enchantment to `level`.
+    GainClassLevel {
+        level: u8,
+    },
+    /// CR 701.47 (Connive): `player` causes `card` to connive `count` times.
+    Connive {
+        card: ConniveCardRef,
+        player: ConnivePlayerRef,
+        count: u32,
+    },
+    /// Untap the permanent attached to the source via `relation`.
+    UntapSourceAttachment {
+        relation: SourceAttachmentRelation,
+    },
+    /// Create a regeneration shield on the permanent attached to the source via `relation`.
+    RegenerateSourceAttachment {
+        relation: SourceAttachmentRelation,
+    },
+    /// Grant a combat declaration restriction to the permanent attached to the source via `relation`.
+    GrantSourceAttachmentDeclarationRestriction {
+        relation: SourceAttachmentRelation,
+        restriction: crate::game::combat::declaration_rules::DeclarationRestriction,
+    },
+    /// Choose a creature type and apply the specified typed effect.
+    ChooseCreatureType {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        excluded: Option<String>,
+        effect: CreatureTypeChoiceEffect,
+    },
+    /// Place `amount` counters of `kind` onto the permanent attached to/by the source.
+    AddCountersToAttached {
+        target: SourceAttachmentRelation,
+        kind: CounterKind,
+        amount: u32,
+    },
+    /// Put counters on 1 to 3 targeted permanents (including support/split-two forms).
+    AddCountersToTargets {
+        targets: Vec<u8>,
+        kind: CounterKind,
+        count: MultiTargetCounterAmount,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up_to: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        support_source_context: Option<SupportSourceContext>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        announced_target_count: bool,
+    },
+    /// Counter the stack object bound in `$context.stack` (CR 701.5a).
+    CounterContextStack {
+        #[serde(default, skip_serializing_if = "CounterTargetDestination::is_default")]
+        destination: CounterTargetDestination,
+    },
+    /// CR 701.60: suspect the permanent attached to the source.
+    SuspectSourceAttachment,
+    /// CR 701.60: suspect the source permanent.
+    SuspectSource,
+    /// CR 701.60: remove suspected status from matching permanents (or all if omitted).
+    ClearSuspected {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    /// CR 701.63 (Endure): put `amount` +1/+1 counters on the source or create an `amount`/`amount` Spirit token.
+    Endure {
+        amount: AmountExpr,
+    },
+    /// Reanimate a targeted graveyard card with a structured followup clause.
+    ReanimateWithFollowup {
+        target: u8,
+        #[serde(default, skip_serializing_if = "is_false")]
+        tapped: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entry_counter: Option<EntryCounterOperand>,
+        followup: Box<ReanimateFollowup>,
+    },
+    /// Reanimate the top creature card of the controller's graveyard.
+    ReanimateControllerGraveyardTop {
+        #[serde(default, skip_serializing_if = "is_false")]
+        tapped: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        followup: Option<Box<ReanimateFollowup>>,
+    },
+    /// Reanimate the `$context.card` LKI snapshot under `controller`.
+    ReanimateContextCardLki {
+        controller: ReanimateReturnController,
+        #[serde(default, skip_serializing_if = "is_false")]
+        tapped: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        entry_counter: Option<EntryCounterOperand>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        return_as_enchantment: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        transformed_entry: bool,
+    },
+    /// Return the `$context.card` LKI snapshot from its graveyard to its owner's hand (CR 400.7).
+    ReturnContextCardLkiToOwnerHand {
+        #[serde(default, skip_serializing_if = "is_false")]
+        require_graveyard: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        expected_zone_change_counter: bool,
+    },
+    /// Return a permanent from the scoped graveyard on attachment departure.
+    ReanimateAttachmentDeparture {
+        graveyard_scope: AttachmentReturnGraveyardScope,
+        timing: AttachmentReturnTiming,
+        #[serde(default, skip_serializing_if = "is_false")]
+        transformed: bool,
+    },
+    /// Apply `modifier` to 1 to 5 targeted permanents.
+    ModifyTargets {
+        targets: Vec<u8>,
+        modifier: Modifier,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        up_to: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        condition: Option<ObjectPredicate>,
+    },
+    /// Create attacking tokens with per-token destination choice (CR 508.4).
+    ChooseAttackingTokenDestinations {
+        source: AttackingTokenSource,
+        amount: AmountExpr,
+        tapped: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cleanup: Option<TokenCleanup>,
+        destination_scope: AttackDestinationScope,
+        #[serde(default, skip_serializing_if = "is_false")]
+        declared_defender_token: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        other_attacker_token_result: bool,
+    },
+    /// Exile the permanent attached to the source via `relation`.
+    ExileSourceAttachment {
+        relation: SourceAttachmentRelation,
+    },
+    /// Destroy the permanent attached to the source via `relation`.
+    DestroySourceAttachment {
+        relation: SourceAttachmentRelation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        required_card_type: Option<CardType>,
+    },
+    /// Tap the permanent attached to the source via `relation`, optionally unattaching equipment.
+    TapSourceAttachment {
+        relation: SourceAttachmentRelation,
+        #[serde(default, skip_serializing_if = "is_false")]
+        unattach_equipment: bool,
+    },
+    /// Tap the event-carried permanent identified by `source`.
+    TapEventObject {
+        source: EventObjectRef,
+    },
+    /// Phase out the source permanent.
+    PhaseOutSource,
+    /// Move the event-carried card to its owner's `destination` zone.
+    MoveEventCardToOwnerZone {
+        destination: Zone,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        position: Option<LibraryPosition>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        require_zone_change_counter: bool,
+    },
+    /// Exile cards that died as part of the triggering event.
+    ExileDeathArrivals,
+    /// Exile a discarded card and permit playing it for `duration`.
+    ExileDiscardedCardForPlay {
+        duration: crate::game::artifacts::library::ImpulseDuration,
+    },
+    /// Grant a combat declaration restriction to every permanent matching `predicate`.
+    GrantSetDeclarationRestriction {
+        predicate: ObjectPredicate,
+        restriction: crate::game::combat::declaration_rules::DeclarationRestriction,
+    },
+    /// Destroy all permanents matching `batch`, then execute `followup`.
+    DestroyAllWithFollowup {
+        batch: DestructionBatch,
+        followup: DestroyAllFollowup,
+    },
+    /// Attach the targeted permanent to the event entry object.
+    AttachTargetToEntry {
+        target: u8,
+    },
+    /// Attach the source permanent to the event entry object.
+    AttachSourceToEntry,
+    /// Attach the event entry object to the targeted permanent.
+    AttachEntryToTarget {
+        target: u8,
+    },
+    /// Create `count` command-zone emblems from the pack's emblem catalog for `recipient`.
+    CreateEmblem(CreateEmblemSpec),
+    /// Deal `amount` damage to `target` and replace the scoped incarnation's death with exile.
+    DamageWithDeathExile {
+        amount: AmountExpr,
+        target: u8,
+        scope: DeathExileScope,
+    },
+    /// Deal creature power-based damage between generalized `PowerDamageParticipant` selectors.
+    CreaturePowerDamageBy {
+        source: PowerDamageParticipantRef,
+        recipient: PowerDamageParticipantRef,
+        mode: CreatureDamageMode,
+    },
+    /// Station: place charge counters equal to the bound tapped creature's power onto the source.
+    Station,
+    /// Incubate: create `repetitions` Incubator tokens entering with `amount` +1/+1 counters.
+    Incubate {
+        amount: AmountExpr,
+        repetitions: u32,
+    },
+    /// Create a token from `token` and place `amount` counters on it.
+    CreateTokenThenCounters {
+        token: TokenDefinition,
+        amount: AmountExpr,
+    },
+    /// Prompt the controller to choose a matching damage source and apply a prevention shield or redirection.
+    ChooseDamageSource {
+        prompt: String,
+        source_predicate: ChooseDamageSourcePredicate,
+        outcome: ChooseDamageSourceOutcome,
+    },
+    /// Remove `count` counters of `kind` from `target` (or the source permanent when `None`).
+    RemoveCounters {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<u8>,
+        kind: CounterKind,
+        count: u32,
+    },
+    /// Double counters on each targeted permanent (`kind: None` doubles every counter kind).
+    DoubleCountersOnTargets {
+        targets: Vec<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<CounterKind>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        announced_target_count: bool,
+    },
+    /// Move counters from `from` (source when `None`) to `to` (source when `None`).
+    /// `kind: None` moves all counter kinds; `count: None` moves all matching counters.
+    MoveCounters {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        to: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kind: Option<CounterKind>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        count: Option<u32>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        optional: bool,
+    },
+    /// Destroy the event-carried permanent identified by `ref_kind`.
+    DestroyEventObject {
+        ref_kind: EventObjectRef,
+        regeneration: RegenerationPolicy,
+    },
+    /// Make receiver(s) a copy of a model object for `duration` (CR 707.2).
+    CopyUntilEndOfTurn {
+        scope: TemporaryCopyScope,
+        duration: Duration,
+    },
+    /// CR 603.12: reflexive triggered ability created when an action is taken.
+    ReflexiveTrigger {
+        controller: RecipientRef,
+        #[serde(default, skip_serializing_if = "is_false")]
+        target_schema_present: bool,
+        body: Vec<Operation>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        paid_x_binding: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        mechanic_ids: Vec<String>,
+    },
+    /// Cause `recipient` (a player recipient) to win the game (CR 104.2b).
+    WinGame { recipient: RecipientRef },
+    /// Set `recipient`'s life total to `value` (CR 119.5).
+    SetLifeTotal {
+        recipient: RecipientRef,
+        value: SetLifeTotalValue,
+    },
+    /// CR 613.4d Layer 7d: switch power and toughness until end of turn.
+    /// When both `target` and `predicate` are `None`, applies to `$source.zone_object`.
+    SwitchPowerToughness {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        target: Option<u8>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
+    /// Provoke / CR 509.1c: untap target blocker (if requested) and require it to block source this combat.
+    RequireBlockingThisCombat {
+        blocker: u8,
+        #[serde(default, skip_serializing_if = "is_false")]
+        untap_blocker: bool,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1177,6 +2462,10 @@ pub enum PublicZoneSelection {
         #[serde(default, skip_serializing_if = "is_false")]
         exclude_source: bool,
         predicate: ObjectPredicate,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        battlefield_controller: Option<RecipientRef>,
+        #[serde(default, skip_serializing_if = "is_false")]
+        battlefield_tapped: bool,
     },
 }
 
@@ -1218,9 +2507,30 @@ impl Operation {
             Self::DamageAmount { amount, .. } => {
                 validate_positive_amount_expr(amount, "damage amount must be positive")
             }
-            Self::AddCounters { count, .. } | Self::AddSourceCounters { count, .. } => {
+            Self::AddCounters { count, .. }
+            | Self::AddSourceCounters { count, .. }
+            | Self::AddEventObjectCounters { count, .. } => {
                 validate_positive_u32(*count, "counter count must be positive")
                     .map_err(invalid_artifact)
+            }
+            Self::AddCountersAmount { amount, .. }
+            | Self::AddSourceCountersAmount { amount, .. } => {
+                validate_positive_amount_expr(amount, "counter amount must be positive")
+            }
+            Self::ReturnToHandTargets { targets } => {
+                if targets.is_empty() || targets.len() > 4 {
+                    return Err(invalid_artifact(
+                        "multi-target return to hand requires 1 to 4 target slots",
+                    ));
+                }
+                for (index, slot) in targets.iter().enumerate() {
+                    if targets[..index].contains(slot) {
+                        return Err(invalid_artifact(
+                            "multi-target return to hand cannot repeat a target slot",
+                        ));
+                    }
+                }
+                Ok(())
             }
             Self::Reanimate { entry_counter, .. } => {
                 if let Some(entry) = entry_counter {
@@ -1408,6 +2718,187 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::ModifyTargetDynamic {
+                power,
+                toughness,
+                keywords,
+                condition,
+                ..
+            } => {
+                power.validate()?;
+                toughness.validate()?;
+                if !crate::game::layers::keywords_unique(keywords) {
+                    return Err(invalid_artifact("duplicate keyword in dynamic target modifier"));
+                }
+                if let Some(predicate) = condition {
+                    predicate.validate()?;
+                }
+                Ok(())
+            }
+            Self::ModifySourceDynamic {
+                power,
+                toughness,
+                keywords,
+            } => {
+                power.validate()?;
+                toughness.validate()?;
+                if !crate::game::layers::keywords_unique(keywords) {
+                    return Err(invalid_artifact("duplicate keyword in dynamic source modifier"));
+                }
+                Ok(())
+            }
+            Self::ModifySourceCharacteristics {
+                base_power,
+                base_toughness,
+                card_types,
+                colors,
+                subtypes,
+                keywords,
+                ..
+            } => {
+                if base_power.is_some() != base_toughness.is_some() {
+                    return Err(invalid_artifact(
+                        "ModifySourceCharacteristics requires base_power and base_toughness together",
+                    ));
+                }
+                if let Some(types) = card_types {
+                    let mut seen = BTreeSet::new();
+                    if types.is_empty() || types.iter().any(|t| !seen.insert(*t)) {
+                        return Err(invalid_artifact(
+                            "ModifySourceCharacteristics requires non-empty unique card_types",
+                        ));
+                    }
+                }
+                if let Some(cols) = colors {
+                    let mut seen = BTreeSet::new();
+                    if cols.contains(&ManaColor::Colorless)
+                        || cols.iter().any(|c| !seen.insert(*c))
+                    {
+                        return Err(invalid_artifact(
+                            "ModifySourceCharacteristics requires unique non-colorless colors",
+                        ));
+                    }
+                }
+                if let Some(subs) = subtypes {
+                    let mut seen = BTreeSet::new();
+                    for sub in subs {
+                        if sub.is_empty()
+                            || sub.trim() != sub
+                            || *sub != sub.to_ascii_lowercase()
+                            || !seen.insert(sub.as_str())
+                        {
+                            return Err(invalid_artifact(
+                                "ModifySourceCharacteristics requires non-empty unique lowercase subtypes",
+                            ));
+                        }
+                    }
+                }
+                if !crate::game::layers::keywords_unique(keywords) {
+                    return Err(invalid_artifact(
+                        "duplicate keyword in ModifySourceCharacteristics",
+                    ));
+                }
+                Ok(())
+            }
+            Self::InspectHandAndAct {
+                target,
+                visibility,
+                chooser,
+                action,
+                predicate,
+                optional_owner_play_tax,
+            } => {
+                if predicate.is_some() != (*action != HandInspectionAction::Observe) {
+                    return Err(invalid_artifact(
+                        "InspectHandAndAct predicate presence must match non-observe action",
+                    ));
+                }
+                if let Some(pred) = predicate {
+                    if pred.zones != [Zone::Hand] {
+                        return Err(invalid_artifact(
+                            "InspectHandAndAct predicate must target Zone::Hand",
+                        ));
+                    }
+                    pred.validate()?;
+                }
+                if let Some(cost) = optional_owner_play_tax
+                    && (*visibility != HandVisibility::Look
+                        || *action != HandInspectionAction::Exile
+                        || cost.colored != [0; 6]
+                        || cost.generic == 0)
+                {
+                    return Err(invalid_artifact(
+                        "InspectHandAndAct optional_owner_play_tax requires look+exile and positive generic mana",
+                    ));
+                }
+                if (*chooser == HandChooser::TargetSelectsRevealThenControllerChooses)
+                    != (*visibility == HandVisibility::RevealSelectedThree)
+                {
+                    return Err(invalid_artifact(
+                        "InspectHandAndAct chooser must match RevealSelectedThree visibility",
+                    ));
+                }
+                if *visibility == HandVisibility::RevealSelectedThree
+                    && (*action != HandInspectionAction::Discard
+                        || !matches!(target, HandInspectionTarget::TargetSlot { .. }))
+                {
+                    return Err(invalid_artifact(
+                        "InspectHandAndAct RevealSelectedThree requires Discard and TargetSlot",
+                    ));
+                }
+                if *action == HandInspectionAction::DiscardAll
+                    && *visibility != HandVisibility::Reveal
+                {
+                    return Err(invalid_artifact(
+                        "InspectHandAndAct DiscardAll requires Reveal visibility",
+                    ));
+                }
+                if *target == HandInspectionTarget::DefendingPlayer
+                    && (*visibility != HandVisibility::Look
+                        || *action != HandInspectionAction::Observe
+                        || predicate.is_some())
+                {
+                    return Err(invalid_artifact(
+                        "InspectHandAndAct DefendingPlayer requires Look+Observe without predicate",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ModifyTargetSubtypes {
+                subtypes,
+                modifier,
+                ..
+            } => {
+                if subtypes.is_empty() {
+                    return Err(invalid_artifact(
+                        "modify_target_subtypes requires at least one creature subtype",
+                    ));
+                }
+                let mut seen = BTreeSet::new();
+                for subtype in subtypes {
+                    if subtype.is_empty()
+                        || subtype.trim() != subtype
+                        || *subtype != subtype.to_ascii_lowercase()
+                    {
+                        return Err(invalid_artifact(
+                            "modify_target_subtypes requires non-empty trimmed lowercase subtypes",
+                        ));
+                    }
+                    if !seen.insert(subtype.as_str()) {
+                        return Err(invalid_artifact(
+                            "modify_target_subtypes contains duplicate subtype",
+                        ));
+                    }
+                }
+                if let Some(modifier) = modifier
+                    && !modifier.is_valid()
+                {
+                    return Err(invalid_artifact(
+                        "modify_target_subtypes modifier must be valid",
+                    ));
+                }
+                Ok(())
+            }
             Self::ModifySelection { predicate, .. } => predicate.validate(),
             Self::ModifySelectionDynamic {
                 predicate, amount, ..
@@ -1423,6 +2914,8 @@ impl Operation {
                     destination,
                     exclude_source,
                     predicate,
+                    battlefield_controller,
+                    battlefield_tapped,
                     ..
                 } => {
                     if !matches!(origin, Zone::Battlefield | Zone::Graveyard) {
@@ -1430,10 +2923,33 @@ impl Operation {
                             "filtered public zone move origin must be battlefield or graveyard",
                         ));
                     }
-                    if !matches!(destination, Zone::Hand | Zone::Exile | Zone::Command) {
+                    if !matches!(
+                        destination,
+                        Zone::Hand | Zone::Exile | Zone::Command | Zone::Battlefield
+                    ) {
                         return Err(invalid_artifact(
-                            "filtered public zone move destination must be hand, exile, or command",
+                            "filtered public zone move destination must be hand, exile, command, or battlefield",
                         ));
+                    }
+                    if *destination == Zone::Battlefield && *origin != Zone::Graveyard {
+                        return Err(invalid_artifact(
+                            "filtered public zone move to battlefield requires a graveyard origin",
+                        ));
+                    }
+                    if *destination != Zone::Battlefield
+                        && (battlefield_controller.is_some() || *battlefield_tapped)
+                    {
+                        return Err(invalid_artifact(
+                            "battlefield entry options require a battlefield destination",
+                        ));
+                    }
+                    if let Some(controller) = battlefield_controller {
+                        controller.validate()?;
+                        if !is_player_recipient(controller) {
+                            return Err(invalid_artifact(
+                                "filtered public zone move battlefield_controller must be a player recipient",
+                            ));
+                        }
                     }
                     if *exclude_source && *origin != Zone::Battlefield {
                         return Err(invalid_artifact(
@@ -1452,6 +2968,7 @@ impl Operation {
                 cost,
                 then_body,
                 else_body,
+                ..
             } => {
                 payer.validate()?;
                 if !is_player_recipient(payer) {
@@ -1490,7 +3007,7 @@ impl Operation {
                     ));
                 }
                 match mode {
-                    DamagePreventionMode::All => Ok(()),
+                    DamagePreventionMode::All | DamagePreventionMode::NextInstance => Ok(()),
                     DamagePreventionMode::Amount { amount } => {
                         if *subject == DamagePreventionSubject::Any {
                             return Err(invalid_artifact(
@@ -1587,6 +3104,14 @@ impl Operation {
                 }
                 Ok(())
             }
+            Self::SearchTargetNamedLibrary { name, .. } => {
+                if name.trim().is_empty() {
+                    return Err(invalid_artifact(
+                        "target named library search requires a non-empty card name",
+                    ));
+                }
+                Ok(())
+            }
             Self::ProhibitNextUntap { steps, .. } => {
                 if *steps == 0 {
                     return Err(invalid_artifact(
@@ -1645,6 +3170,23 @@ impl Operation {
                 validate_battlefield_predicate(predicate).map_err(invalid_artifact)?;
                 validate_positive_u32(*count, "counter count must be positive")
                     .map_err(invalid_artifact)
+            }
+            Self::PlacePlayerCountersAmount {
+                recipient, amount, ..
+            } => {
+                recipient.validate()?;
+                if !is_player_recipient(recipient) {
+                    return Err(invalid_artifact(
+                        "player counter recipient must be a player recipient",
+                    ));
+                }
+                validate_positive_amount_expr(amount, "player counter amount must be positive")
+            }
+            Self::PlaceCountersOnSetAmount {
+                predicate, amount, ..
+            } => {
+                validate_battlefield_predicate(predicate).map_err(invalid_artifact)?;
+                validate_positive_amount_expr(amount, "counter amount must be positive")
             }
             Self::AddMana {
                 amount, recipient, ..
@@ -1733,6 +3275,10 @@ impl Operation {
             | Self::Detain { .. }
             | Self::Suspect { .. }
             | Self::ManifestTop
+            | Self::OfferModularCounterTransfer { .. }
+            | Self::ChooseMyriadTokenDestinations
+            | Self::Extort
+            | Self::PrepareSource
             | Self::SoulbondChoice
             | Self::UntapTarget { .. }
             | Self::UntapSource
@@ -1742,6 +3288,7 @@ impl Operation {
             | Self::Destroy { .. }
             | Self::Exile { .. }
             | Self::ReanimateSourceTapped
+            | Self::UnearthSource
             | Self::Transform { .. }
             | Self::MadnessCastChoice { .. }
             | Self::TapTarget { .. }
@@ -1762,9 +3309,517 @@ impl Operation {
             | Self::ModifyBoundAttacker { .. }
             | Self::ModifyOtherDeclaredAttackers { .. }
             | Self::ModifySourcePerDistinctDefendingPlayer
+            | Self::ModifySourceAttachment { .. }
+            | Self::UntapSourceAttachment { .. }
+            | Self::RegenerateSourceAttachment { .. }
+            | Self::GrantSourceAttachmentDeclarationRestriction { .. }
+            | Self::ExileSourceAttachment { .. }
+            | Self::DestroySourceAttachment { .. }
+            | Self::TapSourceAttachment { .. }
+            | Self::TapEventObject { .. }
+            | Self::PhaseOutSource
+            | Self::ExileDeathArrivals
+            | Self::ExileDiscardedCardForPlay { .. }
+            | Self::AttachTargetToEntry { .. }
+            | Self::AttachSourceToEntry
+            | Self::AttachEntryToTarget { .. }
+            | Self::ReanimateSourceUntapped
             | Self::Exploit
             | Self::TemptWithTheRing
             | Self::Proliferate => Ok(()),
+            Self::ModifySelectionCharacteristics {
+                predicate,
+                base_power,
+                base_toughness,
+                card_types,
+                colors,
+                subtypes,
+                keywords,
+                ..
+            } => {
+                predicate.validate()?;
+                if base_power.is_some() != base_toughness.is_some() {
+                    return Err(invalid_artifact(
+                        "ModifySelectionCharacteristics requires base_power and base_toughness together",
+                    ));
+                }
+                if let Some(types) = card_types {
+                    let mut seen = BTreeSet::new();
+                    if types.is_empty() || types.iter().any(|t| !seen.insert(*t)) {
+                        return Err(invalid_artifact(
+                            "ModifySelectionCharacteristics requires non-empty unique card_types",
+                        ));
+                    }
+                }
+                if let Some(cols) = colors {
+                    let mut seen = BTreeSet::new();
+                    if cols.contains(&ManaColor::Colorless)
+                        || cols.iter().any(|c| !seen.insert(*c))
+                    {
+                        return Err(invalid_artifact(
+                            "ModifySelectionCharacteristics requires unique non-colorless colors",
+                        ));
+                    }
+                }
+                if let Some(subs) = subtypes {
+                    let mut seen = BTreeSet::new();
+                    for sub in subs {
+                        if sub.is_empty()
+                            || sub.trim() != sub
+                            || *sub != sub.to_ascii_lowercase()
+                            || !seen.insert(sub.as_str())
+                        {
+                            return Err(invalid_artifact(
+                                "ModifySelectionCharacteristics requires non-empty unique lowercase subtypes",
+                            ));
+                        }
+                    }
+                }
+                if !crate::game::layers::keywords_unique(keywords) {
+                    return Err(invalid_artifact(
+                        "duplicate keyword in ModifySelectionCharacteristics",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ModifyTargetCharacteristics {
+                base_power,
+                base_toughness,
+                card_types,
+                colors,
+                subtypes,
+                keywords,
+                ..
+            } => {
+                if base_power.is_some() != base_toughness.is_some() {
+                    return Err(invalid_artifact(
+                        "ModifyTargetCharacteristics requires base_power and base_toughness together",
+                    ));
+                }
+                if let Some(types) = card_types {
+                    let mut seen = BTreeSet::new();
+                    if types.is_empty() || types.iter().any(|t| !seen.insert(*t)) {
+                        return Err(invalid_artifact(
+                            "ModifyTargetCharacteristics requires non-empty unique card_types",
+                        ));
+                    }
+                }
+                if let Some(cols) = colors {
+                    let mut seen = BTreeSet::new();
+                    if cols.contains(&ManaColor::Colorless)
+                        || cols.iter().any(|c| !seen.insert(*c))
+                    {
+                        return Err(invalid_artifact(
+                            "ModifyTargetCharacteristics requires unique non-colorless colors",
+                        ));
+                    }
+                }
+                if let Some(subs) = subtypes {
+                    let mut seen = BTreeSet::new();
+                    for sub in subs {
+                        if sub.is_empty()
+                            || sub.trim() != sub
+                            || *sub != sub.to_ascii_lowercase()
+                            || !seen.insert(sub.as_str())
+                        {
+                            return Err(invalid_artifact(
+                                "ModifyTargetCharacteristics requires non-empty unique lowercase subtypes",
+                            ));
+                        }
+                    }
+                }
+                if !crate::game::layers::keywords_unique(keywords) {
+                    return Err(invalid_artifact(
+                        "duplicate keyword in ModifyTargetCharacteristics",
+                    ));
+                }
+                Ok(())
+            }
+            Self::RecycleGraveyardsIntoLibraries { players, .. } => {
+                players.validate()?;
+                if !is_player_recipient(players) {
+                    return Err(invalid_artifact(
+                        "recycle graveyards recipient must be a player recipient",
+                    ));
+                }
+                Ok(())
+            }
+            Self::GainClassLevel { level } => {
+                if *level < 2 {
+                    return Err(invalid_artifact("gain class level requires level >= 2"));
+                }
+                Ok(())
+            }
+            Self::Connive {
+                card,
+                player,
+                count,
+            } => {
+                if *count == 0 {
+                    return Err(invalid_artifact("connive requires count >= 1"));
+                }
+                if let (
+                    ConniveCardRef::Target { slot: card_slot },
+                    ConnivePlayerRef::TargetCurrentController { slot: player_slot },
+                ) = (card, player)
+                    && card_slot != player_slot
+                {
+                    return Err(invalid_artifact(
+                        "connive target card slot must match target_current_controller player slot",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ChooseCreatureType { excluded, effect } => {
+                if let Some(excluded) = excluded {
+                    if excluded.is_empty()
+                        || excluded.trim() != excluded
+                        || excluded.chars().count() > MAX_CREATURE_TYPE_LEN
+                        || excluded.chars().any(char::is_control)
+                    {
+                        return Err(invalid_artifact(
+                            "excluded creature type must be nonempty, trimmed, bounded, and free of control characters",
+                        ));
+                    }
+                    if !matches!(effect, CreatureTypeChoiceEffect::SetSubtypes { .. }) {
+                        return Err(invalid_artifact(
+                            "excluded creature type is only valid for set_subtypes",
+                        ));
+                    }
+                }
+                match effect {
+                    CreatureTypeChoiceEffect::SetSubtypes { .. }
+                    | CreatureTypeChoiceEffect::Destroy { .. }
+                    | CreatureTypeChoiceEffect::ApnapGraveyardReturn => Ok(()),
+                    CreatureTypeChoiceEffect::ModifyMatching {
+                        power, toughness, ..
+                    } => {
+                        if matches!(power, CreatureTypeAmount::CastX { coefficient: 0 })
+                            || matches!(toughness, CreatureTypeAmount::CastX { coefficient: 0 })
+                        {
+                            return Err(invalid_artifact(
+                                "choose_creature_type cast_x coefficient must be non-zero",
+                            ));
+                        }
+                        Ok(())
+                    }
+                    CreatureTypeChoiceEffect::Result {
+                        kind,
+                        target_player,
+                    } => {
+                        let needs_target_player =
+                            *kind == ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss;
+                        match (needs_target_player, target_player) {
+                            (true, Some(player)) => {
+                                player.validate()?;
+                                if !is_player_recipient(player) || player.announced_slot().is_none()
+                                {
+                                    return Err(invalid_artifact(
+                                        "target_player_creature_draw_and_loss requires a targeted player recipient",
+                                    ));
+                                }
+                                Ok(())
+                            }
+                            (true, None) => Err(invalid_artifact(
+                                "target_player_creature_draw_and_loss requires target_player",
+                            )),
+                            (false, Some(_)) => Err(invalid_artifact(
+                                "target_player is only valid for target_player_creature_draw_and_loss",
+                            )),
+                            (false, None) => Ok(()),
+                        }
+                    }
+                }
+            }
+            Self::AddCountersToAttached { amount, .. } => {
+                validate_positive_u32(*amount, "add_counters_to_attached amount must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::AddCountersToTargets {
+                targets,
+                count,
+                up_to,
+                announced_target_count,
+                ..
+            } => {
+                if (!*announced_target_count && targets.is_empty()) || targets.len() > 3 {
+                    return Err(invalid_artifact(
+                        "add_counters_to_targets requires 1 to 3 target slots unless announced_target_count is true",
+                    ));
+                }
+                for (index, slot) in targets.iter().enumerate() {
+                    if targets[..index].contains(slot) {
+                        return Err(invalid_artifact(
+                            "add_counters_to_targets cannot repeat a target slot",
+                        ));
+                    }
+                }
+                if let MultiTargetCounterAmount::Fixed(n) = count {
+                    validate_positive_u32(*n, "add_counters_to_targets fixed count must be positive")
+                        .map_err(invalid_artifact)?;
+                }
+                if let Some(limit) = up_to {
+                    if *limit == 0
+                        || ((!targets.is_empty() || !*announced_target_count)
+                            && *limit > targets.len() as u32)
+                    {
+                        return Err(invalid_artifact(
+                            "add_counters_to_targets up_to must be in 1..=targets.len()",
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            Self::CounterContextStack { .. }
+            | Self::SuspectSourceAttachment
+            | Self::SuspectSource
+            | Self::ReanimateAttachmentDeparture { .. } => Ok(()),
+            Self::ClearSuspected { predicate } => {
+                if let Some(pred) = predicate {
+                    pred.validate()?;
+                }
+                Ok(())
+            }
+            Self::Endure { amount } => {
+                validate_positive_amount_expr(amount, "endure amount must be positive")
+            }
+            Self::ReanimateWithFollowup {
+                entry_counter,
+                followup,
+                ..
+            } => {
+                if let Some(entry) = entry_counter {
+                    entry.validate()?;
+                }
+                followup.validate()
+            }
+            Self::ReanimateControllerGraveyardTop { followup, .. } => {
+                if let Some(followup) = followup {
+                    followup.validate()?;
+                }
+                Ok(())
+            }
+            Self::ReanimateContextCardLki { entry_counter, .. } => {
+                if let Some(entry) = entry_counter {
+                    entry.validate()?;
+                }
+                Ok(())
+            }
+            Self::ReturnContextCardLkiToOwnerHand { .. } => Ok(()),
+            Self::ModifyTargets {
+                targets,
+                modifier,
+                up_to,
+                condition,
+            } => {
+                if targets.is_empty() || targets.len() > 5 {
+                    return Err(invalid_artifact(
+                        "modify_targets requires 1 to 5 target slots",
+                    ));
+                }
+                for (index, slot) in targets.iter().enumerate() {
+                    if targets[..index].contains(slot) {
+                        return Err(invalid_artifact(
+                            "modify_targets cannot repeat a target slot",
+                        ));
+                    }
+                }
+                if !modifier.is_valid() {
+                    return Err(invalid_artifact("modify_targets modifier must be valid"));
+                }
+                if let Some(limit) = up_to {
+                    if *limit == 0 || *limit > targets.len() as u32 {
+                        return Err(invalid_artifact(
+                            "modify_targets up_to must be in 1..=targets.len()",
+                        ));
+                    }
+                }
+                if let Some(predicate) = condition {
+                    predicate.validate()?;
+                }
+                Ok(())
+            }
+            Self::ChooseAttackingTokenDestinations { source, amount, .. } => {
+                match source {
+                    AttackingTokenSource::Fixed { token } => {
+                        if token.is_empty() {
+                            return Err(invalid_artifact(
+                                "attacking token definition id must be non-empty",
+                            ));
+                        }
+                    }
+                    AttackingTokenSource::CopyOf { copy_exception, .. } => {
+                        if let Some(exc) = copy_exception {
+                            exc.validate()?;
+                        }
+                    }
+                }
+                validate_positive_amount_expr(amount, "attacking token amount must be positive")
+            }
+            Self::MoveEventCardToOwnerZone {
+                destination,
+                position,
+                ..
+            } => match (destination, position) {
+                (Zone::Hand | Zone::Exile | Zone::Graveyard, None) => Ok(()),
+                (Zone::Library, Some(position)) => position.validate().map_err(invalid_artifact),
+                _ => Err(invalid_artifact(
+                    "event card owner-zone move requires hand/exile/graveyard without position or library with position",
+                )),
+            },
+            Self::GrantSetDeclarationRestriction {
+                predicate,
+                restriction,
+            } => {
+                validate_battlefield_predicate(predicate).map_err(invalid_artifact)?;
+                restriction.validate(6)
+            }
+            Self::DestroyAllWithFollowup { batch, followup } => {
+                batch.recipients.validate()?;
+                followup.validate()
+            }
+            Self::CreateEmblem(spec) => spec.validate(),
+            Self::DamageWithDeathExile { amount, .. } => validate_positive_amount_expr(
+                amount,
+                "damage-with-death-exile amount must be positive",
+            ),
+            Self::CreaturePowerDamageBy { .. } | Self::Station => Ok(()),
+            Self::Incubate {
+                amount,
+                repetitions,
+            } => {
+                validate_positive_amount_expr(amount, "incubate amount must be positive")?;
+                validate_positive_u32(*repetitions, "incubate repetitions must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::CreateTokenThenCounters { token, amount } => {
+                if !token.validate_for_pack(6) {
+                    return Err(invalid_artifact(
+                        "create_token_then_counters token definition failed v6 validation",
+                    ));
+                }
+                validate_positive_amount_expr(
+                    amount,
+                    "create_token_then_counters counter amount must be positive",
+                )
+            }
+            Self::ChooseDamageSource {
+                prompt,
+                source_predicate,
+                outcome,
+            } => {
+                if prompt.trim().is_empty() {
+                    return Err(invalid_artifact(
+                        "choose_damage_source prompt must be non-empty",
+                    ));
+                }
+                source_predicate.validate()?;
+                outcome.validate()
+            }
+            Self::RemoveCounters { count, .. } => {
+                validate_positive_u32(*count, "remove_counters count must be positive")
+                    .map_err(invalid_artifact)
+            }
+            Self::DoubleCountersOnTargets {
+                targets,
+                announced_target_count,
+                ..
+            } => {
+                if !*announced_target_count && targets.is_empty() {
+                    return Err(invalid_artifact(
+                        "double_counters_on_targets requires at least one target slot unless announced_target_count is true",
+                    ));
+                }
+                for (index, slot) in targets.iter().enumerate() {
+                    if targets[..index].contains(slot) {
+                        return Err(invalid_artifact(
+                            "double_counters_on_targets cannot repeat a target slot",
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            Self::MoveCounters {
+                from, to, count, ..
+            } => {
+                if from == to {
+                    return Err(invalid_artifact(
+                        "move_counters requires distinct source and destination",
+                    ));
+                }
+                if let Some(n) = count {
+                    validate_positive_u32(*n, "move_counters count must be positive")
+                        .map_err(invalid_artifact)?;
+                }
+                Ok(())
+            }
+            Self::DestroyEventObject { .. } => Ok(()),
+            Self::CopyUntilEndOfTurn { scope, .. } => scope.validate(),
+            Self::ReflexiveTrigger {
+                controller,
+                body,
+                mechanic_ids,
+                ..
+            } => {
+                controller.validate()?;
+                if !is_player_recipient(controller) {
+                    return Err(invalid_artifact(
+                        "reflexive_trigger controller must be a player recipient",
+                    ));
+                }
+                if body.is_empty() {
+                    return Err(invalid_artifact(
+                        "reflexive_trigger requires a non-empty body",
+                    ));
+                }
+                for op in body {
+                    op.validate()?;
+                }
+                let mut seen = BTreeSet::new();
+                for id in mechanic_ids {
+                    if id.is_empty() || id.trim() != id {
+                        return Err(invalid_artifact(
+                            "reflexive_trigger mechanic_ids entries must be non-empty and trimmed",
+                        ));
+                    }
+                    if !seen.insert(id.as_str()) {
+                        return Err(invalid_artifact(
+                            "reflexive_trigger mechanic_ids must be unique",
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            Self::WinGame { recipient } => {
+                recipient.validate()?;
+                if !is_player_recipient(recipient) {
+                    return Err(invalid_artifact(
+                        "win_game recipient must be a player recipient",
+                    ));
+                }
+                Ok(())
+            }
+            Self::SetLifeTotal { recipient, .. } => {
+                recipient.validate()?;
+                if !is_player_recipient(recipient) {
+                    return Err(invalid_artifact(
+                        "set_life_total recipient must be a player recipient",
+                    ));
+                }
+                Ok(())
+            }
+            Self::SwitchPowerToughness { target, predicate } => {
+                if target.is_some() && predicate.is_some() {
+                    return Err(invalid_artifact(
+                        "switch_power_toughness cannot set both target and predicate",
+                    ));
+                }
+                if let Some(predicate) = predicate {
+                    validate_battlefield_predicate(predicate).map_err(invalid_artifact)?;
+                }
+                Ok(())
+            }
+            Self::RequireBlockingThisCombat { .. } => Ok(()),
         }
     }
 
@@ -1774,6 +3829,7 @@ impl Operation {
         }
         match self {
             Self::SoulbondChoice
+            | Self::UnearthSource
             | Self::AllocatedDamage { .. }
             | Self::CounterUnlessPaid { .. }
             | Self::UntapTarget { .. }
@@ -1790,7 +3846,9 @@ impl Operation {
             | Self::CreateTokenCopy { .. }
             | Self::ChooseCardsApnap { .. }
             | Self::OfferOptionalManaPayment { .. }
+            | Self::ReturnToHandTargets { .. }
             | Self::ReanimateTargets { .. }
+            | Self::ModifyTargetSubtypes { .. }
             | Self::ReturnLinkedExiled { .. }
             | Self::Transform { .. }
             | Self::MadnessCastChoice { .. }
@@ -1817,6 +3875,7 @@ impl Operation {
             | Self::ChooseMana { .. }
             | Self::DiscardHands { .. }
             | Self::SearchNamedLibraryOrGraveyard { .. }
+            | Self::SearchTargetNamedLibrary { .. }
             | Self::ProhibitNextUntap { .. }
             | Self::Exploit
             | Self::TemptWithTheRing
@@ -1826,6 +3885,22 @@ impl Operation {
             | Self::CounterStackFollowup { .. }
             | Self::PlacePlayerCounters { .. }
             | Self::PlaceCountersOnSet { .. }
+            | Self::AddCountersAmount { .. }
+            | Self::AddSourceCountersAmount { .. }
+            | Self::AddEventObjectCounters { .. }
+            | Self::PlacePlayerCountersAmount { .. }
+            | Self::PlaceCountersOnSetAmount { .. }
+            | Self::ModifyTargetDynamic { .. }
+            | Self::ModifySourceDynamic { .. }
+            | Self::ModifySourceCharacteristics { .. }
+            | Self::ModifySelectionCharacteristics { .. }
+            | Self::ModifyTargetCharacteristics { .. }
+            | Self::ModifySourceAttachment { .. }
+            | Self::UntapSourceAttachment { .. }
+            | Self::RegenerateSourceAttachment { .. }
+            | Self::GrantSourceAttachmentDeclarationRestriction { .. }
+            | Self::ReanimateSourceUntapped
+            | Self::InspectHandAndAct { .. }
             | Self::Proliferate
             | Self::GainControl { .. }
             | Self::AddMana { .. }
@@ -1839,7 +3914,59 @@ impl Operation {
             | Self::Goad { .. }
             | Self::Detain { .. }
             | Self::Suspect { .. }
-            | Self::ManifestTop => true,
+            | Self::ManifestTop
+            | Self::OfferModularCounterTransfer { .. }
+            | Self::ChooseMyriadTokenDestinations
+            | Self::Extort
+            | Self::RecycleGraveyardsIntoLibraries { .. }
+            | Self::PrepareSource
+            | Self::GainClassLevel { .. }
+            | Self::Connive { .. }
+            | Self::ChooseCreatureType { .. }
+            | Self::AddCountersToAttached { .. }
+            | Self::AddCountersToTargets { .. }
+            | Self::CounterContextStack { .. }
+            | Self::SuspectSourceAttachment
+            | Self::SuspectSource
+            | Self::ClearSuspected { .. }
+            | Self::Endure { .. }
+            | Self::ReanimateWithFollowup { .. }
+            | Self::ReanimateControllerGraveyardTop { .. }
+            | Self::ReanimateContextCardLki { .. }
+            | Self::ReturnContextCardLkiToOwnerHand { .. }
+            | Self::ReanimateAttachmentDeparture { .. }
+            | Self::ModifyTargets { .. }
+            | Self::ChooseAttackingTokenDestinations { .. }
+            | Self::ExileSourceAttachment { .. }
+            | Self::DestroySourceAttachment { .. }
+            | Self::TapSourceAttachment { .. }
+            | Self::TapEventObject { .. }
+            | Self::PhaseOutSource
+            | Self::MoveEventCardToOwnerZone { .. }
+            | Self::ExileDeathArrivals
+            | Self::ExileDiscardedCardForPlay { .. }
+            | Self::GrantSetDeclarationRestriction { .. }
+            | Self::DestroyAllWithFollowup { .. }
+            | Self::AttachTargetToEntry { .. }
+            | Self::AttachSourceToEntry
+            | Self::AttachEntryToTarget { .. }
+            | Self::DamageWithDeathExile { .. }
+            | Self::CreaturePowerDamageBy { .. }
+            | Self::Station
+            | Self::Incubate { .. }
+            | Self::CreateTokenThenCounters { .. }
+            | Self::ChooseDamageSource { .. }
+            | Self::RemoveCounters { .. }
+            | Self::DoubleCountersOnTargets { .. }
+            | Self::MoveCounters { .. }
+            | Self::DestroyEventObject { .. }
+            | Self::CopyUntilEndOfTurn { .. }
+            | Self::ReflexiveTrigger { .. }
+            | Self::WinGame { .. }
+            | Self::SetLifeTotal { .. }
+            | Self::SwitchPowerToughness { .. }
+            | Self::RequireBlockingThisCombat { .. } => true,
+            Self::CreateEmblem(spec) => spec.requires_v6(),
             Self::CreateToken {
                 recipient,
                 tapped,
@@ -1894,7 +4021,7 @@ impl Operation {
                     }
             }
             Self::SelectFromHand { instruction } => {
-                *instruction == HandSelection::PutLandTapped || instruction.requires_v6()
+                matches!(instruction, HandSelection::PutLandTapped) || instruction.requires_v6()
             }
             Self::Library { instruction } => instruction.clone().requires_v6(),
             Self::Sequence { body } => body.iter().any(Self::requires_v6),
@@ -1988,6 +4115,7 @@ impl Operation {
             | Self::Echo { .. }
             | Self::Regenerate { .. }
             | Self::ReanimateSourceTapped
+            | Self::UnearthSource
             | Self::GrantDeclarationRestriction { .. }
             | Self::CreateTokenAttackThisCombat { .. } => true,
             Self::Library { instruction } => matches!(
@@ -2020,10 +4148,18 @@ impl Operation {
             | Self::Regenerate { target }
             | Self::GrantDeclarationRestriction { target, .. }
             | Self::AddCounters { target, .. }
+            | Self::AddCountersAmount { target, .. }
             | Self::CounterStackTarget { target, .. }
             | Self::AttachSource { target }
             | Self::ControlledAttachmentSet { target }
             | Self::ModifyTarget { target, .. }
+            | Self::ModifyTargetDynamic { target, .. }
+            | Self::ModifyTargetSubtypes { target, .. }
+            | Self::ModifyTargetCharacteristics { target, .. }
+            | Self::InspectHandAndAct {
+                target: HandInspectionTarget::TargetSlot { slot: target },
+                ..
+            }
             | Self::MoveToOwnerLibrary { target, .. }
             | Self::ProhibitNextUntap { target, .. }
             | Self::CounterStackFollowup { target, .. }
@@ -2031,20 +4167,41 @@ impl Operation {
             | Self::PhaseOutPermanent { target }
             | Self::Goad { target, .. }
             | Self::Detain { target }
-            | Self::Suspect { target } => Some(usize::from(*target)),
+            | Self::Suspect { target }
+            | Self::OfferModularCounterTransfer { target }
+            | Self::AttachTargetToEntry { target }
+            | Self::AttachEntryToTarget { target }
+            | Self::DamageWithDeathExile { target, .. } => Some(usize::from(*target)),
+            Self::SearchTargetNamedLibrary { slot, .. } => Some(usize::from(*slot)),
             Self::CopyStackItem {
                 source: StackCopySource::Target { slot },
                 ..
             } => Some(usize::from(*slot)),
+            Self::Connive { card, player, .. } => match (card, player) {
+                (ConniveCardRef::Target { slot }, _)
+                | (_, ConnivePlayerRef::TargetCurrentController { slot }) => {
+                    Some(usize::from(*slot))
+                }
+                (ConniveCardRef::Source, ConnivePlayerRef::SourceConniveController) => None,
+            },
             Self::CreateTokenCopy { target, origin, .. } => match origin {
-                CopySpecOrigin::Source => None,
+                CopySpecOrigin::Source
+                | CopySpecOrigin::EventObject
+                | CopySpecOrigin::SourceAttachment => None,
                 CopySpecOrigin::Target | CopySpecOrigin::GraveyardTarget => {
                     Some(usize::from(*target))
                 }
             },
-            Self::ReanimateTargets { targets, .. } | Self::ExileTargets { targets } => {
-                targets.first().copied().map(usize::from)
-            }
+            | Self::ReturnToHandTargets { targets }
+            | Self::ReanimateTargets { targets, .. }
+            | Self::ExileTargets { targets }
+            | Self::AddCountersToTargets { targets, .. }
+            | Self::ModifyTargets { targets, .. } => targets.first().copied().map(usize::from),
+            Self::ReanimateWithFollowup { target, .. } => Some(usize::from(*target)),
+            Self::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::CopyOf { target, .. },
+                ..
+            } => Some(usize::from(*target)),
             Self::LinkedExileSetup {
                 subject: LinkedExileSubject::Targets { slots },
                 ..
@@ -2059,32 +4216,40 @@ impl Operation {
             Self::MovePublicZoneSet {
                 selection:
                     PublicZoneSelection::Filtered {
-                        scope: PublicZoneSeatScope::TargetPlayer { slot },
+                        scope,
+                        battlefield_controller,
                         ..
                     },
-            } => Some(usize::from(*slot)),
+            } => match scope {
+                PublicZoneSeatScope::TargetPlayer { slot } => Some(usize::from(*slot)),
+                _ => battlefield_controller
+                    .as_ref()
+                    .and_then(RecipientRef::announced_slot),
+            },
             Self::Transform { target, .. } => target.map(usize::from),
             Self::Library {
                 instruction: super::library::LibraryInstruction::Explore { target },
             } => target.map(usize::from),
             Self::Library {
                 instruction:
-                    super::library::LibraryInstruction::Mill {
-                        player: super::library::MillPlayer::Target { slot },
-                        ..
-                    },
-            } => Some(usize::from(*slot)),
+                    super::library::LibraryInstruction::Mill { player, .. }
+                    | super::library::LibraryInstruction::MillAndFollowup { player, .. }
+                    | super::library::LibraryInstruction::MillAmount { player, .. }
+                    | super::library::LibraryInstruction::MillAmountAndFollowup { player, .. },
+            } => player.target_slot(),
             Self::ChooseCardsApnap { selection } => selection.players.announced_slot(),
             Self::OfferOptionalManaPayment { payer, .. }
             | Self::OfferOptionalPayment { payer, .. } => payer.announced_slot(),
-            Self::DiscardHands { players, .. } => players.announced_slot(),
+            Self::DiscardHands { players, .. }
+            | Self::RecycleGraveyardsIntoLibraries { players, .. } => players.announced_slot(),
             Self::ChooseOption { player, target, .. } => {
                 target.map(usize::from).or_else(|| player.announced_slot())
             }
             Self::CreateToken { recipient, .. } | Self::CreateTokenAmount { recipient, .. } => {
                 recipient.as_ref().and_then(RecipientRef::announced_slot)
             }
-            Self::DestructionBatch { batch } => batch.recipients.announced_slot(),
+            Self::DestructionBatch { batch }
+            | Self::DestroyAllWithFollowup { batch, .. } => batch.recipients.announced_slot(),
             Self::LifeBatch { batch } => match batch.losers {
                 RecipientRef::AnnouncedTarget { slot }
                 | RecipientRef::TargetController { slot } => Some(usize::from(slot)),
@@ -2096,10 +4261,52 @@ impl Operation {
             | Self::ExtraTurn { recipient }
             | Self::SkipNextTurn { recipient }
             | Self::AcquireMonarch { recipient }
-            | Self::PlacePlayerCounters { recipient, .. } => recipient.announced_slot(),
+            | Self::PlacePlayerCounters { recipient, .. }
+            | Self::PlacePlayerCountersAmount { recipient, .. } => recipient.announced_slot(),
             Self::OptionalControlled { optional } => {
                 optional.body.first().and_then(Self::target_slot)
             }
+            Self::ChooseCreatureType { effect, .. } => match effect {
+                CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::Target0,
+                } => Some(0),
+                CreatureTypeChoiceEffect::Result {
+                    target_player: Some(player),
+                    ..
+                } => player.announced_slot(),
+                _ => None,
+            },
+            Self::CreateEmblem(spec) => spec.recipient.announced_slot(),
+            Self::CreaturePowerDamageBy {
+                source, recipient, ..
+            } => source.target_slot().or_else(|| recipient.target_slot()),
+            Self::ChooseDamageSource { outcome, .. } => match outcome {
+                ChooseDamageSourceOutcome::Shield {
+                    subject: DamagePreventionSubject::Target { slot },
+                    ..
+                }
+                | ChooseDamageSourceOutcome::Redirection {
+                    subject: DamagePreventionSubject::Target { slot },
+                    ..
+                }
+                | ChooseDamageSourceOutcome::Redirection {
+                    destination: DamagePreventionSubject::Target { slot },
+                    ..
+                } => Some(usize::from(*slot)),
+                _ => None,
+            },
+            Self::RemoveCounters { target, .. } => target.map(usize::from),
+            Self::DoubleCountersOnTargets { targets, .. } => {
+                targets.first().copied().map(usize::from)
+            }
+            Self::MoveCounters { from, to, .. } => from.or(*to).map(usize::from),
+            Self::CopyUntilEndOfTurn { scope, .. } => scope.target_slot(),
+            Self::ReflexiveTrigger { controller, .. } => controller.announced_slot(),
+            Self::WinGame { recipient } | Self::SetLifeTotal { recipient, .. } => {
+                recipient.announced_slot()
+            }
+            Self::SwitchPowerToughness { target, .. } => target.map(usize::from),
+            Self::RequireBlockingThisCombat { blocker, .. } => Some(usize::from(*blocker)),
             _ => None,
         }
     }
@@ -2110,7 +4317,16 @@ impl Operation {
             | Self::CreateTokenAmount { token, .. }
             | Self::CreateTokenAttackThisCombat { token }
             | Self::CreateTokenThenAttachSource { token }
-            | Self::CreateTokenFightOpponents { token } => Some(token),
+            | Self::CreateTokenFightOpponents { token }
+            | Self::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::Fixed { token },
+                ..
+            }
+            | Self::DestroyAllWithFollowup {
+                followup: DestroyAllFollowup::CreateTokenPerDestroyed { token, .. },
+                ..
+            } => Some(token),
+            Self::CreateTokenThenCounters { token, .. } => Some(&token.id),
             _ => None,
         }
     }
@@ -2120,7 +4336,8 @@ impl Operation {
             Self::Damage { .. }
             | Self::DamageAmount { .. }
             | Self::DamageTo { .. }
-            | Self::DamageBatch { .. } => true,
+            | Self::DamageBatch { .. }
+            | Self::DamageWithDeathExile { .. } => true,
             Self::OptionalControlled { optional } => {
                 optional.body.iter().any(Self::uses_damage_source)
             }
@@ -2137,9 +4354,9 @@ impl Operation {
                 .iter()
                 .chain(else_body)
                 .any(Self::uses_damage_source),
-            Self::Sequence { body } | Self::CounterStackFollowup { body, .. } => {
-                body.iter().any(Self::uses_damage_source)
-            }
+            Self::Sequence { body }
+            | Self::CounterStackFollowup { body, .. }
+            | Self::ReflexiveTrigger { body, .. } => body.iter().any(Self::uses_damage_source),
             Self::ChooseOption { options, .. } => {
                 options.iter().flatten().any(Self::uses_damage_source)
             }
@@ -2169,7 +4386,29 @@ impl Operation {
                 ..
             }
             | Self::AddMana { amount, .. }
-            | Self::Amass { amount, .. } => (Some(amount), None),
+            | Self::AddCountersAmount { amount, .. }
+            | Self::AddSourceCountersAmount { amount, .. }
+            | Self::PlacePlayerCountersAmount { amount, .. }
+            | Self::PlaceCountersOnSetAmount { amount, .. }
+            | Self::Amass { amount, .. }
+            | Self::Endure { amount }
+            | Self::ChooseAttackingTokenDestinations { amount, .. }
+            | Self::Incubate { amount, .. }
+            | Self::CreateTokenThenCounters { amount, .. }
+            | Self::ChooseDamageSource {
+                outcome:
+                    ChooseDamageSourceOutcome::Shield {
+                        mode: DamagePreventionMode::Amount { amount },
+                        ..
+                    },
+                ..
+            } => (Some(amount), None),
+            Self::ModifyTargetDynamic {
+                power, toughness, ..
+            }
+            | Self::ModifySourceDynamic {
+                power, toughness, ..
+            } => (Some(power), Some(toughness)),
             Self::AllocatedDamage { allocation }
                 if !matches!(allocation, AllocatedDamage::MultiKickerEach { .. }) =>
             {
@@ -2221,10 +4460,25 @@ impl Operation {
                 players: RecipientRef::TargetController { slot },
                 ..
             }
+            | Self::RecycleGraveyardsIntoLibraries {
+                players: RecipientRef::TargetController { slot },
+                ..
+            }
+            | Self::MovePublicZoneSet {
+                selection:
+                    PublicZoneSelection::Filtered {
+                        battlefield_controller: Some(RecipientRef::TargetController { slot }),
+                        ..
+                    },
+            }
             | Self::AcquireMonarch {
                 recipient: RecipientRef::TargetController { slot },
             }
             | Self::PlacePlayerCounters {
+                recipient: RecipientRef::TargetController { slot },
+                ..
+            }
+            | Self::PlacePlayerCountersAmount {
                 recipient: RecipientRef::TargetController { slot },
                 ..
             }
@@ -2238,6 +4492,25 @@ impl Operation {
                         losers: RecipientRef::TargetController { slot },
                         ..
                     },
+            }
+            | Self::ChooseCreatureType {
+                effect:
+                    CreatureTypeChoiceEffect::Result {
+                        target_player: Some(RecipientRef::TargetController { slot }),
+                        ..
+                    },
+                ..
+            }
+            | Self::ReflexiveTrigger {
+                controller: RecipientRef::TargetController { slot },
+                ..
+            }
+            | Self::WinGame {
+                recipient: RecipientRef::TargetController { slot },
+            }
+            | Self::SetLifeTotal {
+                recipient: RecipientRef::TargetController { slot },
+                ..
             } => Some(usize::from(*slot)),
             _ => None,
         }
@@ -2245,13 +4518,72 @@ impl Operation {
 
     pub fn target_slots(&self) -> Vec<usize> {
         match self {
-            Self::ReanimateTargets { targets, .. } | Self::ExileTargets { targets } => {
+            Self::ReturnToHandTargets { targets }
+            | Self::ReanimateTargets { targets, .. }
+            | Self::ExileTargets { targets }
+            | Self::AddCountersToTargets { targets, .. }
+            | Self::ModifyTargets { targets, .. }
+            | Self::DoubleCountersOnTargets { targets, .. } => {
                 targets.iter().copied().map(usize::from).collect()
             }
+            Self::MoveCounters { from, to, .. } => {
+                let mut slots = Vec::new();
+                if let Some(slot) = from {
+                    slots.push(usize::from(*slot));
+                }
+                if let Some(slot) = to {
+                    let idx = usize::from(*slot);
+                    if !slots.contains(&idx) {
+                        slots.push(idx);
+                    }
+                }
+                slots
+            }
+            Self::CopyUntilEndOfTurn { scope, .. } => scope.target_slots(),
             Self::LinkedExileSetup {
                 subject: LinkedExileSubject::Targets { slots },
                 ..
             } => slots.iter().copied().map(usize::from).collect(),
+            Self::CreaturePowerDamageBy {
+                source, recipient, ..
+            } => {
+                let mut slots = Vec::new();
+                if let Some(slot) = source.target_slot() {
+                    slots.push(slot);
+                }
+                if let Some(slot) = recipient.target_slot() {
+                    if !slots.contains(&slot) {
+                        slots.push(slot);
+                    }
+                }
+                slots
+            }
+            Self::ChooseDamageSource { outcome, .. } => {
+                let mut slots = Vec::new();
+                match outcome {
+                    ChooseDamageSourceOutcome::Shield { subject, .. } => {
+                        if let DamagePreventionSubject::Target { slot } = subject {
+                            slots.push(usize::from(*slot));
+                        }
+                    }
+                    ChooseDamageSourceOutcome::Redirection {
+                        subject,
+                        destination,
+                        ..
+                    } => {
+                        if let DamagePreventionSubject::Target { slot } = subject {
+                            slots.push(usize::from(*slot));
+                        }
+                        if let DamagePreventionSubject::Target { slot } = destination {
+                            let idx = usize::from(*slot);
+                            if !slots.contains(&idx) {
+                                slots.push(idx);
+                            }
+                        }
+                    }
+                }
+                slots
+            }
             _ => self.target_slot().into_iter().collect(),
         }
     }
@@ -2280,6 +4612,13 @@ impl Operation {
                 attacking: *attacking,
                 cleanup: *cleanup,
             }),
+            Self::ChooseAttackingTokenDestinations {
+                tapped, cleanup, ..
+            } => Some(TokenCreationOptions {
+                tapped: *tapped,
+                attacking: true,
+                cleanup: *cleanup,
+            }),
             _ => None,
         }
     }
@@ -2287,7 +4626,11 @@ impl Operation {
     pub const fn is_attachment_op(&self) -> bool {
         matches!(
             self,
-            Self::AttachSource { .. } | Self::UnattachSource | Self::ControlledAttachmentSet { .. }
+            Self::AttachSource { .. }
+                | Self::UnattachSource
+                | Self::ControlledAttachmentSet { .. }
+                | Self::AttachSourceToEntry
+                | Self::AttachEntryToTarget { .. }
         )
     }
 }
@@ -2613,6 +4956,7 @@ mod tests {
             cost: OptionalPaymentCost::PayLife { amount: 2 },
             then_body: Vec::new(),
             else_body: vec![Operation::SacrificeSource],
+            mandatory: false,
         }
         .validate()
         .is_ok());
@@ -2621,6 +4965,7 @@ mod tests {
             cost: OptionalPaymentCost::PayLife { amount: 2 },
             then_body: vec![Operation::Draw { amount: 1 }],
             else_body: Vec::new(),
+            mandatory: false,
         }
         .validate()
         .is_ok());
@@ -2629,6 +4974,7 @@ mod tests {
             cost: OptionalPaymentCost::PayLife { amount: 2 },
             then_body: Vec::new(),
             else_body: Vec::new(),
+            mandatory: false,
         }
         .validate()
         .unwrap_err();
@@ -2692,6 +5038,18 @@ mod tests {
             cleanup: None,
         }
         .validate()
+        .is_ok());
+        assert!(Operation::CreateToken {
+            token: "tok-1".into(),
+            count: 1,
+            recipient: Some(RecipientRef::Battlefield {
+                predicate: ObjectPredicate::default(),
+            }),
+            tapped: false,
+            attacking: false,
+            cleanup: None,
+        }
+        .validate()
         .is_err());
         assert!(Operation::CreateToken {
             token: "tok-1".into(),
@@ -2704,9 +5062,23 @@ mod tests {
         .validate()
         .is_ok());
 
-        // Optional mana payment rejects non-player payer and exposes target_controller_slot.
+        // Optional mana payment accepts DeclaredAttack, rejects non-player payer,
+        // and exposes target_controller_slot.
         assert!(Operation::OfferOptionalManaPayment {
             payer: RecipientRef::DeclaredAttack,
+            price: ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            },
+            then_body: vec![Operation::Draw { amount: 1 }],
+            else_body: Vec::new(),
+        }
+        .validate()
+        .is_ok());
+        assert!(Operation::OfferOptionalManaPayment {
+            payer: RecipientRef::Battlefield {
+                predicate: ObjectPredicate::default(),
+            },
             price: ManaCost {
                 generic: 1,
                 colored: [0; 6],
@@ -2829,6 +5201,9 @@ mod tests {
             power: 1,
             toughness: 1,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+            granted_abilities: Vec::new(),
         };
         let one_mana = ManaCost {
             generic: 1,
@@ -2853,6 +5228,7 @@ mod tests {
                 cost: OptionalPaymentCost::PayLife { amount: 2 },
                 then_body: vec![Operation::Draw { amount: 1 }],
                 else_body: Vec::new(),
+                mandatory: false,
             },
             Operation::SetPublicTapState {
                 predicate: battlefield_predicate.clone(),
@@ -2960,6 +5336,8 @@ mod tests {
                     scope: PublicZoneSeatScope::TargetPlayer { slot: 0 },
                     exclude_source: true,
                     predicate: battlefield_predicate.clone(),
+                    battlefield_controller: None,
+                    battlefield_tapped: false,
                 },
             },
             Operation::ChooseOption {
@@ -3032,6 +5410,8 @@ mod tests {
                 scope: PublicZoneSeatScope::Any,
                 exclude_source: true,
                 predicate: ObjectPredicate::default(),
+                battlefield_controller: None,
+                battlefield_tapped: false,
             },
         }
         .validate()
@@ -3059,6 +5439,7 @@ mod tests {
                 cost: OptionalPaymentCost::SacrificeSource,
                 then_body: vec![Operation::Draw { amount: 1 }],
                 else_body: Vec::new(),
+                mandatory: false,
             }
             .target_controller_slot(),
             Some(1)
@@ -3257,6 +5638,187 @@ mod tests {
     }
 
     #[test]
+    fn wave6_batch7_operations_serde_v6_targets_and_validation() {
+        let modular = Operation::OfferModularCounterTransfer { target: 2 };
+        assert!(modular.requires_v6());
+        assert_eq!(modular.target_slot(), Some(2));
+        assert_eq!(modular.target_slots(), vec![2]);
+        assert!(modular.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<Operation>(serde_json::to_value(&modular).unwrap()).unwrap(),
+            modular
+        );
+
+        for (op, name) in [
+            (
+                Operation::ChooseMyriadTokenDestinations,
+                "choose_myriad_token_destinations",
+            ),
+            (Operation::Extort, "extort"),
+            (Operation::PrepareSource, "prepare_source"),
+        ] {
+            assert!(op.requires_v6());
+            assert_eq!(op.target_slot(), None);
+            assert!(op.validate().is_ok());
+            let json = serde_json::to_value(&op).unwrap();
+            assert_eq!(json["op"], name);
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), op);
+        }
+
+        let recycle = Operation::RecycleGraveyardsIntoLibraries {
+            players: RecipientRef::TargetController { slot: 1 },
+            include_hand: false,
+            include_source: true,
+            nonland_only: false,
+            return_owned_commanders: false,
+            placement: RecycleLibraryPlacement::RandomBottom,
+        };
+        assert!(recycle.requires_v6());
+        assert_eq!(recycle.target_slot(), Some(1));
+        assert_eq!(recycle.target_controller_slot(), Some(1));
+        assert!(recycle.validate().is_ok());
+        let json = serde_json::to_value(&recycle).unwrap();
+        assert!(json.get("include_hand").is_none());
+        assert_eq!(json["include_source"], true);
+        assert_eq!(json["placement"], "random_bottom");
+        assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), recycle);
+
+        assert!(Operation::RecycleGraveyardsIntoLibraries {
+            players: RecipientRef::Battlefield {
+                predicate: ObjectPredicate::default(),
+            },
+            include_hand: false,
+            include_source: false,
+            nonland_only: false,
+            return_owned_commanders: false,
+            placement: RecycleLibraryPlacement::Shuffle,
+        }
+        .validate()
+        .is_err());
+
+        let class_lvl = Operation::GainClassLevel { level: 2 };
+        assert!(class_lvl.requires_v6());
+        assert_eq!(class_lvl.target_slot(), None);
+        assert!(class_lvl.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<Operation>(serde_json::to_value(&class_lvl).unwrap()).unwrap(),
+            class_lvl
+        );
+        assert!(Operation::GainClassLevel { level: 0 }.validate().is_err());
+        assert!(Operation::GainClassLevel { level: 1 }.validate().is_err());
+
+        // Mass reanimation via PublicZoneSelection::Filtered.
+        let mass_reanimate = Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::Filtered {
+                origin: Zone::Graveyard,
+                destination: Zone::Battlefield,
+                axis: PublicZoneRelationAxis::Owner,
+                scope: PublicZoneSeatScope::Any,
+                exclude_source: false,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..ObjectPredicate::default()
+                },
+                battlefield_controller: Some(RecipientRef::TargetController { slot: 0 }),
+                battlefield_tapped: true,
+            },
+        };
+        assert!(mass_reanimate.requires_v6());
+        assert_eq!(mass_reanimate.target_slot(), Some(0));
+        assert_eq!(mass_reanimate.target_controller_slot(), Some(0));
+        assert!(mass_reanimate.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<Operation>(serde_json::to_value(&mass_reanimate).unwrap())
+                .unwrap(),
+            mass_reanimate
+        );
+
+        // Battlefield destination requires graveyard origin.
+        assert!(Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::Filtered {
+                origin: Zone::Battlefield,
+                destination: Zone::Battlefield,
+                axis: PublicZoneRelationAxis::Owner,
+                scope: PublicZoneSeatScope::Any,
+                exclude_source: false,
+                predicate: ObjectPredicate::default(),
+                battlefield_controller: None,
+                battlefield_tapped: false,
+            },
+        }
+        .validate()
+        .is_err());
+
+        // Battlefield options rejected for non-battlefield destination.
+        assert!(Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::Filtered {
+                origin: Zone::Graveyard,
+                destination: Zone::Hand,
+                axis: PublicZoneRelationAxis::Owner,
+                scope: PublicZoneSeatScope::Any,
+                exclude_source: false,
+                predicate: ObjectPredicate::default(),
+                battlefield_controller: None,
+                battlefield_tapped: true,
+            },
+        }
+        .validate()
+        .is_err());
+        assert!(Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::Filtered {
+                origin: Zone::Graveyard,
+                destination: Zone::Exile,
+                axis: PublicZoneRelationAxis::Owner,
+                scope: PublicZoneSeatScope::Any,
+                exclude_source: false,
+                predicate: ObjectPredicate::default(),
+                battlefield_controller: Some(RecipientRef::Controller),
+                battlefield_tapped: false,
+            },
+        }
+        .validate()
+        .is_err());
+
+        // Non-player battlefield_controller rejected.
+        assert!(Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::Filtered {
+                origin: Zone::Graveyard,
+                destination: Zone::Battlefield,
+                axis: PublicZoneRelationAxis::Owner,
+                scope: PublicZoneSeatScope::Any,
+                exclude_source: false,
+                predicate: ObjectPredicate::default(),
+                battlefield_controller: Some(RecipientRef::Battlefield {
+                    predicate: ObjectPredicate::default(),
+                }),
+                battlefield_tapped: false,
+            },
+        }
+        .validate()
+        .is_err());
+
+        // Legacy Filtered JSON without new fields still deserializes with defaults.
+        let legacy: PublicZoneSelection = serde_json::from_value(serde_json::json!({
+            "filtered": {
+                "origin": "graveyard",
+                "destination": "exile",
+                "axis": "owner",
+                "scope": "any",
+                "predicate": {}
+            }
+        }))
+        .unwrap();
+        assert!(matches!(
+            legacy,
+            PublicZoneSelection::Filtered {
+                battlefield_controller: None,
+                battlefield_tapped: false,
+                ..
+            }
+        ));
+    }
+
+    #[test]
     fn life_batch_target_controller_requires_v6_and_exposes_target_slots() {
         let tc_life = Operation::LifeBatch {
             batch: LifeBatch {
@@ -3310,5 +5872,1830 @@ mod tests {
         assert!(!opp_life.requires_v6());
         assert_eq!(opp_life.target_slot(), None);
         assert_eq!(opp_life.target_controller_slot(), None);
+    }
+
+    #[test]
+    fn return_to_hand_targets_modify_subtypes_and_mandatory_optional_payment_serde() {
+        let bounce = Operation::ReturnToHandTargets {
+            targets: vec![0, 2],
+        };
+        assert!(bounce.requires_v6());
+        assert_eq!(bounce.target_slot(), Some(0));
+        assert_eq!(bounce.target_slots(), vec![0, 2]);
+        assert!(bounce.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<Operation>(serde_json::to_value(&bounce).unwrap()).unwrap(),
+            bounce
+        );
+        for bad in [vec![], vec![0, 1, 2, 3, 4], vec![1, 1]] {
+            assert!(
+                Operation::ReturnToHandTargets { targets: bad }
+                    .validate()
+                    .is_err()
+            );
+        }
+
+        let subtypes_only = Operation::ModifyTargetSubtypes {
+            target: 1,
+            subtypes: vec!["avatar".into()],
+            modifier: None,
+        };
+        assert!(subtypes_only.requires_v6());
+        assert_eq!(subtypes_only.target_slot(), Some(1));
+        assert_eq!(subtypes_only.target_slots(), vec![1]);
+        assert!(subtypes_only.validate().is_ok());
+        let subtypes_only_json = serde_json::to_value(&subtypes_only).unwrap();
+        assert!(subtypes_only_json.get("modifier").is_none());
+        assert_eq!(
+            serde_json::from_value::<Operation>(subtypes_only_json).unwrap(),
+            subtypes_only
+        );
+
+        let subtypes_with_mod = Operation::ModifyTargetSubtypes {
+            target: 0,
+            subtypes: vec!["pirate".into()],
+            modifier: Some(Modifier {
+                power: 1,
+                toughness: 0,
+                keywords: vec![Keyword::Flying],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
+            }),
+        };
+        assert!(subtypes_with_mod.requires_v6());
+        assert!(subtypes_with_mod.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<Operation>(serde_json::to_value(&subtypes_with_mod).unwrap())
+                .unwrap(),
+            subtypes_with_mod
+        );
+        for bad_subtypes in [
+            vec![],
+            vec!["".into()],
+            vec!["Avatar".into()],
+            vec![" avatar".into()],
+            vec!["avatar".into(), "avatar".into()],
+        ] {
+            assert!(
+                Operation::ModifyTargetSubtypes {
+                    target: 0,
+                    subtypes: bad_subtypes,
+                    modifier: None,
+                }
+                .validate()
+                .is_err()
+            );
+        }
+        assert!(
+            Operation::ModifyTargetSubtypes {
+                target: 0,
+                subtypes: vec!["avatar".into()],
+                modifier: Some(Modifier {
+                    power: 0,
+                    toughness: 0,
+                    keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
+                    granted_abilities: Vec::new(),
+                }),
+            }
+            .validate()
+            .is_err()
+        );
+
+        let optional_false = Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller,
+            cost: OptionalPaymentCost::PayLife { amount: 2 },
+            then_body: vec![Operation::Draw { amount: 1 }],
+            else_body: Vec::new(),
+            mandatory: false,
+        };
+        let optional_false_json = serde_json::to_value(&optional_false).unwrap();
+        assert!(optional_false_json.get("mandatory").is_none());
+        assert_eq!(
+            serde_json::from_value::<Operation>(optional_false_json).unwrap(),
+            optional_false
+        );
+
+        let mandatory_true = Operation::OfferOptionalPayment {
+            payer: RecipientRef::Controller,
+            cost: OptionalPaymentCost::SacrificeSource,
+            then_body: vec![Operation::Draw { amount: 1 }],
+            else_body: Vec::new(),
+            mandatory: true,
+        };
+        let mandatory_true_json = serde_json::to_value(&mandatory_true).unwrap();
+        assert_eq!(mandatory_true_json["mandatory"], serde_json::json!(true));
+        assert_eq!(
+            serde_json::from_value::<Operation>(mandatory_true_json).unwrap(),
+            mandatory_true
+        );
+    }
+
+    #[test]
+    fn connive_serde_v6_targets_and_validation() {
+        let source_connive = Operation::Connive {
+            card: ConniveCardRef::Source,
+            player: ConnivePlayerRef::SourceConniveController,
+            count: 1,
+        };
+        assert!(source_connive.requires_v6());
+        assert!(!source_connive.requires_v4());
+        assert!(!source_connive.requires_v5());
+        assert_eq!(source_connive.target_slot(), None);
+        assert!(source_connive.target_slots().is_empty());
+        assert!(!source_connive.uses_damage_source());
+        assert!(source_connive.validate().is_ok());
+        let source_json = serde_json::to_value(&source_connive).unwrap();
+        assert_eq!(
+            source_json,
+            serde_json::json!({
+                "op": "connive",
+                "card": { "kind": "source" },
+                "player": { "kind": "source_connive_controller" },
+                "count": 1
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<Operation>(source_json).unwrap(),
+            source_connive
+        );
+
+        let targeted_connive = Operation::Connive {
+            card: ConniveCardRef::Target { slot: 2 },
+            player: ConnivePlayerRef::TargetCurrentController { slot: 2 },
+            count: 1,
+        };
+        assert!(targeted_connive.requires_v6());
+        assert_eq!(targeted_connive.target_slot(), Some(2));
+        assert_eq!(targeted_connive.target_slots(), vec![2]);
+        assert!(targeted_connive.validate().is_ok());
+        let targeted_json = serde_json::to_value(&targeted_connive).unwrap();
+        assert_eq!(
+            targeted_json,
+            serde_json::json!({
+                "op": "connive",
+                "card": { "kind": "target", "slot": 2 },
+                "player": { "kind": "target_current_controller", "slot": 2 },
+                "count": 1
+            })
+        );
+        assert_eq!(
+            serde_json::from_value::<Operation>(targeted_json).unwrap(),
+            targeted_connive
+        );
+
+        let player_only_target = Operation::Connive {
+            card: ConniveCardRef::Source,
+            player: ConnivePlayerRef::TargetCurrentController { slot: 1 },
+            count: 2,
+        };
+        assert_eq!(player_only_target.target_slot(), Some(1));
+        assert_eq!(player_only_target.target_slots(), vec![1]);
+        assert!(player_only_target.validate().is_ok());
+
+        let card_only_target = Operation::Connive {
+            card: ConniveCardRef::Target { slot: 3 },
+            player: ConnivePlayerRef::SourceConniveController,
+            count: 1,
+        };
+        assert_eq!(card_only_target.target_slot(), Some(3));
+        assert_eq!(card_only_target.target_slots(), vec![3]);
+        assert!(card_only_target.validate().is_ok());
+
+        assert!(
+            Operation::Connive {
+                card: ConniveCardRef::Source,
+                player: ConnivePlayerRef::SourceConniveController,
+                count: 0,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            Operation::Connive {
+                card: ConniveCardRef::Target { slot: 0 },
+                player: ConnivePlayerRef::TargetCurrentController { slot: 1 },
+                count: 1,
+            }
+            .validate()
+            .is_err()
+        );
+
+        // deny_unknown_fields rejects unexpected keys on Operation struct variants and
+        // on struct variants of internally tagged enums. Note: serde ignores unknown fields
+        // on unit variants inside internally tagged enums (`#[serde(tag = "kind")]`).
+        for bad in [
+            serde_json::json!({
+                "op": "connive",
+                "card": { "kind": "source" },
+                "player": { "kind": "source_connive_controller" },
+                "count": 1,
+                "extra": true
+            }),
+            serde_json::json!({
+                "op": "connive",
+                "card": { "kind": "target", "slot": 0, "extra": true },
+                "player": { "kind": "target_current_controller", "slot": 0 },
+                "count": 1
+            }),
+            serde_json::json!({
+                "op": "connive",
+                "card": { "kind": "target", "slot": 0 },
+                "player": { "kind": "target_current_controller", "slot": 0, "extra": true },
+                "count": 1
+            }),
+        ] {
+            assert!(serde_json::from_value::<Operation>(bad).is_err());
+        }
+        assert!(serde_json::from_value::<Operation>(serde_json::json!({
+            "op": "connive",
+            "card": { "kind": "source", "extra": true },
+            "player": { "kind": "source_connive_controller" },
+            "count": 1
+        }))
+        .is_ok());
+        assert!(serde_json::from_value::<Operation>(serde_json::json!({
+            "op": "connive",
+            "card": { "kind": "source" },
+            "player": { "kind": "source_connive_controller", "extra": true },
+            "count": 1
+        }))
+        .is_ok());
+    }
+
+    #[test]
+    fn source_attachment_ops_serde_v6_and_validation() {
+        let untap = Operation::UntapSourceAttachment {
+            relation: SourceAttachmentRelation::EnchantedObject,
+        };
+        let regen = Operation::RegenerateSourceAttachment {
+            relation: SourceAttachmentRelation::EquippedObject,
+        };
+        let restrict = Operation::GrantSourceAttachmentDeclarationRestriction {
+            relation: SourceAttachmentRelation::EnchantedObject,
+            restriction: DeclarationRestriction::CantBeBlocked,
+        };
+        for op in [&untap, &regen, &restrict] {
+            assert!(op.requires_v6());
+            assert!(op.validate().is_ok());
+            assert_eq!(op.target_slot(), None);
+            let json = serde_json::to_value(op).unwrap();
+            assert_eq!(&serde_json::from_value::<Operation>(json).unwrap(), op);
+        }
+        assert_eq!(
+            serde_json::to_value(&untap).unwrap(),
+            serde_json::json!({
+                "op": "untap_source_attachment",
+                "relation": "enchanted_object"
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(&regen).unwrap(),
+            serde_json::json!({
+                "op": "regenerate_source_attachment",
+                "relation": "equipped_object"
+            })
+        );
+        assert_eq!(
+            serde_json::to_value(&restrict).unwrap(),
+            serde_json::json!({
+                "op": "grant_source_attachment_declaration_restriction",
+                "relation": "enchanted_object",
+                "restriction": { "kind": "cant_be_blocked" }
+            })
+        );
+    }
+
+    #[test]
+    fn choose_creature_type_serde_v6_slots_and_validation() {
+        let valid_ops = [
+            Operation::ChooseCreatureType {
+                excluded: Some("wall".into()),
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::Target0,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::SourceZoneObject,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::SourceEnchantedPermanent,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: Some("wall".into()),
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::BattlefieldCreatures {
+                        controller_only: false,
+                    },
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::BattlefieldCreatures {
+                        controller_only: true,
+                    },
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::ModifyMatching {
+                    power: CreatureTypeAmount::CastX { coefficient: 1 },
+                    toughness: CreatureTypeAmount::CastX { coefficient: 1 },
+                    trample: true,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::ModifyMatching {
+                    power: CreatureTypeAmount::Fixed(1),
+                    toughness: CreatureTypeAmount::Fixed(0),
+                    trample: false,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::Destroy { matching: false },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::ApnapGraveyardReturn,
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::Result {
+                    kind: ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss,
+                    target_player: Some(RecipientRef::AnnouncedTarget { slot: 0 }),
+                },
+            },
+        ];
+        for op in &valid_ops {
+            assert!(op.requires_v6(), "{op:?} must require v6");
+            assert!(op.validate().is_ok(), "{op:?} must validate");
+            let json = serde_json::to_value(op).unwrap();
+            assert_eq!(&serde_json::from_value::<Operation>(json).unwrap(), op);
+        }
+
+        let target0 = &valid_ops[0];
+        assert_eq!(target0.target_slot(), Some(0));
+        assert_eq!(target0.target_slots(), vec![0]);
+        assert_eq!(target0.target_controller_slot(), None);
+
+        let result_target = Operation::ChooseCreatureType {
+            excluded: None,
+            effect: CreatureTypeChoiceEffect::Result {
+                kind: ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss,
+                target_player: Some(RecipientRef::TargetController { slot: 2 }),
+            },
+        };
+        assert!(result_target.validate().is_ok());
+        assert_eq!(result_target.target_slot(), Some(2));
+        assert_eq!(result_target.target_slots(), vec![2]);
+        assert_eq!(result_target.target_controller_slot(), Some(2));
+
+        let no_target = &valid_ops[1];
+        assert_eq!(no_target.target_slot(), None);
+        assert!(no_target.target_slots().is_empty());
+
+        for kind in [
+            ChosenCreatureTypeResult::ControlledPermanentDraw,
+            ChosenCreatureTypeResult::NonmatchingCreatureStats,
+            ChosenCreatureTypeResult::NonmatchingCreatureReturn,
+            ChosenCreatureTypeResult::ControlledCreaturePowerIndestructible,
+            ChosenCreatureTypeResult::ControlledCreatureTreasure,
+            ChosenCreatureTypeResult::OtherControlledPermanentProtection,
+            ChosenCreatureTypeResult::OwnGraveyardCreatureReturn,
+            ChosenCreatureTypeResult::RevealUntilEntry,
+            ChosenCreatureTypeResult::ControlledCountRevealEntry,
+        ] {
+            let ok = Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::Result {
+                    kind,
+                    target_player: None,
+                },
+            };
+            assert!(ok.validate().is_ok());
+            assert_eq!(ok.target_slot(), None);
+            let json = serde_json::to_value(&ok).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), ok);
+
+            let extra_tp = Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::Result {
+                    kind,
+                    target_player: Some(RecipientRef::AnnouncedTarget { slot: 0 }),
+                },
+            };
+            assert!(extra_tp.validate().is_err());
+        }
+
+        // Validation rejections.
+        let invalid_ops = [
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::ModifyMatching {
+                    power: CreatureTypeAmount::CastX { coefficient: 0 },
+                    toughness: CreatureTypeAmount::Fixed(1),
+                    trample: false,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::ModifyMatching {
+                    power: CreatureTypeAmount::Fixed(1),
+                    toughness: CreatureTypeAmount::CastX { coefficient: 0 },
+                    trample: false,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::Result {
+                    kind: ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss,
+                    target_player: None,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: None,
+                effect: CreatureTypeChoiceEffect::Result {
+                    kind: ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss,
+                    target_player: Some(RecipientRef::Controller),
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: Some(String::new()),
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::SourceZoneObject,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: Some("   ".into()),
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::SourceZoneObject,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: Some(" wall".into()),
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::SourceZoneObject,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: Some("wa\nll".into()),
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::SourceZoneObject,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: Some("a".repeat(MAX_CREATURE_TYPE_LEN + 1)),
+                effect: CreatureTypeChoiceEffect::SetSubtypes {
+                    targets: CreatureTypeTargetSet::SourceZoneObject,
+                },
+            },
+            Operation::ChooseCreatureType {
+                excluded: Some("wall".into()),
+                effect: CreatureTypeChoiceEffect::Destroy { matching: true },
+            },
+            Operation::ChooseCreatureType {
+                excluded: Some("wall".into()),
+                effect: CreatureTypeChoiceEffect::ApnapGraveyardReturn,
+            },
+        ];
+        for op in &invalid_ops {
+            assert!(op.validate().is_err(), "{op:?} must be rejected");
+        }
+
+        // Strict unknown-field rejection.
+        for bad in [
+            serde_json::json!({
+                "op": "choose_creature_type",
+                "effect": "apnap_graveyard_return",
+                "extra": true
+            }),
+            serde_json::json!({
+                "op": "choose_creature_type",
+                "effect": { "destroy": { "matching": true, "extra": true } }
+            }),
+            serde_json::json!({
+                "op": "choose_creature_type",
+                "effect": {
+                    "set_subtypes": {
+                        "targets": { "battlefield_creatures": { "controller_only": true, "extra": true } }
+                    }
+                }
+            }),
+            serde_json::json!({
+                "op": "choose_creature_type",
+                "effect": {
+                    "modify_matching": {
+                        "power": { "cast_x": { "coefficient": 1, "extra": true } },
+                        "toughness": { "fixed": 1 },
+                        "trample": false
+                    }
+                }
+            }),
+        ] {
+            assert!(serde_json::from_value::<Operation>(bad).is_err());
+        }
+    }
+
+    #[test]
+    fn wave3_additive_operations_serde_v6_and_validation() {
+        let battlefield_predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        let valid_ops = vec![
+            Operation::AddCountersToTargets {
+                targets: vec![0, 2],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(1),
+                up_to: Some(2),
+                support_source_context: Some(SupportSourceContext::Spell),
+                announced_target_count: false,
+            },
+            Operation::AddCountersToTargets {
+                targets: vec![1, 3],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::SplitTwo,
+                up_to: None,
+                support_source_context: None,
+                announced_target_count: false,
+            },
+            Operation::CounterContextStack {
+                destination: CounterTargetDestination::Exile,
+            },
+            Operation::SuspectSourceAttachment,
+            Operation::SuspectSource,
+            Operation::ClearSuspected {
+                predicate: Some(battlefield_predicate.clone()),
+            },
+            Operation::Endure {
+                amount: AmountExpr::Fixed(2),
+            },
+            Operation::ReanimateWithFollowup {
+                target: 0,
+                tapped: true,
+                entry_counter: Some(EntryCounterOperand {
+                    kind: CounterKind::Finality,
+                    count: 1,
+                    required_type: CardType::Creature,
+                }),
+                followup: Box::new(ReanimateFollowup {
+                    delayed_departure: Some(ReanimateDelayedDeparture {
+                        departure: ReanimateDeparture::Exile,
+                        end_step: ReanimateEndStep::ControllersNext,
+                        exile_on_leave: true,
+                    }),
+                    haste_duration: Some(ReanimateHasteDuration::ZoneObject),
+                    indestructible_own_turn_scry: false,
+                    power_boost: 1,
+                    entry_counter: None,
+                    subtype_bonus_tokens: Some(ReanimateSubtypeBonusTokens {
+                        count: 2,
+                        subtype: "Elf".into(),
+                        token: "elf_token".into(),
+                    }),
+                    transform_override: Some(ReanimateTransformOverride {
+                        base_power: 1,
+                        base_toughness: 1,
+                        entry_counter: EntryCounterOperand {
+                            kind: CounterKind::PlusOnePlusOne,
+                            count: 1,
+                            required_type: CardType::Creature,
+                        },
+                        keyword: Keyword::Flying,
+                        subtype: "Spirit".into(),
+                    }),
+                }),
+            },
+            Operation::ReanimateControllerGraveyardTop {
+                tapped: false,
+                followup: Some(Box::new(ReanimateFollowup {
+                    delayed_departure: Some(ReanimateDelayedDeparture {
+                        departure: ReanimateDeparture::Exile,
+                        end_step: ReanimateEndStep::Next,
+                        exile_on_leave: false,
+                    }),
+                    haste_duration: Some(ReanimateHasteDuration::UntilEndOfTurn),
+                    indestructible_own_turn_scry: true,
+                    power_boost: 0,
+                    entry_counter: None,
+                    subtype_bonus_tokens: None,
+                    transform_override: None,
+                })),
+            },
+            Operation::ReanimateContextCardLki {
+                controller: ReanimateReturnController::ContextOwner,
+                tapped: false,
+                entry_counter: None,
+                return_as_enchantment: true,
+                transformed_entry: false,
+            },
+            Operation::ReanimateAttachmentDeparture {
+                graveyard_scope: AttachmentReturnGraveyardScope::Controller,
+                timing: AttachmentReturnTiming::NextEndStep,
+                transformed: true,
+            },
+            Operation::ModifyTargets {
+                targets: vec![0, 1, 2],
+                modifier: Modifier {
+                    power: 2,
+                    toughness: 2,
+                    ..Modifier::default()
+                },
+                up_to: Some(2),
+                condition: Some(battlefield_predicate),
+            },
+            Operation::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::Fixed {
+                    token: "soldier_1_1".into(),
+                },
+                amount: AmountExpr::Fixed(2),
+                tapped: true,
+                cleanup: Some(TokenCleanup::SacrificeAtEndStep),
+                destination_scope: AttackDestinationScope::OpponentPlayerOrPlaneswalker,
+                declared_defender_token: false,
+                other_attacker_token_result: true,
+            },
+            Operation::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::CopyOf {
+                    target: 1,
+                    copy_exception: Some(TokenCopyException {
+                        remove_legendary: true,
+                        ..TokenCopyException::default()
+                    }),
+                },
+                amount: AmountExpr::Fixed(1),
+                tapped: true,
+                cleanup: Some(TokenCleanup::ExileAtEndOfCombat),
+                destination_scope: AttackDestinationScope::AnyOpponentOrPlaneswalker,
+                declared_defender_token: true,
+                other_attacker_token_result: false,
+            },
+        ];
+
+        for op in &valid_ops {
+            assert!(op.requires_v6(), "{op:?} must require v6");
+            assert!(op.validate().is_ok(), "{op:?} must validate");
+            let json = serde_json::to_value(op).unwrap();
+            assert_eq!(&serde_json::from_value::<Operation>(json).unwrap(), op);
+        }
+
+        assert_eq!(valid_ops[0].target_slot(), Some(0));
+        assert_eq!(valid_ops[0].target_slots(), vec![0, 2]);
+        assert_eq!(valid_ops[2].target_slot(), None);
+        assert_eq!(valid_ops[3].target_slot(), None);
+        assert_eq!(valid_ops[4].target_slot(), None);
+        assert_eq!(valid_ops[5].target_slot(), None);
+        assert_eq!(valid_ops[6].target_slot(), None);
+        assert_eq!(valid_ops[7].target_slot(), Some(0));
+        assert_eq!(valid_ops[8].target_slot(), None);
+        assert_eq!(valid_ops[9].target_slot(), None);
+        assert_eq!(valid_ops[10].target_slot(), None);
+        assert_eq!(valid_ops[11].target_slots(), vec![0, 1, 2]);
+        assert_eq!(valid_ops[12].target_slot(), None);
+        assert_eq!(
+            valid_ops[12].token_definition().map(String::as_str),
+            Some("soldier_1_1")
+        );
+        assert_eq!(
+            valid_ops[12].token_creation_options(),
+            Some(TokenCreationOptions {
+                tapped: true,
+                attacking: true,
+                cleanup: Some(TokenCleanup::SacrificeAtEndStep),
+            })
+        );
+        assert_eq!(valid_ops[13].target_slot(), Some(1));
+        assert_eq!(valid_ops[13].token_definition(), None);
+
+        let invalid_ops = vec![
+            Operation::AddCountersToTargets {
+                targets: vec![],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(1),
+                up_to: None,
+                support_source_context: None,
+                announced_target_count: false,
+            },
+            Operation::AddCountersToTargets {
+                targets: vec![0, 1, 2, 3],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(1),
+                up_to: None,
+                support_source_context: None,
+                announced_target_count: false,
+            },
+            Operation::AddCountersToTargets {
+                targets: vec![0, 0],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(1),
+                up_to: None,
+                support_source_context: None,
+                announced_target_count: false,
+            },
+            Operation::AddCountersToTargets {
+                targets: vec![0],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(0),
+                up_to: None,
+                support_source_context: None,
+                announced_target_count: false,
+            },
+            Operation::AddCountersToTargets {
+                targets: vec![0, 1],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::SplitTwo,
+                up_to: Some(3),
+                support_source_context: None,
+                announced_target_count: false,
+            },
+            Operation::Endure {
+                amount: AmountExpr::Fixed(0),
+            },
+            Operation::ReanimateWithFollowup {
+                target: 0,
+                tapped: false,
+                entry_counter: None,
+                followup: Box::new(ReanimateFollowup::default()),
+            },
+            Operation::ReanimateControllerGraveyardTop {
+                tapped: false,
+                followup: Some(Box::new(ReanimateFollowup::default())),
+            },
+            Operation::ReanimateContextCardLki {
+                controller: ReanimateReturnController::Controller,
+                tapped: false,
+                entry_counter: Some(EntryCounterOperand {
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 0,
+                    required_type: CardType::Creature,
+                }),
+                return_as_enchantment: false,
+                transformed_entry: false,
+            },
+            Operation::ModifyTargets {
+                targets: vec![0, 1, 2, 3, 4, 5],
+                modifier: Modifier {
+                    power: 1,
+                    toughness: 1,
+                    ..Modifier::default()
+                },
+                up_to: None,
+                condition: None,
+            },
+            Operation::ModifyTargets {
+                targets: vec![0, 1],
+                modifier: Modifier::default(),
+                up_to: None,
+                condition: None,
+            },
+            Operation::ModifyTargets {
+                targets: vec![0, 1],
+                modifier: Modifier {
+                    power: 1,
+                    toughness: 1,
+                    ..Modifier::default()
+                },
+                up_to: Some(0),
+                condition: None,
+            },
+            Operation::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::Fixed {
+                    token: String::new(),
+                },
+                amount: AmountExpr::Fixed(1),
+                tapped: true,
+                cleanup: None,
+                destination_scope: AttackDestinationScope::OpponentPlayer,
+                declared_defender_token: false,
+                other_attacker_token_result: false,
+            },
+            Operation::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::Fixed {
+                    token: "token".into(),
+                },
+                amount: AmountExpr::Fixed(0),
+                tapped: true,
+                cleanup: None,
+                destination_scope: AttackDestinationScope::OpponentPlayer,
+                declared_defender_token: false,
+                other_attacker_token_result: false,
+            },
+        ];
+        for op in &invalid_ops {
+            assert!(op.validate().is_err(), "{op:?} must be rejected");
+        }
+    }
+
+    #[test]
+    fn zero_break_batch_operations_serde_v6_and_validation() {
+        for origin in [CopySpecOrigin::EventObject, CopySpecOrigin::SourceAttachment] {
+            let copy = Operation::CreateTokenCopy {
+                target: 0,
+                amount: AmountExpr::Fixed(1),
+                recipient: Some(RecipientRef::Controller),
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+                origin,
+                copy_exception: None,
+                temporary_keywords: Vec::new(),
+                keyword_duration: None,
+            };
+            assert!(copy.requires_v6());
+            assert_eq!(copy.target_slot(), None);
+            assert!(copy.validate().is_ok());
+            let json = serde_json::to_value(&copy).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), copy);
+        }
+
+        let valid_ops = vec![
+            Operation::ExileSourceAttachment {
+                relation: SourceAttachmentRelation::EnchantedObject,
+            },
+            Operation::DestroySourceAttachment {
+                relation: SourceAttachmentRelation::EnchantedObject,
+                required_card_type: Some(CardType::Creature),
+            },
+            Operation::TapSourceAttachment {
+                relation: SourceAttachmentRelation::EquippedObject,
+                unattach_equipment: true,
+            },
+            Operation::TapEventObject {
+                source: EventObjectRef::DamagedPermanent,
+            },
+            Operation::PhaseOutSource,
+            Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Library,
+                position: Some(LibraryPosition::Bottom),
+                require_zone_change_counter: true,
+            },
+            Operation::ExileDeathArrivals,
+            Operation::ExileDiscardedCardForPlay {
+                duration: crate::game::artifacts::library::ImpulseDuration::ThisTurn,
+            },
+            Operation::GrantSetDeclarationRestriction {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                restriction: DeclarationRestriction::CantBlock,
+            },
+            Operation::DestroyAllWithFollowup {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+                },
+                followup: DestroyAllFollowup::CreateTokenPerDestroyed {
+                    token: "tok-1".into(),
+                    tapped: true,
+                },
+            },
+            Operation::AttachTargetToEntry { target: 2 },
+        ];
+        for op in &valid_ops {
+            assert!(op.requires_v6(), "{op:?} must require v6");
+            assert!(op.validate().is_ok(), "{op:?} must validate");
+            let json = serde_json::to_value(op).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), *op);
+        }
+
+        assert_eq!(valid_ops[10].target_slot(), Some(2));
+        assert_eq!(
+            valid_ops[9].token_definition().map(String::as_str),
+            Some("tok-1")
+        );
+
+        let invalid_ops = vec![
+            Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Battlefield,
+                position: None,
+                require_zone_change_counter: false,
+            },
+            Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Library,
+                position: None,
+                require_zone_change_counter: false,
+            },
+            Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Graveyard,
+                position: Some(LibraryPosition::Bottom),
+                require_zone_change_counter: false,
+            },
+            Operation::DestroyAllWithFollowup {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+                },
+                followup: DestroyAllFollowup::GainLifePerDestroyed { multiplier: 0 },
+            },
+            Operation::DestroyAllWithFollowup {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+                },
+                followup: DestroyAllFollowup::CreateTokenPerDestroyed {
+                    token: String::new(),
+                    tapped: false,
+                },
+            },
+            Operation::DestroyAllWithFollowup {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+                },
+                followup: DestroyAllFollowup::AddSourceCountersPerDestroyed {
+                    counter: CounterKind::PlusOnePlusOne,
+                    amount: 0,
+                },
+            },
+            Operation::DestroyAllWithFollowup {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+                },
+                followup: DestroyAllFollowup::DrawPerDestroyed { amount: 0 },
+            },
+        ];
+        for op in &invalid_ops {
+            assert!(op.validate().is_err(), "{op:?} must be rejected");
+        }
+    }
+
+    #[test]
+    fn wave4_additive_operations_serde_validate_and_v6_gating() {
+        let token = TokenDefinition {
+            id: "token:card:1:spell:0".into(),
+            parent_card: "card:1".into(),
+            parent_ability: "card:1:spell".into(),
+            instruction_path: None,
+            definition_sha256: String::new(),
+            name: "Soldier".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            subtypes: vec!["soldier".into()],
+            colors: vec![ManaColor::White],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            abilities: Vec::new(),
+        };
+
+        let valid_ops = vec![
+            Operation::CreateEmblem(CreateEmblemSpec {
+                emblem_id: "emblem:elspeth:0".into(),
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                count: 1,
+            }),
+            Operation::DamageWithDeathExile {
+                amount: AmountExpr::Fixed(3),
+                target: 1,
+                scope: DeathExileScope::TargetCreatureOrPlaneswalkerIncarnation,
+            },
+            Operation::CreaturePowerDamageBy {
+                source: PowerDamageParticipantRef::Target { slot: 0 },
+                recipient: PowerDamageParticipantRef::Target { slot: 2 },
+                mode: CreatureDamageMode::Fight,
+            },
+            Operation::CreaturePowerDamageBy {
+                source: PowerDamageParticipantRef::Source,
+                recipient: PowerDamageParticipantRef::EachOtherCreature,
+                mode: CreatureDamageMode::OneSided,
+            },
+            Operation::Station,
+            Operation::Incubate {
+                amount: AmountExpr::Fixed(3),
+                repetitions: 2,
+            },
+            Operation::CreateTokenThenCounters {
+                token: token.clone(),
+                amount: AmountExpr::Fixed(2),
+            },
+            Operation::ChooseDamageSource {
+                prompt: "Choose a source of damage.".into(),
+                source_predicate: ChooseDamageSourcePredicate::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                outcome: ChooseDamageSourceOutcome::Shield {
+                    subject: DamagePreventionSubject::Target { slot: 0 },
+                    mode: DamagePreventionMode::Amount {
+                        amount: AmountExpr::Fixed(4),
+                    },
+                    duration: Some(Duration::UntilEndOfTurn),
+                },
+            },
+            Operation::ChooseDamageSource {
+                prompt: "Choose a source to redirect.".into(),
+                source_predicate: ChooseDamageSourcePredicate::SourceEntryDesignation {
+                    designation: "chosen_source".into(),
+                },
+                outcome: ChooseDamageSourceOutcome::Redirection {
+                    subject: DamagePreventionSubject::Target { slot: 1 },
+                    destination: DamagePreventionSubject::Target { slot: 3 },
+                    duration: Some(Duration::UntilEndOfTurn),
+                    chosen_source_redirection_version: Some(1),
+                },
+            },
+        ];
+
+        for op in &valid_ops {
+            assert!(op.requires_v6(), "{op:?} must require v6");
+            assert!(op.validate().is_ok(), "{op:?} must validate");
+            let json = serde_json::to_value(op).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), *op);
+        }
+
+        // Participant mirror roundtrip preserves all variants.
+        for participant in [
+            PowerDamageParticipant::Target(4),
+            PowerDamageParticipant::Source,
+            PowerDamageParticipant::EachCreature,
+            PowerDamageParticipant::EachOtherCreature,
+        ] {
+            let wire = PowerDamageParticipantRef::from(participant);
+            assert_eq!(PowerDamageParticipant::from(wire), participant);
+        }
+
+        // target_slot / target_slots / token_definition / uses_damage_source checks.
+        assert_eq!(valid_ops[0].target_slots(), vec![0]);
+        assert_eq!(valid_ops[1].target_slots(), vec![1]);
+        assert!(valid_ops[1].uses_damage_source());
+        assert_eq!(valid_ops[2].target_slots(), vec![0, 2]);
+        assert_eq!(valid_ops[3].target_slots(), Vec::<usize>::new());
+        assert_eq!(
+            valid_ops[6].token_definition().map(String::as_str),
+            Some("token:card:1:spell:0")
+        );
+        assert_eq!(valid_ops[7].target_slots(), vec![0]);
+        assert_eq!(valid_ops[8].target_slots(), vec![1, 3]);
+
+        let invalid_ops = vec![
+            Operation::CreateEmblem(CreateEmblemSpec {
+                emblem_id: "emblem:elspeth:0".into(),
+                recipient: RecipientRef::Controller,
+                count: 0,
+            }),
+            Operation::DamageWithDeathExile {
+                amount: AmountExpr::Fixed(0),
+                target: 0,
+                scope: DeathExileScope::TargetIncarnation,
+            },
+            Operation::Incubate {
+                amount: AmountExpr::Fixed(0),
+                repetitions: 1,
+            },
+            Operation::Incubate {
+                amount: AmountExpr::Fixed(1),
+                repetitions: 0,
+            },
+            Operation::CreateTokenThenCounters {
+                token: TokenDefinition {
+                    name: "   ".into(),
+                    ..token.clone()
+                },
+                amount: AmountExpr::Fixed(1),
+            },
+            Operation::CreateTokenThenCounters {
+                token,
+                amount: AmountExpr::Fixed(0),
+            },
+            Operation::ChooseDamageSource {
+                prompt: "   ".into(),
+                source_predicate: ChooseDamageSourcePredicate::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                outcome: ChooseDamageSourceOutcome::Shield {
+                    subject: DamagePreventionSubject::Controller,
+                    mode: DamagePreventionMode::All,
+                    duration: None,
+                },
+            },
+            Operation::ChooseDamageSource {
+                prompt: "Choose a source.".into(),
+                source_predicate: ChooseDamageSourcePredicate::SourceEntryDesignation {
+                    designation: String::new(),
+                },
+                outcome: ChooseDamageSourceOutcome::Shield {
+                    subject: DamagePreventionSubject::Controller,
+                    mode: DamagePreventionMode::All,
+                    duration: None,
+                },
+            },
+            Operation::ChooseDamageSource {
+                prompt: "Choose a source.".into(),
+                source_predicate: ChooseDamageSourcePredicate::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                outcome: ChooseDamageSourceOutcome::Shield {
+                    subject: DamagePreventionSubject::Any,
+                    mode: DamagePreventionMode::Amount {
+                        amount: AmountExpr::Fixed(2),
+                    },
+                    duration: None,
+                },
+            },
+            Operation::ChooseDamageSource {
+                prompt: "Choose a source.".into(),
+                source_predicate: ChooseDamageSourcePredicate::Object {
+                    predicate: ObjectPredicate::default(),
+                },
+                outcome: ChooseDamageSourceOutcome::Redirection {
+                    subject: DamagePreventionSubject::Controller,
+                    destination: DamagePreventionSubject::Any,
+                    duration: None,
+                    chosen_source_redirection_version: Some(1),
+                },
+            },
+            Operation::ChooseDamageSource {
+                prompt: "Choose a source.".into(),
+                source_predicate: ChooseDamageSourcePredicate::Object {
+                    predicate: ObjectPredicate::default(),
+                },
+                outcome: ChooseDamageSourceOutcome::Redirection {
+                    subject: DamagePreventionSubject::Controller,
+                    destination: DamagePreventionSubject::Source,
+                    duration: None,
+                    chosen_source_redirection_version: Some(3),
+                },
+            },
+        ];
+        for op in &invalid_ops {
+            assert!(op.validate().is_err(), "{op:?} must be rejected");
+        }
+
+        // deny_unknown_fields enforced across new struct-variant wire shapes.
+        // Note: serde ignores unknown fields on unit variants (such as `station`)
+        // under `#[serde(tag = "op", deny_unknown_fields)]`.
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"create_emblem","emblem_id":"e1","recipient":"controller","count":1,"extra":true}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"damage_with_death_exile","amount":2,"target":0,"scope":"target_incarnation","extra":true}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"incubate","amount":{"fixed":2},"repetitions":1,"extra":true}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn wave5a_additive_operations_serde_validate_and_v6_gating() {
+        let valid_ops = vec![
+            Operation::RemoveCounters {
+                target: None,
+                kind: CounterKind::Depletion,
+                count: 1,
+            },
+            Operation::RemoveCounters {
+                target: Some(2),
+                kind: CounterKind::Lore,
+                count: 3,
+            },
+            Operation::DoubleCountersOnTargets {
+                targets: vec![0, 1],
+                kind: None,
+                announced_target_count: false,
+            },
+            Operation::DoubleCountersOnTargets {
+                targets: Vec::new(),
+                kind: Some(CounterKind::PlusOnePlusOne),
+                announced_target_count: true,
+            },
+            Operation::MoveCounters {
+                from: None,
+                to: Some(0),
+                kind: Some(CounterKind::PlusOnePlusOne),
+                count: Some(1),
+                optional: false,
+            },
+            Operation::MoveCounters {
+                from: Some(1),
+                to: Some(2),
+                kind: None,
+                count: None,
+                optional: true,
+            },
+            Operation::DestroyEventObject {
+                ref_kind: EventObjectRef::PermanentObject,
+                regeneration: RegenerationPolicy::Allowed,
+            },
+            Operation::DestroyEventObject {
+                ref_kind: EventObjectRef::DamageDealerPermanent,
+                regeneration: RegenerationPolicy::Prohibited,
+            },
+            Operation::CopyUntilEndOfTurn {
+                scope: TemporaryCopyScope::SourceFromTarget {
+                    model: 0,
+                    copy_exception: None,
+                },
+                duration: Duration::UntilEndOfTurn,
+            },
+            Operation::CopyUntilEndOfTurn {
+                scope: TemporaryCopyScope::TargetFromTarget {
+                    receiver: 0,
+                    model: 1,
+                },
+                duration: Duration::UntilEndOfGame,
+            },
+            Operation::CopyUntilEndOfTurn {
+                scope: TemporaryCopyScope::AllOtherCreaturesNonlegendary { model: 2 },
+                duration: Duration::UntilEndOfTurn,
+            },
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::TargetController { slot: 1 },
+                target_schema_present: true,
+                body: vec![Operation::Damage {
+                    amount: 2,
+                    target: 0,
+                }],
+                paid_x_binding: true,
+                mechanic_ids: vec!["cr-115-targets".into()],
+            },
+            Operation::ChooseDamageSource {
+                prompt: "Choose a source of damage.".into(),
+                source_predicate: ChooseDamageSourcePredicate::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                outcome: ChooseDamageSourceOutcome::Shield {
+                    subject: DamagePreventionSubject::Any,
+                    mode: DamagePreventionMode::NextInstance,
+                    duration: Some(Duration::UntilEndOfTurn),
+                },
+            },
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Controller,
+                mode: DamagePreventionMode::NextInstance,
+                damage_kind: DamagePreventionKind::Combat,
+                application_group: None,
+                scope: None,
+            },
+        ];
+
+        for op in &valid_ops {
+            assert!(op.requires_v6(), "{op:?} must require v6");
+            assert!(op.validate().is_ok(), "{op:?} must validate");
+            let json = serde_json::to_value(op).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), *op);
+        }
+
+        // target_slot / target_slots / target_controller_slot / uses_damage_source checks.
+        assert_eq!(valid_ops[0].target_slot(), None);
+        assert_eq!(valid_ops[1].target_slots(), vec![2]);
+        assert_eq!(valid_ops[2].target_slots(), vec![0, 1]);
+        assert_eq!(valid_ops[3].target_slots(), Vec::<usize>::new());
+        assert_eq!(valid_ops[4].target_slots(), vec![0]);
+        assert_eq!(valid_ops[5].target_slots(), vec![1, 2]);
+        assert_eq!(valid_ops[6].target_slots(), Vec::<usize>::new());
+        assert_eq!(valid_ops[8].target_slots(), vec![0]);
+        assert_eq!(valid_ops[9].target_slots(), vec![0, 1]);
+        assert_eq!(valid_ops[10].target_slots(), vec![2]);
+        assert_eq!(valid_ops[11].target_slot(), Some(1));
+        assert_eq!(valid_ops[11].target_controller_slot(), Some(1));
+        assert!(valid_ops[11].uses_damage_source());
+        assert!(!valid_ops[0].uses_damage_source());
+
+        let invalid_ops = vec![
+            Operation::RemoveCounters {
+                target: None,
+                kind: CounterKind::Charge,
+                count: 0,
+            },
+            Operation::DoubleCountersOnTargets {
+                targets: Vec::new(),
+                kind: None,
+                announced_target_count: false,
+            },
+            Operation::DoubleCountersOnTargets {
+                targets: vec![0, 0],
+                kind: None,
+                announced_target_count: false,
+            },
+            Operation::MoveCounters {
+                from: None,
+                to: None,
+                kind: None,
+                count: None,
+                optional: false,
+            },
+            Operation::MoveCounters {
+                from: Some(1),
+                to: Some(1),
+                kind: None,
+                count: None,
+                optional: false,
+            },
+            Operation::MoveCounters {
+                from: None,
+                to: Some(0),
+                kind: Some(CounterKind::PlusOnePlusOne),
+                count: Some(0),
+                optional: false,
+            },
+            Operation::CopyUntilEndOfTurn {
+                scope: TemporaryCopyScope::SourceFromTarget {
+                    model: 0,
+                    copy_exception: Some(TokenCopyException {
+                        name: Some("   ".into()),
+                        ..TokenCopyException::default()
+                    }),
+                },
+                duration: Duration::UntilEndOfTurn,
+            },
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Battlefield {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                target_schema_present: false,
+                body: vec![Operation::Draw { amount: 1 }],
+                paid_x_binding: false,
+                mechanic_ids: Vec::new(),
+            },
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Controller,
+                target_schema_present: false,
+                body: Vec::new(),
+                paid_x_binding: false,
+                mechanic_ids: Vec::new(),
+            },
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Controller,
+                target_schema_present: false,
+                body: vec![Operation::Draw { amount: 0 }],
+                paid_x_binding: false,
+                mechanic_ids: Vec::new(),
+            },
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Controller,
+                target_schema_present: false,
+                body: vec![Operation::Draw { amount: 1 }],
+                paid_x_binding: false,
+                mechanic_ids: vec!["cr-115".into(), "cr-115".into()],
+            },
+            Operation::ReflexiveTrigger {
+                controller: RecipientRef::Controller,
+                target_schema_present: false,
+                body: vec![Operation::Draw { amount: 1 }],
+                paid_x_binding: false,
+                mechanic_ids: vec![" cr-115".into()],
+            },
+        ];
+        for op in &invalid_ops {
+            assert!(op.validate().is_err(), "{op:?} must be rejected");
+        }
+
+        // deny_unknown_fields enforced across new wire shapes.
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"remove_counters","kind":"charge","count":1,"extra":true}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"destroy_event_object","ref_kind":"permanent_object","regeneration":"allowed","extra":true}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"copy_until_end_of_turn","scope":{"kind":"all_other_creatures","model":0,"extra":1},"duration":"until_end_of_turn"}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"reflexive_trigger","controller":"controller","body":[{"op":"draw","amount":1}],"extra":true}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn wave5d_named_counter_kinds_roundtrip_name_for_name_and_v6() {
+        let cases = [
+            (CounterKind::Divinity, "divinity"),
+            (CounterKind::PlusTwoPlusTwo, "+2/+2"),
+            (CounterKind::Corpse, "corpse"),
+            (CounterKind::PlusOnePlusZero, "+1/+0"),
+            (CounterKind::Fire, "fire"),
+            (CounterKind::Strife, "strife"),
+            (CounterKind::Feather, "feather"),
+            (CounterKind::Ki, "ki"),
+            (CounterKind::Book, "book"),
+            (CounterKind::PlusZeroPlusOne, "+0/+1"),
+            (CounterKind::MinusZeroMinusOne, "-0/-1"),
+            (CounterKind::Hoofprint, "hoofprint"),
+            (CounterKind::Suspect, "suspect"),
+            (CounterKind::Unity, "unity"),
+            (CounterKind::Petal, "petal"),
+            (CounterKind::Burden, "burden"),
+            (CounterKind::Rev, "rev"),
+            (CounterKind::Acorn, "acorn"),
+            (CounterKind::Incubation, "incubation"),
+            (CounterKind::Vitality, "vitality"),
+            (CounterKind::Foreshadow, "foreshadow"),
+            (CounterKind::Carrion, "carrion"),
+            (CounterKind::Stash, "stash"),
+            (CounterKind::Blessing, "blessing"),
+            (CounterKind::Crystal, "crystal"),
+            (CounterKind::Pressure, "pressure"),
+            (CounterKind::Gold, "gold"),
+            (CounterKind::Devotion, "devotion"),
+            (CounterKind::Fuse, "fuse"),
+            (CounterKind::Palliation, "palliation"),
+            (CounterKind::Gem, "gem"),
+            (CounterKind::Feeding, "feeding"),
+            (CounterKind::Scream, "scream"),
+            (CounterKind::Study, "study"),
+            (CounterKind::Enlightened, "enlightened"),
+            (CounterKind::MinusTwoMinusTwo, "-2/-2"),
+            (CounterKind::Supply, "supply"),
+            (CounterKind::Story, "story"),
+            (CounterKind::Blight, "blight"),
+            (CounterKind::Point, "point"),
+            (CounterKind::Revival, "revival"),
+            (CounterKind::Loot, "loot"),
+            (CounterKind::Fellowship, "fellowship"),
+            (CounterKind::Plague, "plague"),
+            (CounterKind::Tower, "tower"),
+            (CounterKind::Soot, "soot"),
+            (CounterKind::Landmark, "landmark"),
+            (CounterKind::Descent, "descent"),
+            (CounterKind::Ribbon, "ribbon"),
+            (CounterKind::Night, "night"),
+            (CounterKind::Invitation, "invitation"),
+            (CounterKind::PlusOnePlusTwo, "+1/+2"),
+            (CounterKind::Chorus, "chorus"),
+            (CounterKind::Muster, "muster"),
+            (CounterKind::Shadow, "shadow"),
+            (CounterKind::Knowledge, "knowledge"),
+            (CounterKind::Rally, "rally"),
+            (CounterKind::Exalted, "exalted"),
+            (CounterKind::Hone, "hone"),
+            (CounterKind::MinusZeroMinusTwo, "-0/-2"),
+        ];
+        assert_eq!(cases.len(), 60);
+        for (kind, name) in cases {
+            assert_eq!(kind.name(), name);
+            assert_eq!(CounterKind::for_name(name), Some(kind));
+            assert!(crate::game::artifacts::quantity::counter_requires_v6(kind));
+            let json = serde_json::to_value(kind).unwrap();
+            assert_eq!(serde_json::from_value::<CounterKind>(json).unwrap(), kind);
+        }
+    }
+
+    #[test]
+    fn wave5d_win_game_and_set_life_total_serde_v6_targets_and_validation() {
+        let win = Operation::WinGame {
+            recipient: RecipientRef::Controller,
+        };
+        assert!(win.requires_v6());
+        assert!(win.validate().is_ok());
+        assert_eq!(win.target_slot(), None);
+        assert!(win.target_slots().is_empty());
+        assert_eq!(win.target_controller_slot(), None);
+        let win_json = serde_json::to_value(&win).unwrap();
+        assert_eq!(serde_json::from_value::<Operation>(win_json).unwrap(), win);
+
+        let win_target = Operation::WinGame {
+            recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+        };
+        assert!(win_target.validate().is_ok());
+        assert_eq!(win_target.target_slot(), Some(0));
+        assert_eq!(win_target.target_slots(), vec![0]);
+
+        let win_ctrl = Operation::WinGame {
+            recipient: RecipientRef::TargetController { slot: 1 },
+        };
+        assert!(win_ctrl.validate().is_ok());
+        assert_eq!(win_ctrl.target_controller_slot(), Some(1));
+
+        let values = [
+            SetLifeTotalValue::Fixed(20),
+            SetLifeTotalValue::Fixed(0),
+            SetLifeTotalValue::TwiceCurrent,
+            SetLifeTotalValue::LowestActiveLife,
+            SetLifeTotalValue::HighestActiveLife,
+            SetLifeTotalValue::StartingLife,
+            SetLifeTotalValue::StartingLifeHalfRoundedUp,
+            SetLifeTotalValue::ControlledCreaturesCount,
+            SetLifeTotalValue::ControlledPermanentsCount,
+            SetLifeTotalValue::LibraryCount,
+            SetLifeTotalValue::ControlledCreatureMaxToughness,
+            SetLifeTotalValue::SourceChargeCounters,
+        ];
+        for value in values {
+            let op = Operation::SetLifeTotal {
+                recipient: RecipientRef::Controller,
+                value,
+            };
+            assert!(op.requires_v6());
+            assert!(op.validate().is_ok(), "expected valid op: {op:?}");
+            let json = serde_json::to_value(&op).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), op);
+        }
+
+        let set_target = Operation::SetLifeTotal {
+            recipient: RecipientRef::AnnouncedTarget { slot: 2 },
+            value: SetLifeTotalValue::Fixed(10),
+        };
+        assert_eq!(set_target.target_slot(), Some(2));
+        assert_eq!(set_target.target_slots(), vec![2]);
+
+        let set_ctrl = Operation::SetLifeTotal {
+            recipient: RecipientRef::TargetController { slot: 0 },
+            value: SetLifeTotalValue::TwiceCurrent,
+        };
+        assert_eq!(set_ctrl.target_controller_slot(), Some(0));
+
+        assert!(
+            Operation::WinGame {
+                recipient: RecipientRef::Battlefield {
+                    predicate: ObjectPredicate::default(),
+                },
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            Operation::SetLifeTotal {
+                recipient: RecipientRef::Battlefield {
+                    predicate: ObjectPredicate::default(),
+                },
+                value: SetLifeTotalValue::Fixed(1),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"win_game","recipient":"controller","extra":true}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"set_life_total","recipient":"controller","value":{"fixed":10},"extra":true}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn return_context_card_lki_to_owner_hand_serde_v6_and_validation() {
+        let default_op = Operation::ReturnContextCardLkiToOwnerHand {
+            require_graveyard: false,
+            expected_zone_change_counter: false,
+        };
+        assert!(default_op.requires_v6());
+        assert!(default_op.validate().is_ok());
+        assert_eq!(default_op.target_slot(), None);
+        assert!(default_op.target_slots().is_empty());
+        assert_eq!(default_op.target_controller_slot(), None);
+        assert!(!default_op.uses_damage_source());
+        let default_json = serde_json::to_value(&default_op).unwrap();
+        assert_eq!(default_json["op"], "return_context_card_lki_to_owner_hand");
+        assert!(default_json.get("require_graveyard").is_none());
+        assert!(default_json.get("expected_zone_change_counter").is_none());
+        assert_eq!(
+            serde_json::from_value::<Operation>(default_json).unwrap(),
+            default_op
+        );
+
+        let strict_op = Operation::ReturnContextCardLkiToOwnerHand {
+            require_graveyard: true,
+            expected_zone_change_counter: true,
+        };
+        assert!(strict_op.requires_v6());
+        assert!(strict_op.validate().is_ok());
+        let strict_json = serde_json::to_value(&strict_op).unwrap();
+        assert_eq!(strict_json["op"], "return_context_card_lki_to_owner_hand");
+        assert_eq!(strict_json["require_graveyard"], true);
+        assert_eq!(strict_json["expected_zone_change_counter"], true);
+        assert_eq!(
+            serde_json::from_value::<Operation>(strict_json).unwrap(),
+            strict_op
+        );
+
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"return_context_card_lki_to_owner_hand","extra":true}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn wave6_attachment_and_announced_target_counters_serde_v6_and_validation() {
+        let add_attached = Operation::AddCountersToAttached {
+            target: SourceAttachmentRelation::EnchantedObject,
+            kind: CounterKind::PlusOnePlusOne,
+            amount: 2,
+        };
+        let attach_src_to_entry = Operation::AttachSourceToEntry;
+        let attach_entry_to_target = Operation::AttachEntryToTarget { target: 1 };
+        let announced_targets = Operation::AddCountersToTargets {
+            targets: Vec::new(),
+            kind: CounterKind::MinusOneMinusOne,
+            count: MultiTargetCounterAmount::Fixed(1),
+            up_to: None,
+            support_source_context: None,
+            announced_target_count: true,
+        };
+
+        for op in [
+            &add_attached,
+            &attach_src_to_entry,
+            &attach_entry_to_target,
+            &announced_targets,
+        ] {
+            assert!(op.requires_v6(), "{op:?} must require v6");
+            assert!(op.validate().is_ok(), "{op:?} must validate");
+            let json = serde_json::to_value(op).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), *op);
+        }
+
+        assert_eq!(add_attached.target_slot(), None);
+        assert!(add_attached.target_slots().is_empty());
+        assert_eq!(attach_src_to_entry.target_slot(), None);
+        assert!(attach_src_to_entry.target_slots().is_empty());
+        assert!(attach_src_to_entry.is_attachment_op());
+        assert_eq!(attach_entry_to_target.target_slot(), Some(1));
+        assert_eq!(attach_entry_to_target.target_slots(), vec![1]);
+        assert!(attach_entry_to_target.is_attachment_op());
+        assert_eq!(announced_targets.target_slot(), None);
+        assert!(announced_targets.target_slots().is_empty());
+
+        let invalid_attached = Operation::AddCountersToAttached {
+            target: SourceAttachmentRelation::EquippedObject,
+            kind: CounterKind::PlusOnePlusOne,
+            amount: 0,
+        };
+        assert!(invalid_attached.validate().is_err());
+
+        let legacy_json = serde_json::json!({
+            "op": "add_counters_to_targets",
+            "targets": [0],
+            "kind": "plus_one_plus_one",
+            "count": {"fixed": 1}
+        });
+        let legacy_op = serde_json::from_value::<Operation>(legacy_json).unwrap();
+        assert!(legacy_op.validate().is_ok());
+        assert!(
+            serde_json::to_value(&legacy_op)
+                .unwrap()
+                .get("announced_target_count")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn wave6_switch_power_toughness_and_require_blocking_serde_v6_and_validation() {
+        let switch_source = Operation::SwitchPowerToughness {
+            target: None,
+            predicate: None,
+        };
+        let switch_target = Operation::SwitchPowerToughness {
+            target: Some(1),
+            predicate: None,
+        };
+        let battlefield_creatures = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        let switch_pred = Operation::SwitchPowerToughness {
+            target: None,
+            predicate: Some(battlefield_creatures.clone()),
+        };
+        let provoke_default = Operation::RequireBlockingThisCombat {
+            blocker: 0,
+            untap_blocker: false,
+        };
+        let provoke_untap = Operation::RequireBlockingThisCombat {
+            blocker: 2,
+            untap_blocker: true,
+        };
+
+        for op in [
+            &switch_source,
+            &switch_target,
+            &switch_pred,
+            &provoke_default,
+            &provoke_untap,
+        ] {
+            assert!(op.requires_v6(), "{op:?} must require v6");
+            assert!(op.validate().is_ok(), "{op:?} must validate");
+            let json = serde_json::to_value(op).unwrap();
+            assert_eq!(serde_json::from_value::<Operation>(json).unwrap(), *op);
+        }
+
+        assert_eq!(switch_source.target_slot(), None);
+        assert!(switch_source.target_slots().is_empty());
+        assert_eq!(switch_target.target_slot(), Some(1));
+        assert_eq!(switch_target.target_slots(), vec![1]);
+        assert_eq!(switch_pred.target_slot(), None);
+        assert!(switch_pred.target_slots().is_empty());
+        assert_eq!(provoke_default.target_slot(), Some(0));
+        assert_eq!(provoke_default.target_slots(), vec![0]);
+        assert_eq!(provoke_untap.target_slot(), Some(2));
+        assert_eq!(provoke_untap.target_slots(), vec![2]);
+
+        let switch_source_json = serde_json::to_value(&switch_source).unwrap();
+        assert!(switch_source_json.get("target").is_none());
+        assert!(switch_source_json.get("predicate").is_none());
+        assert_eq!(
+            serde_json::from_str::<Operation>(r#"{"op":"switch_power_toughness"}"#).unwrap(),
+            switch_source
+        );
+
+        let provoke_default_json = serde_json::to_value(&provoke_default).unwrap();
+        assert!(provoke_default_json.get("untap_blocker").is_none());
+        assert_eq!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"require_blocking_this_combat","blocker":0}"#
+            )
+            .unwrap(),
+            provoke_default
+        );
+
+        let both_set = Operation::SwitchPowerToughness {
+            target: Some(0),
+            predicate: Some(battlefield_creatures),
+        };
+        assert!(both_set.validate().is_err());
+
+        let non_battlefield = Operation::SwitchPowerToughness {
+            target: None,
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            }),
+        };
+        assert!(non_battlefield.validate().is_err());
+
+        assert!(
+            serde_json::from_str::<Operation>(
+                r#"{"op":"require_blocking_this_combat","blocker":0,"extra":true}"#
+            )
+            .is_err()
+        );
     }
 }

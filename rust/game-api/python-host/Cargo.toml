@@ -1,15 +1,18 @@
 [package]
 name = "null-priority-python-host"
 version = "0.1.0"
-edition = "2024"
-rust-version = "1.90"
-publish = false
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
 
 [lib]
 name = "_null_priority_resident"
 crate-type = ["cdylib"]
 
 [dependencies]
-null-priority-game-api = { path = ".." }
-pyo3 = { version = "=0.27.2", features = ["extension-module"] }
-serde_json = { version = "=1.0.154", features = ["arbitrary_precision", "raw_value"] }
+null-priority-game-api.workspace = true
+pyo3 = { workspace = true, features = ["extension-module"] }
+serde_json.workspace = true
+
+[lints]
+workspace = true

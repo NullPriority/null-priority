@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::ObjectPredicate;
 use super::cost::CostSlotId;
-use super::quantity::{PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric};
+use super::quantity::{
+    PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
+};
 use crate::game::state::{SeatId, Zone};
 
 pub(super) fn is_false(value: &bool) -> bool {
@@ -719,11 +721,14 @@ pub struct CastCostModifier {
     pub applies_to_self: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub condition: Option<PublicCondition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_condition: Option<ObjectPredicate>,
 }
 
 impl CastCostModifier {
     pub fn requires_v6(&self) -> bool {
         self.condition.is_some()
+            || self.target_condition.is_some()
             || self.quantity.as_ref().is_some_and(QueryQuantity::requires_v6)
             || (!self.applies_to_self && self.quantity.is_some())
     }
@@ -735,8 +740,20 @@ impl CastCostModifier {
         if self.generic_reduction > 0 && self.generic_increase > 0 {
             return Err("cast cost modifiers cannot both reduce and increase cost");
         }
-        if self.applies_to_self && self.quantity.is_none() && self.condition.is_none() {
+        if self.applies_to_self
+            && self.quantity.is_none()
+            && self.condition.is_none()
+            && self.target_condition.is_none()
+        {
             return Err("self cast reductions require one admitted quantity or condition");
+        }
+        if let Some(target_condition) = &self.target_condition {
+            if !self.applies_to_self {
+                return Err("cast cost modifier target_condition requires applies_to_self");
+            }
+            target_condition
+                .validate()
+                .map_err(|_| "invalid cast cost modifier target_condition")?;
         }
         if let Some(condition) = &self.condition {
             condition
@@ -747,31 +764,53 @@ impl CastCostModifier {
             quantity
                 .validate()
                 .map_err(|_| "invalid cast cost modifier quantity")?;
-            let domain_ok = match quantity.domain {
+            let domain_ok = match &quantity.domain {
                 QueryDomain::Battlefield
-                | QueryDomain::BasicLandTypes { .. }
                 | QueryDomain::ControllerDevotion(_)
                 | QueryDomain::ControllerDevotionColors(_)
                 | QueryDomain::ControllerHandCount
-                | QueryDomain::Graveyard { .. }
-                | QueryDomain::Exile { .. }
-                | QueryDomain::Hand { .. }
-                | QueryDomain::ControllerExperienceCounters => true,
+                | QueryDomain::ControllerExperienceCounters
+                | QueryDomain::ControllerSpeed
+                | QueryDomain::OpponentCount
+                | QueryDomain::PartySize => true,
+                QueryDomain::BasicLandTypes { scope }
+                | QueryDomain::Graveyard { scope }
+                | QueryDomain::Exile { scope }
+                | QueryDomain::Hand { scope } => {
+                    !matches!(scope, ZoneScope::TargetPlayer | ZoneScope::EachPlayer)
+                }
                 // A spell being cast is not on the battlefield yet, so source
                 // counters are only readable for ambient battlefield modifiers.
-                QueryDomain::SourceCounter { .. } => !self.applies_to_self,
+                QueryDomain::SourceCounter { .. } | QueryDomain::SourceTotalCounters => {
+                    !self.applies_to_self
+                }
                 // These turn-history metrics read journal events emitted live
                 // without requiring SpellCast.facts.
                 QueryDomain::TurnHistory(metric) => match metric {
                     TurnMetric::OpponentsAttacked
-                    | TurnMetric::SpellsCast { .. }
-                    | TurnMetric::CardsDrawn { .. }
-                    | TurnMetric::LifeGained { .. }
-                    | TurnMetric::LifeLost { .. } => true,
+                    | TurnMetric::ControlsGreatestPowerCreature => true,
+                    TurnMetric::SpellsCast { scope }
+                    | TurnMetric::CardsDrawn { scope }
+                    | TurnMetric::LifeGained { scope }
+                    | TurnMetric::LifeLost { scope }
+                    | TurnMetric::CreaturesDied { scope }
+                    | TurnMetric::PermanentsLeft { scope, .. }
+                    | TurnMetric::PermanentsEntered { scope, .. }
+                    | TurnMetric::CardsArrivedGraveyard { scope, .. }
+                    | TurnMetric::CreaturesAttacked { scope }
+                    | TurnMetric::SpellsWarped { scope }
+                    | TurnMetric::CardsDiscarded { scope }
+                    | TurnMetric::CardsLeftGraveyard { scope }
+                    | TurnMetric::PermanentsSacrificed { scope, .. }
+                    | TurnMetric::CommittedCrime { scope }
+                    | TurnMetric::CompletedDungeon { scope } => {
+                        !matches!(scope, ZoneScope::TargetPlayer | ZoneScope::EachPlayer)
+                    }
                     // actions.rs currently emits EventKind::SpellCast with facts: None,
                     // so typed spell-history metrics fail closed in read_turn_history.
                     TurnMetric::NoncreatureSpellsCast { .. }
-                    | TurnMetric::InstantOrSorcerySpellsCast { .. } => false,
+                    | TurnMetric::InstantOrSorcerySpellsCast { .. }
+                    | TurnMetric::CreatureSpellsCast { .. } => false,
                 },
                 // AttachedToSource has no receiver on cast, and Library is hidden.
                 QueryDomain::AttachedToSource | QueryDomain::Library { .. } => false,
@@ -783,6 +822,7 @@ impl CastCostModifier {
                         | QueryReduction::Sum(_)
                         | QueryReduction::Maximum(_)
                         | QueryReduction::MaximumManaValue
+                        | QueryReduction::SumManaValue
                         | QueryReduction::DistinctTypes
                         | QueryReduction::DistinctColors
                 )
@@ -1121,6 +1161,7 @@ mod tests {
             quantity: None,
             applies_to_self: false,
             condition: None,
+            target_condition: None,
         };
         assert!(tax_mod.validate().is_ok());
         assert!(!tax_mod.requires_v6());
@@ -1157,6 +1198,7 @@ mod tests {
             quantity: None,
             applies_to_self: false,
             condition: None,
+            target_condition: None,
         };
 
         let cond_mod = CastCostModifier {
@@ -1416,6 +1458,7 @@ mod tests {
             generic_increase: 0,
             affected_controller: AffectedSpellController::SourceController,
             condition: None,
+            target_condition: None,
             quantity: Some(QueryQuantity {
                 domain: QueryDomain::Battlefield,
                 predicate: battlefield_creature(),
@@ -1425,6 +1468,44 @@ mod tests {
         };
         assert!(base.validate().is_ok());
         assert!(base.requires_v6());
+    }
+
+    #[test]
+    fn cast_cost_modifier_target_condition_validates_and_requires_v6() {
+        let valid = CastCostModifier {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Stack],
+                ..ObjectPredicate::default()
+            },
+            generic_reduction: 2,
+            generic_increase: 0,
+            affected_controller: AffectedSpellController::SourceController,
+            quantity: None,
+            applies_to_self: true,
+            condition: None,
+            target_condition: Some(battlefield_creature()),
+        };
+        assert!(valid.validate().is_ok());
+        assert!(valid.requires_v6());
+        let json = serde_json::to_string(&valid).expect("serialize target_condition modifier");
+        let roundtrip: CastCostModifier =
+            serde_json::from_str(&json).expect("deserialize target_condition modifier");
+        assert_eq!(roundtrip, valid);
+
+        let non_self = CastCostModifier {
+            applies_to_self: false,
+            ..valid.clone()
+        };
+        assert!(non_self.validate().is_err());
+
+        let invalid_predicate = CastCostModifier {
+            target_condition: Some(ObjectPredicate {
+                zones: Vec::new(),
+                ..ObjectPredicate::default()
+            }),
+            ..valid
+        };
+        assert!(invalid_predicate.validate().is_err());
     }
 
     #[test]
@@ -1534,5 +1615,88 @@ mod tests {
             serde_json::from_str::<TargetRequirement>(r#"{"stack_ability":{"exclude_self":true}}"#)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn wave4_quantity_domains_reductions_and_unbound_scopes_validate_strictly() {
+        use crate::game::artifacts::CardType;
+        let base = CastCostModifier {
+            generic_reduction: 1,
+            generic_increase: 0,
+            predicate: ObjectPredicate::default(),
+            applies_to_self: false,
+            quantity: None,
+            condition: None,
+            target_condition: None,
+            affected_controller: AffectedSpellController::default(),
+        };
+        for domain in [
+            QueryDomain::ControllerSpeed,
+            QueryDomain::OpponentCount,
+            QueryDomain::PartySize,
+        ] {
+            let m = CastCostModifier {
+                quantity: Some(QueryQuantity {
+                    domain,
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                }),
+                ..base.clone()
+            };
+            assert!(m.validate().is_ok());
+            assert!(m.requires_v6());
+        }
+
+        let sum_mv = CastCostModifier {
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::SumManaValue,
+            }),
+            ..base.clone()
+        };
+        assert!(sum_mv.validate().is_ok());
+        assert!(sum_mv.requires_v6());
+
+        let creature_cast = CastCostModifier {
+            quantity: Some(QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::CreatureSpellsCast {
+                    scope: ZoneScope::Controller,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            }),
+            ..base.clone()
+        };
+        assert!(creature_cast.validate().is_err());
+
+        for scope in [ZoneScope::TargetPlayer, ZoneScope::EachPlayer] {
+            let bad_graveyard = CastCostModifier {
+                quantity: Some(QueryQuantity {
+                    domain: QueryDomain::Graveyard { scope },
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                }),
+                ..base.clone()
+            };
+            assert!(bad_graveyard.validate().is_err());
+
+            let bad_history = CastCostModifier {
+                quantity: Some(QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast { scope }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                }),
+                ..base.clone()
+            };
+            assert!(bad_history.validate().is_err());
+        }
     }
 }

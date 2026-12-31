@@ -67,7 +67,11 @@ fn is_admitted_slot_face(face_id: &str, version: u16) -> bool {
     match DerivativeFace::parse(face_id) {
         Some(DerivativeFace::Front) => true,
         Some(_) => version >= 6,
-        None => false,
+        None => {
+            version >= 6
+                && super::registration::is_trimmed_no_control(face_id)
+                && !face_id.contains(':')
+        }
     }
 }
 
@@ -388,11 +392,20 @@ mod tests {
     fn slot_face_admission_gates_multiface_on_v6() {
         assert!(is_admitted_slot_face("front", 4));
         assert!(is_admitted_slot_face("front", 6));
-        for face in ["back", "transform", "melded", "adventure"] {
+        for face in [
+            "back",
+            "transform",
+            "melded",
+            "adventure",
+            "Strength of the Harvest",
+            "Dorothea's Retribution",
+        ] {
             assert!(!is_admitted_slot_face(face, 5));
             assert!(is_admitted_slot_face(face, 6));
         }
-        assert!(!is_admitted_slot_face("unknown", 6));
+        for invalid in ["", " front", "back ", "a:b", "a\nb"] {
+            assert!(!is_admitted_slot_face(invalid, 6));
+        }
     }
 
     #[test]
@@ -431,6 +444,8 @@ mod tests {
         aura_enchant: Option<super::super::AuraEnchant>,
     ) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: format!("Test {id}"),
             card_types,
@@ -479,6 +494,7 @@ mod tests {
             cards,
             decks: Vec::new(),
             token_definitions: Vec::new(),
+            emblems: Vec::new(),
             source_slots: Some(receipt),
             registered_decks: Vec::new(),
         }
@@ -517,6 +533,9 @@ mod tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: super::super::ActivationResult::Stack,
                     spend_restriction: None,
@@ -550,6 +569,9 @@ mod tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: super::super::ActivationResult::Stack,
                     spend_restriction: None,
@@ -691,7 +713,7 @@ mod tests {
         );
         assert!(zero_line.is_err());
 
-        let bad_face = build_card_slots(
+        let bad_face_v5 = build_card_slots(
             &card,
             hex64('d'),
             false,
@@ -700,9 +722,22 @@ mod tests {
                 "unknown",
                 Some(1),
             )],
+            5,
+        );
+        assert!(bad_face_v5.is_err());
+
+        let bad_face_v6 = build_card_slots(
+            &card,
+            hex64('d'),
+            false,
+            vec![sample_slot(
+                &format!("{}:static:front:n1", card.id),
+                "bad:face",
+                Some(1),
+            )],
             super::super::PACK_SCHEMA_VERSION,
         );
-        assert!(bad_face.is_err());
+        assert!(bad_face_v6.is_err());
 
         let kw_mismatch = build_card_slots(
             &card,

@@ -452,6 +452,8 @@ mod tests {
             ));
         }
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: uuid.clone(),
             name: id.into(),
             card_types,

@@ -1,11 +1,7 @@
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-
 // zone, owner, controller, phased out, has suspend, time counters
-type Subject = (String, String, String, bool, bool, u64);
+pub type Subject = (String, String, String, bool, bool, u64);
 
-#[cfg_attr(feature = "python", pyfunction)]
-fn time_travel(actor: &str, subjects: Vec<Subject>) -> Vec<usize> {
+pub fn time_travel(actor: &str, subjects: Vec<Subject>) -> Vec<usize> {
     subjects
         .into_iter()
         .enumerate()
@@ -22,8 +18,7 @@ fn time_travel(actor: &str, subjects: Vec<Subject>) -> Vec<usize> {
         .collect()
 }
 
-#[cfg_attr(feature = "python", pyfunction)]
-fn shared_type_recipients(types: Vec<Vec<String>>) -> Vec<usize> {
+pub fn shared_type_recipients(types: Vec<Vec<String>>) -> Vec<usize> {
     let Some(first) = types.first() else {
         return vec![];
     };
@@ -48,13 +43,6 @@ fn shared_type_includes_target_once() {
         shared_type_recipients(vec![row.clone(), row, vec!["Human".into()]]),
         vec![0, 1]
     );
-}
-
-#[cfg(feature = "python")]
-pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(shared_type_recipients, module)?)?;
-    module.add("TIME_TRAVEL_ABI", 1)?;
-    module.add_function(wrap_pyfunction!(time_travel, module)?)
 }
 
 #[test]

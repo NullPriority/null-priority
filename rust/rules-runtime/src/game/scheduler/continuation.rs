@@ -418,6 +418,7 @@ fn expected_source_cost(
                 ActivationAccess::OwnGraveyard | ActivationAccess::GraveyardOwner => {
                     Zone::Graveyard
                 }
+                ActivationAccess::HandOwner => Zone::Hand,
                 ActivationAccess::BattlefieldController => Zone::Battlefield,
                 _ => {
                     return Err(invalid_state(
@@ -711,6 +712,11 @@ fn validate_paid_action(
                     "Life payment cost cannot be paid with an object departure",
                 ));
             }
+            Some(ObjectCost::Alternative { .. }) => {
+                return Err(invalid_state(
+                    "Alternative additional cost continuation is not yet supported",
+                ));
+            }
             None if paid.declaration.cast_method == CastMethod::Escape => {
                 let escape_term = catalog
                     .card(&entry.object.program.card)
@@ -833,6 +839,9 @@ mod tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Stack,
                     spend_restriction: None,
@@ -868,6 +877,10 @@ mod tests {
             Some((Zone::Battlefield, PaidDepartureKind::Exile)),
         );
         assert!(expected_source_cost(&exile_source_ability(ActivationAccess::ExileOwner)).is_err());
-        assert!(expected_source_cost(&exile_source_ability(ActivationAccess::HandOwner)).is_err());
+        assert_eq!(
+            expected_source_cost(&exile_source_ability(ActivationAccess::HandOwner))
+                .expect("hand owner exile_source should be accepted"),
+            Some((Zone::Hand, PaidDepartureKind::Exile)),
+        );
     }
 }

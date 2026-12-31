@@ -3,13 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 pub type EffectRow = (u8, u8, bool, u64, String, Vec<String>);
-type Order = (Vec<usize>, Vec<Vec<usize>>);
-
-#[cfg(feature = "python")]
-#[pyo3::pyfunction]
-pub fn order_layer_effects(rows: Vec<EffectRow>, legacy: bool) -> Option<Order> {
-    order(&rows, legacy)
-}
+pub type Order = (Vec<usize>, Vec<Vec<usize>>);
 
 fn reaches(start: usize, dependencies: &[Vec<usize>], remaining: &[bool]) -> Vec<bool> {
     let mut seen = vec![false; remaining.len()];

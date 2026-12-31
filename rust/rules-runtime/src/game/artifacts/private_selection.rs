@@ -83,6 +83,10 @@ pub struct LibraryCardFilter {
     pub excluded_types: Vec<CardType>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_supertypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords_all: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords_any: Vec<String>,
 }
 
 const MAX_LIBRARY_FILTER_DEPTH: usize = 4;
@@ -102,6 +106,8 @@ impl LibraryCardFilter {
             && self.any_of.is_empty()
             && self.excluded_types.is_empty()
             && self.excluded_supertypes.is_empty()
+            && self.keywords_all.is_empty()
+            && self.keywords_any.is_empty()
     }
 
     pub fn validate(&self) -> Result<(), Error> {
@@ -129,6 +135,14 @@ impl LibraryCardFilter {
             (
                 &self.excluded_supertypes,
                 "library card filter excluded supertype must not be empty",
+            ),
+            (
+                &self.keywords_all,
+                "library card filter keyword must not be empty",
+            ),
+            (
+                &self.keywords_any,
+                "library card filter keyword must not be empty",
             ),
             (&self.names, "library card filter name must not be empty"),
         ] {
@@ -178,6 +192,48 @@ pub enum LibrarySelection {
         selected_reveal: bool,
         #[serde(default, skip_serializing_if = "is_false")]
         public_reveal: bool,
+    },
+    /// Look at the top `look_count` cards, put all cards matching `predicate`
+    /// into hand, then put the rest into `rest`.
+    TopAllMatchingToHandAndRest {
+        look_count: u16,
+        predicate: ObjectPredicate,
+        #[serde(default, skip_serializing_if = "LibraryRestDestination::is_default")]
+        rest: LibraryRestDestination,
+        #[serde(default, skip_serializing_if = "is_false")]
+        public_reveal: bool,
+    },
+    /// Look at the top `look_count` cards, optionally choose up to one card
+    /// matching each predicate in `slot_predicates` into hand, then put the
+    /// rest into `rest`.
+    TopOptionalSlotsToHandAndRest {
+        look_count: u16,
+        slot_predicates: Vec<ObjectPredicate>,
+        #[serde(default, skip_serializing_if = "LibraryRestDestination::is_default")]
+        rest: LibraryRestDestination,
+        #[serde(default, skip_serializing_if = "is_false")]
+        random_remainder: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        public_reveal: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        selected_reveal: bool,
+    },
+    /// Look at the top `look` cards, put `take_hand` into hand, `take_top` on
+    /// top of the library, and the rest into `rest`.
+    TopToHandAndTop {
+        look: u16,
+        take_hand: u16,
+        take_top: u16,
+        #[serde(default, skip_serializing_if = "LibraryRestDestination::is_default")]
+        rest: LibraryRestDestination,
+    },
+    /// Look at the top `look_count` cards, optionally put a card matching
+    /// `predicate` into the graveyard.
+    TopOptionalGraveyard {
+        look_count: u16,
+        predicate: ObjectPredicate,
+        #[serde(default, skip_serializing_if = "is_false")]
+        selected_reveal: bool,
     },
     SearchLand {
         search: LandSearch,
@@ -285,6 +341,10 @@ impl LibrarySelection {
             Self::TopToHand { look } => matches!(*look, 2 | 3),
             Self::TopToHandAndRest { .. }
             | Self::TopFilteredToHandAndRest { .. }
+            | Self::TopAllMatchingToHandAndRest { .. }
+            | Self::TopOptionalSlotsToHandAndRest { .. }
+            | Self::TopToHandAndTop { .. }
+            | Self::TopOptionalGraveyard { .. }
             | Self::SearchLibrary { .. } => false,
             Self::SearchLand { search } => search.is_closed(),
         }
@@ -296,6 +356,10 @@ impl LibrarySelection {
             Self::TopToHand { look } => *look != 2,
             Self::TopToHandAndRest { .. }
             | Self::TopFilteredToHandAndRest { .. }
+            | Self::TopAllMatchingToHandAndRest { .. }
+            | Self::TopOptionalSlotsToHandAndRest { .. }
+            | Self::TopToHandAndTop { .. }
+            | Self::TopOptionalGraveyard { .. }
             | Self::SearchLibrary { .. } => true,
             Self::SearchLand { search } => search.requires_v6(),
         }
@@ -319,6 +383,20 @@ impl LibrarySelection {
                 eligible.min(usize::from(*maximum)),
                 false,
             ),
+            Self::TopAllMatchingToHandAndRest { .. } => (eligible, eligible, false),
+            Self::TopOptionalSlotsToHandAndRest {
+                slot_predicates, ..
+            } => (0, eligible.min(slot_predicates.len()), false),
+            Self::TopToHandAndTop {
+                take_hand,
+                take_top,
+                ..
+            } => {
+                let total = usize::from(*take_hand).saturating_add(usize::from(*take_top));
+                let exact = eligible.min(total);
+                (exact, exact, *take_top > 0 && exact > 1)
+            }
+            Self::TopOptionalGraveyard { .. } => (0, eligible.min(1), false),
             Self::SearchLand { search } => (0, eligible.min(search.maximum()), search.maximum() > 1),
             Self::SearchLibrary { max_count, .. } => (0, eligible.min(usize::from(*max_count)), false),
         }
@@ -369,6 +447,61 @@ impl LibrarySelection {
                 }
                 validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)
             }
+            Self::TopAllMatchingToHandAndRest {
+                look_count,
+                predicate,
+                ..
+            }
+            | Self::TopOptionalGraveyard {
+                look_count,
+                predicate,
+                ..
+            } => {
+                validate_positive_u16(*look_count, "library look_count must be positive")
+                    .map_err(invalid_artifact)?;
+                validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)
+            }
+            Self::TopOptionalSlotsToHandAndRest {
+                look_count,
+                slot_predicates,
+                ..
+            } => {
+                validate_positive_u16(*look_count, "library look_count must be positive")
+                    .map_err(invalid_artifact)?;
+                if slot_predicates.is_empty() {
+                    return Err(invalid_artifact(
+                        "library slot_predicates must not be empty",
+                    ));
+                }
+                if slot_predicates.len() > usize::from(*look_count) {
+                    return Err(invalid_artifact(
+                        "library slot_predicates count exceeds look_count",
+                    ));
+                }
+                for predicate in slot_predicates {
+                    validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)?;
+                }
+                Ok(())
+            }
+            Self::TopToHandAndTop {
+                look,
+                take_hand,
+                take_top,
+                ..
+            } => {
+                validate_positive_u16(*look, "library look count must be positive")
+                    .map_err(invalid_artifact)?;
+                validate_positive_u16(*take_hand, "library take_hand count must be positive")
+                    .map_err(invalid_artifact)?;
+                validate_positive_u16(*take_top, "library take_top count must be positive")
+                    .map_err(invalid_artifact)?;
+                if take_hand.checked_add(*take_top).is_none_or(|sum| sum > *look) {
+                    return Err(invalid_artifact(
+                        "library take_hand + take_top exceeds look count",
+                    ));
+                }
+                Ok(())
+            }
             Self::SearchLand { search } => search.validate(),
             Self::SearchLibrary {
                 filter, max_count, ..
@@ -381,58 +514,73 @@ impl LibrarySelection {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum HandSelection {
-    Discard { count: u16 },
+    Discard {
+        count: u16,
+    },
     DiscardAll,
     PutLand,
     PutLandTapped,
-    PutCardToLibraryTop { count: u16 },
+    PutCardToLibraryTop {
+        count: u16,
+    },
+    PutCard {
+        filter: LibraryCardFilter,
+        #[serde(default, skip_serializing_if = "is_false")]
+        tapped: bool,
+    },
 }
 
 impl HandSelection {
-    pub(crate) fn is_closed(self) -> bool {
+    pub(crate) fn is_closed(&self) -> bool {
         match self {
             Self::Discard { count } => matches!(count, 1 | 2),
-            Self::PutLand | Self::PutLandTapped => true,
-            Self::PutCardToLibraryTop { count } => count > 0,
+            Self::PutLand | Self::PutLandTapped | Self::PutCard { .. } => true,
+            Self::PutCardToLibraryTop { count } => *count > 0,
             Self::DiscardAll => false,
         }
     }
 
-    pub(crate) fn requires_v6(self) -> bool {
+    pub(crate) fn requires_v6(&self) -> bool {
         matches!(
             self,
-            Self::PutLandTapped | Self::DiscardAll | Self::PutCardToLibraryTop { .. }
+            Self::PutLandTapped
+                | Self::DiscardAll
+                | Self::PutCardToLibraryTop { .. }
+                | Self::PutCard { .. }
         )
     }
 
-    pub(crate) fn selection_bounds(self, eligible: usize) -> (usize, usize, bool) {
+    pub(crate) fn selection_bounds(&self, eligible: usize) -> (usize, usize, bool) {
         match self {
             Self::Discard { count } => {
-                let exact = eligible.min(usize::from(count));
+                let exact = eligible.min(usize::from(*count));
                 (exact, exact, false)
             }
             Self::DiscardAll => (eligible, eligible, false),
-            Self::PutLand | Self::PutLandTapped => (0, eligible.min(1), false),
+            Self::PutLand | Self::PutLandTapped | Self::PutCard { .. } => {
+                (0, eligible.min(1), false)
+            }
             Self::PutCardToLibraryTop { count } => {
-                let exact = eligible.min(usize::from(count));
+                let exact = eligible.min(usize::from(*count));
                 (exact, exact, exact > 1)
             }
         }
     }
 
-    pub fn validate(self) -> Result<(), Error> {
+    pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::Discard { count } => {
-                validate_positive_u16(count, "hand discard count must be positive")
+                validate_positive_u16(*count, "hand discard count must be positive")
                     .map_err(invalid_artifact)
             }
             Self::PutCardToLibraryTop { count } => {
-                validate_positive_u16(count, "hand-to-library-top count must be positive")
+                validate_positive_u16(*count, "hand-to-library-top count must be positive")
                     .map_err(invalid_artifact)
             }
+            Self::PutCard { filter, .. } => filter.validate(),
             Self::DiscardAll | Self::PutLand | Self::PutLandTapped => Ok(()),
         }
     }
@@ -494,7 +642,9 @@ impl ApnapSelection {
 
     pub fn validate(&self) -> Result<(), Error> {
         self.players.validate()?;
-        if !is_player_recipient(&self.players) {
+        if !is_player_recipient(&self.players)
+            && !matches!(self.players, RecipientRef::DeclaredAttack)
+        {
             return Err(invalid_artifact(
                 "APNAP selection requires a player recipient",
             ));
@@ -697,7 +847,7 @@ mod tests {
             assert!(put_top.is_closed());
             assert!(put_top.requires_v6());
             assert!(put_top.validate().is_ok());
-            let json = serde_json::to_value(put_top).unwrap();
+            let json = serde_json::to_value(&put_top).unwrap();
             assert_eq!(
                 json,
                 serde_json::json!({
@@ -761,10 +911,10 @@ mod tests {
         bad_min_hidden.minimum = Some(0);
         assert!(bad_min_hidden.validate().is_err());
 
-        // Wrong recipient kind.
-        let mut bad = valid.clone();
-        bad.players = RecipientRef::DeclaredAttack;
-        assert!(bad.validate().is_err());
+        // DeclaredAttack is a valid recipient (e.g., annihilator).
+        let mut declared_attack = valid.clone();
+        declared_attack.players = RecipientRef::DeclaredAttack;
+        assert!(declared_attack.validate().is_ok());
 
         // Hidden selection on battlefield.
         let mut bad_hidden = valid.clone();
@@ -947,6 +1097,8 @@ mod tests {
                 }],
                 excluded_types: vec![CardType::Instant],
                 excluded_supertypes: vec!["legendary".to_string()],
+                keywords_all: vec!["flying".to_string()],
+                keywords_any: vec!["flash".to_string()],
             },
             max_count: 2,
             destination: LibrarySearchDestination::BattlefieldTapped,
@@ -1045,6 +1197,27 @@ mod tests {
         assert!(excluded_super_only.validate().is_ok());
         assert!(LibraryCardFilter {
             excluded_supertypes: vec!["  ".to_string()],
+            ..LibraryCardFilter::default()
+        }
+        .validate()
+        .is_err());
+        let keywords_only = LibraryCardFilter {
+            keywords_any: vec!["flash".to_string()],
+            ..LibraryCardFilter::default()
+        };
+        assert!(!keywords_only.is_empty());
+        assert!(keywords_only.validate().is_ok());
+        let keywords_json = serde_json::to_value(&keywords_only).unwrap();
+        assert!(keywords_json.get("keywords_any").is_some());
+        assert!(keywords_json.get("keywords_all").is_none());
+        assert!(LibraryCardFilter {
+            keywords_all: vec!["  ".to_string()],
+            ..LibraryCardFilter::default()
+        }
+        .validate()
+        .is_err());
+        assert!(LibraryCardFilter {
+            keywords_any: vec!["".to_string()],
             ..LibraryCardFilter::default()
         }
         .validate()
@@ -1161,5 +1334,203 @@ mod tests {
             .validate()
             .is_err());
         }
+    }
+
+    #[test]
+    fn new_library_selection_variants_round_trip_and_validate() {
+        let lib_pred = ObjectPredicate {
+            zones: vec![Zone::Library],
+            types_all: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        let creature_pred = ObjectPredicate {
+            zones: vec![Zone::Library],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+
+        let all_matching = LibrarySelection::TopAllMatchingToHandAndRest {
+            look_count: 4,
+            predicate: lib_pred.clone(),
+            rest: LibraryRestDestination::Graveyard,
+            public_reveal: true,
+        };
+        assert!(!all_matching.is_closed());
+        assert!(all_matching.requires_v6());
+        assert!(all_matching.validate().is_ok());
+        assert_eq!(all_matching.selection_bounds(3), (3, 3, false));
+        assert_eq!(
+            serde_json::from_value::<LibrarySelection>(serde_json::to_value(&all_matching).unwrap())
+                .unwrap(),
+            all_matching
+        );
+        assert!(LibrarySelection::TopAllMatchingToHandAndRest {
+            look_count: 0,
+            predicate: lib_pred.clone(),
+            rest: LibraryRestDestination::Bottom,
+            public_reveal: false,
+        }
+        .validate()
+        .is_err());
+        assert!(LibrarySelection::TopAllMatchingToHandAndRest {
+            look_count: 4,
+            predicate: ObjectPredicate::default(),
+            rest: LibraryRestDestination::Bottom,
+            public_reveal: false,
+        }
+        .validate()
+        .is_err());
+
+        let optional_slots = LibrarySelection::TopOptionalSlotsToHandAndRest {
+            look_count: 4,
+            slot_predicates: vec![lib_pred.clone(), creature_pred.clone()],
+            rest: LibraryRestDestination::Bottom,
+            random_remainder: true,
+            public_reveal: true,
+            selected_reveal: false,
+        };
+        assert!(!optional_slots.is_closed());
+        assert!(optional_slots.requires_v6());
+        assert!(optional_slots.validate().is_ok());
+        assert_eq!(optional_slots.selection_bounds(1), (0, 1, false));
+        assert_eq!(optional_slots.selection_bounds(4), (0, 2, false));
+        assert_eq!(
+            serde_json::from_value::<LibrarySelection>(
+                serde_json::to_value(&optional_slots).unwrap()
+            )
+            .unwrap(),
+            optional_slots
+        );
+        assert!(LibrarySelection::TopOptionalSlotsToHandAndRest {
+            look_count: 4,
+            slot_predicates: vec![],
+            rest: LibraryRestDestination::Bottom,
+            random_remainder: false,
+            public_reveal: false,
+            selected_reveal: false,
+        }
+        .validate()
+        .is_err());
+        assert!(LibrarySelection::TopOptionalSlotsToHandAndRest {
+            look_count: 1,
+            slot_predicates: vec![lib_pred.clone(), creature_pred],
+            rest: LibraryRestDestination::Bottom,
+            random_remainder: false,
+            public_reveal: false,
+            selected_reveal: false,
+        }
+        .validate()
+        .is_err());
+
+        let to_hand_and_top = LibrarySelection::TopToHandAndTop {
+            look: 3,
+            take_hand: 1,
+            take_top: 1,
+            rest: LibraryRestDestination::Bottom,
+        };
+        assert!(!to_hand_and_top.is_closed());
+        assert!(to_hand_and_top.requires_v6());
+        assert!(to_hand_and_top.validate().is_ok());
+        assert_eq!(to_hand_and_top.selection_bounds(3), (2, 2, true));
+        assert_eq!(to_hand_and_top.selection_bounds(1), (1, 1, false));
+        assert_eq!(
+            serde_json::from_value::<LibrarySelection>(
+                serde_json::to_value(&to_hand_and_top).unwrap()
+            )
+            .unwrap(),
+            to_hand_and_top
+        );
+        for (look, take_hand, take_top) in [(0, 1, 1), (3, 0, 1), (3, 1, 0), (2, 1, 2)] {
+            assert!(LibrarySelection::TopToHandAndTop {
+                look,
+                take_hand,
+                take_top,
+                rest: LibraryRestDestination::Bottom,
+            }
+            .validate()
+            .is_err());
+        }
+
+        let opt_graveyard = LibrarySelection::TopOptionalGraveyard {
+            look_count: 2,
+            predicate: lib_pred,
+            selected_reveal: true,
+        };
+        assert!(!opt_graveyard.is_closed());
+        assert!(opt_graveyard.requires_v6());
+        assert!(opt_graveyard.validate().is_ok());
+        assert_eq!(opt_graveyard.selection_bounds(0), (0, 0, false));
+        assert_eq!(opt_graveyard.selection_bounds(2), (0, 1, false));
+        assert_eq!(
+            serde_json::from_value::<LibrarySelection>(
+                serde_json::to_value(&opt_graveyard).unwrap()
+            )
+            .unwrap(),
+            opt_graveyard
+        );
+        assert!(LibrarySelection::TopOptionalGraveyard {
+            look_count: 0,
+            predicate: ObjectPredicate::default(),
+            selected_reveal: false,
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn hand_put_card_round_trip_and_validation() {
+        let tapped = HandSelection::PutCard {
+            filter: LibraryCardFilter {
+                types_all: vec![CardType::Creature],
+                subtypes_any: vec!["goblin".to_string()],
+                ..LibraryCardFilter::default()
+            },
+            tapped: true,
+        };
+        assert!(tapped.is_closed());
+        assert!(tapped.requires_v6());
+        assert!(tapped.validate().is_ok());
+        assert_eq!(tapped.selection_bounds(0), (0, 0, false));
+        assert_eq!(tapped.selection_bounds(1), (0, 1, false));
+        assert_eq!(tapped.selection_bounds(3), (0, 1, false));
+        let tapped_json = serde_json::to_value(&tapped).unwrap();
+        assert_eq!(tapped_json.get("kind"), Some(&serde_json::json!("put_card")));
+        assert_eq!(tapped_json.get("tapped"), Some(&serde_json::json!(true)));
+        assert_eq!(
+            serde_json::from_value::<HandSelection>(tapped_json).unwrap(),
+            tapped
+        );
+
+        let untapped: HandSelection = serde_json::from_value(serde_json::json!({
+            "kind": "put_card",
+            "filter": { "types_all": ["artifact"], "subtypes_all": ["equipment"] }
+        }))
+        .unwrap();
+        assert_eq!(
+            untapped,
+            HandSelection::PutCard {
+                filter: LibraryCardFilter {
+                    types_all: vec![CardType::Artifact],
+                    subtypes_all: vec!["equipment".to_string()],
+                    ..LibraryCardFilter::default()
+                },
+                tapped: false,
+            }
+        );
+        let untapped_json = serde_json::to_value(&untapped).unwrap();
+        assert!(untapped_json.get("tapped").is_none());
+        assert!(untapped.is_closed());
+        assert!(untapped.requires_v6());
+        assert!(untapped.validate().is_ok());
+
+        assert!(HandSelection::PutCard {
+            filter: LibraryCardFilter {
+                subtypes_any: vec!["  ".to_string()],
+                ..LibraryCardFilter::default()
+            },
+            tapped: false,
+        }
+        .validate()
+        .is_err());
     }
 }

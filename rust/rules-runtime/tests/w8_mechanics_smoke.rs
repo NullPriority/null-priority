@@ -391,19 +391,26 @@ fn source_roster_command_serde_and_v6_subscription_gate() {
                 zones: vec![Zone::Stack],
                 ..Default::default()
             },
+            matches_source_chosen_color: false,
+            creature_target_controlled_by_source: false,
+            increment_paid_mana_exceeds_source_size: false,
+            zero_mana_spent: false,
+            no_colored_mana_spent: false,
+            paid_with_treasure_mana: false,
         },
         cardinality: Cardinality::EachMember,
         limit: None,
         intervening: None,
     };
     assert!(spell_cast_command.requires_v6());
-    assert!(spell_cast_command.validate().is_err());
+    assert!(spell_cast_command.validate().is_ok());
 
     let mut step_sub = Subscription {
         source: SourceRoster::Battlefield,
         timing: Timing::Step {
             step: Step::Upkeep,
             player: StepPlayer::Owner,
+            only_first_postcombat_main: false,
         },
         cardinality: Cardinality::EachMember,
         limit: None,
@@ -414,7 +421,7 @@ fn source_roster_command_serde_and_v6_subscription_gate() {
     assert!(!step_sub.requires_v6());
     step_sub.source = SourceRoster::Command;
     assert!(step_sub.requires_v6());
-    assert!(step_sub.validate().is_err());
+    assert!(step_sub.validate().is_ok());
 }
 
 #[test]

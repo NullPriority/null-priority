@@ -300,6 +300,14 @@ pub struct Card {
     registered_copy: Option<RegisteredCopy>,
     pub attachments: BTreeSet<ObjectRef>,
     pub has_left_battlefield: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prepared: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prototyped: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub merged_cards: Vec<CardId>,
+    #[serde(default)]
+    pub mutation_count: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     legacy_identity: Option<legacy::LegacyObjectIdentity>,
 }
@@ -371,6 +379,25 @@ impl Card {
     }
 }
 
+/// CR 114: Command-zone emblem created by an effect.
+///
+/// Emblems are distinct from cards, tokens, and copies: they live exclusively in
+/// the command zone, carry only compiled ability references, and are never
+/// indexed in `CardStore` or subject to zone-based SBA removal.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct EmblemObject {
+    pub id: ObjectId,
+    pub emblem_id: CardId,
+    pub owner: SeatId,
+    pub controller: SeatId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub ability_ids: Vec<super::artifacts::AbilityId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<ObjectRef>,
+    pub timestamp: u64,
+}
+
 pub type ManaPool = [u32; 6];
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -411,6 +438,12 @@ pub struct Player {
     pub ring_state: Option<crate::game::effects::tempt::RingState>,
     #[serde(default, skip_serializing_if = "is_false")]
     citys_blessing: bool,
+    /// CR 702.179: Player's speed designation (`1..=4`), or `None` if no speed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u8>,
+    /// CR 702.179c: Whether this player's speed has already increased this turn.
+    #[serde(default)]
+    pub speed_increased_this_turn: bool,
 }
 
 impl Player {
@@ -424,6 +457,39 @@ impl Player {
 
     pub(crate) fn set_citys_blessing(&mut self, value: bool) {
         self.citys_blessing = value;
+    }
+
+    /// CR 702.179b: Initialize speed from `None` to `Some(1)`.
+    /// Returns `true` if speed was newly set; leaves existing speed and
+    /// `speed_increased_this_turn` unchanged otherwise.
+    pub fn start_your_engines_speed(&mut self) -> bool {
+        if self.speed.is_none() {
+            self.speed = Some(1);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// CR 702.179c: Increase speed by 1 (up to 4) when this player has a speed
+    /// in `1..=3` and has not already increased speed this turn.
+    pub fn increase_speed_if_eligible(&mut self) -> bool {
+        if self.speed_increased_this_turn {
+            return false;
+        }
+        match self.speed {
+            Some(current @ 1..=3) => {
+                self.speed = Some(current + 1);
+                self.speed_increased_this_turn = true;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    /// Reset the per-turn CR 702.179c speed-increase guard.
+    pub fn reset_speed_turn_flag(&mut self) {
+        self.speed_increased_this_turn = false;
     }
 
     pub(super) fn clear_mana_state(&mut self) {
@@ -460,6 +526,8 @@ impl Player {
             shuffle_count: 0,
             ring_state: None,
             citys_blessing: false,
+            speed: None,
+            speed_increased_this_turn: false,
         }
     }
 }
@@ -762,6 +830,8 @@ pub struct State {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     library_knowledge: BTreeMap<ObjectId, library::LibraryKnowledge>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    hand_knowledge: BTreeMap<ObjectId, library::HandKnowledge>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     library_top_disclosures: BTreeMap<SeatId, library_disclosure::LibraryTopDisclosure>,
     #[serde(
         default,
@@ -804,6 +874,12 @@ pub struct State {
     pub(crate) control_effects: Vec<super::effects::ControlEffect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) detain_designations: Vec<super::effects::w9_goad_connive_manifest::DetainDesignation>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emblems: Vec<EmblemObject>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) death_exile_marks: Vec<super::events::DeathExileMark>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) damage_pairs_this_turn: Vec<(ObjectRef, ObjectRef)>,
 }
 
 fn designations_is_empty(designations: &super::effects::designations::DesignationState) -> bool {
@@ -1091,6 +1167,7 @@ impl State {
             players,
             cards: card_store::CardStore::default(),
             library_knowledge: BTreeMap::new(),
+            hand_knowledge: BTreeMap::new(),
             library_top_disclosures: BTreeMap::new(),
             play_permissions: play_permissions::PlayPermissions::default(),
             exile_links: Vec::new(),
@@ -1114,6 +1191,9 @@ impl State {
             continuous_effects: Vec::new(),
             control_effects: Vec::new(),
             detain_designations: Vec::new(),
+            emblems: Vec::new(),
+            death_exile_marks: Vec::new(),
+            damage_pairs_this_turn: Vec::new(),
         })
     }
 
@@ -1130,6 +1210,84 @@ impl State {
     #[allow(dead_code)]
     pub(crate) fn validate_designations(&self) -> Result<(), StateError> {
         self.designations.validate(self)
+    }
+
+    /// CR 114: Create a command-zone emblem owned and controlled by `controller`.
+    ///
+    /// Validates the controller seat and non-empty `emblem_id` before advancing
+    /// `next_object` or `timestamp`.
+    pub fn create_emblem(
+        &mut self,
+        controller: SeatId,
+        emblem_id: CardId,
+        ability_ids: Vec<super::artifacts::AbilityId>,
+        source: Option<ObjectRef>,
+    ) -> Result<ObjectId, StateError> {
+        if emblem_id.trim().is_empty() {
+            return Err(StateError::InvalidMutation("emblem_id must not be empty"));
+        }
+        if ability_ids
+            .iter()
+            .any(|ability_id| ability_id.trim().is_empty())
+        {
+            return Err(StateError::InvalidMutation(
+                "emblem ability_id must not be empty",
+            ));
+        }
+        self.player(controller)?;
+        let id = self
+            .next_object
+            .checked_add(1)
+            .ok_or(StateError::Limit("object identity"))?;
+        let timestamp = self.next_timestamp()?;
+        self.next_object = id;
+        let object_id = ObjectId(id);
+        self.emblems.push(EmblemObject {
+            id: object_id,
+            emblem_id,
+            owner: controller,
+            controller,
+            ability_ids,
+            source,
+            timestamp,
+        });
+        Ok(object_id)
+    }
+
+    /// Validate command-zone emblem invariants (non-empty `emblem_id`, valid
+    /// owner/controller seats, non-zero unique IDs within `next_object`, and
+    /// bounded timestamps).
+    pub fn validate_emblems(&self) -> Result<(), StateError> {
+        let mut seen_ids = BTreeSet::new();
+        for emblem in &self.emblems {
+            if emblem.emblem_id.trim().is_empty() {
+                return Err(StateError::InvalidSnapshot("emblem_id must not be empty"));
+            }
+            self.player(emblem.owner)?;
+            self.player(emblem.controller)?;
+            if emblem.id.0 == 0
+                || emblem.id.0 > self.next_object
+                || !seen_ids.insert(emblem.id)
+                || self.cards.contains_key(&emblem.id)
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "invalid emblem object identity",
+                ));
+            }
+            if emblem.timestamp == 0 || emblem.timestamp > self.timestamp {
+                return Err(StateError::InvalidSnapshot("invalid emblem timestamp"));
+            }
+            if emblem
+                .ability_ids
+                .iter()
+                .any(|ability_id| ability_id.trim().is_empty())
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "emblem ability_id must not be empty",
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn take_ring_state(
@@ -1560,6 +1718,16 @@ impl State {
         Ok(())
     }
 
+    pub(crate) fn record_damage_pair(&mut self, source: ObjectRef, target: ObjectRef) {
+        if !self.damage_pairs_this_turn.contains(&(source, target)) {
+            self.damage_pairs_this_turn.push((source, target));
+        }
+    }
+
+    pub(crate) fn expire_damage_pairs(&mut self) {
+        self.damage_pairs_this_turn.clear();
+    }
+
     pub(crate) fn record_commander_cast(
         &mut self,
         seat: SeatId,
@@ -1574,5 +1742,369 @@ impl State {
             .checked_add(1)
             .ok_or(StateError::Limit("commander casts"))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod speed_tests {
+    use super::*;
+
+    #[test]
+    fn player_speed_helpers_follow_cr_702_179_and_serde_defaults() {
+        let mut player = Player::new(SeatId(0), "p0".into(), 40, 7);
+        assert_eq!(player.speed, None);
+        assert!(!player.speed_increased_this_turn);
+
+        // Default serialization omits `speed` (skip_serializing_if = None).
+        let default_json = serde_json::to_string(&player).expect("serialize default player");
+        assert!(!default_json.contains("\"speed\""));
+        assert!(default_json.contains("\"speed_increased_this_turn\":false"));
+
+        // Deserializing legacy Player JSON without either field uses defaults.
+        let mut legacy_value: serde_json::Value =
+            serde_json::from_str(&default_json).expect("parse player value");
+        let map = legacy_value.as_object_mut().expect("player object");
+        map.remove("speed");
+        map.remove("speed_increased_this_turn");
+        let legacy_player: Player =
+            serde_json::from_value(legacy_value).expect("deserialize legacy player");
+        assert_eq!(legacy_player.speed, None);
+        assert!(!legacy_player.speed_increased_this_turn);
+
+        // Cannot increase before starting engines.
+        assert!(!player.increase_speed_if_eligible());
+        assert_eq!(player.speed, None);
+        assert!(!player.speed_increased_this_turn);
+
+        // Start your engines sets speed to 1 without consuming the turn increase.
+        assert!(player.start_your_engines_speed());
+        assert_eq!(player.speed, Some(1));
+        assert!(!player.speed_increased_this_turn);
+        assert!(!player.start_your_engines_speed());
+        assert_eq!(player.speed, Some(1));
+
+        // Eligible once per turn from 1 -> 2 -> 3 -> 4, capped at 4.
+        assert!(player.increase_speed_if_eligible());
+        assert_eq!(player.speed, Some(2));
+        assert!(player.speed_increased_this_turn);
+        assert!(!player.increase_speed_if_eligible());
+        assert_eq!(player.speed, Some(2));
+
+        player.reset_speed_turn_flag();
+        assert!(!player.speed_increased_this_turn);
+        assert!(player.increase_speed_if_eligible());
+        assert_eq!(player.speed, Some(3));
+
+        // Active state roundtrip.
+        let active_json = serde_json::to_string(&player).expect("serialize active player");
+        assert!(active_json.contains("\"speed\":3"));
+        assert!(active_json.contains("\"speed_increased_this_turn\":true"));
+        let decoded: Player =
+            serde_json::from_str(&active_json).expect("deserialize active player");
+        assert_eq!(decoded.speed, Some(3));
+        assert!(decoded.speed_increased_this_turn);
+
+        player.reset_speed_turn_flag();
+        assert!(player.increase_speed_if_eligible());
+        assert_eq!(player.speed, Some(4));
+        assert!(player.speed_increased_this_turn);
+
+        // Max speed (4) never increases further.
+        player.reset_speed_turn_flag();
+        assert!(!player.increase_speed_if_eligible());
+        assert_eq!(player.speed, Some(4));
+        assert!(!player.speed_increased_this_turn);
+
+        // Out-of-range values fail closed without mutation.
+        for bad in [0_u8, 5_u8] {
+            player.speed = Some(bad);
+            player.reset_speed_turn_flag();
+            assert!(!player.increase_speed_if_eligible());
+            assert_eq!(player.speed, Some(bad));
+            assert!(!player.speed_increased_this_turn);
+        }
+    }
+}
+
+#[cfg(test)]
+mod mutation_tests {
+    use super::*;
+
+    fn legacy_card_json() -> serde_json::Value {
+        serde_json::json!({
+            "id": 1,
+            "incarnation": 0,
+            "physical": null,
+            "definition": "card-base",
+            "kind": "card",
+            "public_ref": "obj-1",
+            "commander": null,
+            "commander_zone_pending": false,
+            "owner": 0,
+            "controller": 0,
+            "zone": "battlefield",
+            "timestamp": 1,
+            "control_since": 1,
+            "control_timestamp": 1,
+            "entered_on": 1,
+            "tapped": false,
+            "marked_damage": 0,
+            "deathtouch_damage": false,
+            "counters": {},
+            "face_down": false,
+            "phased_out": false,
+            "known_to": [],
+            "revealed_to": [],
+            "attached_to": null,
+            "attachments": [],
+            "has_left_battlefield": false
+        })
+    }
+
+    #[test]
+    fn card_mutation_fields_default_and_roundtrip() {
+        let mut card: Card =
+            serde_json::from_value(legacy_card_json()).expect("deserialize legacy card");
+        assert!(card.merged_cards.is_empty());
+        assert_eq!(card.mutation_count, 0);
+
+        // Default serialization omits empty merged_cards and serializes mutation_count: 0.
+        let default_json = serde_json::to_string(&card).expect("serialize default card");
+        assert!(!default_json.contains("\"merged_cards\""));
+        assert!(default_json.contains("\"mutation_count\":0"));
+
+        // Non-empty / non-zero mutation fields roundtrip cleanly.
+        card.merged_cards.push("card-gemrazer".to_string());
+        card.merged_cards.push("card-auspicious-starrix".to_string());
+        card.mutation_count = 2;
+
+        let active_json = serde_json::to_string(&card).expect("serialize mutated card");
+        assert!(active_json.contains("\"merged_cards\":[\"card-gemrazer\",\"card-auspicious-starrix\"]"));
+        assert!(active_json.contains("\"mutation_count\":2"));
+
+        let decoded: Card = serde_json::from_str(&active_json).expect("deserialize mutated card");
+        assert_eq!(decoded.merged_cards, card.merged_cards);
+        assert_eq!(decoded.mutation_count, 2);
+    }
+}
+
+#[cfg(test)]
+mod emblem_tests {
+    use super::*;
+
+    fn empty_state() -> State {
+        State::empty(
+            "emblem-state-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 40), ("p1".into(), 40)],
+        )
+        .expect("empty state")
+    }
+
+    #[test]
+    fn emblems_serde_default_roundtrip_create_and_validate() {
+        let mut state = empty_state();
+        assert!(state.emblems.is_empty());
+        assert!(state.validate_emblems().is_ok());
+
+        // Default serialization omits empty `emblems`.
+        let default_json = serde_json::to_string(&state).expect("serialize default state");
+        assert!(!default_json.contains("\"emblems\""));
+
+        // Deserializing legacy State JSON without `emblems` defaults to empty.
+        let decoded_default: State =
+            serde_json::from_str(&default_json).expect("deserialize legacy state");
+        assert!(decoded_default.emblems.is_empty());
+
+        // Invalid inputs fail atomically without advancing counters.
+        assert_eq!(
+            state.create_emblem(SeatId(0), "   ".into(), vec![], None),
+            Err(StateError::InvalidMutation("emblem_id must not be empty"))
+        );
+        assert_eq!(
+            state.create_emblem(SeatId(0), "emblem:test".into(), vec![" ".into()], None),
+            Err(StateError::InvalidMutation(
+                "emblem ability_id must not be empty"
+            ))
+        );
+        assert_eq!(
+            state.create_emblem(SeatId(9), "emblem:test".into(), vec![], None),
+            Err(StateError::UnknownSeat(SeatId(9)))
+        );
+        assert!(state.emblems.is_empty());
+        assert_eq!(state.next_object, 0);
+        assert_eq!(state.timestamp, 0);
+
+        // Creating emblems allocates unique object IDs and timestamps.
+        let first_id = state
+            .create_emblem(
+                SeatId(1),
+                "emblem:elspeth:0".into(),
+                vec!["emblem:elspeth:0:static:0".into()],
+                None,
+            )
+            .expect("create first emblem");
+        let second_id = state
+            .create_emblem(
+                SeatId(0),
+                "emblem:teferi:0".into(),
+                vec![],
+                Some(ObjectRef {
+                    id: ObjectId(7),
+                    incarnation: 2,
+                }),
+            )
+            .expect("create second emblem");
+        assert_eq!(first_id, ObjectId(1));
+        assert_eq!(second_id, ObjectId(2));
+        assert_eq!(state.next_object, 2);
+        assert_eq!(state.timestamp, 2);
+        assert_eq!(state.emblems.len(), 2);
+        assert_eq!(state.emblems[0].owner, SeatId(1));
+        assert_eq!(state.emblems[0].controller, SeatId(1));
+        assert_eq!(state.emblems[0].emblem_id, "emblem:elspeth:0");
+        assert_eq!(
+            state.emblems[0].ability_ids,
+            vec!["emblem:elspeth:0:static:0".to_string()]
+        );
+        assert_eq!(state.emblems[0].source, None);
+        assert_eq!(state.emblems[0].timestamp, 1);
+        assert_eq!(
+            state.emblems[1].source,
+            Some(ObjectRef {
+                id: ObjectId(7),
+                incarnation: 2,
+            })
+        );
+        assert!(state.validate_emblems().is_ok());
+
+        // Roundtrip serialization preserves emblems and omits optional defaults.
+        let active_json = serde_json::to_string(&state).expect("serialize state with emblems");
+        assert!(active_json.contains("\"emblems\""));
+        let decoded: State =
+            serde_json::from_str(&active_json).expect("deserialize state with emblems");
+        assert_eq!(decoded.emblems, state.emblems);
+
+        // `deny_unknown_fields` enforced on EmblemObject.
+        let raw = r#"{"id":1,"emblem_id":"e1","owner":0,"controller":0,"timestamp":1,"extra":true}"#;
+        assert!(serde_json::from_str::<EmblemObject>(raw).is_err());
+
+        // `validate_emblems` rejects empty emblem_id, bad seat, bad id, duplicate id, bad timestamp, empty ability_id.
+        let mut bad = state.clone();
+        bad.emblems[0].emblem_id = "  ".into();
+        assert_eq!(
+            bad.validate_emblems(),
+            Err(StateError::InvalidSnapshot("emblem_id must not be empty"))
+        );
+
+        let mut bad = state.clone();
+        bad.emblems[0].controller = SeatId(42);
+        assert_eq!(
+            bad.validate_emblems(),
+            Err(StateError::UnknownSeat(SeatId(42)))
+        );
+
+        let mut bad = state.clone();
+        bad.emblems[0].owner = SeatId(42);
+        assert_eq!(
+            bad.validate_emblems(),
+            Err(StateError::UnknownSeat(SeatId(42)))
+        );
+
+        let mut bad = state.clone();
+        bad.emblems[1].id = bad.emblems[0].id;
+        assert_eq!(
+            bad.validate_emblems(),
+            Err(StateError::InvalidSnapshot(
+                "invalid emblem object identity"
+            ))
+        );
+
+        let mut bad = state.clone();
+        bad.emblems[0].timestamp = 0;
+        assert_eq!(
+            bad.validate_emblems(),
+            Err(StateError::InvalidSnapshot("invalid emblem timestamp"))
+        );
+
+        let mut bad = state.clone();
+        bad.emblems[0].ability_ids.push("".into());
+        assert_eq!(
+            bad.validate_emblems(),
+            Err(StateError::InvalidSnapshot(
+                "emblem ability_id must not be empty"
+            ))
+        );
+    }
+}
+
+#[cfg(test)]
+mod wave5a_ledger_tests {
+    use super::*;
+
+    fn empty_state() -> State {
+        State::empty(
+            "wave5a-ledger-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 40), ("p1".into(), 40)],
+        )
+        .expect("empty state")
+    }
+
+    #[test]
+    fn turn_scoped_ledgers_serde_default_omission_and_roundtrip() {
+        let mut state = empty_state();
+        assert!(state.death_exile_marks.is_empty());
+        assert!(state.damage_pairs_this_turn.is_empty());
+
+        // Default serialization omits both empty turn-scoped ledgers.
+        let default_json = serde_json::to_string(&state).expect("serialize default state");
+        assert!(!default_json.contains("\"death_exile_marks\""));
+        assert!(!default_json.contains("\"damage_pairs_this_turn\""));
+
+        // Deserializing legacy State JSON without either field defaults to empty.
+        let decoded_default: State =
+            serde_json::from_str(&default_json).expect("deserialize legacy state");
+        assert!(decoded_default.death_exile_marks.is_empty());
+        assert!(decoded_default.damage_pairs_this_turn.is_empty());
+
+        // Record damage pairs deduplicates and roundtrips cleanly.
+        let source = ObjectRef {
+            id: ObjectId(1),
+            incarnation: 0,
+        };
+        let target_a = ObjectRef {
+            id: ObjectId(2),
+            incarnation: 1,
+        };
+        let target_b = ObjectRef {
+            id: ObjectId(3),
+            incarnation: 0,
+        };
+        state.record_damage_pair(source, target_a);
+        state.record_damage_pair(source, target_a);
+        state.record_damage_pair(source, target_b);
+        assert_eq!(
+            state.damage_pairs_this_turn,
+            vec![(source, target_a), (source, target_b)]
+        );
+
+        let active_json = serde_json::to_string(&state).expect("serialize state with pairs");
+        assert!(active_json.contains("\"damage_pairs_this_turn\""));
+        assert!(!active_json.contains("\"death_exile_marks\""));
+        let decoded: State =
+            serde_json::from_str(&active_json).expect("deserialize state with pairs");
+        assert_eq!(decoded.damage_pairs_this_turn, state.damage_pairs_this_turn);
+        assert!(decoded.death_exile_marks.is_empty());
+
+        // Expiring clears the ledger and omits it on re-serialization.
+        state.expire_damage_pairs();
+        assert!(state.damage_pairs_this_turn.is_empty());
+        let expired_json = serde_json::to_string(&state).expect("serialize expired state");
+        assert!(!expired_json.contains("\"damage_pairs_this_turn\""));
     }
 }

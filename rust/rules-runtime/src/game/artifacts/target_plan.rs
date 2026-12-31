@@ -1,0 +1,495 @@
+//! Shared multi-target slot planning and validation limits for authored programs.
+
+use super::instruction::{CopySpecOrigin, LinkedExileSubject};
+use super::{Operation, RecipientRef, TargetRequirement};
+
+const MAX_MULTI_TARGET_DEPTH: u8 = 1;
+const MAX_SIMPLE_MULTI_TARGETS: usize = 4;
+const MAX_DESTRUCTION_BATCH_TARGETS: usize = 6;
+
+fn is_creature_power_damage_pair(instructions: &[Operation]) -> bool {
+    matches!(
+        instructions,
+        [
+            Operation::CreaturePowerDamage {
+                source: 0,
+                recipient: 1,
+                ..
+            },
+            ..
+        ]
+    )
+}
+
+/// Returns `true` when `version >= 6` and `instructions` consists of one or more
+/// slot-0 prelude ops (`ModifyTarget`, `ModifyTargetDynamic`, `AddCounters`, or `Proliferate`)
+/// followed by a single `CreaturePowerDamage { source: 0, recipient: 1, .. }`.
+pub(crate) fn is_v6_prelude_creature_power_damage_pair(
+    instructions: &[Operation],
+    version: u16,
+) -> bool {
+    if version < 6 {
+        return false;
+    }
+    let Some((last, preludes)) = instructions.split_last() else {
+        return false;
+    };
+    !preludes.is_empty()
+        && matches!(
+            last,
+            Operation::CreaturePowerDamage {
+                source: 0,
+                recipient: 1,
+                ..
+            }
+        )
+        && preludes.iter().all(|operation| {
+            matches!(
+                operation,
+                Operation::ModifyTarget { target: 0, .. }
+                    | Operation::ModifyTargetDynamic { target: 0, .. }
+                    | Operation::ModifySelection { .. }
+                    | Operation::AddCounters { target: 0, .. }
+                    | Operation::Proliferate
+            )
+        })
+}
+
+fn is_simple_tap_control_op(operation: &Operation) -> bool {
+    matches!(
+        operation,
+        Operation::TapTarget { .. }
+            | Operation::UntapTarget { .. }
+            | Operation::Detain { .. }
+            | Operation::Suspect { .. }
+            | Operation::ProhibitNextUntap { .. }
+    )
+}
+
+fn unique_destruction_batch_slots(body: &[Operation]) -> Option<usize> {
+    if body.is_empty() {
+        return None;
+    }
+    let mut seen = Vec::with_capacity(body.len());
+    for child in body {
+        let Operation::DestructionBatch { batch } = child else {
+            return None;
+        };
+        let RecipientRef::AnnouncedTarget { slot } = batch.recipients else {
+            return None;
+        };
+        if seen.contains(&slot) {
+            return None;
+        }
+        seen.push(slot);
+    }
+    Some(body.len().min(MAX_DESTRUCTION_BATCH_TARGETS))
+}
+
+fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> Option<usize> {
+    instructions.iter().find_map(|operation| match operation {
+        Operation::ReanimateTargets { targets: slots, .. }
+        | Operation::ExileTargets { targets: slots }
+        | Operation::ReturnToHandTargets { targets: slots }
+        | Operation::ModifyTargets { targets: slots, .. }
+        | Operation::AddCountersToTargets { targets: slots, .. }
+        | Operation::DoubleCountersOnTargets { targets: slots, .. }
+        | Operation::LinkedExileSetup {
+            subject: LinkedExileSubject::Targets { slots },
+            ..
+        } if !slots.is_empty() => Some(slots.len().min(MAX_SIMPLE_MULTI_TARGETS)),
+        Operation::MoveCounters {
+            from: Some(from),
+            to: Some(to),
+            ..
+        } if from != to => Some(2),
+        Operation::Sequence { body }
+            if !body.is_empty() && body.iter().all(is_simple_tap_control_op) =>
+        {
+            Some(body.len().min(MAX_SIMPLE_MULTI_TARGETS))
+        }
+        Operation::Sequence { body } => unique_destruction_batch_slots(body),
+        Operation::OptionalControlled { optional } if remaining_depth > 0 => {
+            multi_target_limit_inner(&optional.body, remaining_depth - 1)
+        }
+        Operation::OfferOptionalPayment {
+            then_body,
+            else_body,
+            ..
+        }
+        | Operation::Conditional {
+            then_body,
+            else_body,
+            ..
+        } if remaining_depth > 0 => {
+            let then_limit = multi_target_limit_inner(then_body, remaining_depth - 1)
+                .or_else(|| {
+                    (is_creature_power_damage_pair(then_body)
+                        || is_v6_prelude_creature_power_damage_pair(then_body, 6))
+                    .then_some(2)
+                });
+            let else_limit = multi_target_limit_inner(else_body, remaining_depth - 1)
+                .or_else(|| {
+                    (is_creature_power_damage_pair(else_body)
+                        || is_v6_prelude_creature_power_damage_pair(else_body, 6))
+                    .then_some(2)
+                });
+            match (then_limit, else_limit) {
+                (Some(a), Some(b)) => Some(a.max(b)),
+                (a, b) => a.or(b),
+            }
+        }
+        Operation::CreateTokenCopy {
+            target,
+            origin,
+            recipient: Some(RecipientRef::AnnouncedTarget { slot }),
+            ..
+        } if !matches!(
+            origin,
+            CopySpecOrigin::Source
+                | CopySpecOrigin::EventObject
+                | CopySpecOrigin::SourceAttachment
+        ) && *slot != *target => Some(2),
+        _ => None,
+    })
+}
+
+/// Returns the maximum number of declared target slots permitted for a V6+
+/// instruction body that uses an admitted multi-target plan.
+pub(crate) fn multi_target_limit(instructions: &[Operation], version: u16) -> Option<usize> {
+    if version < 6 {
+        return None;
+    }
+    multi_target_limit_inner(instructions, MAX_MULTI_TARGET_DEPTH).or_else(|| {
+        (is_creature_power_damage_pair(instructions)
+            || is_v6_prelude_creature_power_damage_pair(instructions, version))
+        .then_some(2)
+    })
+}
+
+/// Checks whether `targets.len()` is permitted for `instructions` under the
+/// given schema `version` and `grouped_min_version`.
+pub(crate) fn target_slots_within_limit(
+    targets: &[TargetRequirement],
+    instructions: &[Operation],
+    version: u16,
+    grouped_min_version: u16,
+) -> bool {
+    if targets.len() <= 1 {
+        return true;
+    }
+    if version >= grouped_min_version
+        && targets.len() == 2
+        && is_creature_power_damage_pair(instructions)
+    {
+        return true;
+    }
+    if version >= 6 {
+        if targets.len() == 2 && is_v6_prelude_creature_power_damage_pair(instructions, version) {
+            return true;
+        }
+        if let Some(limit) = multi_target_limit(instructions, version) {
+            return targets.len() <= limit;
+        }
+    }
+    false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::quantity::AmountExpr;
+    use crate::game::artifacts::recipient::{
+        DestructionBatch, OptionalControlled, RegenerationPolicy,
+    };
+    use crate::game::artifacts::{CardType, ControllerRelation, CounterKind, ObjectPredicate};
+    use crate::game::combat::creature_damage::CreatureDamageMode;
+    use crate::game::layers::Modifier;
+    use crate::game::state::Zone;
+
+    fn targets(count: usize) -> Vec<TargetRequirement> {
+        vec![TargetRequirement::Player; count]
+    }
+
+    fn destroy_slot(slot: u8) -> Operation {
+        Operation::DestructionBatch {
+            batch: DestructionBatch {
+                recipients: RecipientRef::AnnouncedTarget { slot },
+                regeneration: RegenerationPolicy::Allowed,
+            },
+        }
+    }
+
+    fn offer_optional_payment(then_body: Vec<Operation>, else_body: Vec<Operation>) -> Operation {
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        serde_json::from_value(serde_json::json!({
+            "op": "offer_optional_payment",
+            "payer": "controller",
+            "cost": {
+                "kind": "sacrifice",
+                "predicate": predicate,
+                "amount": 1
+            },
+            "then_body": then_body,
+            "else_body": else_body
+        }))
+        .expect("valid OfferOptionalPayment wire fixture")
+    }
+
+    #[test]
+    fn untap_target_sequence_allows_pair_on_v6_only() {
+        let ops = [Operation::Sequence {
+            body: vec![
+                Operation::UntapTarget { target: 0 },
+                Operation::UntapTarget { target: 1 },
+            ],
+        }];
+        assert_eq!(multi_target_limit(&ops, 6), Some(2));
+        assert_eq!(multi_target_limit(&ops, 5), None);
+        assert!(target_slots_within_limit(&targets(2), &ops, 6, 4));
+        assert!(!target_slots_within_limit(&targets(2), &ops, 5, 4));
+        assert!(!target_slots_within_limit(&targets(3), &ops, 6, 4));
+    }
+
+    #[test]
+    fn optional_controlled_and_optional_payment_recurse_depth_one() {
+        // Noggle Hedge-Mage shape: OptionalControlled wrapping TapTarget sequence.
+        let noggle = [Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::Controller,
+                body: vec![Operation::Sequence {
+                    body: vec![
+                        Operation::TapTarget { target: 0 },
+                        Operation::TapTarget { target: 1 },
+                    ],
+                }],
+            },
+        }];
+        assert_eq!(multi_target_limit(&noggle, 6), Some(2));
+        assert_eq!(multi_target_limit(&noggle, 5), None);
+        assert!(target_slots_within_limit(&targets(2), &noggle, 6, 4));
+        assert!(!target_slots_within_limit(&targets(2), &noggle, 5, 4));
+
+        // Victimize shape: OfferOptionalPayment wrapping ReanimateTargets pair.
+        let victimize = [offer_optional_payment(
+            vec![Operation::ReanimateTargets {
+                targets: vec![0, 1],
+                tapped: true,
+                entry_counter: None,
+            }],
+            Vec::new(),
+        )];
+        assert_eq!(multi_target_limit(&victimize, 6), Some(2));
+        assert_eq!(multi_target_limit(&victimize, 5), None);
+
+        // Max across then_body and else_body.
+        let both_branches = [offer_optional_payment(
+            vec![Operation::ReanimateTargets {
+                targets: vec![0, 1],
+                tapped: false,
+                entry_counter: None,
+            }],
+            vec![Operation::ReturnToHandTargets {
+                targets: vec![0, 1, 2],
+            }],
+        )];
+        assert_eq!(multi_target_limit(&both_branches, 6), Some(3));
+
+        // Depth > 1 recursion stays rejected.
+        let too_deep = [Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::Controller,
+                body: victimize.to_vec(),
+            },
+        }];
+        assert_eq!(multi_target_limit(&too_deep, 6), None);
+        assert!(!target_slots_within_limit(&targets(2), &too_deep, 6, 4));
+    }
+
+    #[test]
+    fn return_to_hand_targets_and_reanimate_cap_at_four() {
+        let bounce_pair = [Operation::ReturnToHandTargets {
+            targets: vec![0, 1],
+        }];
+        assert_eq!(multi_target_limit(&bounce_pair, 6), Some(2));
+        assert_eq!(multi_target_limit(&bounce_pair, 5), None);
+        assert!(target_slots_within_limit(&targets(2), &bounce_pair, 6, 4));
+        assert!(!target_slots_within_limit(&targets(3), &bounce_pair, 6, 4));
+
+        let bounce_five = [Operation::ReturnToHandTargets {
+            targets: vec![0, 1, 2, 3, 4],
+        }];
+        assert_eq!(multi_target_limit(&bounce_five, 6), Some(4));
+        assert!(target_slots_within_limit(&targets(4), &bounce_five, 6, 4));
+        assert!(!target_slots_within_limit(&targets(5), &bounce_five, 6, 4));
+
+        let tap_five = [Operation::Sequence {
+            body: (0..5)
+                .map(|target| Operation::TapTarget { target })
+                .collect(),
+        }];
+        assert_eq!(multi_target_limit(&tap_five, 6), Some(4));
+        assert!(!target_slots_within_limit(&targets(5), &tap_five, 6, 4));
+    }
+
+    #[test]
+    fn destruction_batch_sequence_allows_up_to_six_unique_slots_on_v6() {
+        let hex = [Operation::Sequence {
+            body: (0..6).map(destroy_slot).collect(),
+        }];
+        assert_eq!(multi_target_limit(&hex, 6), Some(6));
+        assert_eq!(multi_target_limit(&hex, 5), None);
+        assert!(target_slots_within_limit(&targets(6), &hex, 6, 4));
+        assert!(!target_slots_within_limit(&targets(6), &hex, 5, 4));
+
+        let seven = [Operation::Sequence {
+            body: (0..7).map(destroy_slot).collect(),
+        }];
+        assert_eq!(multi_target_limit(&seven, 6), Some(6));
+        assert!(!target_slots_within_limit(&targets(7), &seven, 6, 4));
+
+        let duplicate_slot = [Operation::Sequence {
+            body: vec![destroy_slot(0), destroy_slot(0)],
+        }];
+        assert_eq!(multi_target_limit(&duplicate_slot, 6), None);
+
+        let non_target_recipient = [Operation::Sequence {
+            body: vec![
+                destroy_slot(0),
+                Operation::DestructionBatch {
+                    batch: DestructionBatch {
+                        recipients: RecipientRef::Controller,
+                        regeneration: RegenerationPolicy::Allowed,
+                    },
+                },
+            ],
+        }];
+        assert_eq!(multi_target_limit(&non_target_recipient, 6), None);
+    }
+
+    #[test]
+    fn mixed_sequences_stay_rejected() {
+        let tap_and_destroy = [Operation::Sequence {
+            body: vec![
+                Operation::TapTarget { target: 0 },
+                Operation::Destroy { target: 1 },
+            ],
+        }];
+        assert_eq!(multi_target_limit(&tap_and_destroy, 6), None);
+
+        let tap_and_batch = [Operation::Sequence {
+            body: vec![Operation::TapTarget { target: 0 }, destroy_slot(1)],
+        }];
+        assert_eq!(multi_target_limit(&tap_and_batch, 6), None);
+
+        let batch_and_draw = [Operation::Sequence {
+            body: vec![destroy_slot(0), Operation::Draw { amount: 1 }],
+        }];
+        assert_eq!(multi_target_limit(&batch_and_draw, 6), None);
+    }
+
+    #[test]
+    fn multi_prelude_creature_power_damage_pair_allows_two_targets_on_v6_only() {
+        // Nature's Way / Diplomatic Relations shape: 2 slot-0 preludes + one-sided damage.
+        let ops = [
+            Operation::ModifyTarget {
+                target: 0,
+                modifier: Modifier {
+                    granted_abilities: Vec::new(),
+                    power: 2,
+                    toughness: 2,
+                    keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
+                },
+                condition: None,
+            },
+            Operation::AddCounters {
+                target: 0,
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            },
+            Operation::CreaturePowerDamage {
+                source: 0,
+                recipient: 1,
+                mode: CreatureDamageMode::OneSided,
+            },
+        ];
+        assert!(is_v6_prelude_creature_power_damage_pair(&ops, 6));
+        assert!(!is_v6_prelude_creature_power_damage_pair(&ops, 5));
+        assert_eq!(multi_target_limit(&ops, 6), Some(2));
+        assert!(target_slots_within_limit(&targets(2), &ops, 6, 4));
+        assert!(!target_slots_within_limit(&targets(3), &ops, 6, 4));
+        assert!(!target_slots_within_limit(&targets(2), &ops, 5, 4));
+
+        // Wrong prelude target slot stays rejected.
+        let bad_prelude = [
+            Operation::ModifyTarget {
+                target: 1,
+                modifier: Modifier {
+                    granted_abilities: Vec::new(),
+                    power: 1,
+                    toughness: 0,
+                    keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
+                },
+                condition: None,
+            },
+            Operation::Proliferate,
+            Operation::CreaturePowerDamage {
+                source: 0,
+                recipient: 1,
+                mode: CreatureDamageMode::OneSided,
+            },
+        ];
+        assert!(!is_v6_prelude_creature_power_damage_pair(&bad_prelude, 6));
+        assert_eq!(multi_target_limit(&bad_prelude, 6), None);
+    }
+
+    #[test]
+    fn dynamic_prelude_creature_power_damage_pair_allows_two_targets_on_v6_only() {
+        let ops = [
+            Operation::ModifyTargetDynamic {
+                target: 0,
+                power: AmountExpr::Fixed(2),
+                toughness: AmountExpr::Fixed(2),
+                keywords: Vec::new(),
+                condition: None,
+            },
+            Operation::CreaturePowerDamage {
+                source: 0,
+                recipient: 1,
+                mode: CreatureDamageMode::OneSided,
+            },
+        ];
+        assert!(is_v6_prelude_creature_power_damage_pair(&ops, 6));
+        assert!(!is_v6_prelude_creature_power_damage_pair(&ops, 5));
+        assert!(target_slots_within_limit(&targets(2), &ops, 6, 4));
+    }
+
+    #[test]
+    fn create_token_copy_pair_preserved() {
+        let ops = [Operation::CreateTokenCopy {
+            target: 0,
+            amount: AmountExpr::Fixed(1),
+            recipient: Some(RecipientRef::AnnouncedTarget { slot: 1 }),
+            tapped: false,
+            attacking: false,
+            cleanup: None,
+            origin: CopySpecOrigin::Target,
+            copy_exception: None,
+            temporary_keywords: Vec::new(),
+            keyword_duration: None,
+        }];
+        assert_eq!(multi_target_limit(&ops, 6), Some(2));
+        assert!(target_slots_within_limit(&targets(2), &ops, 6, 4));
+        assert!(!target_slots_within_limit(&targets(2), &ops, 5, 4));
+        assert!(!target_slots_within_limit(&targets(3), &ops, 6, 4));
+    }
+}

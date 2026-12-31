@@ -1,12 +1,8 @@
-#[cfg(feature = "python")]
-use pyo3::exceptions::PyValueError;
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
 use std::collections::BTreeSet;
 
-type Group = (String, Vec<String>);
+pub type Group = (String, Vec<String>);
 
-fn groups(
+pub fn groups(
     seats: Vec<String>,
     rows: Vec<(String, String, bool)>,
     answers: Vec<Vec<String>>,
@@ -55,21 +51,6 @@ fn groups(
     }
     result.extend(tokens);
     Ok((pending, result))
-}
-
-#[cfg(feature = "python")]
-#[pyfunction]
-fn owner_bottom_batch(
-    seats: Vec<String>,
-    rows: Vec<(String, String, bool)>,
-    answers: Vec<Vec<String>>,
-) -> PyResult<(Vec<Group>, Vec<String>)> {
-    groups(seats, rows, answers).map_err(PyValueError::new_err)
-}
-
-#[cfg(feature = "python")]
-pub fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(owner_bottom_batch, module)?)
 }
 
 #[test]

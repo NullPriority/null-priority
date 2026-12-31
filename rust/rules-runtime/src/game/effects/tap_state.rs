@@ -62,7 +62,9 @@ pub(super) fn execute(
         if target_seat.is_some_and(|seat| facts.controller != seat) {
             continue;
         }
-        if layers::matches(&facts, predicate, context) {
+        if crate::game::layers::predicates::matches_with_state(
+            state, catalog, card, &facts, predicate, context,
+        ) {
             objects.push(reference);
         }
     }
@@ -107,6 +109,8 @@ mod tests {
         let is_creature = card_type == CardType::Creature;
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -154,6 +158,9 @@ mod tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Mana(ManaOutput::FixedBundle([
                                 0, 0, 0, 0, 0, 1,
@@ -266,6 +273,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::cost::{ExtendedManaCost, SpecialManaSymbol};
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
-use super::{CardType, Keyword, ManaCost};
+use super::{CardType, Keyword, ManaColor, ManaCost};
 use crate::game::state::Zone;
 
 /// Public eligibility predicate for fixed-mana alternative spell costs.
@@ -274,6 +274,44 @@ pub enum ExileCastTiming {
     MayPlayLand,
 }
 
+/// Source zone origin for a once-per-own-turn cast grant.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SourceCastOrigin {
+    Hand,
+    LibraryTop,
+    Graveyard,
+}
+
+/// Source zone origin for a battlefield alternative-cost cast grant.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BattlefieldGrantOrigin {
+    Any,
+    Hand,
+    Exile,
+}
+
+/// Turn-limited scope for a battlefield alternative-cost cast grant.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BattlefieldGrantTurnLimitedScope {
+    OwnTurnHandLife,
+    OwnTurnEnchantmentLife,
+    ExiledCreature,
+    ExiledSpell,
+    NonownedManaValueThree,
+    TimeCounterLimit,
+    ColorlessFromHand,
+}
+
+fn is_valid_disturb_instance_id(value: &str) -> bool {
+    !value.is_empty()
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b':' | b'_' | b'-'))
+}
+
 /// Registered as a typed sibling of the normal authored spell body.
 ///
 /// Note: `CastPermission` intentionally omits `Ord`/`PartialOrd` because
@@ -368,6 +406,55 @@ pub enum CastPermission {
     Cloak {
         mana: ManaCost,
     },
+    Prototype {
+        mana: ManaCost,
+        power: i32,
+        toughness: i32,
+        colors: Vec<ManaColor>,
+    },
+    Mutate {
+        mana: ManaCost,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        extended_mana: Option<ExtendedManaCost>,
+    },
+    BeamMeUp {
+        mana: ManaCost,
+    },
+    Harmonize {
+        mana: ManaCost,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        announced_x: bool,
+    },
+    Offering {
+        subtype: String,
+    },
+    Disturb {
+        mana: ManaCost,
+        front_face: String,
+        back_face: String,
+        instance_id: String,
+    },
+    Impending {
+        mana: ManaCost,
+        time_counters: u16,
+    },
+    EvokeHandExile {
+        mana: ManaCost,
+        exile_hand_color: ManaColor,
+    },
+    SourceOnceOwnTurn {
+        origins: Vec<SourceCastOrigin>,
+        predicates_any: Vec<ObjectPredicate>,
+        without_mana_cost: bool,
+    },
+    BattlefieldAltCostGrant {
+        mana: ManaCost,
+        origin: BattlefieldGrantOrigin,
+        predicate: ObjectPredicate,
+        without_mana_cost: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        turn_limited_scope: Option<BattlefieldGrantTurnLimitedScope>,
+    },
     PlayFromTopOfLibrary {
         filter: TopOfLibraryFilter,
     },
@@ -451,8 +538,25 @@ impl CastPermission {
             | Self::Megamorph { mana }
             | Self::Disguise { mana, .. }
             | Self::Cloak { mana }
+            | Self::Prototype { mana, .. }
+            | Self::Mutate { mana, .. }
+            | Self::BeamMeUp { mana }
+            | Self::Harmonize { mana, .. }
+            | Self::Disturb { mana, .. }
+            | Self::Impending { mana, .. }
+            | Self::EvokeHandExile { mana, .. }
             | Self::AlternativeFixedMana { mana, .. }
             | Self::AlternateCostWithObjectCost { mana, .. } => Some(*mana),
+            Self::BattlefieldAltCostGrant {
+                mana,
+                without_mana_cost: false,
+                ..
+            } => Some(*mana),
+            Self::BattlefieldAltCostGrant {
+                without_mana_cost: true,
+                ..
+            }
+            | Self::SourceOnceOwnTurn { .. } => None,
             Self::Mayhem { mana } | Self::CastFromExile { mana, .. } => *mana,
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
@@ -468,6 +572,7 @@ impl CastPermission {
             | Self::Assist
             | Self::Affinity { .. }
             | Self::PlayFromTopOfLibrary { .. }
+            | Self::Offering { .. }
             | Self::PrintedPublicZones { .. }
             | Self::RestrictedWindow { .. } => None,
         }
@@ -476,9 +581,9 @@ impl CastPermission {
     /// Return the extended mana component carried by this permission, if any.
     pub fn extended_mana_cost(&self) -> Option<&ExtendedManaCost> {
         match self {
-            Self::Evoke { extended_mana, .. } | Self::Disguise { extended_mana, .. } => {
-                extended_mana.as_ref()
-            }
+            Self::Evoke { extended_mana, .. }
+            | Self::Disguise { extended_mana, .. }
+            | Self::Mutate { extended_mana, .. } => extended_mana.as_ref(),
             _ => None,
         }
     }
@@ -529,6 +634,16 @@ impl CastPermission {
             | Self::Megamorph { .. }
             | Self::Disguise { .. }
             | Self::Cloak { .. }
+            | Self::Prototype { .. }
+            | Self::Mutate { .. }
+            | Self::BeamMeUp { .. }
+            | Self::Harmonize { .. }
+            | Self::Offering { .. }
+            | Self::Disturb { .. }
+            | Self::Impending { .. }
+            | Self::EvokeHandExile { .. }
+            | Self::SourceOnceOwnTurn { .. }
+            | Self::BattlefieldAltCostGrant { .. }
             | Self::PlayFromTopOfLibrary { .. }
             | Self::CastFromExile { .. }
             | Self::AlternateCostWithObjectCost { .. }
@@ -548,6 +663,9 @@ impl CastPermission {
                 | Self::JumpStart
                 | Self::Aftermath
                 | Self::Mayhem { .. }
+                | Self::BeamMeUp { .. }
+                | Self::Harmonize { .. }
+                | Self::Disturb { .. }
         )
     }
 
@@ -561,6 +679,10 @@ impl CastPermission {
                 | Self::Suspend { .. }
                 | Self::Rebound
                 | Self::CastFromExile { .. }
+                | Self::BattlefieldAltCostGrant {
+                    origin: BattlefieldGrantOrigin::Exile,
+                    ..
+                }
         )
     }
 
@@ -601,6 +723,8 @@ impl CastPermission {
         matches!(
             self,
             Self::Evoke { .. }
+                | Self::EvokeHandExile { .. }
+                | Self::Impending { .. }
                 | Self::Sneak { .. }
                 | Self::Bestow { .. }
                 | Self::Warp { .. }
@@ -608,6 +732,8 @@ impl CastPermission {
                 | Self::Blitz { .. }
                 | Self::Spectacle { .. }
                 | Self::Emerge { .. }
+                | Self::Prototype { .. }
+                | Self::Mutate { .. }
                 | Self::AlternativeFixedMana { .. }
                 | Self::AlternateCostWithObjectCost { .. }
         )
@@ -627,6 +753,7 @@ impl CastPermission {
             Self::Flashback { .. }
                 | Self::JumpStart
                 | Self::Aftermath
+                | Self::Harmonize { .. }
                 | Self::Rebound
                 | Self::Warp { .. }
         )
@@ -727,8 +854,18 @@ impl CastPermission {
             Self::Megamorph { .. } => Some("megamorph"),
             Self::Disguise { .. } => Some("disguise"),
             Self::Cloak { .. } => Some("cloak"),
+            Self::Prototype { .. } => Some("prototype"),
+            Self::Mutate { .. } => Some("mutate"),
+            Self::BeamMeUp { .. } => Some("beam me up"),
+            Self::Harmonize { .. } => Some("harmonize"),
+            Self::Offering { .. } => Some("offering"),
+            Self::Disturb { .. } => Some("disturb"),
+            Self::Impending { .. } => Some("impending"),
+            Self::EvokeHandExile { .. } => Some("evoke"),
             Self::FlashWithCondition { .. }
             | Self::CannotBeCountered
+            | Self::SourceOnceOwnTurn { .. }
+            | Self::BattlefieldAltCostGrant { .. }
             | Self::PlayFromTopOfLibrary { .. }
             | Self::CastFromExile { .. }
             | Self::AlternativeFixedMana { .. }
@@ -748,7 +885,23 @@ impl CastPermission {
             | Self::Retrace
             | Self::JumpStart
             | Self::Aftermath
-            | Self::Mayhem { .. } => zone == Zone::Graveyard,
+            | Self::Mayhem { .. }
+            | Self::BeamMeUp { .. }
+            | Self::Harmonize { .. }
+            | Self::Disturb { .. } => zone == Zone::Graveyard,
+            Self::SourceOnceOwnTurn { origins, .. } => origins.iter().any(|origin| {
+                matches!(
+                    (origin, zone),
+                    (SourceCastOrigin::Hand, Zone::Hand)
+                        | (SourceCastOrigin::LibraryTop, Zone::Library)
+                        | (SourceCastOrigin::Graveyard, Zone::Graveyard)
+                )
+            }),
+            Self::BattlefieldAltCostGrant { origin, .. } => match origin {
+                BattlefieldGrantOrigin::Any => true,
+                BattlefieldGrantOrigin::Hand => zone == Zone::Hand,
+                BattlefieldGrantOrigin::Exile => zone == Zone::Exile,
+            },
             Self::Madness { .. }
             | Self::Foretell { .. }
             | Self::Plot { .. }
@@ -759,6 +912,8 @@ impl CastPermission {
             | Self::FlashWithCondition { .. }
             | Self::CannotBeCountered
             | Self::Evoke { .. }
+            | Self::EvokeHandExile { .. }
+            | Self::Impending { .. }
             | Self::Sneak { .. }
             | Self::Bestow { .. }
             | Self::Spectacle { .. }
@@ -776,6 +931,9 @@ impl CastPermission {
             | Self::Megamorph { .. }
             | Self::Disguise { .. }
             | Self::Cloak { .. }
+            | Self::Prototype { .. }
+            | Self::Mutate { .. }
+            | Self::Offering { .. }
             | Self::AlternativeFixedMana { .. }
             | Self::AlternateCostWithObjectCost { .. }
             | Self::RestrictedWindow { .. } => zone == Zone::Hand,
@@ -818,6 +976,16 @@ impl CastPermission {
             | Self::Megamorph { .. }
             | Self::Disguise { .. }
             | Self::Cloak { .. }
+            | Self::Prototype { .. }
+            | Self::Mutate { .. }
+            | Self::BeamMeUp { .. }
+            | Self::Harmonize { .. }
+            | Self::Offering { .. }
+            | Self::Disturb { .. }
+            | Self::Impending { .. }
+            | Self::EvokeHandExile { .. }
+            | Self::SourceOnceOwnTurn { .. }
+            | Self::BattlefieldAltCostGrant { .. }
             | Self::PlayFromTopOfLibrary { .. }
             | Self::CastFromExile { .. }
             | Self::AlternativeFixedMana { .. }
@@ -939,6 +1107,130 @@ impl CastPermission {
                 }
                 Ok(())
             }
+            Self::Prototype { mana, colors, .. } => {
+                if colors.is_empty() {
+                    return Err("Prototype requires at least one color");
+                }
+                if colors.contains(&ManaColor::Colorless) {
+                    return Err("Prototype colors cannot include colorless");
+                }
+                if colors
+                    .iter()
+                    .enumerate()
+                    .any(|(idx, color)| colors[..idx].contains(color))
+                {
+                    return Err("Prototype colors must be unique");
+                }
+                if mana.generic == 0 && mana.colored == [0; 6] {
+                    return Err("Prototype requires a non-zero mana cost");
+                }
+                Ok(())
+            }
+            Self::Mutate {
+                mana,
+                extended_mana,
+            } => {
+                if let Some(ext) = extended_mana {
+                    ext.validate()
+                        .map_err(|_| "Mutate extended mana cost is invalid")?;
+                    if ext.is_empty() {
+                        return Err("Mutate extended mana cost must be non-empty when present");
+                    }
+                    if !ext
+                        .symbols
+                        .iter()
+                        .all(|sym| matches!(sym, SpecialManaSymbol::Hybrid { .. }))
+                    {
+                        return Err(
+                            "Mutate extended mana cost must contain only hybrid or X symbols",
+                        );
+                    }
+                } else if mana.generic == 0 && mana.colored == [0; 6] {
+                    return Err("Mutate requires a non-zero mana cost");
+                }
+                Ok(())
+            }
+            Self::Offering { subtype } => {
+                if subtype.is_empty()
+                    || subtype.trim() != subtype
+                    || subtype.to_ascii_lowercase() != *subtype
+                {
+                    return Err("Offering subtype must be a non-empty trimmed lowercase string");
+                }
+                Ok(())
+            }
+            Self::Disturb {
+                front_face,
+                back_face,
+                instance_id,
+                ..
+            } => {
+                if front_face.is_empty()
+                    || front_face.trim() != front_face
+                    || back_face.is_empty()
+                    || back_face.trim() != back_face
+                    || front_face == back_face
+                {
+                    return Err(
+                        "Disturb requires distinct non-empty trimmed front_face and back_face names",
+                    );
+                }
+                if !is_valid_disturb_instance_id(instance_id) {
+                    return Err("Disturb instance_id is invalid");
+                }
+                Ok(())
+            }
+            Self::Impending {
+                time_counters: 0, ..
+            } => Err("Impending requires a positive time counter count"),
+            Self::EvokeHandExile {
+                exile_hand_color, ..
+            } => {
+                if *exile_hand_color == ManaColor::Colorless {
+                    return Err("EvokeHandExile exile_hand_color must be one of W/U/B/R/G");
+                }
+                Ok(())
+            }
+            Self::SourceOnceOwnTurn {
+                origins,
+                predicates_any,
+                ..
+            } => {
+                if origins.is_empty() {
+                    return Err("SourceOnceOwnTurn origins must be non-empty");
+                }
+                if origins
+                    .iter()
+                    .enumerate()
+                    .any(|(idx, origin)| origins[..idx].contains(origin))
+                {
+                    return Err("SourceOnceOwnTurn origins must be unique");
+                }
+                if predicates_any.is_empty() {
+                    return Err("SourceOnceOwnTurn predicates_any must be non-empty");
+                }
+                for predicate in predicates_any {
+                    predicate
+                        .validate()
+                        .map_err(|_| "SourceOnceOwnTurn predicate is invalid")?;
+                }
+                Ok(())
+            }
+            Self::BattlefieldAltCostGrant {
+                mana,
+                predicate,
+                without_mana_cost,
+                ..
+            } => {
+                if *without_mana_cost && (mana.generic != 0 || mana.colored != [0; 6]) {
+                    return Err(
+                        "BattlefieldAltCostGrant cannot combine without_mana_cost with nonzero mana",
+                    );
+                }
+                predicate
+                    .validate()
+                    .map_err(|_| "BattlefieldAltCostGrant predicate is invalid")
+            }
             Self::PlayFromTopOfLibrary { filter } => filter.validate(),
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
@@ -952,6 +1244,7 @@ impl CastPermission {
             | Self::Plot { .. }
             | Self::Warp { .. }
             | Self::Suspend { .. }
+            | Self::Impending { .. }
             | Self::Buyback { .. }
             | Self::Dash { .. }
             | Self::Blitz { .. }
@@ -960,6 +1253,8 @@ impl CastPermission {
             | Self::Rebound
             | Self::Aftermath
             | Self::Mayhem { .. }
+            | Self::BeamMeUp { .. }
+            | Self::Harmonize { .. }
             | Self::Convoke
             | Self::Delve
             | Self::Improvise
@@ -1803,5 +2098,423 @@ mod tests {
                 serde_json::from_str(bad_json).expect("deserialize bad token filter");
             assert!(bad.validate().is_err(), "{bad:?} must fail validation");
         }
+    }
+
+    #[test]
+    fn prototype_permission_contract_validation_and_serde() {
+        let proto = CastPermission::Prototype {
+            mana: mana(1, [0, 0, 0, 2, 0, 0]),
+            power: 3,
+            toughness: 3,
+            colors: vec![ManaColor::Red],
+        };
+        assert!(proto.requires_v6());
+        assert!(proto.validate().is_ok());
+        assert_eq!(proto.keyword_name(), Some("prototype"));
+        assert_eq!(proto.alternate_mana_cost(), Some(mana(1, [0, 0, 0, 2, 0, 0])));
+        assert_eq!(proto.extended_mana_cost(), None);
+        assert_eq!(proto.cast_method(), None);
+        assert!(proto.is_hand_alternate_route());
+        assert!(proto.has_colored_mana_floor());
+        assert!(proto.can_cast_from_zone(Zone::Hand));
+        assert!(!proto.can_cast_from_zone(Zone::Graveyard));
+
+        let encoded = serde_json::to_string(&proto).expect("serialize Prototype");
+        let decoded: CastPermission =
+            serde_json::from_str(&encoded).expect("deserialize Prototype");
+        assert_eq!(decoded, proto);
+
+        // Empty colors, colorless, duplicate colors, and zero mana must fail validation.
+        for invalid in [
+            CastPermission::Prototype {
+                mana: mana(1, [0, 0, 0, 1, 0, 0]),
+                power: 2,
+                toughness: 2,
+                colors: vec![],
+            },
+            CastPermission::Prototype {
+                mana: mana(1, [0, 0, 0, 0, 0, 1]),
+                power: 2,
+                toughness: 2,
+                colors: vec![ManaColor::Colorless],
+            },
+            CastPermission::Prototype {
+                mana: mana(1, [0, 0, 0, 2, 0, 0]),
+                power: 2,
+                toughness: 2,
+                colors: vec![ManaColor::Red, ManaColor::Red],
+            },
+            CastPermission::Prototype {
+                mana: mana(0, [0; 6]),
+                power: 1,
+                toughness: 1,
+                colors: vec![ManaColor::White],
+            },
+        ] {
+            assert!(invalid.validate().is_err(), "{invalid:?} must fail validation");
+        }
+    }
+
+    #[test]
+    fn mutate_permission_contract_validation_and_serde() {
+        let plain_json = r#"{"kind":"mutate","mana":{"generic":1,"colored":[0,0,1,0,0,0]}}"#;
+        let plain: CastPermission =
+            serde_json::from_str(plain_json).expect("deserialize plain Mutate");
+        assert_eq!(
+            plain,
+            CastPermission::Mutate {
+                mana: mana(1, [0, 0, 1, 0, 0, 0]),
+                extended_mana: None,
+            }
+        );
+        assert!(plain.requires_v6());
+        assert!(plain.validate().is_ok());
+        assert_eq!(plain.keyword_name(), Some("mutate"));
+        assert_eq!(plain.alternate_mana_cost(), Some(mana(1, [0, 0, 1, 0, 0, 0])));
+        assert_eq!(plain.extended_mana_cost(), None);
+        assert_eq!(plain.cast_method(), None);
+        assert!(plain.is_hand_alternate_route());
+        assert!(plain.has_colored_mana_floor());
+        assert!(plain.can_cast_from_zone(Zone::Hand));
+        assert!(!plain.can_cast_from_zone(Zone::Exile));
+        let reencoded = serde_json::to_string(&plain).expect("serialize plain Mutate");
+        assert!(!reencoded.contains("extended_mana"));
+
+        let hybrid_mutate = CastPermission::Mutate {
+            mana: mana(2, [0, 0, 2, 0, 0, 0]),
+            extended_mana: Some(ExtendedManaCost {
+                symbols: vec![SpecialManaSymbol::Hybrid {
+                    left: ManaColor::Green,
+                    right: ManaColor::Blue,
+                }],
+                x_count: 0,
+            }),
+        };
+        assert!(hybrid_mutate.requires_v6());
+        assert!(hybrid_mutate.validate().is_ok());
+        assert!(hybrid_mutate.extended_mana_cost().is_some());
+        assert!(hybrid_mutate.has_colored_mana_floor());
+        let encoded = serde_json::to_string(&hybrid_mutate).expect("serialize hybrid Mutate");
+        assert!(encoded.contains("extended_mana"));
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&encoded).expect("deserialize hybrid Mutate"),
+            hybrid_mutate
+        );
+
+        let all_hybrid_mutate = CastPermission::Mutate {
+            mana: mana(0, [0; 6]),
+            extended_mana: Some(ExtendedManaCost {
+                symbols: vec![SpecialManaSymbol::Hybrid {
+                    left: ManaColor::Red,
+                    right: ManaColor::White,
+                }],
+                x_count: 0,
+            }),
+        };
+        assert!(all_hybrid_mutate.validate().is_ok());
+
+        for invalid in [
+            CastPermission::Mutate {
+                mana: mana(0, [0; 6]),
+                extended_mana: None,
+            },
+            CastPermission::Mutate {
+                mana: mana(1, [0; 6]),
+                extended_mana: Some(ExtendedManaCost::default()),
+            },
+            CastPermission::Mutate {
+                mana: mana(0, [0; 6]),
+                extended_mana: Some(ExtendedManaCost {
+                    symbols: vec![SpecialManaSymbol::Snow { amount: 1 }],
+                    x_count: 0,
+                }),
+            },
+        ] {
+            assert!(invalid.validate().is_err(), "{invalid:?} must fail validation");
+        }
+    }
+
+    #[test]
+    fn beam_me_up_harmonize_and_offering_contract_validation_and_serde() {
+        let beam = CastPermission::BeamMeUp {
+            mana: mana(2, [0, 1, 0, 0, 0, 0]),
+        };
+        assert!(beam.requires_v6());
+        assert!(beam.validate().is_ok());
+        assert_eq!(beam.keyword_name(), Some("beam me up"));
+        assert_eq!(beam.alternate_mana_cost(), Some(mana(2, [0, 1, 0, 0, 0, 0])));
+        assert_eq!(beam.cast_method(), None);
+        assert!(beam.is_graveyard_permission());
+        assert!(!beam.is_exile_on_resolution_or_leave());
+        assert!(beam.can_cast_from_zone(Zone::Graveyard));
+        assert!(!beam.can_cast_from_zone(Zone::Hand));
+        let beam_json = serde_json::to_string(&beam).expect("serialize BeamMeUp");
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&beam_json).expect("deserialize BeamMeUp"),
+            beam
+        );
+
+        let harmonize_json =
+            r#"{"kind":"harmonize","mana":{"generic":3,"colored":[0,0,0,0,1,0]}}"#;
+        let harmonize: CastPermission =
+            serde_json::from_str(harmonize_json).expect("deserialize plain Harmonize");
+        assert_eq!(
+            harmonize,
+            CastPermission::Harmonize {
+                mana: mana(3, [0, 0, 0, 0, 1, 0]),
+                announced_x: false,
+            }
+        );
+        assert!(harmonize.requires_v6());
+        assert!(harmonize.validate().is_ok());
+        assert_eq!(harmonize.keyword_name(), Some("harmonize"));
+        assert_eq!(
+            harmonize.alternate_mana_cost(),
+            Some(mana(3, [0, 0, 0, 0, 1, 0]))
+        );
+        assert_eq!(harmonize.cast_method(), None);
+        assert!(harmonize.is_graveyard_permission());
+        assert!(harmonize.is_exile_on_resolution_or_leave());
+        assert!(harmonize.can_cast_from_zone(Zone::Graveyard));
+        assert!(!harmonize.can_cast_from_zone(Zone::Hand));
+        let reencoded = serde_json::to_string(&harmonize).expect("serialize plain Harmonize");
+        assert!(!reencoded.contains("announced_x"));
+
+        let harmonize_x = CastPermission::Harmonize {
+            mana: mana(0, [0, 0, 0, 0, 2, 0]),
+            announced_x: true,
+        };
+        assert!(harmonize_x.requires_v6());
+        assert!(harmonize_x.validate().is_ok());
+        let x_json = serde_json::to_string(&harmonize_x).expect("serialize Harmonize with X");
+        assert!(x_json.contains(r#""announced_x":true"#));
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&x_json).expect("deserialize Harmonize with X"),
+            harmonize_x
+        );
+
+        let offering = CastPermission::Offering {
+            subtype: "goblin".into(),
+        };
+        assert!(offering.requires_v6());
+        assert!(offering.validate().is_ok());
+        assert_eq!(offering.keyword_name(), Some("offering"));
+        assert_eq!(offering.alternate_mana_cost(), None);
+        assert_eq!(offering.cast_method(), None);
+        assert!(!offering.is_graveyard_permission());
+        assert!(!offering.is_exile_on_resolution_or_leave());
+        assert!(offering.can_cast_from_zone(Zone::Hand));
+        assert!(!offering.can_cast_from_zone(Zone::Graveyard));
+        let offering_json = serde_json::to_string(&offering).expect("serialize Offering");
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&offering_json).expect("deserialize Offering"),
+            offering
+        );
+
+        for bad_subtype in ["", "   ", "Goblin", " goblin", "goblin ", "\tfox\n"] {
+            let bad = CastPermission::Offering {
+                subtype: bad_subtype.into(),
+            };
+            assert!(bad.validate().is_err(), "{bad:?} must fail validation");
+        }
+    }
+
+    #[test]
+    fn wave_5a_variants_contract_validation_and_serde() {
+        let disturb = CastPermission::Disturb {
+            mana: mana(3, [1, 0, 0, 0, 0, 0]),
+            front_face: "Lunarch Veteran".into(),
+            back_face: "Luminous Phantom".into(),
+            instance_id: "card:lunarch_veteran-1".into(),
+        };
+        assert!(disturb.requires_v6());
+        assert!(disturb.validate().is_ok());
+        assert_eq!(disturb.keyword_name(), Some("disturb"));
+        assert_eq!(disturb.alternate_mana_cost(), Some(mana(3, [1, 0, 0, 0, 0, 0])));
+        assert_eq!(disturb.cast_method(), None);
+        assert!(disturb.is_graveyard_permission());
+        assert!(disturb.can_cast_from_zone(Zone::Graveyard));
+        assert!(!disturb.can_cast_from_zone(Zone::Hand));
+        let disturb_json = serde_json::to_string(&disturb).expect("serialize Disturb");
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&disturb_json).expect("deserialize Disturb"),
+            disturb
+        );
+        for bad_disturb in [
+            CastPermission::Disturb {
+                mana: mana(1, [0; 6]),
+                front_face: "".into(),
+                back_face: "Back".into(),
+                instance_id: "id_1".into(),
+            },
+            CastPermission::Disturb {
+                mana: mana(1, [0; 6]),
+                front_face: "Same".into(),
+                back_face: "Same".into(),
+                instance_id: "id_1".into(),
+            },
+            CastPermission::Disturb {
+                mana: mana(1, [0; 6]),
+                front_face: " Front".into(),
+                back_face: "Back".into(),
+                instance_id: "id_1".into(),
+            },
+            CastPermission::Disturb {
+                mana: mana(1, [0; 6]),
+                front_face: "Front".into(),
+                back_face: "Back".into(),
+                instance_id: "bad id!".into(),
+            },
+        ] {
+            assert!(bad_disturb.validate().is_err(), "{bad_disturb:?} must fail validation");
+        }
+
+        let impending = CastPermission::Impending {
+            mana: mana(1, [0, 0, 0, 0, 2, 0]),
+            time_counters: 4,
+        };
+        assert!(impending.requires_v6());
+        assert!(impending.validate().is_ok());
+        assert_eq!(impending.keyword_name(), Some("impending"));
+        assert_eq!(impending.alternate_mana_cost(), Some(mana(1, [0, 0, 0, 0, 2, 0])));
+        assert_eq!(impending.cast_method(), None);
+        assert!(impending.is_hand_alternate_route());
+        assert!(impending.can_cast_from_zone(Zone::Hand));
+        assert!(!impending.can_cast_from_zone(Zone::Graveyard));
+        let impending_json = serde_json::to_string(&impending).expect("serialize Impending");
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&impending_json).expect("deserialize Impending"),
+            impending
+        );
+        assert!(
+            CastPermission::Impending {
+                mana: mana(1, [0; 6]),
+                time_counters: 0,
+            }
+            .validate()
+            .is_err()
+        );
+
+        let evoke_exile = CastPermission::EvokeHandExile {
+            mana: mana(0, [0; 6]),
+            exile_hand_color: ManaColor::Blue,
+        };
+        assert!(evoke_exile.requires_v6());
+        assert!(evoke_exile.validate().is_ok());
+        assert_eq!(evoke_exile.keyword_name(), Some("evoke"));
+        assert_eq!(evoke_exile.alternate_mana_cost(), Some(mana(0, [0; 6])));
+        assert_eq!(evoke_exile.cast_method(), None);
+        assert!(evoke_exile.is_hand_alternate_route());
+        assert!(evoke_exile.can_cast_from_zone(Zone::Hand));
+        assert!(!evoke_exile.can_cast_from_zone(Zone::Exile));
+        let evoke_exile_json =
+            serde_json::to_string(&evoke_exile).expect("serialize EvokeHandExile");
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&evoke_exile_json)
+                .expect("deserialize EvokeHandExile"),
+            evoke_exile
+        );
+        assert!(
+            CastPermission::EvokeHandExile {
+                mana: mana(0, [0; 6]),
+                exile_hand_color: ManaColor::Colorless,
+            }
+            .validate()
+            .is_err()
+        );
+
+        let once_own_turn = CastPermission::SourceOnceOwnTurn {
+            origins: vec![SourceCastOrigin::Hand, SourceCastOrigin::Graveyard],
+            predicates_any: vec![ObjectPredicate {
+                zones: vec![Zone::Hand, Zone::Graveyard],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            }],
+            without_mana_cost: true,
+        };
+        assert!(once_own_turn.requires_v6());
+        assert!(once_own_turn.validate().is_ok());
+        assert_eq!(once_own_turn.keyword_name(), None);
+        assert_eq!(once_own_turn.alternate_mana_cost(), None);
+        assert_eq!(once_own_turn.cast_method(), None);
+        assert!(once_own_turn.can_cast_from_zone(Zone::Hand));
+        assert!(once_own_turn.can_cast_from_zone(Zone::Graveyard));
+        assert!(!once_own_turn.can_cast_from_zone(Zone::Library));
+        let once_json = serde_json::to_string(&once_own_turn).expect("serialize SourceOnceOwnTurn");
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&once_json)
+                .expect("deserialize SourceOnceOwnTurn"),
+            once_own_turn
+        );
+        for bad_once in [
+            CastPermission::SourceOnceOwnTurn {
+                origins: vec![],
+                predicates_any: vec![ObjectPredicate::default()],
+                without_mana_cost: false,
+            },
+            CastPermission::SourceOnceOwnTurn {
+                origins: vec![SourceCastOrigin::Hand, SourceCastOrigin::Hand],
+                predicates_any: vec![ObjectPredicate::default()],
+                without_mana_cost: false,
+            },
+            CastPermission::SourceOnceOwnTurn {
+                origins: vec![SourceCastOrigin::LibraryTop],
+                predicates_any: vec![],
+                without_mana_cost: false,
+            },
+        ] {
+            assert!(bad_once.validate().is_err(), "{bad_once:?} must fail validation");
+        }
+
+        let grant = CastPermission::BattlefieldAltCostGrant {
+            mana: mana(0, [0; 6]),
+            origin: BattlefieldGrantOrigin::Exile,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Exile],
+                types_all: vec![CardType::Instant],
+                ..ObjectPredicate::default()
+            },
+            without_mana_cost: true,
+            turn_limited_scope: Some(BattlefieldGrantTurnLimitedScope::ExiledSpell),
+        };
+        assert!(grant.requires_v6());
+        assert!(grant.validate().is_ok());
+        assert_eq!(grant.keyword_name(), None);
+        assert_eq!(grant.alternate_mana_cost(), None);
+        assert_eq!(grant.cast_method(), None);
+        assert!(grant.is_exile_permission());
+        assert!(grant.can_cast_from_zone(Zone::Exile));
+        assert!(!grant.can_cast_from_zone(Zone::Hand));
+        let grant_json =
+            serde_json::to_string(&grant).expect("serialize BattlefieldAltCostGrant");
+        assert!(grant_json.contains("turn_limited_scope"));
+        assert_eq!(
+            serde_json::from_str::<CastPermission>(&grant_json)
+                .expect("deserialize BattlefieldAltCostGrant"),
+            grant
+        );
+
+        let v1_grant_json = r#"{"kind":"battlefield_alt_cost_grant","mana":{"generic":1,"colored":[0,0,0,0,0,0]},"origin":"hand","predicate":{"zones":["hand"]},"without_mana_cost":false}"#;
+        let v1_grant: CastPermission =
+            serde_json::from_str(v1_grant_json).expect("deserialize v1 BattlefieldAltCostGrant");
+        assert!(v1_grant.validate().is_ok());
+        assert_eq!(v1_grant.alternate_mana_cost(), Some(mana(1, [0; 6])));
+        assert!(v1_grant.can_cast_from_zone(Zone::Hand));
+        assert!(!v1_grant.can_cast_from_zone(Zone::Exile));
+        let v1_reencoded =
+            serde_json::to_string(&v1_grant).expect("serialize v1 BattlefieldAltCostGrant");
+        assert!(!v1_reencoded.contains("turn_limited_scope"));
+
+        assert!(
+            CastPermission::BattlefieldAltCostGrant {
+                mana: mana(1, [0; 6]),
+                origin: BattlefieldGrantOrigin::Any,
+                predicate: ObjectPredicate::default(),
+                without_mana_cost: true,
+                turn_limited_scope: None,
+            }
+            .validate()
+            .is_err()
+        );
     }
 }

@@ -28,6 +28,16 @@ pub const HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS: &str =
     "permission.action.additional-land-play.all-players.v1";
 pub const HANDLER_OPENING_HAND_BATTLEFIELD: &str = "permission.action.opening-hand-battlefield.v1";
 pub const HANDLER_LAND_PLAY_OWN_GRAVEYARD: &str = "permission.action.land-play-own-graveyard.v1";
+pub const HANDLER_HAND_VISIBILITY_V1: &str = "permission.action.hand-visibility.v1";
+pub const HANDLER_LIBRARY_SEARCH_RULE_V1: &str = "permission.action.library-search-rule.v1";
+pub const HANDLER_EQUIP_INSTANT_V1: &str = "permission.action.equip-instant.v1";
+pub const HANDLER_DOUBLE_TAP_MANA_V1: &str = "permission.action.double-tap-mana.v1";
+pub const HANDLER_TRIPLE_TAP_MANA_V1: &str = "permission.action.triple-tap-mana.v1";
+pub const HANDLER_TRIPLE_BASIC_LAND_TAP_MANA_V1: &str =
+    "permission.action.triple-basic-land-tap-mana.v1";
+pub const HANDLER_MANA_ANY_COLOR_V1: &str = "permission.action.mana-any-color.v1";
+pub const HANDLER_MANA_ANY_TYPE_CREATURE_V1: &str = "permission.action.mana-any-type-creature.v1";
+pub const HANDLER_MANA_WHITE_AS_RED_V1: &str = "permission.action.mana-white-as-red.v1";
 
 /// Which players' libraries are affected by a static `library-top-visibility` rule.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
@@ -57,7 +67,63 @@ pub enum LandPlayScope {
     AllPlayers,
 }
 
-/// Closed typed representation of the four static `action.permission` families.
+/// Which players' hands are revealed by `permission.action.hand-visibility.v1`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandVisibilityScope {
+    AllPlayers,
+    SourceOpponents,
+}
+
+/// Restriction mode for `permission.action.library-search-rule.v1`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibrarySearchRuleMode {
+    Prohibit,
+    ProhibitControllerEffect,
+    Top,
+}
+
+/// Player scope for `permission.action.library-search-rule.v1`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibrarySearchPlayerScope {
+    All,
+    Opponents,
+}
+
+/// Mana spending equivalence granted by `static-mana-spending-v1`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StaticManaSpendingMode {
+    AnyColor,
+    AnyTypeCreature,
+    WhiteAsRed,
+}
+
+/// Struct wrapper for `StaticActionPermission::StaticManaSpending` so internal
+/// serde tagging (`#[serde(tag = "kind")]`) stays flat and valid JSON.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StaticManaSpendingSpec {
+    pub mode: StaticManaSpendingMode,
+}
+
+impl StaticManaSpendingSpec {
+    pub const fn requires_v6(self) -> bool {
+        true
+    }
+}
+
+/// Effective outcome when evaluating active `FixedLibrarySearchRule` sources.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LibrarySearchDecision {
+    Allowed,
+    Prohibited,
+    TopOnly { count: u32 },
+}
+
+/// Closed typed representation of the static `action.permission` families.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum StaticActionPermission {
@@ -77,6 +143,33 @@ pub enum StaticActionPermission {
     },
     /// `permission.action.land-play-own-graveyard.v1` (Crucible of Worlds, etc.)
     LandPlayOwnGraveyard,
+    /// `permission.action.hand-visibility.v1` (*Revelation*, *Wandering Eye*, etc.; 4 cards)
+    PublicHandVisibility {
+        scope: HandVisibilityScope,
+    },
+    /// `permission.action.library-search-rule.v1` (*Mindlock Orb*, *Aven Mindcensor*, etc.; 3 cards)
+    FixedLibrarySearchRule {
+        requires_complete_card_program: bool,
+        mode: LibrarySearchRuleMode,
+        player_scope: LibrarySearchPlayerScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        top_count: Option<u32>,
+    },
+    /// `permission.action.equip-instant.v1` (*Leonin Shikari*; 1 card)
+    ActivateEquipAtInstant,
+    /// `tap-for-mana-production-multiplier-v1` (*Mana Reflection*, *Nyxbloom Ancient*, *Virtue of Strength*; 3 cards)
+    TapManaMultiplier {
+        multiplier: u32,
+        basic_lands_only: bool,
+    },
+    /// `static-mana-spending-v1` (*Chromatic Orrery*, *Vizier of the Menagerie*, *Sunglasses of Urza*; 3 cards)
+    StaticManaSpending(StaticManaSpendingSpec),
+}
+
+impl StaticActionPermission {
+    pub const fn requires_v6(self) -> bool {
+        true
+    }
 }
 
 /// One static permission bound to its live source occurrence and controller.
@@ -111,6 +204,65 @@ pub fn validate_static_permission(permission: StaticActionPermission) -> Result<
             requires_complete_card_program: true,
         } => Ok(()),
         StaticActionPermission::LandPlayOwnGraveyard => Ok(()),
+        StaticActionPermission::PublicHandVisibility { .. } => Ok(()),
+        StaticActionPermission::FixedLibrarySearchRule {
+            requires_complete_card_program: false,
+            ..
+        } => Err(invalid_artifact(
+            "library-search-rule requires requires_complete_card_program=true",
+        )),
+        StaticActionPermission::FixedLibrarySearchRule {
+            requires_complete_card_program: true,
+            mode,
+            player_scope,
+            top_count,
+        } => match mode {
+            LibrarySearchRuleMode::Prohibit => {
+                if top_count.is_some() {
+                    return Err(invalid_artifact(
+                        "library-search-rule prohibit mode requires top_count=null",
+                    ));
+                }
+                Ok(())
+            }
+            LibrarySearchRuleMode::ProhibitControllerEffect => {
+                if player_scope != LibrarySearchPlayerScope::Opponents {
+                    return Err(invalid_artifact(
+                        "library-search-rule prohibit_controller_effect mode requires player_scope=opponents",
+                    ));
+                }
+                if top_count.is_some() {
+                    return Err(invalid_artifact(
+                        "library-search-rule prohibit_controller_effect mode requires top_count=null",
+                    ));
+                }
+                Ok(())
+            }
+            LibrarySearchRuleMode::Top => {
+                if player_scope != LibrarySearchPlayerScope::Opponents {
+                    return Err(invalid_artifact(
+                        "library-search-rule top mode requires player_scope=opponents",
+                    ));
+                }
+                if !top_count.is_some_and(|n| n > 0) {
+                    return Err(invalid_artifact(
+                        "library-search-rule top mode requires a positive top_count",
+                    ));
+                }
+                Ok(())
+            }
+        },
+        StaticActionPermission::ActivateEquipAtInstant => Ok(()),
+        StaticActionPermission::TapManaMultiplier {
+            multiplier,
+            basic_lands_only,
+        } => match (multiplier, basic_lands_only) {
+            (2, false) | (3, false) | (3, true) => Ok(()),
+            _ => Err(invalid_artifact(
+                "unsupported tap-mana multiplier shape (expected 2x all, 3x all, or 3x basic lands)",
+            )),
+        },
+        StaticActionPermission::StaticManaSpending(_) => Ok(()),
     }
 }
 
@@ -434,6 +586,195 @@ pub fn graveyard_land_play_candidates(
     out
 }
 
+// ---------------------------------------------------------------------------
+// 5. public_hand_visibility (Revelation, Wandering Eye, Telepathy, etc.)
+// ---------------------------------------------------------------------------
+
+/// Returns `true` iff `hand_owner`'s hand is publicly revealed to `viewer`
+/// (seats and spectators alike) by an active battlefield `PublicHandVisibility` source.
+///
+/// A hand owner can always view their own hand regardless of this helper;
+/// callers use this to grant visibility to opponents and spectators.
+pub fn is_hand_publicly_visible_to_viewer(
+    state: &State,
+    viewer: Viewer,
+    hand_owner: SeatId,
+    sources: &[StaticPermissionSource],
+) -> bool {
+    if !state.player(hand_owner).is_ok_and(|player| player.in_game) {
+        return false;
+    }
+    let _ = viewer;
+    sources.iter().any(|entry| {
+        if !is_active_battlefield_source(state, entry) {
+            return false;
+        }
+        let StaticActionPermission::PublicHandVisibility { scope } = entry.permission else {
+            return false;
+        };
+        match scope {
+            HandVisibilityScope::AllPlayers => true,
+            HandVisibilityScope::SourceOpponents => entry.controller != hand_owner,
+        }
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 6. fixed_library_search_rule (Mindlock Orb, Stranglehold, Aven Mindcensor)
+// ---------------------------------------------------------------------------
+
+/// Evaluates all active battlefield `FixedLibrarySearchRule` sources against a
+/// library search by `searcher` caused by an effect controlled by `effect_controller`.
+///
+/// Precedence (fail-closed): `Prohibited` overrides `TopOnly`, and multiple
+/// `TopOnly` rules compose by taking the minimum `count`.
+pub fn evaluate_library_search_permission(
+    state: &State,
+    searcher: SeatId,
+    effect_controller: SeatId,
+    sources: &[StaticPermissionSource],
+) -> LibrarySearchDecision {
+    if !state.player(searcher).is_ok_and(|player| player.in_game) {
+        return LibrarySearchDecision::Prohibited;
+    }
+    let mut top_limit: Option<u32> = None;
+    for entry in sources {
+        if !is_active_battlefield_source(state, entry) {
+            continue;
+        }
+        let StaticActionPermission::FixedLibrarySearchRule {
+            requires_complete_card_program,
+            mode,
+            player_scope,
+            top_count,
+        } = entry.permission
+        else {
+            continue;
+        };
+        if !requires_complete_card_program
+            || validate_static_permission(entry.permission).is_err()
+        {
+            continue;
+        }
+        let searcher_matches = match player_scope {
+            LibrarySearchPlayerScope::All => true,
+            LibrarySearchPlayerScope::Opponents => entry.controller != searcher,
+        };
+        if !searcher_matches {
+            continue;
+        }
+        match mode {
+            LibrarySearchRuleMode::Prohibit => return LibrarySearchDecision::Prohibited,
+            LibrarySearchRuleMode::ProhibitControllerEffect => {
+                if effect_controller == entry.controller {
+                    return LibrarySearchDecision::Prohibited;
+                }
+            }
+            LibrarySearchRuleMode::Top => {
+                if let Some(count) = top_count {
+                    top_limit = Some(top_limit.map_or(count, |cur| cur.min(count)));
+                }
+            }
+        }
+    }
+    match top_limit {
+        Some(count) => LibrarySearchDecision::TopOnly { count },
+        None => LibrarySearchDecision::Allowed,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 7. activate_equip_at_instant (Leonin Shikari)
+// ---------------------------------------------------------------------------
+
+/// Returns `true` iff `actor` controls an active battlefield permanent granting
+/// `StaticActionPermission::ActivateEquipAtInstant`.
+pub fn can_activate_equip_at_instant(
+    state: &State,
+    actor: SeatId,
+    sources: &[StaticPermissionSource],
+) -> bool {
+    if !state.player(actor).is_ok_and(|player| player.in_game) {
+        return false;
+    }
+    sources.iter().any(|entry| {
+        is_active_battlefield_source(state, entry)
+            && entry.controller == actor
+            && matches!(
+                entry.permission,
+                StaticActionPermission::ActivateEquipAtInstant
+            )
+    })
+}
+
+// ---------------------------------------------------------------------------
+// 8. tap_mana_multiplier (Mana Reflection, Nyxbloom Ancient, Virtue of Strength)
+// ---------------------------------------------------------------------------
+
+/// Computes the combined mana production multiplier for `actor` tapping a
+/// permanent for mana (multiplicative across active sources per CR 106.12).
+///
+/// Fails closed on invalid specs or `u32` overflow.
+pub fn effective_tap_mana_multiplier(
+    state: &State,
+    actor: SeatId,
+    is_basic_land: bool,
+    sources: &[StaticPermissionSource],
+) -> Result<u32, Error> {
+    if !state.player(actor).is_ok_and(|player| player.in_game) {
+        return Ok(1);
+    }
+    let mut factor: u32 = 1;
+    for entry in sources {
+        if !is_active_battlefield_source(state, entry) || entry.controller != actor {
+            continue;
+        }
+        let StaticActionPermission::TapManaMultiplier {
+            multiplier,
+            basic_lands_only,
+        } = entry.permission
+        else {
+            continue;
+        };
+        validate_static_permission(entry.permission)?;
+        if basic_lands_only && !is_basic_land {
+            continue;
+        }
+        factor = factor
+            .checked_mul(multiplier)
+            .ok_or_else(|| invalid_artifact("tap mana multiplier overflow"))?;
+    }
+    Ok(factor)
+}
+
+// ---------------------------------------------------------------------------
+// 9. static_mana_spending (Chromatic Orrery, Vizier of the Menagerie, Sunglasses of Urza)
+// ---------------------------------------------------------------------------
+
+/// Returns all distinct active [`StaticManaSpendingMode`]s granted to `actor`,
+/// sorted deterministically.
+pub fn static_mana_spending_modes(
+    state: &State,
+    actor: SeatId,
+    sources: &[StaticPermissionSource],
+) -> Vec<StaticManaSpendingMode> {
+    if !state.player(actor).is_ok_and(|player| player.in_game) {
+        return Vec::new();
+    }
+    let mut modes = Vec::new();
+    for entry in sources {
+        if !is_active_battlefield_source(state, entry) || entry.controller != actor {
+            continue;
+        }
+        if let StaticActionPermission::StaticManaSpending(spec) = entry.permission {
+            modes.push(spec.mode);
+        }
+    }
+    modes.sort();
+    modes.dedup();
+    modes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -454,6 +795,8 @@ mod tests {
         let is_land = types.contains(&CardType::Land);
         let is_creature = types.contains(&CardType::Creature);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: types,
@@ -1367,5 +1710,254 @@ mod tests {
                 permission: StaticActionPermission::LandPlayOwnGraveyard,
             }]
         ));
+    }
+
+    #[test]
+    fn wave8_five_variants_validate_and_roundtrip_serde() {
+        let valid_cases = [
+            StaticActionPermission::PublicHandVisibility {
+                scope: HandVisibilityScope::AllPlayers,
+            },
+            StaticActionPermission::PublicHandVisibility {
+                scope: HandVisibilityScope::SourceOpponents,
+            },
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::Prohibit,
+                player_scope: LibrarySearchPlayerScope::All,
+                top_count: None,
+            },
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::ProhibitControllerEffect,
+                player_scope: LibrarySearchPlayerScope::Opponents,
+                top_count: None,
+            },
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::Top,
+                player_scope: LibrarySearchPlayerScope::Opponents,
+                top_count: Some(4),
+            },
+            StaticActionPermission::ActivateEquipAtInstant,
+            StaticActionPermission::TapManaMultiplier {
+                multiplier: 2,
+                basic_lands_only: false,
+            },
+            StaticActionPermission::TapManaMultiplier {
+                multiplier: 3,
+                basic_lands_only: false,
+            },
+            StaticActionPermission::TapManaMultiplier {
+                multiplier: 3,
+                basic_lands_only: true,
+            },
+            StaticActionPermission::StaticManaSpending(StaticManaSpendingSpec {
+                mode: StaticManaSpendingMode::AnyColor,
+            }),
+            StaticActionPermission::StaticManaSpending(StaticManaSpendingSpec {
+                mode: StaticManaSpendingMode::AnyTypeCreature,
+            }),
+            StaticActionPermission::StaticManaSpending(StaticManaSpendingSpec {
+                mode: StaticManaSpendingMode::WhiteAsRed,
+            }),
+        ];
+        for permission in valid_cases {
+            assert!(permission.requires_v6());
+            assert!(validate_static_permission(permission).is_ok());
+            let json = serde_json::to_string(&permission).expect("serialize");
+            let back: StaticActionPermission = serde_json::from_str(&json).expect("deserialize");
+            assert_eq!(back, permission);
+        }
+
+        // Invalid shapes fail closed.
+        let invalid_cases = [
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: false,
+                mode: LibrarySearchRuleMode::Prohibit,
+                player_scope: LibrarySearchPlayerScope::All,
+                top_count: None,
+            },
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::Prohibit,
+                player_scope: LibrarySearchPlayerScope::All,
+                top_count: Some(4),
+            },
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::ProhibitControllerEffect,
+                player_scope: LibrarySearchPlayerScope::All,
+                top_count: None,
+            },
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::Top,
+                player_scope: LibrarySearchPlayerScope::All,
+                top_count: Some(4),
+            },
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::Top,
+                player_scope: LibrarySearchPlayerScope::Opponents,
+                top_count: Some(0),
+            },
+            StaticActionPermission::FixedLibrarySearchRule {
+                requires_complete_card_program: true,
+                mode: LibrarySearchRuleMode::Top,
+                player_scope: LibrarySearchPlayerScope::Opponents,
+                top_count: None,
+            },
+            StaticActionPermission::TapManaMultiplier {
+                multiplier: 2,
+                basic_lands_only: true,
+            },
+            StaticActionPermission::TapManaMultiplier {
+                multiplier: 4,
+                basic_lands_only: false,
+            },
+        ];
+        for permission in invalid_cases {
+            assert!(validate_static_permission(permission).is_err());
+        }
+    }
+
+    #[test]
+    fn wave8_five_variants_runtime_queries_enforce_scope_and_fail_closed() {
+        let (_catalog, mut state) = build_fixture();
+        let enabler = first_in_zone(&state, P0, Zone::Battlefield);
+
+        // 1. PublicHandVisibility
+        let all_hands = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::PublicHandVisibility {
+                scope: HandVisibilityScope::AllPlayers,
+            },
+        }];
+        let opp_hands = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::PublicHandVisibility {
+                scope: HandVisibilityScope::SourceOpponents,
+            },
+        }];
+        assert!(is_hand_publicly_visible_to_viewer(&state, Viewer::Spectator, P0, &all_hands));
+        assert!(is_hand_publicly_visible_to_viewer(&state, Viewer::Seat(P1), P0, &all_hands));
+        assert!(!is_hand_publicly_visible_to_viewer(&state, Viewer::Seat(P1), P0, &opp_hands));
+        assert!(is_hand_publicly_visible_to_viewer(&state, Viewer::Seat(P0), P1, &opp_hands));
+        assert!(is_hand_publicly_visible_to_viewer(&state, Viewer::Spectator, P1, &opp_hands));
+
+        // 2. FixedLibrarySearchRule
+        let search_rules = [
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::FixedLibrarySearchRule {
+                    requires_complete_card_program: true,
+                    mode: LibrarySearchRuleMode::Top,
+                    player_scope: LibrarySearchPlayerScope::Opponents,
+                    top_count: Some(4),
+                },
+            },
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::FixedLibrarySearchRule {
+                    requires_complete_card_program: true,
+                    mode: LibrarySearchRuleMode::ProhibitControllerEffect,
+                    player_scope: LibrarySearchPlayerScope::Opponents,
+                    top_count: None,
+                },
+            },
+        ];
+        assert_eq!(
+            evaluate_library_search_permission(&state, P0, P0, &search_rules),
+            LibrarySearchDecision::Allowed
+        );
+        assert_eq!(
+            evaluate_library_search_permission(&state, P1, P1, &search_rules),
+            LibrarySearchDecision::TopOnly { count: 4 }
+        );
+        assert_eq!(
+            evaluate_library_search_permission(&state, P1, P0, &search_rules),
+            LibrarySearchDecision::Prohibited
+        );
+
+        // 3. ActivateEquipAtInstant
+        let equip_sources = [StaticPermissionSource {
+            source: enabler,
+            controller: P0,
+            permission: StaticActionPermission::ActivateEquipAtInstant,
+        }];
+        assert!(can_activate_equip_at_instant(&state, P0, &equip_sources));
+        assert!(!can_activate_equip_at_instant(&state, P1, &equip_sources));
+
+        // 4. TapManaMultiplier
+        let mana_sources = [
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::TapManaMultiplier {
+                    multiplier: 2,
+                    basic_lands_only: false,
+                },
+            },
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::TapManaMultiplier {
+                    multiplier: 3,
+                    basic_lands_only: true,
+                },
+            },
+        ];
+        assert_eq!(effective_tap_mana_multiplier(&state, P0, false, &mana_sources).unwrap(), 2);
+        assert_eq!(effective_tap_mana_multiplier(&state, P0, true, &mana_sources).unwrap(), 6);
+        assert_eq!(effective_tap_mana_multiplier(&state, P1, true, &mana_sources).unwrap(), 1);
+
+        // 5. StaticManaSpending
+        let spend_sources = [
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::StaticManaSpending(StaticManaSpendingSpec {
+                    mode: StaticManaSpendingMode::WhiteAsRed,
+                }),
+            },
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::StaticManaSpending(StaticManaSpendingSpec {
+                    mode: StaticManaSpendingMode::AnyColor,
+                }),
+            },
+            StaticPermissionSource {
+                source: enabler,
+                controller: P0,
+                permission: StaticActionPermission::StaticManaSpending(StaticManaSpendingSpec {
+                    mode: StaticManaSpendingMode::AnyColor,
+                }),
+            },
+        ];
+        assert_eq!(
+            static_mana_spending_modes(&state, P0, &spend_sources),
+            vec![
+                StaticManaSpendingMode::AnyColor,
+                StaticManaSpendingMode::WhiteAsRed,
+            ]
+        );
+        assert!(static_mana_spending_modes(&state, P1, &spend_sources).is_empty());
+
+        // Phasing out disables every permission.
+        state.object_mut(enabler).unwrap().phased_out = true;
+        assert!(!is_hand_publicly_visible_to_viewer(&state, Viewer::Spectator, P1, &all_hands));
+        assert_eq!(
+            evaluate_library_search_permission(&state, P1, P0, &search_rules),
+            LibrarySearchDecision::Allowed
+        );
+        assert!(!can_activate_equip_at_instant(&state, P0, &equip_sources));
+        assert_eq!(effective_tap_mana_multiplier(&state, P0, true, &mana_sources).unwrap(), 1);
+        assert!(static_mana_spending_modes(&state, P0, &spend_sources).is_empty());
     }
 }

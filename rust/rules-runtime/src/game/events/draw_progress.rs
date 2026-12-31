@@ -8,9 +8,9 @@ use super::{
     ZoneOptions, ZoneProgress, ZoneProposal, commit_zone_change_with_demands,
     prepare_zone_with_options, validate_zone_continuation,
 };
-use crate::game::artifacts::{CardId, Catalog};
+use crate::game::artifacts::{CardId, Catalog, DrawReplacementRule, EntryRule};
 use crate::game::scheduler::{SchedulerEvent, Step, turn};
-use crate::game::state::{ObjectRef, SeatId, State, Zone};
+use crate::game::state::{GameResult, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::Viewer;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -329,6 +329,426 @@ pub(crate) fn drawn_card_matches(
         && state
             .object(card)
             .is_ok_and(|current| current.owner == owner && current.zone == Zone::Hand)
+}
+
+/// Typed specification for dredge, draw-multiplication, and empty-library win
+/// draw replacements (`W6M4B-Spec-DredgeDraw`).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum DrawReplacementSpec {
+    /// CR 702.52a: Instead of drawing a card, mill `mill_count` cards and
+    /// return the dredge source card from graveyard to hand.
+    Dredge { mill_count: u32 },
+    /// CR 614.6: Multiply each affected draw by `factor`. When
+    /// `after_first_in_own_draw_step` is true (e.g. Teferi's Ageless Insight),
+    /// the player's first draw in each of their own draw steps is not replaced.
+    MultiplyDraws {
+        factor: u32,
+        #[serde(default)]
+        after_first_in_own_draw_step: bool,
+    },
+    /// Instead of drawing from an empty library, the drawing player wins the
+    /// game (e.g. Laboratory Maniac / Jace, Wielder of Mysteries).
+    WinEmptyLibrary,
+}
+
+impl DrawReplacementSpec {
+    pub fn validate(self) -> Result<(), EventError> {
+        match self {
+            Self::Dredge { mill_count } => {
+                if mill_count == 0 {
+                    return Err(EventError::Invalid("dredge mill count must be positive"));
+                }
+                Ok(())
+            }
+            Self::MultiplyDraws { factor, .. } => {
+                if factor == 0 {
+                    return Err(EventError::Invalid("draw multiplier factor must be positive"));
+                }
+                Ok(())
+            }
+            Self::WinEmptyLibrary => Ok(()),
+        }
+    }
+
+    /// True when this spec replaces a draw attempt with a non-draw event
+    /// (suppressing `EventKind::CardDrawn`).
+    pub fn replaces_draw(self) -> bool {
+        matches!(self, Self::Dredge { .. } | Self::WinEmptyLibrary)
+    }
+
+    pub fn replacement_kind(self) -> Option<DrawReplacementKind> {
+        match self {
+            Self::Dredge { .. } => Some(DrawReplacementKind::DredgeMill),
+            Self::MultiplyDraws { .. } | Self::WinEmptyLibrary => None,
+        }
+    }
+}
+
+/// Trusted outcome produced when a `DrawReplacementSpec` replaces one draw.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum DrawReplacementOutcome {
+    /// Dredge replaced the draw without emitting `EventKind::CardDrawn`.
+    Dredged {
+        milled: Vec<ZoneArrival>,
+        returned: ZoneArrival,
+    },
+    /// Empty-library win replaced the draw without emitting `CardDrawn` or
+    /// setting `attempted_empty_draw`.
+    WonEmptyLibrary { winner: SeatId, event: EventId },
+}
+
+/// Trusted result of committing one draw attempt with live
+/// battlefield/graveyard `EntryRule::DrawReplacement` hooks consulted.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(dead_code)]
+pub enum DrawWithReplacementResult {
+    Draw(DrawResult),
+    Replaced(DrawReplacementOutcome),
+}
+
+fn active_battlefield_draw_rules<'a>(
+    state: &'a State,
+    catalog: &'a Catalog,
+    seat: SeatId,
+) -> impl Iterator<Item = DrawReplacementRule> + 'a {
+    let seat_live = state.player(seat).is_ok_and(|player| player.in_game);
+    state
+        .battlefield()
+        .filter(move |card| {
+            seat_live && !card.phased_out && !card.face_down && card.controller == seat
+        })
+        .filter_map(move |card| {
+            let source_definition_id = state
+                .copied_token_form(card.reference())
+                .map_or(&card.definition, |form| &form.definition);
+            catalog.card(source_definition_id)
+        })
+        .flat_map(|definition| definition.entry_rules())
+        .filter_map(|rule| match rule {
+            EntryRule::DrawReplacement { rule } => Some(*rule),
+            _ => None,
+        })
+}
+
+/// Collects active `DrawReplacementSpec::MultiplyDraws` rules from live,
+/// face-up, phased-in battlefield permanents controlled by `seat`.
+#[allow(dead_code)]
+pub fn active_draw_multipliers(
+    state: &State,
+    catalog: &Catalog,
+    seat: SeatId,
+) -> Vec<DrawReplacementSpec> {
+    active_battlefield_draw_rules(state, catalog, seat)
+        .filter(|rule| matches!(rule, DrawReplacementRule::MultiplyDraws { .. }))
+        .map(DrawReplacementRule::to_spec)
+        .collect()
+}
+
+/// True when `seat` controls a live, face-up, phased-in battlefield permanent
+/// with `EntryRule::DrawReplacement { rule: DrawReplacementRule::WinEmptyLibrary }`
+/// (e.g. Laboratory Maniac).
+#[allow(dead_code)]
+pub fn has_win_empty_library(state: &State, catalog: &Catalog, seat: SeatId) -> bool {
+    active_battlefield_draw_rules(state, catalog, seat)
+        .any(|rule| matches!(rule, DrawReplacementRule::WinEmptyLibrary))
+}
+
+/// Returns legal dredge replacement options `(graveyard_card, mill_count)` for
+/// `seat` from cards currently in `seat`'s graveyard whose `Dredge` rule passes
+/// `can_apply_dredge`.
+#[allow(dead_code)]
+pub fn available_dredge_options(
+    state: &State,
+    catalog: &Catalog,
+    seat: SeatId,
+) -> Vec<(ObjectRef, u32)> {
+    if !state.player(seat).is_ok_and(|player| player.in_game) {
+        return Vec::new();
+    }
+    let mut options = Vec::new();
+    for &object_id in state.objects_in(seat, Zone::Graveyard) {
+        let Some(card) = state.card(object_id) else {
+            continue;
+        };
+        let reference = card.reference();
+        let Some(definition) = catalog.card(&card.definition) else {
+            continue;
+        };
+        for rule in definition.entry_rules() {
+            let EntryRule::DrawReplacement {
+                rule: DrawReplacementRule::Dredge { mill_count },
+            } = rule
+            else {
+                continue;
+            };
+            if can_apply_dredge(state, seat, reference, *mill_count) {
+                options.push((reference, *mill_count));
+            }
+        }
+    }
+    options
+}
+
+/// Applies all active controlled battlefield `MultiplyDraws` replacements to
+/// `base_amount`, returning `base_amount` unchanged when none are active.
+#[allow(dead_code)]
+pub fn effective_draw_amount(
+    state: &State,
+    catalog: &Catalog,
+    seat: SeatId,
+    base_amount: u32,
+) -> Result<u32, EventError> {
+    let multipliers = active_draw_multipliers(state, catalog, seat);
+    if multipliers.is_empty() {
+        return Ok(base_amount);
+    }
+    multiply_draw_amount(state, seat, base_amount, &multipliers)
+}
+
+/// Non-breaking replacement-aware sibling of `commit_draw_one` that consults
+/// live battlefield/graveyard `EntryRule::DrawReplacement` rules:
+/// - If `dredge_source` is provided, verifies it is in `available_dredge_options`
+///   and delegates to `commit_dredge_draw` (leaving any prepared draw `draft`
+///   uncommitted).
+/// - If the library is empty (`draft.is_none()`) and `has_win_empty_library`
+///   holds, delegates to `commit_win_empty_library` instead of marking
+///   `attempted_empty_draw`.
+/// - Otherwise delegates to `commit_draw_one` unchanged.
+#[allow(dead_code)]
+pub fn commit_draw_one_with_replacements(
+    state: &mut State,
+    catalog: &Catalog,
+    seat: SeatId,
+    mode: DrawMode,
+    draft: Option<ZoneDraft>,
+    cause: Option<EventId>,
+    dredge_source: Option<ObjectRef>,
+) -> Result<DrawWithReplacementResult, EventError> {
+    let current = requested_draw(state, seat)?;
+    if draft.is_none() && current.is_some() {
+        return Err(EventError::Invalid(
+            "empty draw still has a live library top",
+        ));
+    }
+    if draft.is_some() && current.is_none() {
+        return Err(EventError::Invalid(
+            "prepared draw lost its library top",
+        ));
+    }
+    if let Some(source) = dredge_source {
+        let Some((_, mill_count)) = available_dredge_options(state, catalog, seat)
+            .into_iter()
+            .find(|(candidate, _)| *candidate == source)
+        else {
+            return Err(EventError::Invalid(
+                "dredge source is not legally available in the drawing player's graveyard",
+            ));
+        };
+        return commit_dredge_draw(state, catalog, seat, source, mill_count, cause)
+            .map(DrawWithReplacementResult::Replaced);
+    }
+    if draft.is_none() && has_win_empty_library(state, catalog, seat) {
+        return commit_win_empty_library(state, seat, cause)
+            .map(DrawWithReplacementResult::Replaced);
+    }
+    commit_draw_one(state, catalog, seat, mode, draft).map(DrawWithReplacementResult::Draw)
+}
+
+/// Returns whether `seat` is currently in their own draw step.
+pub fn is_own_draw_step(state: &State, seat: SeatId) -> bool {
+    let actual = turn(state);
+    actual.number != 0 && actual.step == Step::Draw && actual.active == seat
+}
+
+/// Returns how many committed draws `seat` has already taken during their own
+/// draw step on the current turn.
+pub fn own_draw_step_draws_this_turn(state: &State, seat: SeatId) -> u32 {
+    let current_turn = turn(state).number;
+    if current_turn == 0 {
+        return 0;
+    }
+    super::journal(state)
+        .iter()
+        .filter_map(|row| match row.kind {
+            EventKind::CardDrawn {
+                seat: drawn_seat,
+                facts: Some(facts),
+            } if drawn_seat == seat
+                && facts.turn == current_turn
+                && facts.own_step_ordinal.is_some() =>
+            {
+                facts.own_step_ordinal
+            }
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// Applies all `DrawReplacementSpec::MultiplyDraws` entries in order to
+/// `base_amount`, honoring `after_first_in_own_draw_step` against the live turn
+/// and committed `CardDrawn` history.
+pub fn multiply_draw_amount(
+    state: &State,
+    seat: SeatId,
+    base_amount: u32,
+    specs: &[DrawReplacementSpec],
+) -> Result<u32, EventError> {
+    let mut total = base_amount;
+    let skip_first =
+        is_own_draw_step(state, seat) && own_draw_step_draws_this_turn(state, seat) == 0;
+    for &spec in specs {
+        spec.validate()?;
+        let DrawReplacementSpec::MultiplyDraws {
+            factor,
+            after_first_in_own_draw_step,
+        } = spec
+        else {
+            continue;
+        };
+        if total == 0 {
+            break;
+        }
+        total = if after_first_in_own_draw_step && skip_first {
+            let multiplied = (total - 1)
+                .checked_mul(factor)
+                .ok_or(EventError::Invalid("draw multiplier overflow"))?;
+            1u32.checked_add(multiplied)
+                .ok_or(EventError::Invalid("draw multiplier overflow"))?
+        } else {
+            total
+                .checked_mul(factor)
+                .ok_or(EventError::Invalid("draw multiplier overflow"))?
+        };
+    }
+    Ok(total)
+}
+
+/// True when `source` can legally replace one draw by `seat` using dredge
+/// `mill_count` (CR 702.52a): `seat` is live, `mill_count > 0`, `source` is in
+/// `seat`'s graveyard, and `seat`'s library has at least `mill_count` cards.
+pub fn can_apply_dredge(state: &State, seat: SeatId, source: ObjectRef, mill_count: u32) -> bool {
+    if mill_count == 0 || !state.player(seat).is_ok_and(|player| player.in_game) {
+        return false;
+    }
+    let in_own_graveyard = state
+        .object(source)
+        .is_ok_and(|card| card.owner == seat && card.zone == Zone::Graveyard);
+    in_own_graveyard && state.objects_in(seat, Zone::Library).len() >= mill_count as usize
+}
+
+/// Replace one draw by `seat` with dredge `mill_count` (CR 702.52a): mills
+/// `mill_count` cards from the top of `seat`'s library to graveyard and returns
+/// `source` from graveyard to hand, skipping `EventKind::CardDrawn`.
+pub fn commit_dredge_draw(
+    state: &mut State,
+    catalog: &Catalog,
+    seat: SeatId,
+    source: ObjectRef,
+    mill_count: u32,
+    cause: Option<EventId>,
+) -> Result<DrawReplacementOutcome, EventError> {
+    DrawReplacementSpec::Dredge { mill_count }.validate()?;
+    require_live_seat(state, seat, "dredge recipient is not live")?;
+    if let Some(event) = cause {
+        require_nonzero_event(event, "dredge replacement has an invalid cause event")?;
+    }
+    let source_card = state.object(source)?;
+    if source_card.owner != seat || source_card.zone != Zone::Graveyard {
+        return Err(EventError::Invalid(
+            "dredge source must be in the drawing player's graveyard",
+        ));
+    }
+    let mill_targets = state.scry_candidates(seat, mill_count as usize)?;
+    if mill_targets.len() != mill_count as usize {
+        return Err(EventError::Invalid(
+            "dredge requires enough cards in the affected library",
+        ));
+    }
+    let mill_proposals = mill_targets
+        .into_iter()
+        .map(|object| ZoneProposal::for_object(state, object, Zone::Graveyard, None))
+        .collect::<Result<Vec<_>, _>>()?;
+    let ZoneProgress::Complete(mill_draft) = prepare_zone_with_options(
+        state,
+        catalog,
+        mill_proposals,
+        ZoneOptions {
+            cause,
+            ..ZoneOptions::default()
+        },
+    )?
+    else {
+        return Err(EventError::Unsupported(
+            "dredge mill requires an unrepresented replacement choice",
+        ));
+    };
+    let milled = commit_zone_change_with_demands(state, catalog, mill_draft, BTreeMap::new())?;
+
+    let return_proposal = ZoneProposal::for_object(state, source, Zone::Hand, None)?;
+    if return_proposal.origin != Zone::Graveyard || return_proposal.owner != seat {
+        return Err(EventError::Invalid(
+            "dredge source left the drawing player's graveyard before return",
+        ));
+    }
+    let ZoneProgress::Complete(return_draft) = prepare_zone_with_options(
+        state,
+        catalog,
+        vec![return_proposal],
+        ZoneOptions {
+            cause,
+            ..ZoneOptions::default()
+        },
+    )?
+    else {
+        return Err(EventError::Unsupported(
+            "dredge return requires an unrepresented replacement choice",
+        ));
+    };
+    let mut returned_batch = commit_zone_change_with_demands(
+        state,
+        catalog,
+        return_draft,
+        BTreeMap::from([(source, DepartureDemand::default())]),
+    )?;
+    let returned = returned_batch
+        .pop()
+        .ok_or(EventError::Invalid("dredge return has no actual arrival"))?;
+    Ok(DrawReplacementOutcome::Dredged { milled, returned })
+}
+
+/// Replace one draw from an empty library with winning the game, recording
+/// `GameResult::Winner(seat)` and emitting `SchedulerEvent::GameEnded` without
+/// marking `attempted_empty_draw` or emitting `EventKind::CardDrawn`.
+pub fn commit_win_empty_library(
+    state: &mut State,
+    seat: SeatId,
+    cause: Option<EventId>,
+) -> Result<DrawReplacementOutcome, EventError> {
+    require_live_seat(state, seat, "empty-library win recipient is not live")?;
+    if let Some(event) = cause {
+        require_nonzero_event(event, "empty-library win has an invalid cause event")?;
+    }
+    if state.result().is_some() {
+        return Err(EventError::Invalid("game already has a committed result"));
+    }
+    if state.top_of_library(seat).is_some() {
+        return Err(EventError::Invalid(
+            "empty-library win requires an empty library",
+        ));
+    }
+    let result = GameResult::Winner(seat);
+    state.set_result(result);
+    let kind = EventKind::Scheduler(SchedulerEvent::GameEnded { result });
+    let event = match cause {
+        Some(cause) => super::emit_caused(state, cause, kind)?,
+        None => super::emit(state, kind)?,
+    };
+    Ok(DrawReplacementOutcome::WonEmptyLibrary {
+        winner: seat,
+        event,
+    })
 }
 
 /// Typed classification for draw-replacement and draw-reveal continuations.
@@ -703,5 +1123,532 @@ mod tests {
         assert_eq!(order.advance_one().unwrap(), Some(a));
         assert_eq!(order.advance_one().unwrap(), None);
         assert!(order.is_complete());
+    }
+
+    fn fixture_creature_def(id: &str) -> crate::game::artifacts::CardDefinition {
+        crate::game::artifacts::CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: id.into(),
+            name: "Draw Replacement Test Creature".into(),
+            card_types: vec![crate::game::artifacts::CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                format!("{id}:spell"),
+                crate::game::artifacts::AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        }
+    }
+
+    fn fixture_draw_state(
+        card_id: &str,
+        cards: Vec<crate::game::state::FixtureCard>,
+    ) -> (Catalog, State) {
+        let catalog =
+            crate::game::artifacts::fixture_catalog_v6(vec![fixture_creature_def(card_id)])
+                .unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            crate::game::state::Fixture {
+                game_id: "draw-replacement-spec-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: crate::game::state::GameConfig::default(),
+                players: vec![
+                    crate::game::state::FixturePlayer {
+                        label: "Alice".into(),
+                        life: 20,
+                    },
+                    crate::game::state::FixturePlayer {
+                        label: "Bob".into(),
+                        life: 20,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap();
+        (catalog, state)
+    }
+
+    #[test]
+    fn draw_replacement_spec_validation_and_serde() {
+        let dredge = DrawReplacementSpec::Dredge { mill_count: 3 };
+        assert!(dredge.validate().is_ok());
+        assert!(dredge.replaces_draw());
+        assert_eq!(
+            dredge.replacement_kind(),
+            Some(DrawReplacementKind::DredgeMill)
+        );
+        assert!(DrawReplacementSpec::Dredge { mill_count: 0 }.validate().is_err());
+
+        let mult = DrawReplacementSpec::MultiplyDraws {
+            factor: 2,
+            after_first_in_own_draw_step: true,
+        };
+        assert!(mult.validate().is_ok());
+        assert!(!mult.replaces_draw());
+        assert_eq!(mult.replacement_kind(), None);
+        assert!(
+            DrawReplacementSpec::MultiplyDraws {
+                factor: 0,
+                after_first_in_own_draw_step: false,
+            }
+            .validate()
+            .is_err()
+        );
+
+        let win = DrawReplacementSpec::WinEmptyLibrary;
+        assert!(win.validate().is_ok());
+        assert!(win.replaces_draw());
+        assert_eq!(win.replacement_kind(), None);
+
+        let roundtrip: DrawReplacementSpec =
+            serde_json::from_value(serde_json::to_value(mult).unwrap()).unwrap();
+        assert_eq!(roundtrip, mult);
+    }
+
+    #[test]
+    fn dredge_skips_card_drawn_mills_n_and_returns_card() {
+        let [alice] = [SeatId(0)];
+        let card_id = "00000000-0000-0000-0000-000000000701";
+        let mk = |zone: Zone| crate::game::state::FixtureCard {
+            definition: card_id.into(),
+            owner: alice,
+            controller: alice,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let (catalog, mut state) = fixture_draw_state(
+            card_id,
+            vec![
+                mk(Zone::Graveyard),
+                mk(Zone::Library),
+                mk(Zone::Library),
+                mk(Zone::Library),
+            ],
+        );
+        let dredge_source = state
+            .card(state.objects_in(alice, Zone::Graveyard)[0])
+            .unwrap()
+            .reference();
+
+        // Library has 3 cards: dredge 4 fails closed without mutating zones.
+        assert!(!can_apply_dredge(&state, alice, dredge_source, 4));
+        assert!(commit_dredge_draw(&mut state, &catalog, alice, dredge_source, 4, None).is_err());
+        assert_eq!(state.objects_in(alice, Zone::Library).len(), 3);
+        assert_eq!(state.objects_in(alice, Zone::Graveyard).len(), 1);
+        assert_eq!(state.objects_in(alice, Zone::Hand).len(), 0);
+
+        // Dredge 3 succeeds: mills 3, returns source to hand, emits no CardDrawn.
+        assert!(can_apply_dredge(&state, alice, dredge_source, 3));
+        let outcome =
+            commit_dredge_draw(&mut state, &catalog, alice, dredge_source, 3, None).unwrap();
+        match outcome {
+            DrawReplacementOutcome::Dredged { milled, returned } => {
+                assert_eq!(milled.len(), 3);
+                assert!(milled.iter().all(|a| a.destination == Zone::Graveyard));
+                assert_eq!(returned.previous, dredge_source);
+                assert_eq!(returned.destination, Zone::Hand);
+            }
+            other => panic!("expected Dredged outcome, got {other:?}"),
+        }
+        assert_eq!(state.objects_in(alice, Zone::Library).len(), 0);
+        assert_eq!(state.objects_in(alice, Zone::Graveyard).len(), 3);
+        assert_eq!(state.objects_in(alice, Zone::Hand).len(), 1);
+        assert!(
+            !super::super::journal(&state)
+                .iter()
+                .any(|row| matches!(row.kind, EventKind::CardDrawn { .. }))
+        );
+        validate_draw_history(&state).unwrap();
+    }
+
+    #[test]
+    fn multiply_draws_respects_factor_and_after_first_in_own_draw_step() {
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let card_id = "00000000-0000-0000-0000-000000000702";
+        let mk = |zone: Zone| crate::game::state::FixtureCard {
+            definition: card_id.into(),
+            owner: alice,
+            controller: alice,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let (catalog, mut state) =
+            fixture_draw_state(card_id, vec![mk(Zone::Library), mk(Zone::Library)]);
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = alice;
+        state.scheduler.turn.step = Step::Draw;
+
+        let always_double = [DrawReplacementSpec::MultiplyDraws {
+            factor: 2,
+            after_first_in_own_draw_step: false,
+        }];
+        let after_first = [DrawReplacementSpec::MultiplyDraws {
+            factor: 2,
+            after_first_in_own_draw_step: true,
+        }];
+
+        // Unconditional factor=2 always doubles every draw.
+        assert_eq!(multiply_draw_amount(&state, alice, 1, &always_double).unwrap(), 2);
+        assert_eq!(multiply_draw_amount(&state, alice, 3, &always_double).unwrap(), 6);
+
+        // First draw in own draw step is skipped; subsequent draws in a batch multiply.
+        assert!(is_own_draw_step(&state, alice));
+        assert!(!is_own_draw_step(&state, bob));
+        assert_eq!(own_draw_step_draws_this_turn(&state, alice), 0);
+        assert_eq!(multiply_draw_amount(&state, alice, 1, &after_first).unwrap(), 1);
+        assert_eq!(multiply_draw_amount(&state, alice, 2, &after_first).unwrap(), 3);
+        assert_eq!(multiply_draw_amount(&state, alice, 3, &after_first).unwrap(), 5);
+
+        // Outside the seat's own draw step, even the first draw multiplies.
+        assert_eq!(multiply_draw_amount(&state, bob, 1, &after_first).unwrap(), 2);
+
+        // Stacking two after-first doublers: 1 -> 1; 2 -> 3 -> 5.
+        let stacked = [after_first[0], after_first[0]];
+        assert_eq!(multiply_draw_amount(&state, alice, 1, &stacked).unwrap(), 1);
+        assert_eq!(multiply_draw_amount(&state, alice, 2, &stacked).unwrap(), 5);
+
+        // After committing the first draw in Alice's own draw step, draw #2 doubles.
+        let draft = match prepare_draw_one(&state, &catalog, alice, None).unwrap() {
+            DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
+            other => panic!("expected complete draw draft, got {other:?}"),
+        };
+        assert!(matches!(
+            commit_draw_one(&mut state, &catalog, alice, DrawMode::DuringPlay, draft).unwrap(),
+            DrawResult::Drawn { .. }
+        ));
+        assert_eq!(own_draw_step_draws_this_turn(&state, alice), 1);
+        assert_eq!(multiply_draw_amount(&state, alice, 1, &after_first).unwrap(), 2);
+
+        // Overflow fails closed.
+        assert!(
+            multiply_draw_amount(
+                &state,
+                alice,
+                u32::MAX,
+                &[DrawReplacementSpec::MultiplyDraws {
+                    factor: 2,
+                    after_first_in_own_draw_step: false,
+                }],
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn win_empty_library_records_winner_and_rejects_non_empty() {
+        let [alice] = [SeatId(0)];
+        let card_id = "00000000-0000-0000-0000-000000000703";
+        let (catalog, mut non_empty) = fixture_draw_state(
+            card_id,
+            vec![crate::game::state::FixtureCard {
+                definition: card_id.into(),
+                owner: alice,
+                controller: alice,
+                zone: Zone::Library,
+                tapped: false,
+                commander: false,
+            }],
+        );
+        assert!(commit_win_empty_library(&mut non_empty, alice, None).is_err());
+        assert_eq!(non_empty.result(), None);
+
+        let (_empty_catalog, mut state) = fixture_draw_state(card_id, Vec::new());
+        let outcome = commit_win_empty_library(&mut state, alice, None).unwrap();
+        let event = match outcome {
+            DrawReplacementOutcome::WonEmptyLibrary { winner, event } => {
+                assert_eq!(winner, alice);
+                event
+            }
+            other => panic!("expected WonEmptyLibrary outcome, got {other:?}"),
+        };
+        assert_eq!(state.result(), Some(GameResult::Winner(alice)));
+        assert!(!state.player(alice).unwrap().attempted_empty_draw);
+        assert!(matches!(
+            super::super::event_at(&state, event).map(|row| &row.kind),
+            Some(EventKind::Scheduler(SchedulerEvent::GameEnded {
+                result: GameResult::Winner(seat),
+            })) if *seat == alice
+        ));
+        assert!(
+            !super::super::journal(&state)
+                .iter()
+                .any(|row| matches!(row.kind, EventKind::CardDrawn { .. }))
+        );
+        state.validate(&catalog).unwrap();
+
+        // A second empty-library win fails closed once the game has ended.
+        assert!(commit_win_empty_library(&mut state, alice, None).is_err());
+    }
+
+    fn fixture_draw_rule_def(
+        id: &str,
+        rule: DrawReplacementRule,
+    ) -> crate::game::artifacts::CardDefinition {
+        let mut def = fixture_creature_def(id);
+        def.abilities.push(crate::game::artifacts::fixture_ability(
+            format!("{id}:draw-replacement"),
+            crate::game::artifacts::AbilityKind::Entry {
+                rule: EntryRule::DrawReplacement { rule },
+            },
+            vec![],
+            vec![],
+        ));
+        def
+    }
+
+    fn fixture_multi_state(
+        defs: Vec<crate::game::artifacts::CardDefinition>,
+        cards: Vec<crate::game::state::FixtureCard>,
+    ) -> (Catalog, State) {
+        let catalog = crate::game::artifacts::fixture_catalog_v6(defs).unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            crate::game::state::Fixture {
+                game_id: "draw-replacement-discovery-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: crate::game::state::GameConfig::default(),
+                players: vec![
+                    crate::game::state::FixturePlayer {
+                        label: "Alice".into(),
+                        life: 20,
+                    },
+                    crate::game::state::FixturePlayer {
+                        label: "Bob".into(),
+                        life: 20,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap();
+        (catalog, state)
+    }
+
+    #[test]
+    fn discovery_helpers_filter_live_battlefield_and_graveyard_sources() {
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let plain_id = "00000000-0000-0000-0000-000000000710";
+        let mult_id = "00000000-0000-0000-0000-000000000711";
+        let win_id = "00000000-0000-0000-0000-000000000712";
+        let dredge_2_id = "00000000-0000-0000-0000-000000000713";
+        let dredge_4_id = "00000000-0000-0000-0000-000000000714";
+        let defs = vec![
+            fixture_creature_def(plain_id),
+            fixture_draw_rule_def(
+                mult_id,
+                DrawReplacementRule::MultiplyDraws {
+                    factor: 2,
+                    after_first_in_own_draw_step: true,
+                },
+            ),
+            fixture_draw_rule_def(win_id, DrawReplacementRule::WinEmptyLibrary),
+            fixture_draw_rule_def(dredge_2_id, DrawReplacementRule::Dredge { mill_count: 2 }),
+            fixture_draw_rule_def(dredge_4_id, DrawReplacementRule::Dredge { mill_count: 4 }),
+        ];
+        let mk = |def: &str, owner: SeatId, controller: SeatId, zone: Zone| {
+            crate::game::state::FixtureCard {
+                definition: def.into(),
+                owner,
+                controller,
+                zone,
+                tapped: false,
+                commander: false,
+            }
+        };
+        let (catalog, mut state) = fixture_multi_state(
+            defs,
+            vec![
+                mk(mult_id, alice, alice, Zone::Battlefield),
+                mk(win_id, bob, alice, Zone::Battlefield),
+                mk(dredge_2_id, alice, alice, Zone::Graveyard),
+                mk(dredge_4_id, alice, alice, Zone::Graveyard),
+                mk(plain_id, alice, alice, Zone::Library),
+                mk(plain_id, alice, alice, Zone::Library),
+                mk(plain_id, alice, alice, Zone::Library),
+            ],
+        );
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = alice;
+        state.scheduler.turn.step = Step::Draw;
+
+        // Controlled multiplier & Lab Man (even owned by Bob) apply to Alice, not Bob.
+        assert_eq!(
+            active_draw_multipliers(&state, &catalog, alice),
+            vec![DrawReplacementSpec::MultiplyDraws {
+                factor: 2,
+                after_first_in_own_draw_step: true,
+            }]
+        );
+        assert!(active_draw_multipliers(&state, &catalog, bob).is_empty());
+        assert_eq!(effective_draw_amount(&state, &catalog, alice, 2).unwrap(), 3);
+        assert_eq!(effective_draw_amount(&state, &catalog, bob, 2).unwrap(), 2);
+        assert!(has_win_empty_library(&state, &catalog, alice));
+        assert!(!has_win_empty_library(&state, &catalog, bob));
+
+        // Only dredge 2 fits in a 3-card library.
+        let dredge_2_ref = state
+            .objects_in(alice, Zone::Graveyard)
+            .iter()
+            .filter_map(|&id| state.card(id))
+            .find(|card| card.definition == dredge_2_id)
+            .unwrap()
+            .reference();
+        assert_eq!(
+            available_dredge_options(&state, &catalog, alice),
+            vec![(dredge_2_ref, 2)]
+        );
+        assert!(available_dredge_options(&state, &catalog, bob).is_empty());
+
+        // Phased-out and face-down permanents do not apply.
+        let mult_ref = state
+            .objects_in(alice, Zone::Battlefield)
+            .iter()
+            .filter_map(|&id| state.card(id))
+            .find(|card| card.definition == mult_id)
+            .unwrap()
+            .reference();
+        let win_ref = state
+            .objects_in(alice, Zone::Battlefield)
+            .iter()
+            .filter_map(|&id| state.card(id))
+            .find(|card| card.definition == win_id)
+            .unwrap()
+            .reference();
+        state.object_mut(mult_ref).unwrap().phased_out = true;
+        state.object_mut(win_ref).unwrap().face_down = true;
+        assert!(active_draw_multipliers(&state, &catalog, alice).is_empty());
+        assert!(!has_win_empty_library(&state, &catalog, alice));
+    }
+
+    #[test]
+    fn commit_draw_one_with_replacements_handles_win_empty_and_dredge() {
+        let [alice] = [SeatId(0)];
+        let plain_id = "00000000-0000-0000-0000-000000000720";
+        let win_id = "00000000-0000-0000-0000-000000000721";
+        let dredge_id = "00000000-0000-0000-0000-000000000722";
+        let mk = |def: &str, zone: Zone| crate::game::state::FixtureCard {
+            definition: def.into(),
+            owner: alice,
+            controller: alice,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+
+        // Empty library with WinEmptyLibrary wins instead of marking attempted_empty_draw.
+        let (win_catalog, mut win_state) = fixture_multi_state(
+            vec![fixture_draw_rule_def(win_id, DrawReplacementRule::WinEmptyLibrary)],
+            vec![mk(win_id, Zone::Battlefield)],
+        );
+        match commit_draw_one_with_replacements(
+            &mut win_state,
+            &win_catalog,
+            alice,
+            DrawMode::DuringPlay,
+            None,
+            None,
+            None,
+        )
+        .unwrap()
+        {
+            DrawWithReplacementResult::Replaced(DrawReplacementOutcome::WonEmptyLibrary {
+                winner,
+                ..
+            }) => assert_eq!(winner, alice),
+            other => panic!("expected WonEmptyLibrary replacement, got {other:?}"),
+        }
+        assert_eq!(win_state.result(), Some(GameResult::Winner(alice)));
+        assert!(!win_state.player(alice).unwrap().attempted_empty_draw);
+
+        // Empty library without WinEmptyLibrary marks attempted_empty_draw as before.
+        let (plain_catalog, mut empty_state) =
+            fixture_multi_state(vec![fixture_creature_def(plain_id)], Vec::new());
+        assert_eq!(
+            commit_draw_one_with_replacements(
+                &mut empty_state,
+                &plain_catalog,
+                alice,
+                DrawMode::DuringPlay,
+                None,
+                None,
+                None,
+            )
+            .unwrap(),
+            DrawWithReplacementResult::Draw(DrawResult::Empty)
+        );
+        assert!(empty_state.player(alice).unwrap().attempted_empty_draw);
+
+        // Live dredge option replaces a prepared draw without emitting CardDrawn.
+        let (dredge_catalog, mut dredge_state) = fixture_multi_state(
+            vec![
+                fixture_creature_def(plain_id),
+                fixture_draw_rule_def(dredge_id, DrawReplacementRule::Dredge { mill_count: 2 }),
+            ],
+            vec![
+                mk(dredge_id, Zone::Graveyard),
+                mk(plain_id, Zone::Library),
+                mk(plain_id, Zone::Library),
+            ],
+        );
+        let dredge_ref = dredge_state
+            .card(dredge_state.objects_in(alice, Zone::Graveyard)[0])
+            .unwrap()
+            .reference();
+        let draft = match prepare_draw_one(&dredge_state, &dredge_catalog, alice, None).unwrap() {
+            DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
+            other => panic!("expected complete draw draft, got {other:?}"),
+        };
+        match commit_draw_one_with_replacements(
+            &mut dredge_state,
+            &dredge_catalog,
+            alice,
+            DrawMode::DuringPlay,
+            draft,
+            None,
+            Some(dredge_ref),
+        )
+        .unwrap()
+        {
+            DrawWithReplacementResult::Replaced(DrawReplacementOutcome::Dredged {
+                milled,
+                returned,
+            }) => {
+                assert_eq!(milled.len(), 2);
+                assert_eq!(returned.previous, dredge_ref);
+                assert_eq!(returned.destination, Zone::Hand);
+            }
+            other => panic!("expected Dredged replacement, got {other:?}"),
+        }
+        assert!(
+            !super::super::journal(&dredge_state)
+                .iter()
+                .any(|row| matches!(row.kind, EventKind::CardDrawn { .. }))
+        );
+        validate_draw_history(&dredge_state).unwrap();
     }
 }

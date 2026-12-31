@@ -613,6 +613,7 @@ fn event_time_index_consistency_and_turn_history_facts_and_lki_departures() {
                 spent: [0; 6],
                 spent_sources: Vec::new(),
                 kicker_paid: false,
+                warped: false,
                 announced_x: None,
                 addons: Vec::new(),
                 default_destination: None,

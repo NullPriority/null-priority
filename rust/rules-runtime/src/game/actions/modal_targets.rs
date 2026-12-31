@@ -1,6 +1,6 @@
 //! Scoped mode selection and exact retained body ordering.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::grouped_targets::{self, GroupAnnouncement, GroupQuote, parse_canonical_u16};
 use super::payment::{PaymentQuote, QuoteDomainUpdate, invalid_selection};
@@ -14,7 +14,7 @@ use crate::game::artifacts::{
 use crate::game::events::Trigger;
 use crate::game::layers::CharacteristicRead;
 use crate::game::scheduler::StackEntry;
-use crate::game::state::State;
+use crate::game::state::{ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{
     ChoiceInput, ChoiceSlot, ChoiceValue, Error, ErrorCode, Offer, Selection, Target,
 };
@@ -130,6 +130,25 @@ impl ModeRule {
         }
     }
 
+    /// Returns the entwine mode rule when `entwine_paid` is true and `ability`
+    /// declares an entwine cost, otherwise falls back to `ModeRule::from_ability`.
+    #[allow(dead_code)]
+    pub(super) fn for_ability_and_entwine(
+        ability: &AbilityDefinition,
+        entwine_paid: bool,
+    ) -> Self {
+        if entwine_paid
+            && ability
+                .costs
+                .as_ref()
+                .is_some_and(crate::game::artifacts::CostSpec::has_entwine)
+        {
+            Self::entwine(mode_bounds(ability), true, ability.modes.len())
+        } else {
+            Self::from_ability(ability)
+        }
+    }
+
     #[allow(dead_code)]
     pub(super) fn spree(max: u16, allow_repeat: bool) -> Self {
         Self {
@@ -138,6 +157,303 @@ impl ModeRule {
             require_all: false,
         }
     }
+
+    /// Optional modal trigger rule allowing `0..=max` distinct modes (CR 700.2).
+    #[allow(dead_code)]
+    pub(super) fn optional_trigger(max: u16) -> Self {
+        Self {
+            bounds: ModeBounds { min: 0, max },
+            allow_repeat: false,
+            require_all: false,
+        }
+    }
+
+    /// Conditional cast mode limit rule (`controls_commander` / `controls_wizard`).
+    #[allow(dead_code)]
+    pub(super) fn with_cast_mode_limit(
+        frame: &CharacteristicRead<'_>,
+        controller: SeatId,
+        limit: CastModeLimit,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            bounds: evaluate_cast_mode_bounds(frame, controller, limit)?,
+            allow_repeat: false,
+            require_all: false,
+        })
+    }
+}
+
+/// Conditional cast mode limit matching `mode_schema_spec.md` Cluster 1.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum CastModeLimit {
+    /// schema_version: 1, (min, max) = (1, 2) with commander on battlefield, else (1, 1).
+    ControlsCommander,
+    /// schema_version: 2, (count, min, max) = (1, 1, 2) with Wizard on battlefield, else (1, 1).
+    ControlsWizard,
+}
+
+/// Returns true if `controller` controls a non-phased-out commander on the battlefield.
+#[allow(dead_code)]
+pub(super) fn controller_controls_commander(state: &State, controller: SeatId) -> bool {
+    state.cards().any(|card| {
+        card.zone == Zone::Battlefield
+            && !card.phased_out
+            && card.controller == controller
+            && card.commander.is_some()
+    })
+}
+
+/// Returns true if `controller` controls a non-phased-out Wizard permanent on the battlefield.
+#[allow(dead_code)]
+pub(super) fn controller_controls_wizard(
+    frame: &CharacteristicRead<'_>,
+    controller: SeatId,
+) -> Result<bool, Error> {
+    for card in frame.state().cards() {
+        if card.zone != Zone::Battlefield || card.phased_out || card.controller != controller {
+            continue;
+        }
+        if let Some(facts) = frame.current(card.reference())? {
+            if facts.all_creature_types
+                || facts
+                    .subtypes
+                    .iter()
+                    .any(|subtype| subtype.eq_ignore_ascii_case("Wizard"))
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+/// Evaluates `CastModeLimit` against the controller's battlefield permanents.
+#[allow(dead_code)]
+pub(super) fn evaluate_cast_mode_bounds(
+    frame: &CharacteristicRead<'_>,
+    controller: SeatId,
+    limit: CastModeLimit,
+) -> Result<ModeBounds, Error> {
+    let bonus = match limit {
+        CastModeLimit::ControlsCommander => {
+            controller_controls_commander(frame.state(), controller)
+        }
+        CastModeLimit::ControlsWizard => controller_controls_wizard(frame, controller)?,
+    };
+    Ok(if bonus {
+        ModeBounds { min: 1, max: 2 }
+    } else {
+        ModeBounds { min: 1, max: 1 }
+    })
+}
+
+/// Turn-scoped ledger tracking `(object_incarnation, ability_semantic_key, mode_index)`
+/// for `distinct_trigger_modes_this_turn` (CR 400.7, 603.3c, 603.3d, 700.2b, 700.2g).
+///
+/// Countering a trigger does not refund a recorded mode. Blinking creates a new
+/// `ObjectRef` incarnation with fresh availability. Advancing the turn resets history.
+#[allow(dead_code)]
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(super) struct DistinctTurnTriggerModes {
+    turn_sequence: u64,
+    chosen: BTreeMap<(ObjectRef, String), BTreeSet<ModeId>>,
+}
+
+#[allow(dead_code)]
+impl DistinctTurnTriggerModes {
+    pub(super) fn new(turn_sequence: u64) -> Self {
+        Self {
+            turn_sequence,
+            chosen: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn turn_sequence(&self) -> u64 {
+        self.turn_sequence
+    }
+
+    pub(super) fn sync_turn(&mut self, turn_sequence: u64) {
+        if self.turn_sequence != turn_sequence {
+            self.turn_sequence = turn_sequence;
+            self.chosen.clear();
+        }
+    }
+
+    pub(super) fn used_modes(&self, source: ObjectRef, ability_key: &str) -> BTreeSet<ModeId> {
+        self.chosen
+            .get(&(source, ability_key.to_owned()))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    pub(super) fn is_mode_available(
+        &self,
+        source: ObjectRef,
+        ability_key: &str,
+        mode: ModeId,
+    ) -> bool {
+        self.chosen
+            .get(&(source, ability_key.to_owned()))
+            .is_none_or(|modes| !modes.contains(&mode))
+    }
+
+    pub(super) fn record_chosen(&mut self, source: ObjectRef, ability_key: &str, mode: ModeId) {
+        self.chosen
+            .entry((source, ability_key.to_owned()))
+            .or_default()
+            .insert(mode);
+    }
+}
+
+/// Returns authored modes in printed order that have not yet been chosen this turn.
+#[allow(dead_code)]
+pub(super) fn filter_distinct_trigger_mode_options(
+    ability: &AbilityDefinition,
+    used_modes: &BTreeSet<ModeId>,
+) -> Vec<ModeId> {
+    ability
+        .modes
+        .iter()
+        .map(|branch| branch.id)
+        .filter(|id| !used_modes.contains(id))
+        .collect()
+}
+
+/// Builds offer slots for a `distinct_trigger_modes_this_turn` trigger, excluding
+/// modes already chosen this turn by the same `ObjectRef` incarnation.
+/// Returns `Ok(None)` when all modes have already been consumed this turn.
+#[allow(dead_code)]
+pub(super) fn offer_distinct_trigger_modes_in(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    ability: &AbilityDefinition,
+    used_modes: &BTreeSet<ModeId>,
+    rule: ModeRule,
+) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    check_unique_authored_modes(ability)?;
+    let mut options = Vec::new();
+    let mut dependent = Vec::new();
+    for branch in &ability.modes {
+        if used_modes.contains(&branch.id) {
+            continue;
+        }
+        let Some(slots) = branch_slots(frame, context, trigger, branch)? else {
+            continue;
+        };
+        options.push(option(branch.id));
+        for mut slot in slots {
+            slot.id = scoped_slot(branch.id, &slot.id);
+            slot.min = 0;
+            dependent.push(slot);
+        }
+    }
+    let bounds = rule.bounds;
+    if bounds.max == 0
+        || bounds.min > bounds.max
+        || options.is_empty()
+        || (!rule.allow_repeat && options.len() < usize::from(bounds.min))
+    {
+        return Ok(None);
+    }
+    let max = if rule.allow_repeat {
+        bounds.max
+    } else {
+        bounds
+            .max
+            .min(u16::try_from(options.len()).unwrap_or(u16::MAX))
+    };
+    let mut slots = vec![ChoiceSlot {
+        id: MODE_SLOT.into(),
+        min: bounds.min,
+        max,
+        options,
+    }];
+    slots.extend(dependent);
+    Ok(Some(slots))
+}
+
+/// Validates mode bounds for zero-min optional modal triggers (CR 700.2) and
+/// optional discrete `legal_mode_counts` whitelists (e.g. `[0, 2]`).
+#[allow(dead_code)]
+pub(super) fn validate_optional_mode_bounds(
+    bounds: ModeBounds,
+    available: usize,
+    selected: usize,
+    complete: bool,
+    legal_mode_counts: Option<&[u16]>,
+) -> Result<(), Error> {
+    if bounds.max == 0 || bounds.min > bounds.max || usize::from(bounds.max) > available {
+        return Err(invalid("Authored mode count is outside the available modes"));
+    }
+    if selected > usize::from(bounds.max) || (complete && selected < usize::from(bounds.min)) {
+        return Err(invalid(
+            "Select the required number of distinct authored modes",
+        ));
+    }
+    if complete {
+        if let Some(allowed) = legal_mode_counts {
+            let count = u16::try_from(selected).ok();
+            if count.is_none_or(|n| !allowed.contains(&n)) {
+                return Err(invalid(
+                    "Selected mode count is not allowed for this modal ability",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Selects distinct authored modes for a zero-min optional modal trigger,
+/// preserving printed order and enforcing optional `legal_mode_counts`.
+#[allow(dead_code)]
+pub(super) fn select_optional_trigger_modes<'a>(
+    ability: &'a AbilityDefinition,
+    selection: &Selection,
+    max: u16,
+    legal_mode_counts: Option<&[u16]>,
+    complete: bool,
+) -> Result<Vec<&'a ModeDefinition>, Error> {
+    check_unique_authored_modes(ability)?;
+    let bounds = ModeBounds { min: 0, max };
+    if !ability.modes.is_empty() {
+        validate_optional_mode_bounds(bounds, ability.modes.len(), 0, false, legal_mode_counts)?;
+    }
+    let mut selected_set = BTreeSet::new();
+    for value in choice_values(selection, MODE_SLOT) {
+        let mode = mode_id(value).ok_or_else(|| invalid("Expected an exact authored mode"))?;
+        if !selected_set.insert(mode) {
+            return Err(invalid("A mode was selected twice"));
+        }
+        if !ability.modes.iter().any(|branch| branch.id == mode) {
+            return Err(invalid("Selected mode does not belong to this ability"));
+        }
+    }
+    let ordered: Vec<_> = ability
+        .modes
+        .iter()
+        .filter(|branch| selected_set.contains(&branch.id))
+        .collect();
+    if !ability.modes.is_empty() {
+        validate_optional_mode_bounds(
+            bounds,
+            ability.modes.len(),
+            ordered.len(),
+            complete,
+            legal_mode_counts,
+        )?;
+    } else if !ordered.is_empty() {
+        return Err(invalid("Non-modal ability cannot accept mode selections"));
+    }
+    for input in &selection.choices {
+        if input.slot.starts_with("mode_")
+            && mode_slot_parts(&input.slot).is_none_or(|(id, _)| !selected_set.contains(&id))
+        {
+            return Err(invalid("A dependent value belongs to an unselected mode"));
+        }
+    }
+    Ok(ordered)
 }
 
 pub(super) fn validate_mode_bounds(
@@ -1195,5 +1511,163 @@ mod tests {
         let spree = ModeRule::spree(3, false);
         assert!(bound_mode_parts_with_rule(&ability, &[], spree).is_err());
         assert!(bound_mode_parts_with_rule(&ability, &[ModeId(0), ModeId(2)], spree).is_ok());
+    }
+
+    #[test]
+    fn distinct_turn_trigger_modes_consume_reset_on_blink_and_turn_advance() {
+        use crate::game::state::ObjectId;
+
+        let ability = modal_ability(Some(1), &[1, 2, 3]);
+        let obj_v1 = ObjectRef {
+            id: ObjectId(10),
+            incarnation: 1,
+        };
+        let obj_v2 = ObjectRef {
+            id: ObjectId(10),
+            incarnation: 2,
+        };
+        let mut ledger = DistinctTurnTriggerModes::new(1);
+
+        assert_eq!(
+            filter_distinct_trigger_mode_options(&ability, &ledger.used_modes(obj_v1, "t")),
+            vec![ModeId(1), ModeId(2), ModeId(3)]
+        );
+        ledger.record_chosen(obj_v1, "t", ModeId(1));
+        assert!(!ledger.is_mode_available(obj_v1, "t", ModeId(1)));
+        assert_eq!(
+            filter_distinct_trigger_mode_options(&ability, &ledger.used_modes(obj_v1, "t")),
+            vec![ModeId(2), ModeId(3)]
+        );
+        ledger.record_chosen(obj_v1, "t", ModeId(2));
+        ledger.record_chosen(obj_v1, "t", ModeId(3));
+        assert!(
+            filter_distinct_trigger_mode_options(&ability, &ledger.used_modes(obj_v1, "t"))
+                .is_empty()
+        );
+
+        // Blinking creates a new incarnation with fresh availability.
+        assert_eq!(
+            filter_distinct_trigger_mode_options(&ability, &ledger.used_modes(obj_v2, "t")),
+            vec![ModeId(1), ModeId(2), ModeId(3)]
+        );
+
+        // Advancing the turn resets history for the same incarnation.
+        ledger.sync_turn(2);
+        assert_eq!(ledger.turn_sequence(), 2);
+        assert_eq!(
+            filter_distinct_trigger_mode_options(&ability, &ledger.used_modes(obj_v1, "t")),
+            vec![ModeId(1), ModeId(2), ModeId(3)]
+        );
+    }
+
+    #[test]
+    fn optional_trigger_modes_allow_zero_and_enforce_legal_mode_counts() {
+        let ability = modal_ability(None, &[0, 1, 2]);
+        let opt_rule = ModeRule::optional_trigger(2);
+        assert_eq!(opt_rule.bounds, ModeBounds { min: 0, max: 2 });
+
+        // Selecting 0 modes succeeds as a clean no-op.
+        let none = select_optional_trigger_modes(&ability, &mode_selection(&[]), 2, None, true)
+            .unwrap();
+        assert!(none.is_empty());
+
+        // Discrete whitelist `[0, 2]` allows 0 and 2 modes, rejects 1 mode.
+        let allowed = [0u16, 2u16];
+        assert!(
+            select_optional_trigger_modes(&ability, &mode_selection(&[]), 2, Some(&allowed), true)
+                .is_ok()
+        );
+        assert!(
+            select_optional_trigger_modes(&ability, &mode_selection(&[1]), 2, Some(&allowed), true)
+                .is_err()
+        );
+        assert!(
+            select_optional_trigger_modes(
+                &ability,
+                &mode_selection(&[2, 0]),
+                2,
+                Some(&allowed),
+                true
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_optional_mode_bounds(ModeBounds { min: 0, max: 0 }, 3, 0, true, None).is_err()
+        );
+    }
+
+    #[test]
+    fn optional_trigger_rule_and_selection_edge_cases() {
+        let ability = modal_ability(None, &[0, 1, 2]);
+        let opt_rule = ModeRule::optional_trigger(2);
+        assert!(!opt_rule.allow_repeat);
+        assert!(!opt_rule.require_all);
+        assert!(validate_mode_bounds_for_rule(opt_rule, 3, 0, true).is_ok());
+        assert!(validate_mode_bounds_for_rule(opt_rule, 3, 2, true).is_ok());
+        assert!(validate_mode_bounds_for_rule(opt_rule, 3, 3, true).is_err());
+
+        // `select_modes_with_rule` and `bound_mode_parts_with_rule` accept 0 modes.
+        assert!(select_modes_with_rule(&ability, &mode_selection(&[]), opt_rule, true)
+            .unwrap()
+            .is_empty());
+        assert!(bound_mode_parts_with_rule(&ability, &[], opt_rule)
+            .unwrap()
+            .is_empty());
+
+        // Reject duplicate, unknown, and stray dependent slots.
+        assert!(
+            select_optional_trigger_modes(&ability, &mode_selection(&[1, 1]), 2, None, true)
+                .is_err()
+        );
+        assert!(
+            select_optional_trigger_modes(&ability, &mode_selection(&[9]), 2, None, true).is_err()
+        );
+        let stray = Selection {
+            choices: vec![
+                ChoiceInput {
+                    slot: MODE_SLOT.into(),
+                    values: vec![option(ModeId(0))],
+                },
+                ChoiceInput {
+                    slot: "mode_2_target_0".into(),
+                    values: vec![],
+                },
+            ],
+        };
+        assert!(select_optional_trigger_modes(&ability, &stray, 2, None, true).is_err());
+    }
+
+    #[test]
+    fn for_ability_and_entwine_applies_entwine_only_when_paid_and_declared() {
+        use crate::game::artifacts::{cost::EntwineCostSpec, CostSpec, ManaCost};
+
+        let plain = modal_ability(Some(1), &[0, 1, 2]);
+        let base = ModeRule::from_ability(&plain);
+        assert_eq!(ModeRule::for_ability_and_entwine(&plain, true), base);
+        assert_eq!(ModeRule::for_ability_and_entwine(&plain, false), base);
+
+        let mut entwined = modal_ability(Some(1), &[0, 1, 2]);
+        entwined.costs = Some(CostSpec {
+            entwine: Some(EntwineCostSpec {
+                mode_ids: vec![ModeId(0), ModeId(1), ModeId(2)],
+                mana: ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                },
+            }),
+            ..CostSpec::default()
+        });
+        assert_eq!(
+            ModeRule::for_ability_and_entwine(&entwined, false),
+            ModeRule::from_ability(&entwined)
+        );
+        let paid = ModeRule::for_ability_and_entwine(&entwined, true);
+        assert_eq!(paid.bounds, ModeBounds { min: 3, max: 3 });
+        assert!(!paid.allow_repeat);
+        assert!(paid.require_all);
+        assert!(
+            bound_mode_parts_with_rule(&entwined, &[ModeId(0), ModeId(1), ModeId(2)], paid).is_ok()
+        );
+        assert!(bound_mode_parts_with_rule(&entwined, &[ModeId(0), ModeId(1)], paid).is_err());
     }
 }

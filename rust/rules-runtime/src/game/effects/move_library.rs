@@ -9,7 +9,7 @@ use super::{
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::Catalog;
 use crate::game::events::{self, LibraryPlacement, ZoneOptions, ZoneProgress, ZoneProposal};
-use crate::game::scheduler::StackEntry;
+use crate::game::scheduler::{StackEntry, StackKind};
 use crate::game::state::{LibraryPosition, ObjectRef, State, Zone};
 use crate::game::wire::{Error, Target};
 
@@ -44,6 +44,10 @@ fn prepare_and_commit_owner_move(
     position: Option<LibraryPosition>,
     path: Option<&InstructionPath>,
 ) -> Result<EffectProgress, Error> {
+    let owner = state
+        .object(object)
+        .map_err(|error| effect_error(entry, error))?
+        .owner;
     let proposal = ZoneProposal::for_object(state, object, destination, None)
         .map_err(|error| effect_error(entry, error))?;
     let options = zone_options_for_move(catalog, entry, object, destination, position);
@@ -54,6 +58,21 @@ fn prepare_and_commit_owner_move(
             let demands = zone_results::departure_demands(catalog, entry, path)?;
             let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
                 .map_err(|error| effect_error(entry, error))?;
+            if destination == Zone::Library
+                && position == Some(LibraryPosition::Shuffle)
+                && !arrivals.is_empty()
+            {
+                if catalog.schema_version() >= 5 {
+                    let shuffle_cause =
+                        arrivals.first().map(|arrival| arrival.event).or_else(|| cause(entry));
+                    events::shuffle_library_for_effect(state, owner, shuffle_cause)
+                        .map_err(|error| effect_error(entry, error))?;
+                } else {
+                    state
+                        .shuffle_library(owner)
+                        .map_err(|error| effect_error(entry, error))?;
+                }
+            }
             Ok(completed(!arrivals.is_empty()))
         }
         ZoneProgress::Awaiting(continuation) => Ok(pending_effect(
@@ -101,9 +120,11 @@ pub(super) fn execute_move_to_owner_library(
 /// Execute `Operation::MoveSourceToOwnerZone { destination, position }`.
 ///
 /// Supports owner `Hand`, `Exile`, `Graveyard` (`position == None`), and
-/// `Library` (`position == Some(pos)`). If the source permanent is absent,
-/// phased out, has left the battlefield, or changed CR 400.7 incarnation,
-/// returns `InstructionOutcome::Skipped`.
+/// `Library` (`position == Some(pos)`). Resolves either a live battlefield
+/// permanent source or a live non-copy resolving spell source on the stack.
+/// If the source object is absent, phased out, no longer in the battlefield
+/// or stack (for a non-copy spell), or changed CR 400.7 incarnation, returns
+/// `InstructionOutcome::Skipped`.
 pub(super) fn execute_move_source_to_owner_zone(
     state: &mut State,
     catalog: &Catalog,
@@ -123,7 +144,17 @@ pub(super) fn execute_move_source_to_owner_zone(
             ));
         }
     }
-    let Some(source) = bindings::live_battlefield_source(state, entry) else {
+    let source = bindings::live_battlefield_source(state, entry).or_else(|| {
+        if entry.object.kind != StackKind::Spell || entry.is_copy {
+            return None;
+        }
+        entry.object.source.filter(|source| {
+            state
+                .object(*source)
+                .is_ok_and(|card| card.zone == Zone::Stack && !card.phased_out)
+        })
+    });
+    let Some(source) = source else {
         return Ok(completed(false));
     };
     prepare_and_commit_owner_move(
@@ -145,7 +176,7 @@ mod tests {
         ManaCost, Operation, TargetRequirement, fixture_catalog_v6_with_tokens,
     };
     use crate::game::effects::InstructionOutcome;
-    use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+    use crate::game::scheduler::{ProgramRef, StackObject};
     use crate::game::state::{
         Fixture, FixtureCard, FixturePlayer, GameConfig, SeatId, StackId,
     };
@@ -160,12 +191,18 @@ mod tests {
     fn card_def(id: &str, name: &str, card_type: CardType, ops: Vec<Operation>) -> CardDefinition {
         let is_creature = card_type == CardType::Creature;
         let pin = "1".repeat(64);
-        let targets = if is_creature {
+        let targets = if is_creature
+            || !ops
+                .iter()
+                .any(|op| matches!(op, Operation::MoveToOwnerLibrary { .. }))
+        {
             Vec::new()
         } else {
             vec![TargetRequirement::Creature]
         };
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -282,6 +319,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 
@@ -624,5 +663,220 @@ mod tests {
         ));
         assert!(state.objects_in(OWNER, Zone::Hand).is_empty());
         assert_eq!(state.objects_in(OWNER, Zone::Graveyard), &[source_id]);
+    }
+
+    #[test]
+    fn move_source_to_owner_zone_routes_stack_spell_to_owner_exile_and_library() {
+        let catalog = build_catalog(vec![Operation::MoveSourceToOwnerZone {
+            destination: Zone::Exile,
+            position: None,
+        }]);
+
+        // Exile
+        {
+            let mut state = build_state(
+                &catalog,
+                vec![fixture_card(SPELL, OWNER, OWNER, Zone::Hand)],
+            );
+            let source_id = state.objects_in(OWNER, Zone::Hand)[0];
+            let initial_ref = state.card(source_id).unwrap().reference();
+            let source_ref = state
+                .move_object(initial_ref, Zone::Stack, Some(CONTROLLER))
+                .unwrap();
+            let entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
+
+            let progress = execute_move_source_to_owner_zone(
+                &mut state,
+                &catalog,
+                &entry,
+                Zone::Exile,
+                None,
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                progress,
+                EffectProgress::Complete(InstructionOutcome::Applied)
+            ));
+            assert_eq!(state.objects_in(OWNER, Zone::Exile), &[source_id]);
+            assert!(state.objects_in(CONTROLLER, Zone::Exile).is_empty());
+            assert!(state.objects_in(CONTROLLER, Zone::Stack).is_empty());
+            assert_eq!(
+                state.card(source_id).unwrap().reference().incarnation,
+                source_ref.incarnation + 1
+            );
+        }
+
+        // Library bottom
+        {
+            let mut state = build_state(
+                &catalog,
+                vec![
+                    fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library),
+                    fixture_card(SPELL, OWNER, OWNER, Zone::Hand),
+                ],
+            );
+            let existing = state.objects_in(OWNER, Zone::Library).to_vec();
+            let source_id = state.objects_in(OWNER, Zone::Hand)[0];
+            let initial_ref = state.card(source_id).unwrap().reference();
+            let source_ref = state
+                .move_object(initial_ref, Zone::Stack, Some(CONTROLLER))
+                .unwrap();
+            let entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
+
+            let progress = execute_move_source_to_owner_zone(
+                &mut state,
+                &catalog,
+                &entry,
+                Zone::Library,
+                Some(LibraryPosition::Bottom),
+                None,
+            )
+            .unwrap();
+            assert!(matches!(
+                progress,
+                EffectProgress::Complete(InstructionOutcome::Applied)
+            ));
+            let lib = state.objects_in(OWNER, Zone::Library);
+            assert_eq!(lib, &[source_id, existing[0]]);
+            assert!(state.objects_in(CONTROLLER, Zone::Library).is_empty());
+            assert!(state.objects_in(CONTROLLER, Zone::Stack).is_empty());
+            assert_eq!(
+                state.card(source_id).unwrap().reference().incarnation,
+                source_ref.incarnation + 1
+            );
+        }
+    }
+
+    #[test]
+    fn move_source_to_owner_zone_stack_spell_skips_copy_non_spell_and_stale() {
+        let catalog = build_catalog(vec![Operation::MoveSourceToOwnerZone {
+            destination: Zone::Exile,
+            position: None,
+        }]);
+        let mut state = build_state(
+            &catalog,
+            vec![fixture_card(SPELL, OWNER, OWNER, Zone::Hand)],
+        );
+        let source_id = state.objects_in(OWNER, Zone::Hand)[0];
+        let initial_ref = state.card(source_id).unwrap().reference();
+        let source_ref = state
+            .move_object(initial_ref, Zone::Stack, Some(CONTROLLER))
+            .unwrap();
+
+        // Copy of a spell does not move the underlying card on the stack.
+        let mut copy_entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
+        copy_entry.is_copy = true;
+        let progress = execute_move_source_to_owner_zone(
+            &mut state,
+            &catalog,
+            &copy_entry,
+            Zone::Exile,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert_eq!(state.objects_in(CONTROLLER, Zone::Stack), &[source_id]);
+        assert!(state.objects_in(OWNER, Zone::Exile).is_empty());
+
+        // Non-spell stack entry does not use the stack-spell source path.
+        let mut non_spell = make_entry(CONTROLLER, Some(source_ref), vec![]);
+        non_spell.object.kind = StackKind::ActivatedAbility;
+        let progress = execute_move_source_to_owner_zone(
+            &mut state,
+            &catalog,
+            &non_spell,
+            Zone::Exile,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert_eq!(state.objects_in(CONTROLLER, Zone::Stack), &[source_id]);
+        assert!(state.objects_in(OWNER, Zone::Exile).is_empty());
+
+        // Stale incarnation (already left stack) is skipped.
+        state
+            .move_object(source_ref, Zone::Graveyard, Some(OWNER))
+            .unwrap();
+        let stale_entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
+        let progress = execute_move_source_to_owner_zone(
+            &mut state,
+            &catalog,
+            &stale_entry,
+            Zone::Exile,
+            None,
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert!(state.objects_in(OWNER, Zone::Exile).is_empty());
+        assert_eq!(state.objects_in(OWNER, Zone::Graveyard), &[source_id]);
+    }
+
+    #[test]
+    fn move_source_to_owner_library_shuffle_inserts_and_shuffles() {
+        let catalog = build_catalog(vec![Operation::MoveSourceToOwnerZone {
+            destination: Zone::Library,
+            position: Some(LibraryPosition::Shuffle),
+        }]);
+        let mut state = build_state(
+            &catalog,
+            vec![
+                fixture_card(CREATURE_A, OWNER, OWNER, Zone::Library),
+                fixture_card(CREATURE_B, OWNER, OWNER, Zone::Library),
+                fixture_card(CREATURE_C, OWNER, OWNER, Zone::Library),
+                fixture_card(SPELL, OWNER, OWNER, Zone::Hand),
+            ],
+        );
+        let source_id = state.objects_in(OWNER, Zone::Hand)[0];
+        let initial_ref = state.card(source_id).unwrap().reference();
+        let source_ref = state
+            .move_object(initial_ref, Zone::Stack, Some(CONTROLLER))
+            .unwrap();
+        let entry = make_entry(CONTROLLER, Some(source_ref), vec![]);
+
+        let progress = execute_move_source_to_owner_zone(
+            &mut state,
+            &catalog,
+            &entry,
+            Zone::Library,
+            Some(LibraryPosition::Shuffle),
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            progress,
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert!(state.objects_in(CONTROLLER, Zone::Stack).is_empty());
+        let lib = state.objects_in(OWNER, Zone::Library);
+        assert_eq!(lib.len(), 4);
+        assert!(lib.contains(&source_id));
+        let owner_shuffles = events::events_after(&state, events::EventId(0))
+            .iter()
+            .filter(|row| {
+                matches!(
+                    row.kind,
+                    events::EventKind::LibraryShuffled { owner } if owner == OWNER
+                )
+            })
+            .count();
+        assert_eq!(owner_shuffles, 1);
+        assert!(state.objects_in(CONTROLLER, Zone::Library).is_empty());
+        assert_eq!(
+            state.card(source_id).unwrap().reference().incarnation,
+            source_ref.incarnation + 1
+        );
     }
 }

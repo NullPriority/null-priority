@@ -1,9 +1,6 @@
 //! Private role memberships and an injective assignment for the chosen subset.
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
 
-#[cfg_attr(feature = "python", pyfunction)]
-fn paired_land_search_roles(rows: Vec<(String, Vec<String>)>) -> (Vec<Vec<String>>, bool) {
+pub fn paired_land_search_roles(rows: Vec<(String, Vec<String>)>) -> (Vec<Vec<String>>, bool) {
     let roles: Vec<Vec<String>> = rows
         .iter()
         .map(|(_, types)| {
@@ -21,11 +18,6 @@ fn paired_land_search_roles(rows: Vec<(String, Vec<String>)>) -> (Vec<Vec<String
         _ => false,
     };
     (roles, legal)
-}
-
-#[cfg(feature = "python")]
-pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(paired_land_search_roles, module)?)
 }
 
 #[cfg(test)]

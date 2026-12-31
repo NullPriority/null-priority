@@ -12,6 +12,7 @@ use super::{
     ZoneDraft, ZoneOptions, ZoneProgress, ZoneProposal, emit_caused, event_at,
     prepare_zone_with_options, tail,
 };
+use crate::game::artifacts::instruction::DeathExileScope;
 use crate::game::artifacts::recipient::RegenerationPolicy;
 use crate::game::artifacts::{AbilityKind, CardType, Catalog, CounterKind, Keyword, Operation};
 use crate::game::combat;
@@ -116,12 +117,18 @@ impl RegenerationState {
                     .map(|index| &journal[index].kind)
             });
             let valid_recipient = match announced {
-                Some(EventKind::AbilityActivated { seat, source, targets, .. }) if *seat == creator => {
+                Some(EventKind::AbilityActivated { seat, source, targets, .. })
+                | Some(EventKind::SpellCast { seat, source, targets, .. })
+                    if *seat == creator =>
+                {
                     match slot {
                         Some(slot) => targets.get(usize::from(slot)) == Some(&Target::Object { object: subject }),
                         None => targets.is_empty() && *source == subject,
                     }
                 }
+                Some(EventKind::Scheduler(SchedulerEvent::StackAdded {
+                    controller, ..
+                })) if *controller == creator && created.cause.is_some() => true,
                 _ => false,
             };
             if subject != row.subject || expires_in_turn != row.expires_in_turn || !valid_recipient {
@@ -187,6 +194,86 @@ pub(crate) fn prune_regeneration_shields(state: &mut State) {
     state.events.regeneration.0 = shields;
 }
 
+/// Incarnation-scoped death-replacement-with-exile mark (for `Operation::DamageWithDeathExile`).
+///
+/// Tracks an exact `ObjectRef` incarnation whose death during `expires_in_turn`
+/// is replaced with exile.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DeathExileMark {
+    pub subject: ObjectRef,
+    pub scope: DeathExileScope,
+    pub expires_in_turn: u64,
+}
+
+/// Returns `true` if `subject` (exact incarnation) has an active death-to-exile mark for `turn`.
+#[allow(dead_code)]
+pub fn has_death_exile_mark(marks: &[DeathExileMark], subject: ObjectRef, turn: u64) -> bool {
+    marks
+        .iter()
+        .any(|mark| mark.subject == subject && mark.expires_in_turn == turn)
+}
+
+/// Records an incarnation-scoped death-to-exile mark for `turn`.
+///
+/// Returns `true` if a new mark was inserted, or `false` if an identical mark
+/// for `(subject, scope, turn)` was already present.
+#[allow(dead_code)]
+pub fn mark_death_exile(
+    marks: &mut Vec<DeathExileMark>,
+    subject: ObjectRef,
+    scope: DeathExileScope,
+    expires_in_turn: u64,
+) -> bool {
+    let entry = DeathExileMark {
+        subject,
+        scope,
+        expires_in_turn,
+    };
+    if marks.contains(&entry) {
+        return false;
+    }
+    marks.push(entry);
+    true
+}
+
+/// Removes death-to-exile marks that have expired on or before `turn`.
+#[allow(dead_code)]
+pub fn expire_death_exile_marks(marks: &mut Vec<DeathExileMark>, turn: u64) {
+    marks.retain(|mark| mark.expires_in_turn > turn);
+}
+
+/// Removes death-to-exile marks whose incarnation is no longer live on the battlefield.
+#[allow(dead_code)]
+pub fn prune_death_exile_marks(state: &State, marks: &mut Vec<DeathExileMark>) {
+    marks.retain(|mark| {
+        state
+            .object(mark.subject)
+            .is_ok_and(|card| card.zone == Zone::Battlefield)
+    });
+}
+
+fn contains_regenerate_op(ops: &[Operation], target_slot: Option<usize>) -> bool {
+    ops.iter().any(|op| match (target_slot, op) {
+        (Some(slot), Operation::Regenerate { target }) => usize::from(*target) == slot,
+        (None, Operation::RegenerateSource | Operation::RegenerateSourceAttachment { .. }) => true,
+        (_, Operation::Sequence { body }) => contains_regenerate_op(body, target_slot),
+        (
+            _,
+            Operation::Conditional {
+                then_body,
+                else_body,
+                ..
+            },
+        ) => {
+            contains_regenerate_op(then_body, target_slot)
+                || contains_regenerate_op(else_body, target_slot)
+        }
+        _ => false,
+    })
+}
+
 pub(super) fn validate_source_regeneration_receipts(
     journal: &[Event],
     catalog: &Catalog,
@@ -203,32 +290,63 @@ pub(super) fn validate_source_regeneration_receipts(
         };
         let cause = journal.binary_search_by_key(&activation, |candidate| candidate.id).ok()
             .map(|position| &journal[position].kind);
-        let Some(EventKind::AbilityActivated { seat, source, ability, targets, .. }) = cause else {
-            return Err(EventError::Invalid("source regeneration lacks its activation provenance"));
-        };
-        let mut placements = journal.iter().filter(|row| matches!(
-            row.kind,
-            EventKind::Scheduler(SchedulerEvent::StackAdded { stack: placed, .. }) if placed == stack
-        ));
-        let placed = placements.next().is_some_and(|row| {
-            activation < row.id && row.id < event.id
-                && matches!(&row.kind,
-                    EventKind::Scheduler(SchedulerEvent::StackAdded {
-                        controller, disclosure: Some(disclosure), ..
-                    }) if *controller == creator && disclosure.source == subject
-                        && disclosure.program.ability.as_deref() == Some(ability.as_str())
-                        && disclosure.basis == StackDisclosureBasis::PublicActivation { event: activation })
-        });
-        if !placed || placements.next().is_some() {
-            return Err(EventError::Invalid("source regeneration changed its exact activated stack item"));
-        }
-        if *seat != creator || *source != subject || !targets.is_empty()
-            || !catalog.ability(ability).is_some_and(|authorized| {
-                matches!(authorized.kind, AbilityKind::Activated { .. })
-                    && authorized.instructions == [Operation::RegenerateSource]
-            })
-        {
-            return Err(EventError::Invalid("source regeneration receipt changed its exact admitted ability"));
+        match cause {
+            Some(EventKind::AbilityActivated { seat, source, ability, targets, .. })
+            | Some(EventKind::SpellCast { seat, source, ability, targets, .. }) => {
+                let is_spell = matches!(cause, Some(EventKind::SpellCast { .. }));
+                let mut placements = journal.iter().filter(|row| matches!(
+                    row.kind,
+                    EventKind::Scheduler(SchedulerEvent::StackAdded { stack: placed, .. }) if placed == stack
+                ));
+                let placed = placements.next().is_some_and(|row| {
+                    activation < row.id && row.id < event.id
+                        && matches!(&row.kind,
+                            EventKind::Scheduler(SchedulerEvent::StackAdded {
+                                controller, disclosure: Some(disclosure), ..
+                            }) if *controller == creator && disclosure.source == subject
+                                && disclosure.program.ability.as_deref() == Some(ability.as_str())
+                                && (if is_spell {
+                                    true
+                                } else {
+                                    disclosure.basis == StackDisclosureBasis::PublicActivation { event: activation }
+                                }))
+                });
+                if !placed || placements.next().is_some() {
+                    return Err(EventError::Invalid("source regeneration changed its exact activated stack item"));
+                }
+                if *seat != creator || *source != subject || !targets.is_empty()
+                    || !catalog.ability(ability).is_some_and(|authorized| {
+                        (if is_spell {
+                            matches!(authorized.kind, AbilityKind::Spell | AbilityKind::OverloadedSpell { .. })
+                        } else {
+                            matches!(authorized.kind, AbilityKind::Activated { .. })
+                        }) && contains_regenerate_op(&authorized.instructions, None)
+                    })
+                {
+                    return Err(EventError::Invalid("source regeneration receipt changed its exact admitted ability"));
+                }
+            }
+            Some(EventKind::Scheduler(SchedulerEvent::StackAdded {
+                stack: placed,
+                controller,
+                disclosure: Some(disclosure),
+            })) => {
+                if *placed != stack || *controller != creator || disclosure.source != subject {
+                    return Err(EventError::Invalid("source regeneration changed its exact triggered stack item"));
+                }
+                let Some(ability_id) = disclosure.program.ability.as_deref() else {
+                    return Err(EventError::Invalid("source regeneration lacks its triggered ability"));
+                };
+                if !catalog.ability(ability_id).is_some_and(|authorized| {
+                    matches!(authorized.kind, AbilityKind::Triggered { .. })
+                        && contains_regenerate_op(&authorized.instructions, None)
+                }) {
+                    return Err(EventError::Invalid("source regeneration receipt changed its exact admitted ability"));
+                }
+            }
+            _ => {
+                return Err(EventError::Invalid("source regeneration lacks its activation provenance"));
+            }
         }
     }
     Ok(())
@@ -265,19 +383,66 @@ pub fn grant_source_regeneration_shield(
     grant_regeneration(state, catalog, entry, None).map(|created| created.is_some())
 }
 
+/// Create a shield for the live attached host of an untargeted activation if it is still present.
+///
+/// NOTE: `events.rs` does not yet define `EventKind::RegenerationAttachedShieldCreated`
+/// (nor re-export this helper for `effects::w8_attached_ops`), so this currently emits
+/// `EventKind::RegenerationSourceShieldCreated` with `subject: host`.
+#[allow(dead_code)]
+pub(super) fn grant_attached_regeneration_shield(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    host: ObjectRef,
+) -> Result<bool, EventError> {
+    grant_regeneration_with_subject(state, catalog, entry, None, Some(host))
+        .map(|created| created.is_some())
+}
+
 fn grant_regeneration(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
     target_slot: Option<usize>,
 ) -> Result<Option<EventId>, EventError> {
+    grant_regeneration_with_subject(state, catalog, entry, target_slot, None)
+}
+
+fn grant_regeneration_with_subject(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target_slot: Option<usize>,
+    attached_host: Option<ObjectRef>,
+) -> Result<Option<EventId>, EventError> {
     let binding = &entry.object;
-    let subject = match target_slot {
-        Some(slot) => match binding.targets.get(slot).copied() {
+    let subject = match (target_slot, attached_host) {
+        (Some(slot), None) => match binding.targets.get(slot).copied() {
             Some(Target::Object { object }) => object,
             _ => return Err(EventError::Invalid("regeneration lacks its announced object")),
         },
-        None => binding.source.ok_or(EventError::Invalid("regeneration lacks its activating source"))?,
+        (None, Some(host)) => {
+            let source = binding
+                .source
+                .ok_or(EventError::Invalid("regeneration lacks its activating source"))?;
+            if !state.object(source).is_ok_and(|card| {
+                card.zone == Zone::Battlefield
+                    && !card.phased_out
+                    && card.attached_to
+                        == Some(crate::game::state::AttachmentTarget::Object(host))
+            }) {
+                return Ok(None);
+            }
+            host
+        }
+        (None, None) => binding
+            .source
+            .ok_or(EventError::Invalid("regeneration lacks its activating source"))?,
+        (Some(_), Some(_)) => {
+            return Err(EventError::Invalid(
+                "regeneration cannot specify both a target slot and an attached host",
+            ));
+        }
     };
     let Some(ability) = binding
         .program
@@ -290,13 +455,24 @@ fn grant_regeneration(
         ));
     };
     let authored_instruction = match (target_slot, ability.instructions.get(entry.instruction)) {
-        (Some(slot), Some(Operation::Regenerate { target })) => usize::from(*target) == slot,
-        (None, Some(Operation::RegenerateSource)) => binding.targets.is_empty(),
+        (Some(slot), Some(op)) => contains_regenerate_op(std::slice::from_ref(op), Some(slot)),
+        (None, Some(op)) => {
+            binding.targets.is_empty() && contains_regenerate_op(std::slice::from_ref(op), None)
+        }
         _ => false,
     };
+    let matching_kind = matches!(
+        (&binding.kind, &ability.kind),
+        (StackKind::ActivatedAbility, AbilityKind::Activated { .. })
+            | (
+                StackKind::Spell,
+                AbilityKind::Spell | AbilityKind::OverloadedSpell { .. }
+            )
+            | (StackKind::TriggeredAbility, AbilityKind::Triggered { .. })
+    );
     if stack(state).last() != Some(entry)
         || !entry.targets_checked
-        || binding.kind != StackKind::ActivatedAbility
+        || !matching_kind
         || !catalog
             .card(&binding.program.card)
             .is_some_and(|card| card.abilities.iter().any(|member| member.id == ability.id))
@@ -306,23 +482,75 @@ fn grant_regeneration(
             "regeneration needs the exact resolving instruction",
         ));
     }
-    let cause = entry.action_announcement.ok_or(EventError::Invalid(
-        "regeneration lacks an actual activation receipt",
-    ))?;
-    if !matches!(event_at(state, cause).map(|row| &row.kind), Some(EventKind::AbilityActivated {
-        seat, source, ability: id, targets, ..
-    }) if *seat == binding.controller && Some(*source) == binding.source && id == &ability.id && targets == &binding.targets)
-    {
-        return Err(EventError::Invalid(
-            "regeneration activation receipt changed its exact source or target",
-        ));
-    }
+    let cause = match binding.kind {
+        StackKind::ActivatedAbility => {
+            let cause = entry.action_announcement.ok_or(EventError::Invalid(
+                "regeneration lacks an actual activation receipt",
+            ))?;
+            if !matches!(event_at(state, cause).map(|row| &row.kind), Some(EventKind::AbilityActivated {
+                seat, source, ability: id, targets, ..
+            }) if *seat == binding.controller && Some(*source) == binding.source && id == &ability.id && targets == &binding.targets)
+            {
+                return Err(EventError::Invalid(
+                    "regeneration activation receipt changed its exact source or target",
+                ));
+            }
+            cause
+        }
+        StackKind::Spell => {
+            let cause = entry.action_announcement.ok_or(EventError::Invalid(
+                "regeneration lacks an actual spell cast receipt",
+            ))?;
+            if !matches!(event_at(state, cause).map(|row| &row.kind), Some(EventKind::SpellCast {
+                seat, source, ability: id, targets, ..
+            }) if *seat == binding.controller && Some(*source) == binding.source && id == &ability.id && targets == &binding.targets)
+            {
+                return Err(EventError::Invalid(
+                    "regeneration spell cast receipt changed its exact source or target",
+                ));
+            }
+            cause
+        }
+        StackKind::TriggeredAbility => {
+            let receipt = entry.trigger_occurrence.ok_or(EventError::Invalid(
+                "regeneration lacks an actual trigger occurrence receipt",
+            ))?;
+            let announced = entry.public_announcement.ok_or(EventError::Invalid(
+                "regeneration lacks an actual trigger stack announcement",
+            ))?;
+            let Some(event) = event_at(state, announced) else {
+                return Err(EventError::Invalid(
+                    "regeneration trigger stack announcement is missing",
+                ));
+            };
+            if event.cause != Some(receipt.cause)
+                || !matches!(&event.kind, EventKind::Scheduler(SchedulerEvent::StackAdded {
+                    stack, controller, disclosure: Some(disclosure),
+                }) if *stack == entry.id
+                    && *controller == binding.controller
+                    && Some(disclosure.source) == binding.source
+                    && disclosure.program.ability.as_deref() == Some(ability.id.as_str()))
+            {
+                return Err(EventError::Invalid(
+                    "regeneration trigger announcement changed its exact stack item",
+                ));
+            }
+            announced
+        }
+    };
     let expires_in_turn = state.turn_sequence();
     let receipt = if let Some(slot) = target_slot {
         let Some(facts) = current_characteristics(state, catalog, subject).map_err(EventError::Dependency)? else {
             return Err(EventError::Invalid("regeneration target is no longer live"));
         };
-        if facts.zone != Zone::Battlefield || !facts.has_type(CardType::Creature) {
+        if facts.zone != Zone::Battlefield {
+            return Err(EventError::Invalid("regeneration target is no longer on the battlefield"));
+        }
+        if matches!(
+            ability.targets.get(slot),
+            Some(crate::game::artifacts::TargetRequirement::Creature)
+        ) && !facts.has_type(CardType::Creature)
+        {
             return Err(EventError::Invalid("regeneration target is no longer a creature"));
         }
         let slot = u16::try_from(slot)
@@ -493,11 +721,22 @@ fn classify_destruction_disposition(
     if !options.is_empty() {
         return Ok(DestructionDisposition::Replaceable(options));
     }
-    // CR 122.1h: a permanent with a finality counter put into a graveyard from
-    // the battlefield is exiled instead.
-    Ok(DestructionDisposition::DestroyTo(destruction_destination(
-        state.has_finality_counter(proposal.subject),
-    )))
+    // CR 122.1h / CR 702.84a: a permanent with a finality counter, unearthed status,
+    // or an active death-to-exile mark put into a graveyard from the battlefield is exiled instead.
+    Ok(DestructionDisposition::DestroyTo(
+        destruction_destination_for_object(state, proposal.subject),
+    ))
+}
+
+fn destruction_destination_for_object(state: &State, subject: ObjectRef) -> Zone {
+    let unearthed = state
+        .object(subject)
+        .is_ok_and(|card| card.permanent_statuses().unearthed);
+    let death_exile_marked =
+        has_death_exile_mark(&state.death_exile_marks, subject, state.turn_sequence());
+    destruction_destination(
+        state.has_finality_counter(subject) || unearthed || death_exile_marked,
+    )
 }
 
 fn destruction_destination(has_finality_counter: bool) -> Zone {
@@ -1007,5 +1246,106 @@ mod tests {
         assert_eq!(filtered.get(&departing), Some(&expected_demand));
         assert!(!filtered.contains_key(&protected));
         assert!(filter_demands_for_zone(BTreeMap::new(), &proposals).is_empty());
+    }
+
+    #[test]
+    fn death_exile_mark_matches_exact_incarnation_and_turn() {
+        let first = ObjectRef {
+            id: crate::game::state::ObjectId(10),
+            incarnation: 1,
+        };
+        let second_incarnation = ObjectRef {
+            id: crate::game::state::ObjectId(10),
+            incarnation: 2,
+        };
+        let mut marks = Vec::new();
+
+        assert!(mark_death_exile(
+            &mut marks,
+            first,
+            DeathExileScope::TargetIncarnation,
+            3,
+        ));
+        assert!(!mark_death_exile(
+            &mut marks,
+            first,
+            DeathExileScope::TargetIncarnation,
+            3,
+        ));
+        assert!(has_death_exile_mark(&marks, first, 3));
+        assert!(!has_death_exile_mark(&marks, first, 4));
+        assert!(!has_death_exile_mark(&marks, second_incarnation, 3));
+
+        expire_death_exile_marks(&mut marks, 2);
+        assert_eq!(marks.len(), 1);
+        expire_death_exile_marks(&mut marks, 3);
+        assert!(marks.is_empty());
+    }
+
+    #[test]
+    fn death_exile_mark_serde_roundtrips() {
+        let mark = DeathExileMark {
+            subject: ObjectRef {
+                id: crate::game::state::ObjectId(21),
+                incarnation: 4,
+            },
+            scope: DeathExileScope::DealtCreatureIncarnations,
+            expires_in_turn: 7,
+        };
+        let encoded = serde_json::to_vec(&mark).unwrap();
+        let decoded: DeathExileMark = serde_json::from_slice(&encoded).unwrap();
+        assert_eq!(decoded, mark);
+    }
+
+    #[test]
+    fn death_exile_mark_redirects_destruction_to_exile() {
+        let mut state = State::empty(
+            "death-exile-disposition-test".into(),
+            1,
+            SeatId(0),
+            crate::game::state::GameConfig::default(),
+            [("p0".into(), 40), ("p1".into(), 40)],
+        )
+        .expect("empty state");
+        let subject = ObjectRef {
+            id: crate::game::state::ObjectId(33),
+            incarnation: 1,
+        };
+        let other_incarnation = ObjectRef {
+            id: crate::game::state::ObjectId(33),
+            incarnation: 2,
+        };
+        let turn = state.turn_sequence();
+
+        assert_eq!(
+            destruction_destination_for_object(&state, subject),
+            Zone::Graveyard
+        );
+
+        assert!(mark_death_exile(
+            &mut state.death_exile_marks,
+            subject,
+            DeathExileScope::TargetIncarnation,
+            turn + 1,
+        ));
+        assert_eq!(
+            destruction_destination_for_object(&state, subject),
+            Zone::Graveyard
+        );
+
+        assert!(mark_death_exile(
+            &mut state.death_exile_marks,
+            subject,
+            DeathExileScope::TargetIncarnation,
+            turn,
+        ));
+        assert_eq!(
+            destruction_destination_for_object(&state, subject),
+            Zone::Exile
+        );
+        assert_eq!(
+            destruction_destination_for_object(&state, other_incarnation),
+            Zone::Graveyard
+        );
     }
 }

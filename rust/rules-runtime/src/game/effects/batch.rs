@@ -5,8 +5,8 @@ pub(super) mod canonical;
 
 use super::{amounts, bindings, effect_error, invalid_state};
 use crate::game::artifacts::effect_operands::Magnitude;
-use crate::game::artifacts::recipient::{DestructionBatch, RecipientRef};
-use crate::game::artifacts::{CardType, Catalog, CounterKind, Keyword};
+use crate::game::artifacts::recipient::{DestructionBatch, RecipientRef, RelativePowerScope};
+use crate::game::artifacts::{CardType, Catalog, CounterKind, Keyword, ObjectPredicate};
 use crate::game::combat::creature_damage::{CreatureDamageMode, prepare_creature_damage};
 use crate::game::events::{
     self, DamageProposal, DamageSource, DamageTarget, EventId, EventKind, TriggerContext,
@@ -700,8 +700,13 @@ impl<'a> Binding<'a> {
                     .collect(),
             ),
             RecipientRef::AnnouncedPlayerSet { .. }
-            | RecipientRef::OpponentGroup { .. }
-            | RecipientRef::HandOfTarget { .. }
+            | RecipientRef::OpponentGroup { .. } => Ok(
+                bindings::bound_player_set(self.state, self.entry, recipient)?
+                    .into_iter()
+                    .map(Recipient::Player)
+                    .collect(),
+            ),
+            RecipientRef::HandOfTarget { .. }
             | RecipientRef::SharedTargetSet { .. } => Err(self.unsupported(
                 "resolution.recipient.binding",
                 "recipient binding variant is not yet wired in the executor",
@@ -722,6 +727,84 @@ impl<'a> Binding<'a> {
                         .map(Recipient::Object)
                         .collect(),
                 )
+            }
+            RecipientRef::BattlefieldRelativePower {
+                slot,
+                scope,
+                predicate,
+            } => {
+                let Some(target) =
+                    bindings::current_bound_target(self.state, self.entry, usize::from(*slot))?
+                else {
+                    return Ok(Vec::new());
+                };
+                let target_object = match target {
+                    Target::Object { object } => object,
+                    Target::Player { .. } | Target::Stack { .. } => {
+                        return Err(invalid_state(
+                            "battlefield relative power recipient requires an object target",
+                        ));
+                    }
+                };
+                let Some(target_facts) =
+                    layers::current_characteristics(self.state, self.catalog, target_object)?
+                else {
+                    return Ok(Vec::new());
+                };
+                if target_facts.zone != Zone::Battlefield {
+                    return Ok(Vec::new());
+                }
+                let Some(target_power) = target_facts.power else {
+                    return Ok(Vec::new());
+                };
+                let default_predicate;
+                let query = match predicate {
+                    Some(predicate) => {
+                        if predicate.zones != [Zone::Battlefield] {
+                            return Err(invalid_state(
+                                "effect recipient query crosses the declared battlefield domain",
+                            ));
+                        }
+                        predicate
+                    }
+                    None => {
+                        default_predicate = ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        };
+                        &default_predicate
+                    }
+                };
+                let context = MatchContext {
+                    controller: actor,
+                    source: self.entry.object.source,
+                };
+                let mut matched = Vec::new();
+                for object in layers::select_battlefield(self.state, self.catalog, query, context)?
+                {
+                    let Some(facts) =
+                        layers::current_characteristics(self.state, self.catalog, object)?
+                    else {
+                        continue;
+                    };
+                    if !facts.has_type(CardType::Creature) {
+                        continue;
+                    }
+                    let Some(power) = facts.power else {
+                        continue;
+                    };
+                    let include = match scope {
+                        RelativePowerScope::Greater => power > target_power,
+                        RelativePowerScope::LessThanControlled => {
+                            power < target_power && facts.controller != actor
+                        }
+                    };
+                    if include {
+                        matched.push(Recipient::Object(object));
+                    }
+                }
+                Ok(matched)
             }
         }
     }
@@ -995,6 +1078,8 @@ mod tests {
         let is_creature = card_type == CardType::Creature;
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -1124,6 +1209,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 

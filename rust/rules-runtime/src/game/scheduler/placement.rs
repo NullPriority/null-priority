@@ -129,6 +129,9 @@ pub(super) fn target_slots(
     state: &State,
     trigger: &Trigger,
 ) -> Result<Option<Vec<ChoiceSlot>>, Error> {
+    if !trigger.reflexive_body.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
     let ability = trigger_ability(catalog, trigger)?;
     actions::trigger_target_slots(state, catalog, trigger, ability)
 }
@@ -211,6 +214,8 @@ fn place_trigger(
             "Earlier native format cannot declare factored triggers",
         ));
     }
+    let reflexive_body = trigger.reflexive_body;
+    let reflexive_paid_x = trigger.reflexive_paid_x;
     let object = StackObject {
         controller: trigger.controller,
         kind: StackKind::TriggeredAbility,
@@ -234,6 +239,11 @@ fn place_trigger(
         Some(receipt),
         None,
     )?;
+    if !reflexive_body.is_empty() || reflexive_paid_x.is_some() {
+        let entry = top_stack_mut(state, stack.0, "Reflexive trigger lost its current stack item")?;
+        entry.reflexive_body = reflexive_body;
+        entry.reflexive_paid_x = reflexive_paid_x;
+    }
     if !modes.is_empty() || !groups.is_empty() {
         let entry = top_stack_mut(state, stack.0, "Announced trigger lost its current stack item")?;
         entry.triggered_modes = modes;
@@ -704,6 +714,8 @@ fn insert_stack(
         triggered_target_groups: Vec::new(),
         trigger_declaration: None,
         is_copy: false,
+        reflexive_body: Vec::new(),
+        reflexive_paid_x: None,
     });
     Ok((id, controller))
 }
@@ -986,6 +998,8 @@ pub(super) fn validate_stack_receipt(
         ability: ability.id.clone(),
         context: entry.trigger_context.clone(),
         source_damage: entry.trigger_source_damage.clone(),
+        reflexive_body: Vec::new(),
+        reflexive_paid_x: None,
     };
     events::validate_trigger_receipt(state, catalog, &trigger).map_err(Error::from)
 }
@@ -1356,6 +1370,9 @@ mod tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Mana(ManaOutput::FixedBundle([
                                 0, 0, 0, 1, 0, 0,
@@ -1380,6 +1397,8 @@ mod tests {
             )
         };
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),

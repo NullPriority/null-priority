@@ -1,7 +1,4 @@
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-
-fn quality_plan(
+pub fn quality_plan(
     quality: &str,
     battlefield: bool,
     phased_out: bool,
@@ -16,32 +13,6 @@ fn quality_plan(
     };
     let arrived = battlefield && !phased_out && previous.checked_add(1) == Some(current);
     Ok((arrived.then_some(keyword), scry))
-}
-
-#[cfg(feature = "python")]
-#[pyfunction]
-fn reanimation_qualities(
-    quality: &str,
-    battlefield: bool,
-    phased_out: bool,
-    previous: u64,
-    current: u64,
-    own_turn: bool,
-) -> PyResult<(Option<&'static str>, u8)> {
-    quality_plan(
-        quality,
-        battlefield,
-        phased_out,
-        previous,
-        current,
-        own_turn,
-    )
-    .map_err(pyo3::exceptions::PyValueError::new_err)
-}
-
-#[cfg(feature = "python")]
-pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(reanimation_qualities, module)?)
 }
 
 #[cfg(test)]

@@ -2,15 +2,18 @@
 
 use super::{bindings, cause, effect_error, invalid_state, path};
 use crate::game::artifacts::instruction_path::InstructionPath;
-use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction, MillPlayer};
+use crate::game::artifacts::library::{BasicLandDestination, LibraryInstruction, MillFollowup, MillPlayer};
 use crate::game::artifacts::private_selection::{
     LandPlacement, LandSearch, LandSelector, LibrarySelection,
 };
-use crate::game::artifacts::{CardType, Catalog, CounterKind, Operation, RecipientRef};
+use crate::game::artifacts::{
+    CardType, Catalog, CounterKind, ObjectPredicate, Operation, RecipientRef,
+};
 use crate::game::events::{
     self, CommittedLibraryAction, CounterDirection, EntryRequirement, LibraryActionKind,
-    ResolvedCounterLeg, ZoneProgress, ZoneProposal,
+    ResolvedCounterLeg, ZoneArrival, ZoneProgress, ZoneProposal,
 };
+use crate::game::layers::{self, predicates::MatchContext};
 use crate::game::scheduler::{StackEntry, replies};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection, Target};
@@ -21,6 +24,7 @@ pub(crate) const SURVEIL_TOP: &str = "surveil_top";
 pub(crate) const SURVEIL_GRAVEYARD: &str = "surveil_graveyard";
 pub(crate) const EXPLORE_TOP: &str = "explore_top";
 pub(crate) const EXPLORE_GRAVEYARD: &str = "explore_graveyard";
+pub(crate) const MILL_FOLLOWUP_CARDS: &str = "mill_followup_cards";
 
 #[derive(Clone, Debug)]
 pub(super) enum LibraryProgress {
@@ -60,6 +64,14 @@ fn is_hand_revealed_search(instruction: &LibraryInstruction) -> bool {
     )
 }
 
+fn is_mill_followup(instruction: &LibraryInstruction) -> bool {
+    matches!(
+        instruction,
+        LibraryInstruction::MillAndFollowup { .. }
+            | LibraryInstruction::MillAmountAndFollowup { .. }
+    )
+}
+
 fn current_instruction(
     catalog: &Catalog,
     entry: &StackEntry,
@@ -67,7 +79,10 @@ fn current_instruction(
     expected: LibraryInstruction,
 ) -> Result<(), Error> {
     let executable = expected.clone().is_closed()
-        || (is_hand_revealed_search(&expected) && expected.clone().validate().is_ok());
+        || ((is_hand_revealed_search(&expected)
+            || is_mill_followup(&expected)
+            || matches!(expected, LibraryInstruction::MillAmount { .. }))
+            && expected.clone().validate().is_ok());
     if !entry.targets_checked || !executable {
         return Err(invalid_state(
             "library instruction has not reached its authenticated resolution stage",
@@ -137,7 +152,7 @@ fn move_library_cards(
     cards: &[ObjectRef],
     destination: Zone,
 ) -> Result<(), Error> {
-    move_library_cards_with_cause(state, catalog, entry, cards, destination, None)
+    move_library_cards_with_cause(state, catalog, entry, cards, destination, None).map(|_| ())
 }
 
 fn move_library_cards_with_cause(
@@ -147,9 +162,9 @@ fn move_library_cards_with_cause(
     cards: &[ObjectRef],
     destination: Zone,
     move_cause: Option<events::EventId>,
-) -> Result<(), Error> {
+) -> Result<Vec<ZoneArrival>, Error> {
     if cards.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let proposals = cards
         .iter()
@@ -179,8 +194,7 @@ fn move_library_cards_with_cause(
         draft,
         std::collections::BTreeMap::new(),
     )
-    .map_err(|error| effect_error(entry, error))?;
-    Ok(())
+    .map_err(|error| effect_error(entry, error))
 }
 
 fn resolve_mill_owners(
@@ -193,6 +207,9 @@ fn resolve_mill_owners(
         MillPlayer::Target { slot } => RecipientRef::AnnouncedTarget { slot },
         MillPlayer::AllActive => RecipientRef::AllPlayers,
         MillPlayer::Opponents => RecipientRef::Opponents,
+        MillPlayer::EventRecipient => RecipientRef::ContextPlayer,
+        MillPlayer::TargetCurrentController { slot } => RecipientRef::TargetController { slot },
+        MillPlayer::DefendingPlayer => RecipientRef::DeclaredAttack,
     };
     bindings::bound_player_set(state, entry, &recipient)
 }
@@ -203,9 +220,9 @@ fn mill_players(
     entry: &StackEntry,
     owners: &[SeatId],
     count: usize,
-) -> Result<(), Error> {
+) -> Result<Vec<ObjectRef>, Error> {
     if count == 0 || owners.is_empty() {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let mut cards = Vec::new();
     for &owner in owners {
@@ -214,7 +231,54 @@ fn mill_players(
             .map_err(|error| effect_error(entry, error))?;
         cards.extend(top);
     }
-    move_library_cards(state, catalog, entry, &cards, Zone::Graveyard)
+    let arrivals =
+        move_library_cards_with_cause(state, catalog, entry, &cards, Zone::Graveyard, None)?;
+    Ok(arrivals
+        .into_iter()
+        .filter(|arrival| arrival.destination == Zone::Graveyard)
+        .filter_map(|arrival| {
+            state
+                .object(arrival.object)
+                .ok()
+                .filter(|card| card.zone == Zone::Graveyard)
+                .map(|_| arrival.object)
+        })
+        .collect())
+}
+
+/// Filter actually-milled graveyard references against `predicate` using live
+/// graveyard characteristics.
+fn filter_milled_candidates(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    milled: &[ObjectRef],
+    predicate: &ObjectPredicate,
+) -> Result<Vec<ObjectRef>, Error> {
+    let context = MatchContext {
+        controller: entry.object.controller,
+        source: bindings::live_battlefield_source(state, entry),
+    };
+    let mut candidates = Vec::new();
+    for &object in milled {
+        let Ok(card) = state.object(object) else {
+            continue;
+        };
+        if card.zone != Zone::Graveyard {
+            continue;
+        }
+        let Some(facts) = layers::current_characteristics(state, catalog, object)
+            .map_err(|error| effect_error(entry, error))?
+        else {
+            continue;
+        };
+        if layers::predicates::matches_with_state(
+            state, catalog, card, &facts, predicate, context,
+        ) {
+            candidates.push(object);
+        }
+    }
+    Ok(candidates)
 }
 
 /// Put the top `count` cards of `owner`'s library into their graveyard (CR 701.13).
@@ -225,7 +289,7 @@ pub(super) fn mill(
     owner: SeatId,
     count: usize,
 ) -> Result<(), Error> {
-    mill_players(state, catalog, entry, &[owner], count)
+    mill_players(state, catalog, entry, &[owner], count).map(|_| ())
 }
 
 fn explore_subject(
@@ -463,6 +527,79 @@ pub(super) fn begin(
             mill_players(state, catalog, entry, &owners, usize::from(*count))?;
             return Ok(LibraryProgress::Complete);
         }
+        LibraryInstruction::MillAmount { amount, player } => {
+            let count = super::amounts::magnitude(state, catalog, entry, amount)?;
+            let count = usize::try_from(count)
+                .map_err(|_| invalid_state("mill amount exceeds addressable library bound"))?;
+            if count == 0 {
+                return Ok(LibraryProgress::Complete);
+            }
+            let owners = resolve_mill_owners(state, entry, *player)?;
+            mill_players(state, catalog, entry, &owners, count)?;
+            return Ok(LibraryProgress::Complete);
+        }
+        LibraryInstruction::MillAndFollowup {
+            count,
+            player,
+            followup:
+                MillFollowup::FilteredMilledToHand {
+                    maximum,
+                    predicate,
+                    ..
+                },
+        } => {
+            let owners = resolve_mill_owners(state, entry, *player)?;
+            let milled = mill_players(state, catalog, entry, &owners, usize::from(*count))?;
+            if *maximum == 0 {
+                return Ok(LibraryProgress::Complete);
+            }
+            let candidates = filter_milled_candidates(state, catalog, entry, &milled, predicate)?;
+            if candidates.is_empty() {
+                return Ok(LibraryProgress::Complete);
+            }
+            return Ok(LibraryProgress::Pending(LibraryRequest {
+                stack: entry.id,
+                actor: entry.object.controller,
+                path,
+                instruction: instruction.clone(),
+                inspected: candidates,
+                subject: None,
+            }));
+        }
+        LibraryInstruction::MillAmountAndFollowup {
+            amount,
+            player,
+            followup:
+                MillFollowup::FilteredMilledToHand {
+                    maximum,
+                    predicate,
+                    ..
+                },
+        } => {
+            let count = super::amounts::magnitude(state, catalog, entry, amount)?;
+            let count = usize::try_from(count)
+                .map_err(|_| invalid_state("mill amount exceeds addressable library bound"))?;
+            if count == 0 {
+                return Ok(LibraryProgress::Complete);
+            }
+            let owners = resolve_mill_owners(state, entry, *player)?;
+            let milled = mill_players(state, catalog, entry, &owners, count)?;
+            if *maximum == 0 {
+                return Ok(LibraryProgress::Complete);
+            }
+            let candidates = filter_milled_candidates(state, catalog, entry, &milled, predicate)?;
+            if candidates.is_empty() {
+                return Ok(LibraryProgress::Complete);
+            }
+            return Ok(LibraryProgress::Pending(LibraryRequest {
+                stack: entry.id,
+                actor: entry.object.controller,
+                path,
+                instruction: instruction.clone(),
+                inspected: candidates,
+                subject: None,
+            }));
+        }
         LibraryInstruction::Explore { target } => {
             return begin_explore(state, catalog, entry, path, instruction.clone(), *target);
         }
@@ -549,6 +686,23 @@ impl LibraryRequest {
             {
                 return Err(invalid_state(
                     "held explore no longer matches its actor, subject, or revealed top card",
+                ));
+            }
+            return Ok(());
+        }
+        if is_mill_followup(&self.instruction) {
+            let allowed: BTreeSet<ObjectRef> = self.inspected.iter().copied().collect();
+            if entry.object.controller != self.actor
+                || self.inspected.is_empty()
+                || allowed.len() != self.inspected.len()
+                || self.inspected.iter().any(|&object| {
+                    !state
+                        .object(object)
+                        .is_ok_and(|card| card.zone == Zone::Graveyard)
+                })
+            {
+                return Err(invalid_state(
+                    "held mill followup no longer matches its actor or milled graveyard candidates",
                 ));
             }
             return Ok(());
@@ -700,6 +854,37 @@ impl LibraryRequest {
                     &candidates,
                     u16::from(!candidates.is_empty()),
                 )])
+            }
+            LibraryInstruction::MillAndFollowup {
+                followup:
+                    MillFollowup::FilteredMilledToHand {
+                        minimum, maximum, ..
+                    },
+                ..
+            }
+            | LibraryInstruction::MillAmountAndFollowup {
+                followup:
+                    MillFollowup::FilteredMilledToHand {
+                        minimum, maximum, ..
+                    },
+                ..
+            } => {
+                let candidates_len = u16::try_from(self.inspected.len())
+                    .map_err(|_| invalid_state("mill followup candidates exceed issued bound"))?;
+                let min = minimum.min(candidates_len);
+                let max = maximum.min(candidates_len);
+                Ok(vec![ChoiceSlot {
+                    id: MILL_FOLLOWUP_CARDS.into(),
+                    min,
+                    max,
+                    options: self
+                        .inspected
+                        .iter()
+                        .map(|&object| ChoiceValue::Target {
+                            target: Target::Object { object },
+                        })
+                        .collect(),
+                }])
             }
             _ => Err(invalid_state(
                 "current library instruction has no legacy offer",
@@ -931,6 +1116,84 @@ impl LibraryRequest {
                     usize::from(chosen.is_some()),
                 )
             }
+            LibraryInstruction::MillAndFollowup {
+                followup:
+                    MillFollowup::FilteredMilledToHand {
+                        minimum, maximum, ..
+                    },
+                ..
+            }
+            | LibraryInstruction::MillAmountAndFollowup {
+                followup:
+                    MillFollowup::FilteredMilledToHand {
+                        minimum, maximum, ..
+                    },
+                ..
+            } => {
+                let candidates_len = self.inspected.len();
+                let min = usize::from(minimum).min(candidates_len);
+                let max = usize::from(maximum).min(candidates_len);
+                let allowed: BTreeSet<ObjectRef> = self.inspected.iter().copied().collect();
+                if selection.choices.len() != 1 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Expected one mill followup card selection slot",
+                    ));
+                }
+                let choice = &selection.choices[0];
+                if choice.slot != MILL_FOLLOWUP_CARDS {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Unexpected mill followup selection slot",
+                    ));
+                }
+                let mut seen = BTreeSet::new();
+                let mut chosen = Vec::with_capacity(choice.values.len());
+                for value in &choice.values {
+                    let ChoiceValue::Target {
+                        target: Target::Object { object },
+                    } = value
+                    else {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Expected an offered milled card object",
+                        ));
+                    };
+                    if !allowed.contains(object) || !seen.insert(*object) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Milled card was duplicated or outside the current offer",
+                        ));
+                    }
+                    let card = state
+                        .object(*object)
+                        .map_err(|error| effect_error(entry, error))?;
+                    if card.zone != Zone::Graveyard {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Selected milled card is no longer in a graveyard",
+                        ));
+                    }
+                    chosen.push(*object);
+                }
+                if chosen.len() < min || chosen.len() > max {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Selected milled card count is outside the permitted range",
+                    ));
+                }
+                if !chosen.is_empty() {
+                    move_library_cards_with_cause(
+                        state,
+                        catalog,
+                        entry,
+                        &chosen,
+                        Zone::Hand,
+                        cause(entry),
+                    )?;
+                }
+                Ok(())
+            }
             _ => Err(invalid_state(
                 "current library instruction has no legacy reply",
             )),
@@ -969,6 +1232,8 @@ mod tests {
             target_groups: Vec::new(),
         }];
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -1004,7 +1269,22 @@ mod tests {
         instruction: LibraryInstruction,
         targets: Vec<Target>,
     ) -> (Catalog, State, StackEntry) {
-        let reqs = if matches!(instruction, LibraryInstruction::Mill { player: MillPlayer::Target { .. }, .. }) {
+        let reqs = if matches!(
+            instruction,
+            LibraryInstruction::Mill {
+                player: MillPlayer::Target { .. },
+                ..
+            } | LibraryInstruction::MillAmount {
+                player: MillPlayer::Target { .. },
+                ..
+            } | LibraryInstruction::MillAndFollowup {
+                player: MillPlayer::Target { .. },
+                ..
+            } | LibraryInstruction::MillAmountAndFollowup {
+                player: MillPlayer::Target { .. },
+                ..
+            }
+        ) {
             vec![TargetRequirement::Player]
         } else {
             Vec::new()
@@ -1092,6 +1372,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
         (catalog, state, entry)
     }
@@ -1168,5 +1450,136 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn mill_amount_evaluates_dynamic_magnitude_and_noops_on_zero() {
+        use crate::game::artifacts::quantity::AmountExpr;
+
+        let cases = [
+            (AmountExpr::Fixed(2), MillPlayer::Controller, vec![], [2, 0]),
+            (
+                AmountExpr::Fixed(2),
+                MillPlayer::Target { slot: 0 },
+                vec![Target::Player { seat: SeatId(1) }],
+                [0, 2],
+            ),
+            (AmountExpr::Fixed(0), MillPlayer::Controller, vec![], [0, 0]),
+            (AmountExpr::Fixed(-2), MillPlayer::Controller, vec![], [0, 0]),
+        ];
+        for (amount, player, targets, expected_gy) in cases {
+            let instruction = LibraryInstruction::MillAmount { amount, player };
+            let (catalog, mut state, entry) = mill_fixture(2, instruction.clone(), targets);
+            let progress = begin(
+                &mut state,
+                &catalog,
+                &entry,
+                InstructionPath::flat(0).unwrap(),
+                instruction,
+            )
+            .unwrap();
+            assert!(matches!(progress, LibraryProgress::Complete));
+            for (seat, expected) in expected_gy.into_iter().enumerate() {
+                let seat_id = SeatId(seat as u16);
+                assert_eq!(
+                    state.objects_in(seat_id, Zone::Graveyard).len(),
+                    expected,
+                    "player {player:?} seat {seat} graveyard"
+                );
+                assert_eq!(
+                    state.objects_in(seat_id, Zone::Library).len(),
+                    3 - expected,
+                    "player {player:?} seat {seat} library"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn mill_amount_and_followup_offers_and_moves_filtered_milled_card() {
+        use crate::game::artifacts::quantity::AmountExpr;
+        use crate::game::wire::ChoiceInput;
+
+        let instruction = LibraryInstruction::MillAmountAndFollowup {
+            amount: AmountExpr::Fixed(2),
+            player: MillPlayer::Controller,
+            followup: MillFollowup::FilteredMilledToHand {
+                minimum: 0,
+                maximum: 1,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_any: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+            },
+        };
+        let (catalog, mut state, entry) = mill_fixture(2, instruction.clone(), vec![]);
+        let progress = begin(
+            &mut state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            instruction,
+        )
+        .unwrap();
+        let LibraryProgress::Pending(request) = progress else {
+            panic!("expected pending mill amount followup request");
+        };
+        assert_eq!(request.inspected.len(), 2);
+        let offered = request.slots(&state, &catalog, &entry).unwrap();
+        assert_eq!(offered.len(), 1);
+        assert_eq!(offered[0].id, MILL_FOLLOWUP_CARDS);
+        assert_eq!(offered[0].min, 0);
+        assert_eq!(offered[0].max, 1);
+        assert_eq!(offered[0].options.len(), 2);
+
+        let chosen = request.inspected[0];
+        let selection = Selection {
+            choices: vec![ChoiceInput {
+                slot: MILL_FOLLOWUP_CARDS.into(),
+                values: vec![ChoiceValue::Target {
+                    target: Target::Object { object: chosen },
+                }],
+            }],
+        };
+        request
+            .resume(&mut state, &catalog, &entry, &selection)
+            .unwrap();
+        assert_eq!(state.objects_in(SeatId(0), Zone::Library).len(), 1);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 1);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Hand).len(), 1);
+        assert_eq!(state.card(chosen.id).unwrap().zone, Zone::Hand);
+    }
+
+    #[test]
+    fn mill_amount_and_followup_zero_is_noop() {
+        use crate::game::artifacts::quantity::AmountExpr;
+
+        let instruction = LibraryInstruction::MillAmountAndFollowup {
+            amount: AmountExpr::Fixed(0),
+            player: MillPlayer::Controller,
+            followup: MillFollowup::FilteredMilledToHand {
+                minimum: 0,
+                maximum: 1,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_any: vec![CardType::Artifact],
+                    ..ObjectPredicate::default()
+                },
+            },
+        };
+        let (catalog, mut state, entry) = mill_fixture(2, instruction.clone(), vec![]);
+        let progress = begin(
+            &mut state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            instruction,
+        )
+        .unwrap();
+        assert!(matches!(progress, LibraryProgress::Complete));
+        assert_eq!(state.objects_in(SeatId(0), Zone::Library).len(), 3);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 0);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Hand).len(), 0);
     }
 }

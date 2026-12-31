@@ -302,6 +302,8 @@ mod tests {
         let pin = "1".repeat(64);
         let is_creature = card_type == CardType::Creature;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -430,6 +432,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
         (catalog, state, entry)
     }

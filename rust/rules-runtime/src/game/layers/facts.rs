@@ -10,10 +10,11 @@ use super::{EffectiveCreature, MatchContext, definition};
 use crate::game::artifacts::continuous::HexproofQuality;
 use crate::game::artifacts::protection::ProtectionQuality;
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, Keyword, ManaColor,
+    AbilityDefinition, AbilityKind, CardDefinition, CardLayout, CardType, Catalog, Keyword,
+    ManaColor, ManaCost,
 };
 use crate::game::combat::{BandQuality, declaration_rules::DeclarationRestriction};
-use crate::game::state::{Card, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{Card, FaceState, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
 /// Trusted projected card facts. Event owners freeze this value at occurrence.
@@ -130,11 +131,60 @@ fn assemble_characteristics(
     }
 }
 
-/// Printed mana symbols, with X equal to zero for this printed-card read.
-pub fn printed_mana_value(definition: &CardDefinition) -> u32 {
-    definition.mana_cost.map_or(0, |cost| {
+fn mana_cost_value(cost: Option<ManaCost>) -> u32 {
+    cost.map_or(0, |cost| {
         u32::from(cost.generic) + cost.colored.into_iter().map(u32::from).sum::<u32>()
     })
+}
+
+/// Printed mana symbols, with X equal to zero for this printed-card read.
+pub fn printed_mana_value(definition: &CardDefinition) -> u32 {
+    mana_cost_value(definition.mana_cost)
+}
+
+/// Layout-aware printed mana value for a card face in a given zone.
+///
+/// - `Transform` / `Flip` back face uses the front face's mana value (CR 712.8e / CR 709.4).
+/// - `ModalDfc` back face uses the secondary face's mana value.
+/// - `Adventure` back face uses the secondary face's mana value on the stack only (CR 715.4).
+/// - `Split` off the stack sums front and secondary face mana values (CR 709.4b);
+///   on the stack it uses the chosen face's mana value.
+pub fn printed_mana_value_for_face(def: &CardDefinition, face: FaceState, zone: Zone) -> u32 {
+    let front_mv = mana_cost_value(def.mana_cost);
+    let secondary_mv = || {
+        def.secondary_face
+            .as_ref()
+            .map_or(front_mv, |secondary| mana_cost_value(secondary.mana_cost))
+    };
+    match def.layout {
+        CardLayout::Transform | CardLayout::Flip => front_mv,
+        CardLayout::ModalDfc => match face {
+            FaceState::Front => front_mv,
+            FaceState::Back => secondary_mv(),
+        },
+        CardLayout::Adventure => {
+            if face == FaceState::Back && zone == Zone::Stack {
+                secondary_mv()
+            } else {
+                front_mv
+            }
+        }
+        CardLayout::Split => {
+            if zone == Zone::Stack {
+                match face {
+                    FaceState::Front => front_mv,
+                    FaceState::Back => secondary_mv(),
+                }
+            } else {
+                front_mv
+                    + def
+                        .secondary_face
+                        .as_ref()
+                        .map_or(0, |secondary| mana_cost_value(secondary.mana_cost))
+            }
+        }
+        CardLayout::Single | CardLayout::Prepare => front_mv,
+    }
 }
 
 /// Reuse the static sources discovered during one immutable batch of rules reads.

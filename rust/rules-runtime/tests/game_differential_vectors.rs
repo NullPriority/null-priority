@@ -110,6 +110,8 @@ fn basic_land_def(id: &str, name: &str, subtype: &str, color: ManaColor) -> Card
     let mut bundle = [0u32; 6];
     bundle[color.index()] = 1;
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: id.into(),
         name: name.into(),
         card_types: vec![CardType::Land],
@@ -143,6 +145,9 @@ fn basic_land_def(id: &str, name: &str, subtype: &str, color: ManaColor) -> Card
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                     spend_restriction: None,
@@ -174,6 +179,8 @@ fn spell_def(
     let mut colored = [0u16; 6];
     colored[color.index()] = colored_amount;
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: id.into(),
         name: name.into(),
         card_types: vec![card_type],
@@ -209,6 +216,8 @@ fn build_synthetic_catalog() -> Arc<Catalog> {
     let mut green_one = [0u16; 6];
     green_one[ManaColor::Green.index()] = 1;
     let bears = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: GRIZZLY_BEARS_ID.into(),
         name: "Grizzly Bears".into(),
         card_types: vec![CardType::Creature],

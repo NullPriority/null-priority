@@ -3,8 +3,8 @@
 use std::collections::BTreeSet;
 
 use crate::game::artifacts::cost::{
-    CostDeclaration, CostPaymentModifier, CostSlotId, CostSpec, ObjectCost, ObjectCostChoice,
-    PaidObjectCost,
+    AlternativeCostOption, CostDeclaration, CostPaymentModifier, CostSlotId, CostSpec, ObjectCost,
+    ObjectCostChoice, PaidObjectCost,
 };
 use crate::game::artifacts::quantity::EffectiveStat;
 use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
@@ -14,6 +14,7 @@ use crate::game::artifacts::{
 use crate::game::events::{
     DepartureCause, DepartureDemand, EventId, PaidDepartureKind, QuantityDemand, ZoneProposal,
     can_pay_life, move_zones_for_cost, pay_activation_life, pay_life_with_event, pay_selected_tap,
+    publish_effect_discard,
 };
 use crate::game::layers::{CharacteristicRead, MatchContext, matches};
 use crate::game::state::{Card, ObjectId, ObjectRef, SeatId, State, Zone};
@@ -50,7 +51,9 @@ fn origin(cost: &ObjectCost) -> Zone {
         ObjectCost::Discard | ObjectCost::DiscardMultiple { .. } => Zone::Hand,
         ObjectCost::ExileFromGraveyard { .. } => Zone::Graveyard,
         ObjectCost::Selected { term } => term.access.zone(),
-        ObjectCost::LifePayment { .. } | ObjectCost::AnnouncedXLife => Zone::Battlefield,
+        ObjectCost::LifePayment { .. }
+        | ObjectCost::AnnouncedXLife
+        | ObjectCost::Alternative { .. } => Zone::Battlefield,
     }
 }
 
@@ -133,7 +136,9 @@ fn available(
                 None => Ok(true),
             }
         }
-        ObjectCost::LifePayment { .. } | ObjectCost::AnnouncedXLife => Ok(false),
+        ObjectCost::LifePayment { .. }
+        | ObjectCost::AnnouncedXLife
+        | ObjectCost::Alternative { .. } => Ok(false),
     }
 }
 
@@ -263,6 +268,12 @@ pub(super) fn offer_slots(
                 continue;
             }
             ObjectCost::AnnouncedXLife => continue,
+            ObjectCost::Alternative { .. } => {
+                return Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "Alternative additional cost slot offering is not yet supported",
+                ));
+            }
             _ => {}
         }
         let id = index(position)?;
@@ -303,6 +314,7 @@ pub(super) fn declare(
     let mut declaration = CostDeclaration {
         announced_x: terms.announced_x,
         kicker_paid: terms.kicker_paid,
+        entwine_paid: terms.entwine_paid,
         addons: terms.addon.into_iter().collect(),
         ..CostDeclaration::default()
     };
@@ -315,6 +327,53 @@ pub(super) fn declare(
         for (position, cost) in spec.objects.iter().enumerate() {
             let slot = index(position)?;
             let values = choice_values(selection, &slot_name(slot));
+            let cost = match cost {
+                ObjectCost::Alternative { options } => {
+                    let idx = declaration.alternative_option.ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::InvalidSelection,
+                            "Alternative cost requires alternative_option to be 0 or 1",
+                        )
+                    })?;
+                    let option = options.get(usize::from(idx)).ok_or_else(|| {
+                        Error::new(
+                            ErrorCode::InvalidSelection,
+                            "alternative_option must be 0 or 1",
+                        )
+                    })?;
+                    match option {
+                        AlternativeCostOption::Object(inner) => inner,
+                        AlternativeCostOption::Mana(_) => {
+                            if !values.is_empty() {
+                                return Err(Error::new(
+                                    ErrorCode::InvalidSelection,
+                                    "Mana alternative additional cost does not accept object choices",
+                                ));
+                            }
+                            continue;
+                        }
+                        AlternativeCostOption::RevealFromHand { .. } => {
+                            return Err(Error::new(
+                                ErrorCode::UnsupportedCapability,
+                                "Alternative RevealFromHand additional cost is not yet supported",
+                            ));
+                        }
+                        AlternativeCostOption::Behold { .. } => {
+                            return Err(Error::new(
+                                ErrorCode::UnsupportedCapability,
+                                "Alternative Behold additional cost is not yet supported",
+                            ));
+                        }
+                        AlternativeCostOption::CounterPlacement { .. } => {
+                            return Err(Error::new(
+                                ErrorCode::UnsupportedCapability,
+                                "Alternative CounterPlacement additional cost is not yet supported",
+                            ));
+                        }
+                    }
+                }
+                other => other,
+            };
             match cost {
                 ObjectCost::LifePayment { amount } => {
                     if *amount == 0 || *amount > i32::MAX as u32 {
@@ -368,6 +427,12 @@ pub(super) fn declare(
                         ));
                     }
                     continue;
+                }
+                ObjectCost::Alternative { .. } => {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Nested Alternative additional costs are not supported",
+                    ));
                 }
                 _ => {}
             }
@@ -550,6 +615,78 @@ pub(super) fn commit_life_payments(
                     );
                 }
             }
+            ObjectCost::Alternative { options } => {
+                let idx = declaration.alternative_option.ok_or_else(|| {
+                    reject("Alternative cost requires alternative_option to be 0 or 1")
+                })?;
+                let option = options
+                    .get(usize::from(idx))
+                    .ok_or_else(|| reject("alternative_option must be 0 or 1"))?;
+                match option {
+                    AlternativeCostOption::Object(ObjectCost::LifePayment { amount }) => {
+                        if *amount == 0 || *amount > i32::MAX as u32 {
+                            return Err(Error::new(
+                                ErrorCode::InvalidArtifact,
+                                "LifePayment cost requires a positive bounded life amount",
+                            ));
+                        }
+                        events.push(
+                            pay_activation_life(
+                                state,
+                                catalog,
+                                actor,
+                                source,
+                                &ability.id,
+                                *amount,
+                            )
+                            .map_err(Error::from)?,
+                        );
+                    }
+                    AlternativeCostOption::Object(ObjectCost::AnnouncedXLife) => {
+                        let announced_x = declaration.announced_x.ok_or_else(|| {
+                            reject("Announced X life payment requires the declared X value")
+                        })?;
+                        if announced_x > i32::MAX as u32 {
+                            return Err(Error::new(
+                                ErrorCode::InvalidSelection,
+                                "Announced X life payment exceeds i32 range",
+                            ));
+                        }
+                        if announced_x > 0 {
+                            events.push(
+                                pay_activation_life(
+                                    state,
+                                    catalog,
+                                    actor,
+                                    source,
+                                    &ability.id,
+                                    announced_x,
+                                )
+                                .map_err(Error::from)?,
+                            );
+                        }
+                    }
+                    AlternativeCostOption::Object(_) | AlternativeCostOption::Mana(_) => {}
+                    AlternativeCostOption::RevealFromHand { .. } => {
+                        return Err(Error::new(
+                            ErrorCode::UnsupportedCapability,
+                            "Alternative RevealFromHand additional cost is not yet supported",
+                        ));
+                    }
+                    AlternativeCostOption::Behold { .. } => {
+                        return Err(Error::new(
+                            ErrorCode::UnsupportedCapability,
+                            "Alternative Behold additional cost is not yet supported",
+                        ));
+                    }
+                    AlternativeCostOption::CounterPlacement { .. } => {
+                        return Err(Error::new(
+                            ErrorCode::UnsupportedCapability,
+                            "Alternative CounterPlacement additional cost is not yet supported",
+                        ));
+                    }
+                }
+            }
             _ => {}
         }
     }
@@ -572,10 +709,54 @@ pub(super) fn commit(
     let mut objects = Vec::with_capacity(declaration.objects.len());
     let mut proposals = Vec::new();
     let mut moved = Vec::new();
+    let mut moved_is_discard = Vec::new();
     for selected in &declaration.objects {
         let cost = spec
             .object(selected.slot)
             .ok_or_else(|| reject("Additional cost slot is stale"))?;
+        let cost = match cost {
+            ObjectCost::Alternative { options } => {
+                let idx = declaration.alternative_option.ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Alternative cost requires alternative_option to be 0 or 1",
+                    )
+                })?;
+                let option = options.get(usize::from(idx)).ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidSelection,
+                        "alternative_option must be 0 or 1",
+                    )
+                })?;
+                match option {
+                    AlternativeCostOption::Object(inner) => inner,
+                    AlternativeCostOption::Mana(_) => {
+                        return Err(reject(
+                            "Mana alternative additional costs do not accept object payments",
+                        ));
+                    }
+                    AlternativeCostOption::RevealFromHand { .. } => {
+                        return Err(Error::new(
+                            ErrorCode::UnsupportedCapability,
+                            "Alternative RevealFromHand additional cost is not yet supported",
+                        ));
+                    }
+                    AlternativeCostOption::Behold { .. } => {
+                        return Err(Error::new(
+                            ErrorCode::UnsupportedCapability,
+                            "Alternative Behold additional cost is not yet supported",
+                        ));
+                    }
+                    AlternativeCostOption::CounterPlacement { .. } => {
+                        return Err(Error::new(
+                            ErrorCode::UnsupportedCapability,
+                            "Alternative CounterPlacement additional cost is not yet supported",
+                        ));
+                    }
+                }
+            }
+            other => other,
+        };
         verify_chosen_object(
             &CharacteristicRead::new(state, catalog),
             actor,
@@ -639,6 +820,12 @@ pub(super) fn commit(
                     "Life payment additional costs are not executed here",
                 ));
             }
+            ObjectCost::Alternative { .. } => {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Nested Alternative additional costs are not supported",
+                ));
+            }
         };
         let context = |error: crate::game::events::EventError| {
             Error::from(error).with_context(ErrorContext {
@@ -680,6 +867,7 @@ pub(super) fn commit(
         };
         proposals.push((movement, cause, demand));
         moved.push(selected);
+        moved_is_discard.push(operation == PaidDepartureKind::Discard);
     }
     if !proposals.is_empty() {
         let arrivals = move_zones_for_cost(state, catalog, proposals)?;
@@ -688,9 +876,17 @@ pub(super) fn commit(
                 "The paid movement did not retain each exact cost occurrence",
             ));
         }
-        for (arrival, selected) in arrivals.into_iter().zip(moved) {
+        let mut discard_arrivals = Vec::new();
+        for ((arrival, selected), is_discard) in arrivals
+            .into_iter()
+            .zip(moved)
+            .zip(moved_is_discard)
+        {
             if arrival.previous != selected.object {
                 return Err(reject("A cost receipt names a different old incarnation"));
+            }
+            if is_discard {
+                discard_arrivals.push(arrival.clone());
             }
             objects.push(PaidObjectCost {
                 slot: selected.slot,
@@ -699,6 +895,9 @@ pub(super) fn commit(
                 departure_event: arrival.event,
                 tap_paid: false,
             });
+        }
+        if !discard_arrivals.is_empty() {
+            publish_effect_discard(state, catalog, actor, actor, &discard_arrivals, None)?;
         }
     }
     objects.sort_by_key(|paid| (paid.slot, paid.occurrence));
@@ -1044,8 +1243,11 @@ mod tests {
             addons: Vec::new(),
             payment_modifiers: Vec::new(),
             extended_mana: None,
+            ..Default::default()
         };
         let card_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: card_id.into(),
             name: "Toxic Deluge Fixture".into(),
             card_types: vec![CardType::Sorcery],

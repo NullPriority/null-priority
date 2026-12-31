@@ -6,8 +6,8 @@ use super::{
 use crate::game::artifacts::Catalog;
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::events::{
-    self, DrawMode, DrawProgress, DrawResult, EventId, EventKind, ZoneContinuation, ZoneProgress,
-    ZoneSelection,
+    self, DrawMode, DrawProgress, DrawReplacementOutcome, DrawReplacementSpec, DrawResult,
+    DrawWithReplacementResult, EventId, EventKind, ZoneContinuation, ZoneProgress, ZoneSelection,
 };
 use crate::game::scheduler::StackEntry;
 use crate::game::state::{ObjectRef, SeatId, State, Zone};
@@ -200,25 +200,93 @@ pub(super) fn start(
     run(state, catalog, entry, seat, amount, Vec::new(), None)
 }
 
-fn run(
+/// Apply one single-draw replacement (`Dredge` or `WinEmptyLibrary`) using the
+/// canonical draw-replacement hooks in `events::draw_progress`.
+#[allow(dead_code)]
+pub(super) fn apply_draw_replacement(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
     seat: SeatId,
-    total: u32,
-    mut committed: Vec<DrawAttempt>,
-    mut resumed: Option<DrawProgress>,
+    spec: DrawReplacementSpec,
+    dredge_source: Option<ObjectRef>,
+) -> Result<DrawReplacementOutcome, Error> {
+    let cause = super::cause(entry);
+    match spec {
+        DrawReplacementSpec::Dredge { mill_count } => {
+            let source = dredge_source
+                .ok_or_else(|| invalid_state("dredge replacement requires a source card"))?;
+            events::commit_dredge_draw(state, catalog, seat, source, mill_count, cause)
+                .map_err(|error| effect_error(entry, error))
+        }
+        DrawReplacementSpec::WinEmptyLibrary => {
+            events::commit_win_empty_library(state, seat, cause)
+                .map_err(|error| effect_error(entry, error))
+        }
+        DrawReplacementSpec::MultiplyDraws { .. } => Err(invalid_state(
+            "draw multiplication expands draw counts before individual attempts",
+        )),
+    }
+}
+
+/// Execute an ordered draw batch with active `DrawReplacementSpec` hooks
+/// (draw multiplication, optional dredge replacement, and empty-library win)
+/// while keeping unreplaced `DrawHold` validation and snapshots unchanged.
+#[allow(dead_code)]
+pub(super) fn start_with_replacements(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    seat: SeatId,
+    amount: u32,
+    replacements: &[DrawReplacementSpec],
+    dredge_source: Option<ObjectRef>,
 ) -> Result<EffectProgress, Error> {
-    while committed.len() < total as usize {
-        let progress = match resumed.take() {
-            Some(old) => old,
-            None => events::prepare_draw_one(state, catalog, seat, super::cause(entry))
-                .map_err(|error| effect_error(entry, error))?,
-        };
+    if amount == 0 {
+        return Ok(completed(false));
+    }
+    if replacements.is_empty() {
+        return start(state, catalog, entry, seat, amount);
+    }
+    let total = events::multiply_draw_amount(state, seat, amount, replacements)
+        .map_err(|error| effect_error(entry, error))?;
+    let win_empty = replacements
+        .iter()
+        .any(|spec| matches!(spec, DrawReplacementSpec::WinEmptyLibrary));
+    let dredge_mill = replacements.iter().find_map(|spec| match spec {
+        DrawReplacementSpec::Dredge { mill_count } => Some(*mill_count),
+        _ => None,
+    });
+    let cause = super::cause(entry);
+    let mut committed = Vec::new();
+    let mut replaced_count = 0usize;
+    let mut attempted = 0usize;
+    while attempted < total as usize {
+        if state.top_of_library(seat).is_none() && win_empty {
+            events::commit_win_empty_library(state, seat, cause)
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(true));
+        }
+        if let (Some(source), Some(mill_count)) = (dredge_source, dredge_mill) {
+            if events::can_apply_dredge(state, seat, source, mill_count) {
+                events::commit_dredge_draw(state, catalog, seat, source, mill_count, cause)
+                    .map_err(|error| effect_error(entry, error))?;
+                replaced_count += 1;
+                attempted += 1;
+                continue;
+            }
+        }
+        let progress = events::prepare_draw_one(state, catalog, seat, cause)
+            .map_err(|error| effect_error(entry, error))?;
         let draft = match progress {
             DrawProgress::Empty => None,
             DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
             DrawProgress::Zone(ZoneProgress::Awaiting(movement)) => {
+                if total != amount || replaced_count > 0 {
+                    return Err(invalid_state(
+                        "replaced or multiplied draw encountered an unrepresented replacement choice",
+                    ));
+                }
                 return Ok(pending_effect(
                     entry,
                     PendingInstruction::Draw {
@@ -268,6 +336,295 @@ fn run(
             movement: arrival.event,
             drawn,
         });
+        attempted += 1;
     }
     Ok(completed(true))
+}
+
+/// Executes ordered ordinary draws, expanding the initial draw count with
+/// active `MultiplyDraws` replacements via `events::effective_draw_amount` and
+/// committing each attempt via `events::commit_draw_one_with_replacements`
+/// (handling `WinEmptyLibrary` cleanly without asserting `attempted_empty_draw`).
+fn run(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    seat: SeatId,
+    total: u32,
+    mut committed: Vec<DrawAttempt>,
+    mut resumed: Option<DrawProgress>,
+) -> Result<EffectProgress, Error> {
+    let cause = super::cause(entry);
+    let total = if committed.is_empty() && resumed.is_none() {
+        events::effective_draw_amount(state, catalog, seat, total)
+            .map_err(|error| effect_error(entry, error))?
+    } else {
+        total
+    };
+    while committed.len() < total as usize {
+        let progress = match resumed.take() {
+            Some(old) => old,
+            None => events::prepare_draw_one(state, catalog, seat, cause)
+                .map_err(|error| effect_error(entry, error))?,
+        };
+        let draft = match progress {
+            DrawProgress::Empty => None,
+            DrawProgress::Zone(ZoneProgress::Complete(draft)) => Some(draft),
+            DrawProgress::Zone(ZoneProgress::Awaiting(movement)) => {
+                return Ok(pending_effect(
+                    entry,
+                    PendingInstruction::Draw {
+                        request: DrawHold {
+                            seat,
+                            total,
+                            committed,
+                            movement,
+                        },
+                    },
+                ));
+            }
+        };
+        let (arrival, drawn) = match events::commit_draw_one_with_replacements(
+            state,
+            catalog,
+            seat,
+            DrawMode::DuringPlay,
+            draft,
+            cause,
+            None,
+        )
+        .map_err(|error| effect_error(entry, error))?
+        {
+            DrawWithReplacementResult::Draw(DrawResult::Empty) => {
+                if !state
+                    .player(seat)
+                    .map_err(|error| effect_error(entry, error))?
+                    .attempted_empty_draw
+                {
+                    return Err(invalid_state(
+                        "empty draw attempt did not record the empty-library loss mark",
+                    ));
+                }
+                break;
+            }
+            DrawWithReplacementResult::Draw(DrawResult::Drawn { event, arrival, .. }) => {
+                let valid_observer = matches!(
+                    events::event_at(state, event).map(|row| &row.kind),
+                    Some(EventKind::CardDrawn { seat: actual, .. }) if *actual == seat
+                ) && events::drawn_card_matches(state, seat, arrival.object, event);
+                if !valid_observer {
+                    return Err(invalid_state(
+                        "committed draw failed to publish its draw-count observer event",
+                    ));
+                }
+                (arrival, Some(event))
+            }
+            DrawWithReplacementResult::Draw(DrawResult::Replaced { arrival }) => (arrival, None),
+            DrawWithReplacementResult::Replaced(DrawReplacementOutcome::WonEmptyLibrary {
+                ..
+            }) => {
+                break;
+            }
+            DrawWithReplacementResult::Replaced(DrawReplacementOutcome::Dredged { .. }) => {
+                return Err(invalid_state(
+                    "unexpected dredge replacement without a selected dredge source",
+                ));
+            }
+        };
+        committed.push(DrawAttempt {
+            previous: arrival.previous,
+            arrival: arrival.object,
+            movement: arrival.event,
+            drawn,
+        });
+    }
+    Ok(completed(true))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::{CardDefinition, CardType, ManaCost, fixture_card_provenance, fixture_catalog_v6};
+    use crate::game::scheduler::{ProgramRef, StackKind, StackObject, Step};
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, GameResult, StackId};
+
+    const CASTER: SeatId = SeatId(0);
+    const CARD: &str = "00000000-0000-0000-0000-000000000710";
+
+    fn fixture_setup(zones: &[Zone]) -> (Catalog, State, StackEntry) {
+        let def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: CARD.into(),
+            name: "Draw Hook Fixture".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                format!("{CARD}:spell"),
+                crate::game::artifacts::AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6(vec![def]).unwrap();
+        let cards = zones
+            .iter()
+            .map(|&zone| FixtureCard {
+                definition: CARD.into(),
+                owner: CASTER,
+                controller: CASTER,
+                zone,
+                tapped: false,
+                commander: false,
+            })
+            .collect();
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "effects-draws-replacements-test".into(),
+                seed: 1,
+                first_player: CASTER,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "Caster".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "Opponent".into(),
+                        life: 20,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap();
+        let entry = StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+            object: StackObject {
+                controller: CASTER,
+                kind: StackKind::Spell,
+                source: None,
+                program: ProgramRef {
+                    card: CARD.into(),
+                    ability: None,
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: true,
+        };
+        (catalog, state, entry)
+    }
+
+    #[test]
+    fn start_with_replacements_handles_dredge_and_skips_card_drawn() {
+        let (catalog, mut state, entry) = fixture_setup(&[
+            Zone::Graveyard,
+            Zone::Library,
+            Zone::Library,
+            Zone::Library,
+        ]);
+        let dredge_source = state
+            .card(state.objects_in(CASTER, Zone::Graveyard)[0])
+            .unwrap()
+            .reference();
+        let progress = start_with_replacements(
+            &mut state,
+            &catalog,
+            &entry,
+            CASTER,
+            1,
+            &[DrawReplacementSpec::Dredge { mill_count: 3 }],
+            Some(dredge_source),
+        )
+        .unwrap();
+        assert!(matches!(progress, EffectProgress::Complete(_)));
+        assert_eq!(state.objects_in(CASTER, Zone::Library).len(), 0);
+        assert_eq!(state.objects_in(CASTER, Zone::Graveyard).len(), 3);
+        assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 1);
+        assert!(
+            !events::journal(&state)
+                .iter()
+                .any(|row| matches!(row.kind, EventKind::CardDrawn { .. }))
+        );
+    }
+
+    #[test]
+    fn start_with_replacements_handles_multiply_draws_and_after_first_skip() {
+        let (catalog, mut state, entry) =
+            fixture_setup(&[Zone::Library, Zone::Library, Zone::Library, Zone::Library]);
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = CASTER;
+        state.scheduler.turn.step = Step::Draw;
+
+        let after_first = [DrawReplacementSpec::MultiplyDraws {
+            factor: 2,
+            after_first_in_own_draw_step: true,
+        }];
+        // First draw in own draw step stays 1.
+        start_with_replacements(&mut state, &catalog, &entry, CASTER, 1, &after_first, None)
+            .unwrap();
+        assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 1);
+        // Second draw in own draw step doubles to 2 (total hand = 3).
+        start_with_replacements(&mut state, &catalog, &entry, CASTER, 1, &after_first, None)
+            .unwrap();
+        assert_eq!(state.objects_in(CASTER, Zone::Hand).len(), 3);
+    }
+
+    #[test]
+    fn start_with_replacements_handles_win_empty_library() {
+        let (catalog, mut state, entry) = fixture_setup(&[]);
+        let progress = start_with_replacements(
+            &mut state,
+            &catalog,
+            &entry,
+            CASTER,
+            1,
+            &[DrawReplacementSpec::WinEmptyLibrary],
+            None,
+        )
+        .unwrap();
+        assert!(matches!(progress, EffectProgress::Complete(_)));
+        assert_eq!(state.result(), Some(GameResult::Winner(CASTER)));
+        assert!(!state.player(CASTER).unwrap().attempted_empty_draw);
+        assert!(
+            !events::journal(&state)
+                .iter()
+                .any(|row| matches!(row.kind, EventKind::CardDrawn { .. }))
+        );
+    }
 }

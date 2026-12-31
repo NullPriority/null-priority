@@ -18,6 +18,68 @@ pub enum CreatureDamageMode {
     TrampleExcess,
 }
 
+/// Runtime participant selector for creature power-based damage.
+/// Wire `Operation::CreaturePowerDamage` keeps its `u8` target-slot indices;
+/// `CanonicalEffect::CreaturePowerDamage` widens them to this enum.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PowerDamageParticipant {
+    Target(u8),
+    Source,
+    EachCreature,
+    EachOtherCreature,
+}
+
+/// Live, phased-in battlefield creatures in deterministic `state.battlefield()` order.
+pub fn live_battlefield_creatures(
+    state: &State,
+    catalog: &Catalog,
+    exclude: Option<ObjectRef>,
+) -> Result<Vec<ObjectRef>, Error> {
+    let read = CharacteristicRead::new(state, catalog);
+    let mut creatures = Vec::new();
+    for card in state.battlefield() {
+        let object = card.reference();
+        if exclude == Some(object) {
+            continue;
+        }
+        if live_fighter(&read, object)?.is_some() {
+            creatures.push(object);
+        }
+    }
+    Ok(creatures)
+}
+
+/// Prepare a simultaneous damage cohort across all `(striker, recipient)` pairs
+/// in deterministic order using `prepare_pair`. When `mode` is
+/// `CreatureDamageMode::Fight`, duplicate unordered pairs are emitted only once.
+pub fn prepare_cohort_damage(
+    state: &State,
+    catalog: &Catalog,
+    strikers: &[ObjectRef],
+    recipients: &[ObjectRef],
+    mode: CreatureDamageMode,
+    skip_self: bool,
+) -> Result<Vec<DamageProposal>, Error> {
+    let read = CharacteristicRead::new(state, catalog);
+    let mut seen_pairs = BTreeSet::new();
+    let mut proposals = Vec::new();
+    for &striker in strikers {
+        for &recipient in recipients {
+            if skip_self && striker == recipient {
+                continue;
+            }
+            if mode == CreatureDamageMode::Fight {
+                let key = (striker.min(recipient), striker.max(recipient));
+                if !seen_pairs.insert(key) {
+                    continue;
+                }
+            }
+            proposals.extend(prepare_pair(&read, striker, recipient, mode)?);
+        }
+    }
+    Ok(proposals)
+}
+
 /// The caller supplies only live, currently legal announced operand positions.
 /// An absent or no-longer-eligible participant stops this instruction. Events owns all proposals' simultaneous commitment.
 pub fn prepare_creature_damage(
@@ -249,6 +311,8 @@ mod tests {
     ) -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: test_uuid(id),
             name: id.into(),
             card_types: vec![CardType::Creature],
@@ -288,6 +352,8 @@ mod tests {
         let pin = "1".repeat(64);
         let uuid = test_uuid(id);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: uuid.clone(),
             name: id.into(),
             card_types: vec![CardType::Planeswalker],
@@ -518,5 +584,130 @@ mod tests {
         assert_eq!(dt_indestr.len(), 2);
         assert_eq!((dt_indestr[0].target, dt_indestr[0].amount), (DamageTarget::Object(indestr), 1));
         assert_eq!((dt_indestr[1].target, dt_indestr[1].amount), (DamageTarget::Player(B), 5));
+    }
+
+    #[test]
+    fn live_battlefield_creatures_filters_phased_noncreatures_and_excluded() {
+        let (catalog, mut state) = setup(
+            vec![
+                creature_def("alpha", 2, 2, vec![]),
+                creature_def("beta", 3, 3, vec![]),
+                creature_def("phased", 5, 5, vec![]),
+                planeswalker_def("walker"),
+            ],
+            vec![
+                ("alpha", A, Zone::Battlefield),
+                ("phased", A, Zone::Battlefield),
+                ("beta", B, Zone::Battlefield),
+                ("walker", B, Zone::Battlefield),
+            ],
+        );
+        let alpha = ref_of(&state, "alpha");
+        let beta = ref_of(&state, "beta");
+        let phased = ref_of(&state, "phased");
+        state.object_mut(phased).unwrap().phased_out = true;
+
+        assert_eq!(
+            live_battlefield_creatures(&state, &catalog, None).unwrap(),
+            vec![alpha, beta]
+        );
+        assert_eq!(
+            live_battlefield_creatures(&state, &catalog, Some(alpha)).unwrap(),
+            vec![beta]
+        );
+    }
+
+    #[test]
+    fn prepare_cohort_damage_handles_skip_self_and_fight_pair_dedup() {
+        let (catalog, state) = setup(
+            vec![
+                creature_def("alpha", 2, 4, vec![]),
+                creature_def("beta", 3, 5, vec![]),
+            ],
+            vec![
+                ("alpha", A, Zone::Battlefield),
+                ("beta", B, Zone::Battlefield),
+            ],
+        );
+        let alpha = ref_of(&state, "alpha");
+        let beta = ref_of(&state, "beta");
+
+        let all_one_sided = prepare_cohort_damage(
+            &state,
+            &catalog,
+            &[alpha, beta],
+            &[alpha, beta],
+            CreatureDamageMode::OneSided,
+            false,
+        )
+        .unwrap();
+        assert_eq!(all_one_sided.len(), 4);
+        assert_eq!(
+            all_one_sided
+                .iter()
+                .map(|p| (p.source.object, p.target, p.amount))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some(alpha), DamageTarget::Object(alpha), 2),
+                (Some(alpha), DamageTarget::Object(beta), 2),
+                (Some(beta), DamageTarget::Object(alpha), 3),
+                (Some(beta), DamageTarget::Object(beta), 3),
+            ]
+        );
+
+        let other_one_sided = prepare_cohort_damage(
+            &state,
+            &catalog,
+            &[alpha, beta],
+            &[alpha, beta],
+            CreatureDamageMode::OneSided,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            other_one_sided
+                .iter()
+                .map(|p| (p.source.object, p.target, p.amount))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some(alpha), DamageTarget::Object(beta), 2),
+                (Some(beta), DamageTarget::Object(alpha), 3),
+            ]
+        );
+
+        // Overlapping Fight cohort emits unordered pair {alpha, beta} once (skip_self = true).
+        let other_fight = prepare_cohort_damage(
+            &state,
+            &catalog,
+            &[alpha, beta],
+            &[alpha, beta],
+            CreatureDamageMode::Fight,
+            true,
+        )
+        .unwrap();
+        assert_eq!(
+            other_fight
+                .iter()
+                .map(|p| (p.source.object, p.target, p.amount))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some(alpha), DamageTarget::Object(beta), 2),
+                (Some(beta), DamageTarget::Object(alpha), 3),
+            ]
+        );
+
+        // Self-fight stays 2x power when skip_self = false (CR 701.14c).
+        let self_fight = prepare_cohort_damage(
+            &state,
+            &catalog,
+            &[alpha],
+            &[alpha],
+            CreatureDamageMode::Fight,
+            false,
+        )
+        .unwrap();
+        assert_eq!(self_fight.len(), 1);
+        assert_eq!(self_fight[0].target, DamageTarget::Object(alpha));
+        assert_eq!(self_fight[0].amount, 4);
     }
 }

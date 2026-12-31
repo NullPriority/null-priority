@@ -1649,6 +1649,7 @@ fn v6_gold_token_sacrifice_only_five_color_profile_and_runtime_gap() {
         definition_sha256: String::new(),
         name: "Gold Token".into(),
         card_types: vec![CardType::Artifact],
+        legendary: false,
         subtypes: vec!["gold".into()],
         colors: Vec::new(),
         power: None,
@@ -1671,6 +1672,9 @@ fn v6_gold_token_sacrifice_only_five_color_profile_and_runtime_gap() {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::OneFrom(
                         ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),

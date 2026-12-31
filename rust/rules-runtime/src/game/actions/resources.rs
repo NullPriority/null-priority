@@ -54,8 +54,20 @@ pub(super) enum SpendPurpose {
     ResolutionPayment,
 }
 
+const MAX_SPELL_SUBTYPES: usize = 8;
+
+/// Deterministic 64-bit FNV-1a hash of a trimmed ASCII-lowercased subtype name.
+fn normalized_subtype_hash(subtype: &str) -> u64 {
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
+    for byte in subtype.trim().bytes() {
+        hash ^= u64::from(byte.to_ascii_lowercase());
+        hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    hash
+}
+
 /// Complete spend context used to evaluate general mana spend restrictions
-/// (spell type, color, cast origin zone, activated ability, and snow).
+/// (spell type, color, cast origin zone, activated ability, snow, kicked, and subtypes).
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(super) struct SpendContext {
     pub purpose: SpendPurpose,
@@ -63,6 +75,9 @@ pub(super) struct SpendContext {
     pub colors: u8,
     pub origin_zone: Option<u8>,
     pub requires_snow: bool,
+    pub is_kicked: bool,
+    pub subtype_count: u8,
+    pub subtype_hashes: [u64; MAX_SPELL_SUBTYPES],
 }
 
 impl SpendContext {
@@ -72,6 +87,9 @@ impl SpendContext {
         colors: 0,
         origin_zone: None,
         requires_snow: false,
+        is_kicked: false,
+        subtype_count: 0,
+        subtype_hashes: [0; MAX_SPELL_SUBTYPES],
     };
 
     pub(super) const OTHER: Self = Self {
@@ -80,6 +98,9 @@ impl SpendContext {
         colors: 0,
         origin_zone: None,
         requires_snow: false,
+        is_kicked: false,
+        subtype_count: 0,
+        subtype_hashes: [0; MAX_SPELL_SUBTYPES],
     };
 
     pub(super) const RESOLUTION: Self = Self {
@@ -88,6 +109,9 @@ impl SpendContext {
         colors: 0,
         origin_zone: None,
         requires_snow: false,
+        is_kicked: false,
+        subtype_count: 0,
+        subtype_hashes: [0; MAX_SPELL_SUBTYPES],
     };
 
     pub(super) fn spell(
@@ -104,7 +128,41 @@ impl SpendContext {
             colors,
             origin_zone: Some(zone_bit(origin)),
             requires_snow,
+            is_kicked: false,
+            subtype_count: 0,
+            subtype_hashes: [0; MAX_SPELL_SUBTYPES],
         }
+    }
+
+    pub(super) const fn with_kicked(mut self, is_kicked: bool) -> Self {
+        self.is_kicked = is_kicked;
+        self
+    }
+
+    pub(super) fn with_subtypes<'a>(
+        mut self,
+        subtypes: impl IntoIterator<Item = &'a str>,
+    ) -> Self {
+        let mut count = 0usize;
+        let mut hashes = [0u64; MAX_SPELL_SUBTYPES];
+        for subtype in subtypes {
+            if subtype.trim().is_empty() {
+                continue;
+            }
+            let hash = normalized_subtype_hash(subtype);
+            if hashes[..count].contains(&hash) {
+                continue;
+            }
+            if count == MAX_SPELL_SUBTYPES {
+                break;
+            }
+            hashes[count] = hash;
+            count += 1;
+        }
+        hashes[..count].sort_unstable();
+        self.subtype_count = count as u8;
+        self.subtype_hashes = hashes;
+        self
     }
 
     pub(super) const fn allows_creature_only(self) -> bool {
@@ -115,6 +173,51 @@ impl SpendContext {
     pub(super) const fn allows_nonartifact_prohibited(self) -> bool {
         !matches!(self.purpose, SpendPurpose::Spell)
             || (self.card_types & card_type_bit(CardType::Artifact)) != 0
+    }
+
+    pub(super) const fn allows_kicked_only(self) -> bool {
+        matches!(self.purpose, SpendPurpose::Spell) && self.is_kicked
+    }
+
+    pub(super) fn allows_spell_subtypes_any(self, subtypes: &[String]) -> bool {
+        if !matches!(self.purpose, SpendPurpose::Spell)
+            || self.subtype_count == 0
+            || subtypes.is_empty()
+        {
+            return false;
+        }
+        let count = usize::from(self.subtype_count).min(MAX_SPELL_SUBTYPES);
+        let spell_hashes = &self.subtype_hashes[..count];
+        subtypes.iter().any(|required| {
+            !required.trim().is_empty()
+                && spell_hashes.contains(&normalized_subtype_hash(required))
+        })
+    }
+
+    pub(super) fn permits_restriction(&self, restriction: &ManaSpendRestriction) -> bool {
+        match restriction {
+            ManaSpendRestriction::CreatureSpellOnly => self.allows_creature_only(),
+            ManaSpendRestriction::NonartifactSpellProhibited => {
+                self.allows_nonartifact_prohibited()
+            }
+            ManaSpendRestriction::SpellTypesAny(types) => {
+                let mask = types
+                    .iter()
+                    .copied()
+                    .fold(0u16, |acc, kind| acc | card_type_bit(kind));
+                self.permits(ManaSpendRule::SpellTypesAny(mask))
+            }
+            ManaSpendRestriction::AbilityAny => {
+                self.permits(ManaSpendRule::ActivatedAbilityOnly)
+            }
+            ManaSpendRestriction::KickedSpellOnly => self.allows_kicked_only(),
+            ManaSpendRestriction::SpellSubtypesAny(subtypes) => {
+                self.allows_spell_subtypes_any(subtypes)
+            }
+            ManaSpendRestriction::AnyOf(restrictions) => {
+                restrictions.iter().any(|item| self.permits_restriction(item))
+            }
+        }
     }
 
     pub(super) const fn permits(self, rule: ManaSpendRule) -> bool {
@@ -151,24 +254,40 @@ pub(super) enum ManaSpendRule {
     SnowOnly,
 }
 
-impl From<&ManaSpendRestriction> for ManaSpendRule {
-    fn from(value: &ManaSpendRestriction) -> Self {
+impl TryFrom<&ManaSpendRestriction> for ManaSpendRule {
+    type Error = &'static str;
+
+    fn try_from(value: &ManaSpendRestriction) -> Result<Self, Self::Error> {
         match value {
-            ManaSpendRestriction::CreatureSpellOnly => Self::CreatureSpellOnly,
-            ManaSpendRestriction::NonartifactSpellProhibited => Self::NonartifactSpellProhibited,
-            ManaSpendRestriction::SpellTypesAny(types) => Self::SpellTypesAny(
+            ManaSpendRestriction::CreatureSpellOnly => Ok(Self::CreatureSpellOnly),
+            ManaSpendRestriction::NonartifactSpellProhibited => {
+                Ok(Self::NonartifactSpellProhibited)
+            }
+            ManaSpendRestriction::SpellTypesAny(types) => Ok(Self::SpellTypesAny(
                 types
                     .iter()
                     .copied()
                     .fold(0u16, |acc, kind| acc | card_type_bit(kind)),
+            )),
+            ManaSpendRestriction::AbilityAny => Ok(Self::ActivatedAbilityOnly),
+            ManaSpendRestriction::KickedSpellOnly => Err(
+                "KickedSpellOnly mana restriction is not representable in Copy ManaSpendRule",
             ),
+            ManaSpendRestriction::SpellSubtypesAny(_) => Err(
+                "SpellSubtypesAny mana restriction is not representable in Copy ManaSpendRule",
+            ),
+            ManaSpendRestriction::AnyOf(_) => {
+                Err("AnyOf mana restriction is not representable in Copy ManaSpendRule")
+            }
         }
     }
 }
 
-impl From<ManaSpendRestriction> for ManaSpendRule {
-    fn from(value: ManaSpendRestriction) -> Self {
-        Self::from(&value)
+impl TryFrom<ManaSpendRestriction> for ManaSpendRule {
+    type Error = &'static str;
+
+    fn try_from(value: ManaSpendRestriction) -> Result<Self, Self::Error> {
+        Self::try_from(&value)
     }
 }
 
@@ -197,7 +316,7 @@ impl SpendScope {
     }
 
     pub(super) fn permits_restriction(self, restriction: &ManaSpendRestriction) -> bool {
-        self.permits_rule(ManaSpendRule::from(restriction))
+        self.context().permits_restriction(restriction)
     }
 }
 
@@ -331,6 +450,9 @@ impl Funds {
             self.total[color] -= 1;
         }
         for (units, restriction, snow) in lots {
+            // Quote-solver gap: only `CreatureSpellOnly` is tracked as a fast-tier
+            // bit here; other restrictions (including `AnyOf`) need dedicated
+            // quote-solver tracking before relying on quote enforcement.
             let restricted = restriction == Some(ManaSpendRestriction::CreatureSpellOnly);
             for (color, amount) in units.into_iter().enumerate() {
                 let amount = i64::from(amount);
@@ -780,16 +902,68 @@ mod tests {
         assert!(!ability.permits_restriction(&paintmage));
 
         assert_eq!(
-            ManaSpendRule::from(geosurge),
-            ManaSpendRule::SpellTypesAny(
+            ManaSpendRule::try_from(geosurge),
+            Ok(ManaSpendRule::SpellTypesAny(
                 card_type_bit(CardType::Artifact) | card_type_bit(CardType::Creature)
-            )
+            ))
         );
         assert_eq!(
-            ManaSpendRule::from(paintmage),
-            ManaSpendRule::SpellTypesAny(
+            ManaSpendRule::try_from(paintmage),
+            Ok(ManaSpendRule::SpellTypesAny(
                 card_type_bit(CardType::Instant) | card_type_bit(CardType::Sorcery)
-            )
+            ))
         );
+    }
+
+    #[test]
+    fn any_of_and_new_leaf_restrictions_evaluate_safely() {
+        let ability_or_creature = ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::CreatureSpellOnly,
+            ManaSpendRestriction::AbilityAny,
+        ]);
+        let creature = SpendContext::spell([CardType::Creature], [], Zone::Hand, false);
+        let instant = SpendContext::spell([CardType::Instant], [], Zone::Hand, false);
+        let ability = SpendContext::OTHER;
+
+        assert!(creature.permits_restriction(&ability_or_creature));
+        assert!(ability.permits_restriction(&ability_or_creature));
+        assert!(!instant.permits_restriction(&ability_or_creature));
+
+        assert!(ability.permits_restriction(&ManaSpendRestriction::AbilityAny));
+        assert!(!creature.permits_restriction(&ManaSpendRestriction::AbilityAny));
+
+        assert!(!creature.permits_restriction(&ManaSpendRestriction::KickedSpellOnly));
+        assert!(
+            !creature.permits_restriction(&ManaSpendRestriction::SpellSubtypesAny(vec![
+                "elf".to_string()
+            ]))
+        );
+
+        let kicked_elf = creature.with_kicked(true).with_subtypes(["Elf", "Druid"]);
+        let kicked_ability = ability.with_kicked(true).with_subtypes(["elf"]);
+        assert!(kicked_elf.permits_restriction(&ManaSpendRestriction::KickedSpellOnly));
+        assert!(!kicked_ability.permits_restriction(&ManaSpendRestriction::KickedSpellOnly));
+        assert!(kicked_elf.permits_restriction(&ManaSpendRestriction::SpellSubtypesAny(vec![
+            "elf".to_string()
+        ])));
+        assert!(!kicked_elf.permits_restriction(&ManaSpendRestriction::SpellSubtypesAny(vec![
+            "goblin".to_string()
+        ])));
+        assert!(!kicked_ability.permits_restriction(&ManaSpendRestriction::SpellSubtypesAny(vec![
+            "elf".to_string()
+        ])));
+
+        assert_eq!(
+            ManaSpendRule::try_from(ManaSpendRestriction::AbilityAny),
+            Ok(ManaSpendRule::ActivatedAbilityOnly)
+        );
+        assert!(ManaSpendRule::try_from(ManaSpendRestriction::KickedSpellOnly).is_err());
+        assert!(
+            ManaSpendRule::try_from(ManaSpendRestriction::SpellSubtypesAny(vec![
+                "elf".to_string()
+            ]))
+            .is_err()
+        );
+        assert!(ManaSpendRule::try_from(ability_or_creature).is_err());
     }
 }

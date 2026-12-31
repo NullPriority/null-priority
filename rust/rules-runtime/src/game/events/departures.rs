@@ -8,7 +8,7 @@ use crate::game::artifacts::instruction_path::EffectCondition;
 use crate::game::artifacts::quantity::{
     AmountExpr, EffectiveStat, ObjectRead, QueryDomain, QueryQuantity,
 };
-use crate::game::artifacts::{AbilityId, CardDefinition, CardType, Catalog, Operation};
+use crate::game::artifacts::{AbilityId, CardDefinition, CardType, Catalog, Keyword, Operation};
 use crate::game::combat::{self, AttackRecipient, CombatEvent};
 use crate::game::layers::{
     CharacteristicFacts, MatchContext, ReadStage, current_characteristics, read_quantity,
@@ -880,6 +880,42 @@ pub(super) fn capture_batch(
         if !attached_departures.is_empty() {
             capture_attachment_demand(&mut requests, &refs, attached_departures);
         }
+        // CR 702.43a: Modular (and counter-transfer triggers) need the pre-departure
+        // counter snapshot on the receipt when a permanent leaves the battlefield with
+        // counters, before zone transition clears `card.counters`.
+        let mut read = None;
+        for departure in prior
+            .iter()
+            .filter(|departure| departure.origin == Zone::Battlefield)
+        {
+            if requests
+                .get(&departure.object)
+                .is_some_and(|(_, demand)| demand.counters)
+            {
+                continue;
+            }
+            let Ok(card) = state.object(departure.object) else {
+                continue;
+            };
+            if !card.counters.values().any(|&count| count > 0) {
+                continue;
+            }
+            let read_ref = read.get_or_insert_with(|| {
+                crate::game::layers::CharacteristicRead::new(state, catalog)
+            });
+            let needs_modular_counters =
+                super::occurrences::source_programs(read_ref, catalog, card)?.is_some_and(
+                    |(definition, programs)| {
+                        definition.keywords.contains(&Keyword::Modular)
+                            || programs.iter().any(|ability| {
+                                instructions_use_modular_transfer(&ability.instructions)
+                            })
+                    },
+                );
+            if needs_modular_counters {
+                ensure_demand(&mut requests, departure.object).counters = true;
+            }
+        }
         for entry in stack(state) {
             note_attack(&mut requests, &refs, entry.trigger_context);
             if let Some(ability) = entry
@@ -993,6 +1029,25 @@ fn capture_mentor_power(
     }
 }
 
+fn instructions_use_modular_transfer(instructions: &[Operation]) -> bool {
+    instructions.iter().any(|operation| match operation {
+        Operation::OfferModularCounterTransfer { .. } => true,
+        Operation::OptionalControlled { optional } => {
+            instructions_use_modular_transfer(&optional.body)
+        }
+        Operation::Sequence { body } => instructions_use_modular_transfer(body),
+        Operation::Conditional {
+            then_body,
+            else_body,
+            ..
+        } => {
+            instructions_use_modular_transfer(then_body)
+                || instructions_use_modular_transfer(else_body)
+        }
+        _ => false,
+    })
+}
+
 fn add_program_demands<'a>(
     requests: &mut DepartureRequests,
     refs: &std::collections::BTreeSet<ObjectRef>,
@@ -1007,6 +1062,9 @@ fn add_program_demands<'a>(
             }
             if matches!(operation, Operation::AddOneMana) {
                 ensure_demand(requests, source).effective = true;
+            }
+            if matches!(operation, Operation::OfferModularCounterTransfer { .. }) {
+                ensure_demand(requests, source).counters = true;
             }
             for expression in operation.amount_operands() {
                 let demand = match expression {
@@ -1420,6 +1478,8 @@ mod tests {
             commander_legal: true,
         };
         let creature = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: BEAR_ID.into(),
             name: "bear".into(),
             card_types: vec![CardType::Creature],

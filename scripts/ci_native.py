@@ -42,13 +42,15 @@ def identity() -> dict:
         raise RuntimeError("Native reuse requires Linux x64")
     # The tree binds generated files, Cargo features, backend and build configuration.
     run_git(
-        ROOT, "diff", "--quiet", "HEAD", "--", "rust/rules-runtime",
+        ROOT, "diff", "--quiet", "HEAD", "--",
+        "Cargo.toml", "Cargo.lock", "rust-toolchain.toml",
+        "rust/rules-runtime", "rust/python",
         "pyproject.toml", "quorune", "server",
     )
     return {
         "commit": run_git(ROOT, "rev-parse", "HEAD", text=True, strip=True),
         "tree": run_git(ROOT, "rev-parse", "HEAD^{tree}", text=True, strip=True),
-        "lock": digest(ROOT / "rust/rules-runtime/Cargo.lock"),
+        "lock": digest(ROOT / "Cargo.lock"),
         "profile": "pip-editable",
         "rustc": command("rustc", "-vV"),
         "cargo": command("cargo", "-V"),

@@ -119,6 +119,8 @@ fn source_pin() -> CardProvenance {
 
 fn base_card(id: &str, name: &str, card_types: Vec<CardType>) -> CardDefinition {
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: id.into(),
         name: name.into(),
         card_types,
@@ -157,9 +159,13 @@ fn mountain_def() -> CardDefinition {
                     mana: zero_mana(),
                     tap_source: true,
                     sacrifice_source: false,
+                    exile_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
                 },
                 result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0])),
                 spend_restriction: None,

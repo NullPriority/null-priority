@@ -562,6 +562,10 @@ pub(super) fn score_effect(
             let card = friendly_object(view, seat, target)?;
             Some(35 + card_value(card))
         }
+        Operation::AddCountersAmount { .. } => {
+            let card = friendly_object(view, seat, target)?;
+            Some(35 + card_value(card))
+        }
         Operation::CounterStackTarget { .. } => {
             let Target::Stack { stack } = target else {
                 return None;

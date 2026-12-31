@@ -229,6 +229,8 @@ mod tests {
     fn upkeep_catalog() -> Catalog {
         let pin = "2".repeat(64);
         let card = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: CARD_ID.into(),
@@ -344,6 +346,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
         state.scheduler.stack.push(entry.clone());
         (state, permanent, entry)

@@ -1,7 +1,7 @@
 //! Ordinary additional mana for two independently selectable Kicker pieces.
 
-type ManaPrice = [u64; 7];
-type PaidPrice = (u8, ManaPrice);
+pub type ManaPrice = [u64; 7];
+pub type PaidPrice = (u8, ManaPrice);
 
 pub fn paired_kicker_extra_costs(first: ManaPrice, second: ManaPrice) -> Option<Vec<PaidPrice>> {
     if first == second {
@@ -10,7 +10,7 @@ pub fn paired_kicker_extra_costs(first: ManaPrice, second: ManaPrice) -> Option<
     ordinal_costs(first, second)
 }
 
-fn ordinal_costs(first: ManaPrice, second: ManaPrice) -> Option<Vec<PaidPrice>> {
+pub fn ordinal_costs(first: ManaPrice, second: ManaPrice) -> Option<Vec<PaidPrice>> {
     if first == [0; 7] || second == [0; 7] {
         return None;
     }
@@ -19,25 +19,6 @@ fn ordinal_costs(first: ManaPrice, second: ManaPrice) -> Option<Vec<PaidPrice>> 
         *amount = first[index].checked_add(second[index])?;
     }
     Some(vec![(1, first), (2, second), (3, total)])
-}
-
-#[cfg(feature = "python")]
-pub mod python {
-    use pyo3::prelude::*;
-
-    #[pyfunction]
-    #[pyo3(signature = (first, second, *, ordinal_links=false))]
-    pub fn paired_kicker_extra_costs(
-        first: super::ManaPrice,
-        second: super::ManaPrice,
-        ordinal_links: bool,
-    ) -> Option<Vec<super::PaidPrice>> {
-        if ordinal_links {
-            super::ordinal_costs(first, second)
-        } else {
-            super::paired_kicker_extra_costs(first, second)
-        }
-    }
 }
 
 #[cfg(test)]

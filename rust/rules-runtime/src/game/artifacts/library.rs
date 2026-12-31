@@ -1,8 +1,12 @@
 //! Closed ordinary library instructions. A catalog contains no inspected cards.
 
-use super::action_targets::{is_false, validate_positive_u16};
+use super::action_targets::{is_false, validate_positive_u16, validate_predicate_in_zone};
 use super::instruction::invalid_artifact;
-use super::private_selection::{LandPlacement, LandSearch, LandSelector, LibrarySelection};
+use super::private_selection::{
+    LandPlacement, LandSearch, LandSelector, LibraryRestDestination, LibrarySelection,
+};
+use super::quantity::AmountExpr;
+use super::ObjectPredicate;
 use crate::game::wire::Error;
 use serde::{Deserialize, Serialize};
 
@@ -12,6 +16,7 @@ pub enum ImpulseDuration {
     #[default]
     UntilEndOfNextTurn,
     ThisTurn,
+    UntilNextEndStep,
 }
 
 impl ImpulseDuration {
@@ -30,6 +35,98 @@ pub enum MillPlayer {
     },
     AllActive,
     Opponents,
+    EventRecipient,
+    TargetCurrentController {
+        slot: u8,
+    },
+    DefendingPlayer,
+}
+
+impl MillPlayer {
+    pub(crate) const fn requires_v6(self) -> bool {
+        matches!(
+            self,
+            Self::EventRecipient | Self::TargetCurrentController { .. } | Self::DefendingPlayer
+        )
+    }
+
+    pub fn target_slot(self) -> Option<usize> {
+        match self {
+            Self::Target { slot } | Self::TargetCurrentController { slot } => {
+                Some(usize::from(slot))
+            }
+            Self::Controller
+            | Self::AllActive
+            | Self::Opponents
+            | Self::EventRecipient
+            | Self::DefendingPlayer => None,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum MillFollowup {
+    /// Choose between `minimum` and `maximum` cards matching `predicate` from
+    /// the cards committed to the graveyard by this mill and return them to hand.
+    FilteredMilledToHand {
+        minimum: u16,
+        maximum: u16,
+        predicate: ObjectPredicate,
+    },
+}
+
+impl MillFollowup {
+    pub fn validate(&self) -> Result<(), Error> {
+        match self {
+            Self::FilteredMilledToHand {
+                minimum,
+                maximum,
+                predicate,
+            } => {
+                validate_positive_u16(*maximum, "mill followup maximum must be positive")
+                    .map_err(invalid_artifact)?;
+                if minimum > maximum {
+                    return Err(invalid_artifact("mill followup minimum exceeds maximum"));
+                }
+                validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LibrarySelectionMax {
+    Fixed(u16),
+    AllLooked,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VariableSelectionPolicy {
+    FixedAny,
+    UpToAny,
+    UpToMatching,
+    AllMatching,
+    OptionalSlots,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VariableSelectedDestination {
+    #[default]
+    Hand,
+    LibraryTop,
+    Battlefield,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RemainderOrder {
+    #[default]
+    Random,
+    Chosen,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -67,6 +164,30 @@ pub enum LibraryInstruction {
         #[serde(default)]
         player: MillPlayer,
     },
+    /// Put the top `count` cards of the selected player's library into their graveyard (CR 701.13),
+    /// then perform `followup` over the committed milled cards.
+    MillAndFollowup {
+        count: u16,
+        #[serde(default)]
+        player: MillPlayer,
+        followup: MillFollowup,
+    },
+    /// Put a dynamically computed number of cards from the top of the selected
+    /// player's library into their graveyard (CR 701.13).
+    MillAmount {
+        amount: AmountExpr,
+        #[serde(default)]
+        player: MillPlayer,
+    },
+    /// Put a dynamically computed number of cards from the top of the selected
+    /// player's library into their graveyard (CR 701.13), then perform `followup`
+    /// over the committed milled cards.
+    MillAmountAndFollowup {
+        amount: AmountExpr,
+        #[serde(default)]
+        player: MillPlayer,
+        followup: MillFollowup,
+    },
     /// Reveal the top card of the exploring permanent's controller's library.
     /// Lands go to hand; otherwise put a +1/+1 counter on the permanent and
     /// optionally put the card into the graveyard (CR 701.44).
@@ -74,6 +195,30 @@ pub enum LibraryInstruction {
     Explore {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         target: Option<u8>,
+    },
+    /// Look at a dynamically computed number of cards from the top of the
+    /// controller's library, select cards according to `selection_policy` and
+    /// `predicate_groups`, place selected cards into `selected_destination`,
+    /// and place the remainder into `remainder_destination` in `remainder_order`.
+    VariableSelection {
+        look_count: AmountExpr,
+        minimum: u16,
+        maximum: LibrarySelectionMax,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        predicate_groups: Vec<Vec<ObjectPredicate>>,
+        selection_policy: VariableSelectionPolicy,
+        #[serde(default)]
+        selected_destination: VariableSelectedDestination,
+        #[serde(default, skip_serializing_if = "is_false")]
+        entry_tapped: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        public_reveal: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        selected_reveal: bool,
+        #[serde(default)]
+        remainder_destination: LibraryRestDestination,
+        #[serde(default)]
+        remainder_order: RemainderOrder,
     },
 }
 
@@ -100,7 +245,12 @@ impl BasicLandDestination {
 impl LibraryInstruction {
     pub fn is_closed(self) -> bool {
         match self {
-            Self::Scry { count } | Self::Surveil { count } | Self::Mill { count, .. } => count != 0,
+            Self::Scry { count } | Self::Surveil { count } => count != 0,
+            Self::Mill { count, player } => count != 0 && !player.requires_v6(),
+            Self::MillAndFollowup { .. }
+            | Self::MillAmount { .. }
+            | Self::MillAmountAndFollowup { .. }
+            | Self::VariableSelection { .. } => false,
             Self::SearchBasicLand { .. }
             | Self::Shuffle
             | Self::RevealLandOrHand
@@ -121,12 +271,18 @@ impl LibraryInstruction {
 
     pub(crate) fn requires_v6(self) -> bool {
         match self {
-            Self::SearchTargetControllerBasic { .. } | Self::RevealLandOrHand => true,
+            Self::SearchTargetControllerBasic { .. }
+            | Self::RevealLandOrHand
+            | Self::MillAndFollowup { .. }
+            | Self::MillAmount { .. }
+            | Self::MillAmountAndFollowup { .. }
+            | Self::VariableSelection { .. } => true,
             Self::Selection { selection } => {
                 matches!(selection, LibrarySelection::TopToHand { look: 3 })
                     || selection.requires_v6()
             }
             Self::ExileTopAndPermit { .. } => !self.is_closed(),
+            Self::Mill { player, .. } => player.requires_v6(),
             _ => false,
         }
     }
@@ -141,16 +297,75 @@ impl LibraryInstruction {
             }
             Self::Mill { count, .. } => validate_positive_u16(count, "mill count must be positive")
                 .map_err(invalid_artifact),
+            Self::MillAndFollowup {
+                count, followup, ..
+            } => {
+                validate_positive_u16(count, "mill count must be positive")
+                    .map_err(invalid_artifact)?;
+                let MillFollowup::FilteredMilledToHand { maximum, .. } = &followup;
+                if *maximum > count {
+                    return Err(invalid_artifact(
+                        "mill followup maximum exceeds mill count",
+                    ));
+                }
+                followup.validate()
+            }
+            Self::MillAmount { amount, .. } => amount.validate(),
+            Self::MillAmountAndFollowup {
+                amount, followup, ..
+            } => {
+                amount.validate()?;
+                followup.validate()
+            }
             Self::ExileTopAndPermit { count, .. } => {
                 validate_positive_u16(count, "impulse exile count must be positive")
                     .map_err(invalid_artifact)
             }
             Self::Selection { selection } => selection.validate(),
+            Self::VariableSelection {
+                look_count,
+                minimum,
+                maximum,
+                predicate_groups,
+                ..
+            } => {
+                look_count.validate()?;
+                if let LibrarySelectionMax::Fixed(max) = maximum {
+                    validate_positive_u16(
+                        max,
+                        "variable library selection maximum must be positive",
+                    )
+                    .map_err(invalid_artifact)?;
+                    if minimum > max {
+                        return Err(invalid_artifact(
+                            "variable library selection minimum exceeds maximum",
+                        ));
+                    }
+                }
+                for group in &predicate_groups {
+                    for predicate in group {
+                        validate_predicate_in_zone(predicate, None).map_err(invalid_artifact)?;
+                    }
+                }
+                Ok(())
+            }
             Self::SearchBasicLand { .. }
             | Self::Shuffle
             | Self::SearchTargetControllerBasic { .. }
             | Self::RevealLandOrHand
             | Self::Explore { .. } => Ok(()),
+        }
+    }
+
+    pub fn target_slot(self) -> Option<usize> {
+        match self {
+            Self::Mill { player, .. }
+            | Self::MillAndFollowup { player, .. }
+            | Self::MillAmount { player, .. }
+            | Self::MillAmountAndFollowup { player, .. } => player.target_slot(),
+            Self::SearchTargetControllerBasic { slot } => Some(usize::from(slot)),
+            Self::Explore { target } => target.map(usize::from),
+            _ => None,
         }
     }
 
@@ -235,6 +450,31 @@ mod tests {
         }
         .validate()
         .is_err());
+
+        let next_end = LibraryInstruction::ExileTopAndPermit {
+            count: 2,
+            graveyard_free: false,
+            duration: ImpulseDuration::UntilNextEndStep,
+        };
+        assert!(!next_end.clone().is_closed());
+        assert!(next_end.clone().requires_v6());
+        assert!(next_end.clone().validate().is_ok());
+        assert_eq!(
+            serde_json::to_value(&next_end).unwrap()["duration"],
+            serde_json::json!("until_next_end_step")
+        );
+        assert_eq!(
+            serde_json::from_value::<LibraryInstruction>(serde_json::to_value(&next_end).unwrap())
+                .unwrap(),
+            next_end
+        );
+        assert!(LibraryInstruction::ExileTopAndPermit {
+            count: 0,
+            graveyard_free: false,
+            duration: ImpulseDuration::UntilNextEndStep,
+        }
+        .validate()
+        .is_err());
         assert!(LibraryInstruction::Scry { count: 0 }.validate().is_err());
         assert!(LibraryInstruction::Surveil { count: 0 }.validate().is_err());
         assert!(LibraryInstruction::Mill {
@@ -308,6 +548,9 @@ mod tests {
             MillPlayer::Target { slot: 0 },
             MillPlayer::AllActive,
             MillPlayer::Opponents,
+            MillPlayer::EventRecipient,
+            MillPlayer::TargetCurrentController { slot: 1 },
+            MillPlayer::DefendingPlayer,
         ] {
             let instr = LibraryInstruction::Mill { count: 3, player };
             let encoded = serde_json::to_value(&instr).unwrap();
@@ -315,6 +558,423 @@ mod tests {
                 serde_json::from_value::<LibraryInstruction>(encoded).unwrap(),
                 instr
             );
+            assert!(instr.clone().validate().is_ok());
+            assert_eq!(instr.clone().requires_v6(), player.requires_v6());
+            assert_eq!(instr.clone().is_closed(), !player.requires_v6());
         }
+        assert_eq!(MillPlayer::Controller.target_slot(), None);
+        assert_eq!(MillPlayer::Target { slot: 0 }.target_slot(), Some(0));
+        assert_eq!(MillPlayer::AllActive.target_slot(), None);
+        assert_eq!(MillPlayer::Opponents.target_slot(), None);
+        assert_eq!(MillPlayer::EventRecipient.target_slot(), None);
+        assert_eq!(
+            MillPlayer::TargetCurrentController { slot: 1 }.target_slot(),
+            Some(1)
+        );
+        assert_eq!(MillPlayer::DefendingPlayer.target_slot(), None);
+        assert!(LibraryInstruction::Mill {
+            count: 0,
+            player: MillPlayer::DefendingPlayer,
+        }
+        .validate()
+        .is_err());
+    }
+
+    #[test]
+    fn mill_and_followup_serde_gating_and_validation() {
+        use crate::game::artifacts::CardType;
+        use crate::game::state::Zone;
+
+        let minimal: LibraryInstruction = serde_json::from_value(serde_json::json!({
+            "kind": "mill_and_followup",
+            "count": 4,
+            "followup": {
+                "kind": "filtered_milled_to_hand",
+                "minimum": 0,
+                "maximum": 1,
+                "predicate": {
+                    "zones": ["graveyard"],
+                    "types_any": ["creature", "land"]
+                }
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            minimal,
+            LibraryInstruction::MillAndFollowup {
+                count: 4,
+                player: MillPlayer::Controller,
+                followup: MillFollowup::FilteredMilledToHand {
+                    minimum: 0,
+                    maximum: 1,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        types_any: vec![CardType::Creature, CardType::Land],
+                        ..ObjectPredicate::default()
+                    },
+                },
+            }
+        );
+        assert!(!minimal.clone().is_closed());
+        assert!(minimal.clone().requires_v6());
+        assert_eq!(minimal.clone().target_slot(), None);
+        assert!(minimal.clone().validate().is_ok());
+
+        let targeted = LibraryInstruction::MillAndFollowup {
+            count: 3,
+            player: MillPlayer::Target { slot: 0 },
+            followup: MillFollowup::FilteredMilledToHand {
+                minimum: 0,
+                maximum: 2,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            },
+        };
+        assert!(!targeted.clone().is_closed());
+        assert!(targeted.clone().requires_v6());
+        assert_eq!(targeted.clone().target_slot(), Some(0));
+        assert!(targeted.clone().validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<LibraryInstruction>(serde_json::to_value(&targeted).unwrap())
+                .unwrap(),
+            targeted
+        );
+
+        let valid_predicate = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            ..ObjectPredicate::default()
+        };
+        for (count, minimum, maximum, predicate) in [
+            (0, 0, 1, valid_predicate.clone()),
+            (4, 0, 0, valid_predicate.clone()),
+            (4, 2, 1, valid_predicate.clone()),
+            (3, 0, 4, valid_predicate),
+            (4, 0, 1, ObjectPredicate::default()),
+        ] {
+            assert!(LibraryInstruction::MillAndFollowup {
+                count,
+                player: MillPlayer::Controller,
+                followup: MillFollowup::FilteredMilledToHand {
+                    minimum,
+                    maximum,
+                    predicate,
+                },
+            }
+            .validate()
+            .is_err());
+        }
+
+        assert!(serde_json::from_value::<LibraryInstruction>(serde_json::json!({
+            "kind": "mill_and_followup",
+            "count": 4,
+            "followup": {
+                "kind": "filtered_milled_to_hand",
+                "minimum": 0,
+                "maximum": 1,
+                "predicate": { "zones": ["graveyard"] },
+                "extra": true
+            }
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn mill_amount_variants_serde_gating_and_validation() {
+        use crate::game::artifacts::quantity::AmountArithmetic;
+        use crate::game::artifacts::CardType;
+        use crate::game::state::Zone;
+
+        let minimal_amount: LibraryInstruction = serde_json::from_value(serde_json::json!({
+            "kind": "mill_amount",
+            "amount": { "fixed": 3 }
+        }))
+        .unwrap();
+        assert_eq!(
+            minimal_amount,
+            LibraryInstruction::MillAmount {
+                amount: AmountExpr::Fixed(3),
+                player: MillPlayer::Controller,
+            }
+        );
+        assert!(!minimal_amount.clone().is_closed());
+        assert!(minimal_amount.clone().requires_v6());
+        assert_eq!(minimal_amount.clone().target_slot(), None);
+        assert!(minimal_amount.clone().validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<LibraryInstruction>(
+                serde_json::to_value(&minimal_amount).unwrap()
+            )
+            .unwrap(),
+            minimal_amount
+        );
+
+        let targeted_amount = LibraryInstruction::MillAmount {
+            amount: AmountExpr::Adjusted {
+                expr: Box::new(AmountExpr::Fixed(2)),
+                arithmetic: AmountArithmetic {
+                    multiplier: 2,
+                    ..AmountArithmetic::default()
+                },
+            },
+            player: MillPlayer::Target { slot: 0 },
+        };
+        assert!(!targeted_amount.clone().is_closed());
+        assert!(targeted_amount.clone().requires_v6());
+        assert_eq!(targeted_amount.clone().target_slot(), Some(0));
+        assert!(targeted_amount.clone().validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<LibraryInstruction>(
+                serde_json::to_value(&targeted_amount).unwrap()
+            )
+            .unwrap(),
+            targeted_amount
+        );
+
+        let minimal_followup: LibraryInstruction = serde_json::from_value(serde_json::json!({
+            "kind": "mill_amount_and_followup",
+            "amount": { "fixed": 5 },
+            "followup": {
+                "kind": "filtered_milled_to_hand",
+                "minimum": 0,
+                "maximum": 1,
+                "predicate": {
+                    "zones": ["graveyard"],
+                    "types_any": ["creature", "land"]
+                }
+            }
+        }))
+        .unwrap();
+        assert_eq!(
+            minimal_followup,
+            LibraryInstruction::MillAmountAndFollowup {
+                amount: AmountExpr::Fixed(5),
+                player: MillPlayer::Controller,
+                followup: MillFollowup::FilteredMilledToHand {
+                    minimum: 0,
+                    maximum: 1,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Graveyard],
+                        types_any: vec![CardType::Creature, CardType::Land],
+                        ..ObjectPredicate::default()
+                    },
+                },
+            }
+        );
+        assert!(!minimal_followup.clone().is_closed());
+        assert!(minimal_followup.clone().requires_v6());
+        assert_eq!(minimal_followup.clone().target_slot(), None);
+        assert!(minimal_followup.clone().validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<LibraryInstruction>(
+                serde_json::to_value(&minimal_followup).unwrap()
+            )
+            .unwrap(),
+            minimal_followup
+        );
+
+        let targeted_followup = LibraryInstruction::MillAmountAndFollowup {
+            amount: AmountExpr::Fixed(4),
+            player: MillPlayer::Target { slot: 1 },
+            followup: MillFollowup::FilteredMilledToHand {
+                minimum: 0,
+                maximum: 2,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            },
+        };
+        assert_eq!(targeted_followup.clone().target_slot(), Some(1));
+        assert!(targeted_followup.clone().validate().is_ok());
+
+        let invalid_amount = AmountExpr::Adjusted {
+            expr: Box::new(AmountExpr::Fixed(2)),
+            arithmetic: AmountArithmetic::default(),
+        };
+        let valid_predicate = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            ..ObjectPredicate::default()
+        };
+        assert!(LibraryInstruction::MillAmount {
+            amount: invalid_amount.clone(),
+            player: MillPlayer::Controller,
+        }
+        .validate()
+        .is_err());
+        assert!(LibraryInstruction::MillAmountAndFollowup {
+            amount: invalid_amount,
+            player: MillPlayer::Controller,
+            followup: MillFollowup::FilteredMilledToHand {
+                minimum: 0,
+                maximum: 1,
+                predicate: valid_predicate.clone(),
+            },
+        }
+        .validate()
+        .is_err());
+        for (minimum, maximum, predicate) in [
+            (0, 0, valid_predicate.clone()),
+            (2, 1, valid_predicate),
+            (0, 1, ObjectPredicate::default()),
+        ] {
+            assert!(LibraryInstruction::MillAmountAndFollowup {
+                amount: AmountExpr::Fixed(3),
+                player: MillPlayer::Controller,
+                followup: MillFollowup::FilteredMilledToHand {
+                    minimum,
+                    maximum,
+                    predicate,
+                },
+            }
+            .validate()
+            .is_err());
+        }
+
+        assert!(serde_json::from_value::<LibraryInstruction>(serde_json::json!({
+            "kind": "mill_amount",
+            "amount": { "fixed": 3 },
+            "extra": true
+        }))
+        .is_err());
+    }
+
+    #[test]
+    fn variable_selection_serde_gating_and_validation() {
+        use crate::game::artifacts::quantity::AmountArithmetic;
+        use crate::game::artifacts::CardType;
+        use crate::game::state::Zone;
+
+        let minimal: LibraryInstruction = serde_json::from_value(serde_json::json!({
+            "kind": "variable_selection",
+            "look_count": { "fixed": 4 },
+            "minimum": 0,
+            "maximum": { "fixed": 2 },
+            "selection_policy": "up_to_any"
+        }))
+        .unwrap();
+        assert_eq!(
+            minimal,
+            LibraryInstruction::VariableSelection {
+                look_count: AmountExpr::Fixed(4),
+                minimum: 0,
+                maximum: LibrarySelectionMax::Fixed(2),
+                predicate_groups: Vec::new(),
+                selection_policy: VariableSelectionPolicy::UpToAny,
+                selected_destination: VariableSelectedDestination::Hand,
+                entry_tapped: false,
+                public_reveal: false,
+                selected_reveal: false,
+                remainder_destination: LibraryRestDestination::Bottom,
+                remainder_order: RemainderOrder::Random,
+            }
+        );
+        assert!(!minimal.clone().is_closed());
+        assert!(minimal.clone().requires_v6());
+        assert_eq!(minimal.clone().target_slot(), None);
+        assert!(minimal.clone().validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<LibraryInstruction>(serde_json::to_value(&minimal).unwrap())
+                .unwrap(),
+            minimal
+        );
+
+        let all_looked = LibraryInstruction::VariableSelection {
+            look_count: AmountExpr::Fixed(5),
+            minimum: 0,
+            maximum: LibrarySelectionMax::AllLooked,
+            predicate_groups: vec![vec![ObjectPredicate {
+                zones: vec![Zone::Library],
+                types_any: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            }]],
+            selection_policy: VariableSelectionPolicy::UpToMatching,
+            selected_destination: VariableSelectedDestination::Battlefield,
+            entry_tapped: true,
+            public_reveal: true,
+            selected_reveal: true,
+            remainder_destination: LibraryRestDestination::Graveyard,
+            remainder_order: RemainderOrder::Chosen,
+        };
+        assert!(!all_looked.clone().is_closed());
+        assert!(all_looked.clone().requires_v6());
+        assert!(all_looked.clone().validate().is_ok());
+        let encoded_all = serde_json::to_value(&all_looked).unwrap();
+        assert_eq!(encoded_all["maximum"], serde_json::json!("all_looked"));
+        assert_eq!(
+            serde_json::from_value::<LibraryInstruction>(encoded_all).unwrap(),
+            all_looked
+        );
+
+        let valid_predicate = ObjectPredicate {
+            zones: vec![Zone::Library],
+            types_any: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        let invalid_amount = AmountExpr::Adjusted {
+            expr: Box::new(AmountExpr::Fixed(2)),
+            arithmetic: AmountArithmetic::default(),
+        };
+        for (look_count, minimum, maximum, predicate_groups) in [
+            (
+                AmountExpr::Fixed(3),
+                2,
+                LibrarySelectionMax::Fixed(1),
+                Vec::new(),
+            ),
+            (
+                AmountExpr::Fixed(3),
+                0,
+                LibrarySelectionMax::Fixed(0),
+                Vec::new(),
+            ),
+            (
+                invalid_amount,
+                0,
+                LibrarySelectionMax::Fixed(1),
+                Vec::new(),
+            ),
+            (
+                AmountExpr::Fixed(3),
+                0,
+                LibrarySelectionMax::Fixed(1),
+                vec![vec![ObjectPredicate::default()]],
+            ),
+            (
+                AmountExpr::Fixed(3),
+                0,
+                LibrarySelectionMax::AllLooked,
+                vec![vec![valid_predicate, ObjectPredicate::default()]],
+            ),
+        ] {
+            assert!(LibraryInstruction::VariableSelection {
+                look_count,
+                minimum,
+                maximum,
+                predicate_groups,
+                selection_policy: VariableSelectionPolicy::FixedAny,
+                selected_destination: VariableSelectedDestination::LibraryTop,
+                entry_tapped: false,
+                public_reveal: false,
+                selected_reveal: false,
+                remainder_destination: LibraryRestDestination::Bottom,
+                remainder_order: RemainderOrder::Random,
+            }
+            .validate()
+            .is_err());
+        }
+
+        assert!(serde_json::from_value::<LibraryInstruction>(serde_json::json!({
+            "kind": "variable_selection",
+            "look_count": { "fixed": 2 },
+            "minimum": 0,
+            "maximum": "all_looked",
+            "selection_policy": "optional_slots",
+            "extra": true
+        }))
+        .is_err());
     }
 }

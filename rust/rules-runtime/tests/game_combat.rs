@@ -1652,9 +1652,12 @@ fn paid_goblin_regeneration_only_replaces_permitted_destruction() {
                 &catalog,
                 saved,
                 Modifier {
+                    granted_abilities: Vec::new(),
                     power: 0,
                     toughness: -2,
                     keywords: vec![],
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             )
             .unwrap();

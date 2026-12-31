@@ -62,6 +62,7 @@ pub struct PreparedManaProduction {
     tap_free_gold_sacrifice: bool,
     tap_free_non_token_sacrifice: bool,
     self_damage: Option<u32>,
+    base_bundle: ManaBundle,
     lots: Vec<ManaLotSpec>,
     base_snow: bool,
     base_treasure: bool,
@@ -214,6 +215,13 @@ pub(crate) fn quantity_mana_modes_with_binding(
             commander.as_slice()
         }
         ManaColorDomain::FixedColors(_) => &[],
+        ManaColorDomain::QueryColors { .. } => {
+            return Err(Error::unsupported(
+                "mana.color_domain.query_colors",
+                "quantity_mana_modes_with_binding",
+                "live query mana color domain is not yet supported in quantity_mana_modes_with_binding",
+            ));
+        }
     };
     let modes = output
         .resolve_quantity_with_binding(binding, count, commander_colors)
@@ -236,9 +244,17 @@ pub(crate) fn mana_modes(
 ) -> Result<Vec<(ManaModeId, ManaBundle)>, Error> {
     let commander;
     let chosen;
+    let mut amount = 1u32;
     let colors = match output {
         ManaOutput::FixedBundle(bundle) => return Ok(vec![(ManaModeId::Fixed, *bundle)]),
         ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)) => colors.as_slice(),
+        ManaOutput::MultipleOfOneColor {
+            amount: output_amount,
+            domain: ManaColorDomain::FixedColors(colors),
+        } => {
+            amount = *output_amount;
+            colors.as_slice()
+        }
         ManaOutput::ChosenColor => {
             chosen = state.chosen_color(source);
             chosen.as_slice()
@@ -248,6 +264,50 @@ pub(crate) fn mana_modes(
                 .commander_colors(catalog, actor)
                 .map_err(Error::from)?;
             commander.as_slice()
+        }
+        ManaOutput::MultipleOfOneColor {
+            amount: output_amount,
+            domain: ManaColorDomain::CommanderIdentity,
+        } => {
+            amount = *output_amount;
+            commander = state
+                .commander_colors(catalog, actor)
+                .map_err(Error::from)?;
+            commander.as_slice()
+        }
+        ManaOutput::OneEachFromDomain { domain } => {
+            let domain_colors = match domain {
+                ManaColorDomain::FixedColors(colors) => colors.as_slice(),
+                ManaColorDomain::CommanderIdentity => {
+                    commander = state
+                        .commander_colors(catalog, actor)
+                        .map_err(Error::from)?;
+                    commander.as_slice()
+                }
+                ManaColorDomain::QueryColors { .. } => {
+                    return Err(Error::unsupported(
+                        "mana.color_domain.query_colors",
+                        "mana_modes",
+                        "live query mana color domain is not yet supported in mana_modes",
+                    ));
+                }
+            };
+            let mut bundle = [0; 6];
+            for &color in domain_colors {
+                bundle[color.index()] = 1;
+            }
+            return Ok(single_bundle_mode(bundle));
+        }
+        ManaOutput::OneFrom(ManaColorDomain::QueryColors { .. })
+        | ManaOutput::MultipleOfOneColor {
+            domain: ManaColorDomain::QueryColors { .. },
+            ..
+        } => {
+            return Err(Error::unsupported(
+                "mana.color_domain.query_colors",
+                "mana_modes",
+                "live query mana color domain is not yet supported in mana_modes",
+            ));
         }
         ManaOutput::Quantity { .. } => {
             let Some(color) = state.chosen_color(source) else {
@@ -365,7 +425,7 @@ pub(crate) fn mana_modes(
         .iter()
         .map(|&color| {
             let mut bundle = [0; 6];
-            bundle[color.index()] = 1;
+            bundle[color.index()] = amount;
             (ManaModeId::Color(color), bundle)
         })
         .collect())
@@ -382,6 +442,7 @@ fn is_five_color_any_output(output: &ManaOutput) -> bool {
 fn is_admitted_sacrifice_output(output: &ManaOutput) -> bool {
     match output {
         ManaOutput::FixedBundle(bundle) => positive(bundle),
+        ManaOutput::MultipleOfOneColor { .. } => output.validate().is_ok(),
         _ => is_five_color_any_output(output),
     }
 }
@@ -397,6 +458,72 @@ fn exact_mana_cost_payment(spent: &ManaBundle, price: &crate::game::artifacts::M
         excess = excess.saturating_add(paid - required);
     }
     excess == u64::from(price.generic)
+}
+
+fn multiply_tap_mana_bundle(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    is_basic_land: bool,
+    bundle: ManaBundle,
+    excluded: &BTreeSet<ObjectRef>,
+) -> Result<ManaBundle, EventError> {
+    if catalog.schema_version() < 6 {
+        return Ok(bundle);
+    }
+    let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let mut sources = Vec::new();
+    for card in state.battlefield() {
+        let reference = card.reference();
+        if excluded.contains(&reference)
+            || card.controller != actor
+            || card.phased_out
+            || card.face_down
+        {
+            continue;
+        }
+        let Some(active) = crate::game::layers::active_source_abilities(&frame, reference)
+            .map_err(EventError::Dependency)?
+        else {
+            continue;
+        };
+        for program in active.programs {
+            if let AbilityKind::StaticActionPermission { permission } = program.kind {
+                if matches!(
+                    permission,
+                    crate::game::effects::w9_static_permissions::StaticActionPermission::TapManaMultiplier { .. }
+                ) {
+                    sources.push(
+                        crate::game::effects::w9_static_permissions::StaticPermissionSource {
+                            source: reference,
+                            controller: card.controller,
+                            permission,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    if sources.is_empty() {
+        return Ok(bundle);
+    }
+    let factor = crate::game::effects::w9_static_permissions::effective_tap_mana_multiplier(
+        state,
+        actor,
+        is_basic_land,
+        &sources,
+    )
+    .map_err(EventError::Dependency)?;
+    if factor == 1 {
+        return Ok(bundle);
+    }
+    let mut multiplied = [0u32; 6];
+    for (slot, &amount) in multiplied.iter_mut().zip(bundle.iter()) {
+        *slot = amount
+            .checked_mul(factor)
+            .ok_or(EventError::Invalid("tap mana multiplier overflow"))?;
+    }
+    Ok(multiplied)
 }
 
 /// The projected exclusions come only from an otherwise legal staged cost.
@@ -543,24 +670,22 @@ pub fn prepare_mana_production(
             "mana production changes the authored spending restriction",
         ));
     }
-    if spec.is_conditional_mana() {
-        if let Some(condition) = &spec.requirements.condition {
-            let holds = public_condition_holds(
-                state,
-                catalog,
-                condition,
-                MatchContext {
-                    controller: proposal.actor,
-                    source: Some(proposal.source),
-                },
-                None,
-            )
-            .map_err(EventError::Dependency)?;
-            if !holds {
-                return Err(EventError::Invalid(
-                    "mana production condition does not hold",
-                ));
-            }
+    if let Some(condition) = &spec.requirements.condition {
+        let holds = public_condition_holds(
+            state,
+            catalog,
+            condition,
+            MatchContext {
+                controller: proposal.actor,
+                source: Some(proposal.source),
+            },
+            None,
+        )
+        .map_err(EventError::Dependency)?;
+        if !holds {
+            return Err(EventError::Invalid(
+                "mana production condition does not hold",
+            ));
         }
     }
     if !mana_modes(state, catalog, proposal.actor, proposal.source, output)
@@ -572,7 +697,8 @@ pub fn prepare_mana_production(
             "mana production differs from the authored mode",
         ));
     }
-    if spec.cost.costs_mana() != proposal.input_spent.is_some()
+    if (spec.requirements.price_options.is_empty()
+        && spec.cost.costs_mana() != proposal.input_spent.is_some())
         || proposal
             .input_spent
             .is_some_and(|bundle| !positive(&bundle))
@@ -601,12 +727,29 @@ pub fn prepare_mana_production(
     let facts = tap.as_ref().map(TapPlan::facts).or(live_facts.as_ref());
     let base_snow = catalog.schema_version() >= 5 && facts.is_some_and(|value| value.snow);
     let base_treasure = facts.is_some_and(|value| treasure_mana_source(state, value));
+    let base_bundle = if tap.is_some() && positive(&proposal.replaced_bundle) {
+        let is_basic_land = facts
+            .is_some_and(|value| value.basic && value.has_type(CardType::Land))
+            || (facts.is_none()
+                && definition.basic
+                && definition.card_types.contains(&CardType::Land));
+        multiply_tap_mana_bundle(
+            state,
+            catalog,
+            proposal.actor,
+            is_basic_land,
+            proposal.replaced_bundle,
+            excluded,
+        )?
+    } else {
+        proposal.replaced_bundle
+    };
     let mut lots = Vec::new();
-    if positive(&proposal.replaced_bundle) {
+    if positive(&base_bundle) {
         lots.push(ManaLotSpec {
             provider: proposal.source,
             ability: proposal.ability.clone(),
-            bundle: proposal.replaced_bundle,
+            bundle: base_bundle,
             restriction: proposal.restriction.clone(),
             snow: base_snow,
             treasure: base_treasure,
@@ -619,7 +762,7 @@ pub fn prepare_mana_production(
                 state,
                 catalog,
                 proposal.source,
-                &proposal.replaced_bundle,
+                &base_bundle,
                 excluded,
                 &mut lots,
             )?;
@@ -669,6 +812,7 @@ pub fn prepare_mana_production(
         tap_free_gold_sacrifice,
         tap_free_non_token_sacrifice,
         self_damage,
+        base_bundle,
         lots,
         base_snow,
         base_treasure,
@@ -1270,7 +1414,7 @@ pub fn commit_mana_production_with_undo(
         })
         .collect();
     let tap_cause = CommittedTapCause::ManaCost {
-        positive_output: positive(&production.replaced_bundle),
+        positive_output: positive(&prepared.base_bundle),
     };
     let first_new_lot = state.mana_source_lots(production.actor)?.len();
     let (tap, sacrifice, early_observer) = if let Some(movement) = prepared.sacrifice {
@@ -1331,7 +1475,7 @@ pub fn commit_mana_production_with_undo(
         seat: production.actor,
         source: production.source,
         ability: production.ability.clone(),
-        bundle: production.replaced_bundle,
+        bundle: prepared.base_bundle,
         input_spent: production.input_spent,
         restriction: production.restriction.clone(),
         snow: prepared.base_snow,
@@ -1339,7 +1483,7 @@ pub fn commit_mana_production_with_undo(
     };
     let base = emit_optional_cause(state, sacrifice.or(tap), base)?;
     let mut immediate = Vec::new();
-    let base_lots = usize::from(positive(&production.replaced_bundle));
+    let base_lots = usize::from(positive(&prepared.base_bundle));
     for lot in prepared.lots.iter().skip(base_lots) {
         immediate.push(emit_caused(
             state,
@@ -2151,6 +2295,9 @@ mod tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                         spend_restriction: None,
@@ -2162,9 +2309,13 @@ mod tests {
             )],
             source: fixture_card_provenance(),
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
 
         let crypt_ghast = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: CRYPT_GHAST_ID.into(),
             name: "Crypt Ghast".into(),
             card_types: vec![CardType::Creature],
@@ -2212,6 +2363,8 @@ mod tests {
         };
 
         let vernal_bloom = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: VERNAL_BLOOM_ID.into(),
             name: "Vernal Bloom".into(),
             card_types: vec![CardType::Enchantment],
@@ -2421,6 +2574,8 @@ mod tests {
         const TREASURE_TOKEN_ID: &str = "token:00000000-0000-0000-0000-000000000014:spell:0:1";
 
         let maker = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: MAKER_ID.into(),
             name: "Token Maker".into(),
             card_types: vec![CardType::Instant],
@@ -2499,6 +2654,9 @@ mod tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Mana(ManaOutput::OneFrom(
                                 ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
@@ -2691,6 +2849,9 @@ mod tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Mana(ManaOutput::OneFrom(
                                 ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
@@ -2708,9 +2869,13 @@ mod tests {
             ],
             source: fixture_card_provenance(),
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
 
         let gold_maker = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: MAKER_ID.into(),
             name: "Gold Maker".into(),
             card_types: vec![CardType::Instant],
@@ -2778,6 +2943,9 @@ mod tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::OneFrom(
                             ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()),
@@ -2792,6 +2960,8 @@ mod tests {
         };
 
         let plain_artifact = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: ARTIFACT_ID.into(),
             name: "Ornithopter".into(),
             card_types: vec![CardType::Artifact],
@@ -2966,6 +3136,9 @@ mod tests {
                         life_payment,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(output),
                     spend_restriction: None,
@@ -2976,6 +3149,8 @@ mod tests {
             Vec::new(),
         ));
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types,
@@ -3809,5 +3984,315 @@ mod tests {
                 EventError::Unsupported("unrepresented sacrificial mana production")
             ));
         }
+    }
+
+    #[test]
+    fn tap_mana_multiplier_scales_v4_production_and_respects_basic_and_active_state() {
+        use crate::game::artifacts::{
+            ActivationCost, ActivationRequirements, ActivationSpec, CardDefinition, ManaCost,
+            fixture_ability, fixture_card_provenance, fixture_catalog_v6,
+        };
+        use crate::game::effects::w9_static_permissions::StaticActionPermission;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        const FOREST_ID: &str = "00000000-0000-0000-0000-000000000101";
+        const SOL_ROCK_ID: &str = "00000000-0000-0000-0000-000000000102";
+        const MANA_REFLECTION_ID: &str = "00000000-0000-0000-0000-000000000103";
+        const VIRTUE_OF_STRENGTH_ID: &str = "00000000-0000-0000-0000-000000000104";
+
+        let tap_producer = |id: &str,
+                            name: &str,
+                            card_types: Vec<CardType>,
+                            subtypes: Vec<String>,
+                            basic: bool,
+                            bundle: ManaBundle| {
+            let mut abilities = Vec::new();
+            if !card_types.contains(&CardType::Land) {
+                abilities.push(fixture_ability(
+                    format!("{id}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ));
+            }
+            abilities.push(fixture_ability(
+                format!("{id}:mana"),
+                AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            ));
+            CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            legendary: false,
+            basic,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes,
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities,
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
+            }
+        };
+
+        let multiplier_enchantment = |id: &str,
+                                      name: &str,
+                                      multiplier: u32,
+                                      basic_lands_only: bool| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(
+                    format!("{id}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                fixture_ability(
+                    format!("{id}:perm"),
+                    AbilityKind::StaticActionPermission {
+                        permission: StaticActionPermission::TapManaMultiplier {
+                            multiplier,
+                            basic_lands_only,
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
+        };
+
+        let catalog = fixture_catalog_v6(vec![
+            tap_producer(
+                FOREST_ID,
+                "Forest",
+                vec![CardType::Land],
+                vec!["Forest".into()],
+                true,
+                [0, 0, 0, 0, 1, 0],
+            ),
+            tap_producer(
+                SOL_ROCK_ID,
+                "Sol Rock",
+                vec![CardType::Artifact],
+                Vec::new(),
+                false,
+                [0, 0, 0, 0, 0, 2],
+            ),
+            multiplier_enchantment(MANA_REFLECTION_ID, "Mana Reflection", 2, false),
+            multiplier_enchantment(VIRTUE_OF_STRENGTH_ID, "Virtue of Strength", 3, true),
+        ])
+        .unwrap();
+
+        let make = |def: &str, seat: SeatId| FixtureCard {
+            definition: def.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "tap-mana-multiplier-v4-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(FOREST_ID, SeatId(0)),
+                    make(SOL_ROCK_ID, SeatId(0)),
+                    make(MANA_REFLECTION_ID, SeatId(0)),
+                    make(VIRTUE_OF_STRENGTH_ID, SeatId(0)),
+                    make(FOREST_ID, SeatId(1)),
+                ],
+            },
+        )
+        .unwrap();
+
+        let find_ref = |st: &State, seat: SeatId, def_id: &str| {
+            st.objects_in(seat, Zone::Battlefield)
+                .iter()
+                .map(|&id| st.card(id).unwrap())
+                .find(|card| card.definition == def_id)
+                .unwrap()
+                .reference()
+        };
+        let p0_forest = find_ref(&state, SeatId(0), FOREST_ID);
+        let p0_rock = find_ref(&state, SeatId(0), SOL_ROCK_ID);
+        let p0_reflection = find_ref(&state, SeatId(0), MANA_REFLECTION_ID);
+        let p0_virtue = find_ref(&state, SeatId(0), VIRTUE_OF_STRENGTH_ID);
+        let p1_forest = find_ref(&state, SeatId(1), FOREST_ID);
+
+        // Basic land: 2 * 3 = 6x green mana.
+        let forest_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: p0_forest,
+                ability: format!("{FOREST_ID}:mana"),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 0, 0, 1, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(forest_prep.lots().len(), 1);
+        assert_eq!(forest_prep.lots()[0].bundle, [0, 0, 0, 0, 6, 0]);
+        let forest_receipt = commit_mana_production(&mut state, &catalog, forest_prep).unwrap();
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0, 0, 0, 0, 6, 0]);
+        let base_event = super::super::journal(&state)
+            .iter()
+            .find(|event| event.id == forest_receipt.base)
+            .unwrap();
+        assert!(matches!(
+            base_event.kind,
+            EventKind::ManaProduced {
+                bundle: [0, 0, 0, 0, 6, 0],
+                ..
+            }
+        ));
+
+        // Non-basic artifact: only Mana Reflection (2x) applies -> 4 colorless.
+        let rock_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: p0_rock,
+                ability: format!("{SOL_ROCK_ID}:mana"),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 0, 0, 0, 2],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(rock_prep.lots()[0].bundle, [0, 0, 0, 0, 0, 4]);
+
+        // Opponent's Forest is unaffected (1x).
+        let opp_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(1),
+                source: p1_forest,
+                ability: format!("{FOREST_ID}:mana"),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 0, 0, 1, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(opp_prep.lots()[0].bundle, [0, 0, 0, 0, 1, 0]);
+
+        // Phased-out Mana Reflection and face-down Virtue of Strength do not apply.
+        state.object_mut(p0_forest).unwrap().tapped = false;
+        state.object_mut(p0_reflection).unwrap().phased_out = true;
+        let phased_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: p0_forest,
+                ability: format!("{FOREST_ID}:mana"),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 0, 0, 1, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(phased_prep.lots()[0].bundle, [0, 0, 0, 0, 3, 0]);
+
+        state.object_mut(p0_virtue).unwrap().face_down = true;
+        let inactive_prep = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: p0_forest,
+                ability: format!("{FOREST_ID}:mana"),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 0, 0, 1, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap();
+        assert_eq!(inactive_prep.lots()[0].bundle, [0, 0, 0, 0, 1, 0]);
     }
 }

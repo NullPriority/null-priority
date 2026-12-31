@@ -166,6 +166,8 @@ mod tests {
         let mut cost = [0; 6];
         cost[color.index()] = colored;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![card_type],
@@ -289,6 +291,7 @@ mod tests {
                 id: format!("{HUMBLE_EQUIP}:fixture:loss"),
                 kind: AbilityKind::QualifiedContinuous {
                     modifier: QualifiedContinuousModifier {
+                        control_change: None,
                         base: ContinuousModifier {
                             recipients: RecipientBinding::AttachedObject {
                                 predicate: ObjectPredicate {
@@ -298,9 +301,12 @@ mod tests {
                                 },
                             },
                             modifier: Modifier {
+                                granted_abilities: Vec::new(),
                                 power: 0,
                                 toughness: 0,
                                 keywords: Vec::new(),
+                                remove_keywords: Vec::new(),
+                                protection: Vec::new(),
                             },
                         },
                         condition: None,
@@ -316,6 +322,7 @@ mod tests {
                         granted_abilities: Vec::new(),
                         all_creature_types: false,
                         leveler_bands: None,
+                        station_symbols: None,
                     },
                 },
                 targets: Vec::new(),
@@ -342,6 +349,9 @@ mod tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,

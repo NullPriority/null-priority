@@ -178,12 +178,39 @@ pub(crate) fn begin_top_reveal(
     Ok(Some(RevealedTop { receipt, proposal }))
 }
 
+pub(super) fn begin_land_or_hand_reveal(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<Option<RevealedTop>, Error> {
+    let owner = entry.object.controller;
+    let Some(receipt) =
+        events::reveal_public_library_top_caused(state, owner, super::cause(entry))
+            .map_err(|error| effect_error(entry, error))?
+    else {
+        return Ok(None);
+    };
+    let destination = land_or_hand_destination(catalog, &receipt)?;
+    let proposal = ZoneProposal::for_object(
+        state,
+        receipt.object(),
+        destination,
+        (destination == Zone::Battlefield).then_some(owner),
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    Ok(Some(RevealedTop {
+        receipt,
+        proposal: Some(proposal),
+    }))
+}
+
 fn validate_reveal_receipt(
     state: &State,
     entry: &StackEntry,
     receipt: &LibraryRevealReceipt,
     owner: SeatId,
     cause: Option<EventId>,
+    shuffle_caused: bool,
 ) -> Result<(), Error> {
     if receipt.owner() != owner
         || events::event_at(state, receipt.event()).and_then(|row| row.cause) != cause
@@ -192,8 +219,13 @@ fn validate_reveal_receipt(
             "held reveal belongs to a different owner or event",
         ));
     }
-    events::validate_held_public_library_reveal(state, receipt)
-        .map_err(|error| effect_error(entry, error))
+    if shuffle_caused {
+        events::validate_held_public_library_reveal(state, receipt)
+            .map_err(|error| effect_error(entry, error))
+    } else {
+        events::validate_held_public_library_reveal_caused(state, receipt, cause)
+            .map_err(|error| effect_error(entry, error))
+    }
 }
 
 fn prepare_reveal_zone_entry(
@@ -219,13 +251,14 @@ pub(crate) fn validate_revealed_entry(
     receipt: &LibraryRevealReceipt,
     continuation: &events::ZoneContinuation,
 ) -> Result<(), Error> {
-    let (owner, cause, destination) = match path::operation_at(catalog, entry, authored)? {
+    let (owner, cause, destination, shuffle_caused) = match path::operation_at(catalog, entry, authored)? {
         Operation::Library {
             instruction: crate::game::artifacts::library::LibraryInstruction::RevealLandOrHand,
         } => (
             entry.object.controller,
             super::cause(entry),
             land_or_hand_destination(catalog, receipt)?,
+            false,
         ),
         _ => {
             let prior = entry
@@ -233,10 +266,10 @@ pub(crate) fn validate_revealed_entry(
                 .as_ref()
                 .ok_or_else(|| invalid_state("held reveal lost its committed shuffle"))?;
             let (owner, shuffle) = checked_owner_shuffle(state, catalog, entry, authored, prior)?;
-            (owner, Some(shuffle), Zone::Battlefield)
+            (owner, Some(shuffle), Zone::Battlefield, true)
         }
     };
-    validate_reveal_receipt(state, entry, receipt, owner, cause)?;
+    validate_reveal_receipt(state, entry, receipt, owner, cause, shuffle_caused)?;
     let expected = ZoneProposal::for_object(
         state,
         receipt.object(),
@@ -343,12 +376,20 @@ pub(crate) fn validate_aura_choice(
     receipt: &LibraryRevealReceipt,
     choice: &AuraEntryChoice,
 ) -> Result<(), Error> {
-    let prior = entry
-        .previous_effect_result
-        .as_ref()
-        .ok_or_else(|| invalid_state("held Aura has no committed shuffle"))?;
-    let (owner, event) = checked_owner_shuffle(state, catalog, entry, authored, prior)?;
-    validate_reveal_receipt(state, entry, receipt, owner, Some(event))?;
+    let (owner, cause, shuffle_caused) = match path::operation_at(catalog, entry, authored)? {
+        Operation::Library {
+            instruction: crate::game::artifacts::library::LibraryInstruction::RevealLandOrHand,
+        } => (entry.object.controller, super::cause(entry), false),
+        _ => {
+            let prior = entry
+                .previous_effect_result
+                .as_ref()
+                .ok_or_else(|| invalid_state("held Aura has no committed shuffle"))?;
+            let (owner, event) = checked_owner_shuffle(state, catalog, entry, authored, prior)?;
+            (owner, Some(event), true)
+        }
+    };
+    validate_reveal_receipt(state, entry, receipt, owner, cause, shuffle_caused)?;
     if !matches!(aura_choice(state, catalog, receipt)?, AuraEntryProgress::Choose(ref actual) if actual == choice)
     {
         return Err(invalid_state("revealed Aura host choice changed"));

@@ -20,23 +20,6 @@ pub fn experience_spell_qualifies(mana_value: f64, experience: i64) -> Option<bo
     Some(integral > count || integral == count && mana_value.fract() > 0.0)
 }
 
-#[cfg(feature = "python")]
-pub mod python {
-    #[pyo3::pyfunction]
-    pub fn experience_stat_delta(
-        experience: i64,
-        power_weight: i8,
-        toughness_weight: i8,
-    ) -> Option<(i64, i64)> {
-        super::experience_stat_delta(experience, power_weight, toughness_weight)
-    }
-
-    #[pyo3::pyfunction]
-    pub fn experience_spell_qualifies(mana_value: f64, experience: i64) -> Option<bool> {
-        super::experience_spell_qualifies(mana_value, experience)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::{experience_spell_qualifies as qualifies, experience_stat_delta as delta};

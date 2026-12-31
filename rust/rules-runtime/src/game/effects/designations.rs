@@ -109,7 +109,7 @@ impl DesignationChange {
 }
 
 impl DesignationState {
-    pub fn is_empty(&self) -> bool {
+    pub(crate) fn is_empty(&self) -> bool {
         self.monarch.is_none() && self.day_night.is_none()
     }
 

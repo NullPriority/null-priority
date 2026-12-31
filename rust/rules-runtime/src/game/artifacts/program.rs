@@ -537,6 +537,12 @@ pub enum AbilityKind {
         exclude_self: bool,
         predicate: TriggerMultiplierPredicate,
     },
+    TriggerMultiplierV2 {
+        rule: TriggerMultiplierRuleV2,
+    },
+    TriggerProhibition {
+        rule: TriggerProhibitionRule,
+    },
     Activated {
         activation: ActivationSpec,
     },
@@ -578,6 +584,12 @@ pub enum AbilityKind {
         quality: BandQuality,
     },
     UmbraArmor,
+    /// CR 702.179: "Start your engines!" static keyword ability.
+    StartYourEngines,
+    /// CR 702.145: Daybound static keyword ability on a double-faced card face.
+    Daybound,
+    /// CR 702.145: Nightbound static keyword ability on a double-faced card face.
+    Nightbound,
     ImmediateManaRider {
         rider: ImmediateManaRider,
     },
@@ -600,6 +612,14 @@ pub enum AbilityKind {
     CastStaticRule {
         rule: crate::game::effects::w9_cast_rules::StaticCastRuleSpec,
     },
+    /// CR 704.5j: Static rule exempting matching permanents from the legend rule.
+    LegendRuleExemption {
+        rule: LegendRuleExemption,
+    },
+    /// Static rule prohibiting counters from being placed on matching objects or players.
+    CounterProhibition {
+        rule: CounterProhibitionRule,
+    },
 }
 
 impl AbilityKind {
@@ -612,6 +632,8 @@ impl AbilityKind {
             Self::UnlimitedHandSize => "unlimited_hand_size",
             Self::HandSizeAdjustment { .. } => "hand_size_adjustment",
             Self::TriggerMultiplier { .. } => "trigger_multiplier",
+            Self::TriggerMultiplierV2 { .. } => "trigger_multiplier_v2",
+            Self::TriggerProhibition { .. } => "trigger_prohibition",
             Self::Activated { .. } => "activated",
             Self::Triggered { .. } => "triggered",
             Self::Continuous { .. } => "continuous",
@@ -626,12 +648,17 @@ impl AbilityKind {
             Self::CommanderPermission { .. } => "commander_permission",
             Self::BandsWithOther { .. } => "bands_with_other",
             Self::UmbraArmor => "umbra_armor",
+            Self::StartYourEngines => "start_your_engines",
+            Self::Daybound => "daybound",
+            Self::Nightbound => "nightbound",
             Self::ImmediateManaRider { .. } => "immediate_mana_rider",
             Self::BlockerRestriction { .. } => "blocker_restriction",
             Self::AttackTax { .. } => "attack_tax",
             Self::UntapStepRule { .. } => "untap_step_rule",
             Self::StaticActionPermission { .. } => "static_action_permission",
             Self::CastStaticRule { .. } => "cast_static_rule",
+            Self::LegendRuleExemption { .. } => "legend_rule_exemption",
+            Self::CounterProhibition { .. } => "counter_prohibition",
         }
     }
 
@@ -644,12 +671,19 @@ impl AbilityKind {
                 | Self::CommanderPermission { .. }
                 | Self::BandsWithOther { .. }
                 | Self::UmbraArmor
+                | Self::StartYourEngines
+                | Self::Daybound
+                | Self::Nightbound
                 | Self::AttackTax { .. }
                 | Self::UntapStepRule { .. }
                 | Self::StaticActionPermission { .. }
                 | Self::CastStaticRule { .. }
                 | Self::HandSizeAdjustment { .. }
                 | Self::TriggerMultiplier { .. }
+                | Self::TriggerMultiplierV2 { .. }
+                | Self::TriggerProhibition { .. }
+                | Self::LegendRuleExemption { .. }
+                | Self::CounterProhibition { .. }
         )
     }
 
@@ -1054,6 +1088,102 @@ mod tests {
         assert!(
             serde_json::from_str::<TriggerMultiplierRuleV2>(
                 r#"{"rule":"land_enters","bogus":true}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn start_your_engines_daybound_nightbound_require_v6_and_roundtrip() {
+        for (variant, expected_name, expected_json) in [
+            (
+                AbilityKind::StartYourEngines,
+                "start_your_engines",
+                r#"{"kind":"start_your_engines"}"#,
+            ),
+            (
+                AbilityKind::Daybound,
+                "daybound",
+                r#"{"kind":"daybound"}"#,
+            ),
+            (
+                AbilityKind::Nightbound,
+                "nightbound",
+                r#"{"kind":"nightbound"}"#,
+            ),
+        ] {
+            assert!(variant.requires_v6());
+            assert_eq!(variant.kind_name(), expected_name);
+            assert!(!variant.is_spell());
+            assert!(!variant.is_continuous());
+            assert!(!variant.is_combat_ability());
+            let encoded = serde_json::to_string(&variant).expect("serialize variant");
+            assert_eq!(encoded, expected_json);
+            let decoded: AbilityKind =
+                serde_json::from_str(&encoded).expect("deserialize variant");
+            assert_eq!(decoded, variant);
+        }
+    }
+
+    #[test]
+    fn legend_rule_exemption_and_counter_prohibition_require_v6_validate_and_roundtrip() {
+        let legend_rule = LegendRuleExemption {
+            scope: LegendRuleExemptionScope::Global,
+            predicate: battlefield_predicate(),
+        };
+        let legend_kind = AbilityKind::LegendRuleExemption {
+            rule: legend_rule.clone(),
+        };
+        let counter_rule = CounterProhibitionRule {
+            relation: CounterProhibitionRelation::Any,
+            target_kind: CounterProhibitionTargetKind::Permanent,
+            counter_name: None,
+            types_any: Vec::new(),
+        };
+        let counter_kind = AbilityKind::CounterProhibition {
+            rule: counter_rule.clone(),
+        };
+
+        for (variant, expected_name) in [
+            (&legend_kind, "legend_rule_exemption"),
+            (&counter_kind, "counter_prohibition"),
+        ] {
+            // Schema v6 gated: rejected under schema v5.
+            assert!(variant.requires_v6());
+            assert_eq!(variant.kind_name(), expected_name);
+            assert!(!variant.is_spell());
+            assert!(!variant.is_continuous());
+            assert!(!variant.is_combat_ability());
+
+            let encoded = serde_json::to_string(variant).expect("serialize variant");
+            assert!(encoded.contains(&format!(r#""kind":"{expected_name}""#)));
+            let decoded: AbilityKind =
+                serde_json::from_str(&encoded).expect("deserialize variant");
+            assert_eq!(&decoded, variant);
+        }
+
+        // Schema v6 validation accepts valid payloads and rejects invalid ones.
+        assert!(legend_rule.requires_v6());
+        legend_rule.validate().expect("valid legend_rule_exemption");
+        let mut invalid_legend = legend_rule.clone();
+        invalid_legend.predicate.zones = vec![Zone::Hand];
+        assert!(invalid_legend.validate().is_err());
+
+        assert!(counter_rule.requires_v6());
+        counter_rule.validate().expect("valid counter_prohibition");
+        let mut invalid_counter = counter_rule.clone();
+        invalid_counter.counter_name = Some("Poison".to_string());
+        assert!(invalid_counter.validate().is_err());
+
+        assert!(
+            serde_json::from_str::<AbilityKind>(
+                r#"{"kind":"legend_rule_exemption","rule":{"scope":"global","predicate":{"zones":["battlefield"]}},"extra":true}"#
+            )
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<AbilityKind>(
+                r#"{"kind":"counter_prohibition","rule":{"relation":"any","target_kind":"permanent"},"extra":true}"#
             )
             .is_err()
         );

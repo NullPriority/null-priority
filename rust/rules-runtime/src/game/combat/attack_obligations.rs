@@ -78,9 +78,12 @@ pub fn install_created_attack_grants(
         catalog,
         recipients,
         Modifier {
+            granted_abilities: Vec::new(),
             power: 0,
             toughness: 0,
             keywords: vec![Keyword::Haste],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )?;
     events::emit_caused(

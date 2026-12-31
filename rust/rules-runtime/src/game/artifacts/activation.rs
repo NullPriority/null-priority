@@ -4,7 +4,9 @@ use serde::{Deserialize, Serialize};
 
 use super::activation_requirements::ActivationRequirements;
 use super::cost::CostSpec;
+use super::object_predicate::SeatRelation;
 use super::quantity::QueryQuantity;
+use super::selected_cost::SelectedCost;
 use super::{CardType, ManaColor, ManaCost, ObjectPredicate};
 use crate::game::state::Zone;
 
@@ -16,6 +18,10 @@ fn is_zero(value: &u32) -> bool {
 
 fn default_one() -> u32 {
     1
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn is_normalized_subtype(value: &str) -> bool {
@@ -80,6 +86,7 @@ pub enum ActivationAccess {
     GraveyardOwner,
     ExileOwner,
     HandOwner,
+    HandOrCommandOwner,
 }
 
 impl ActivationAccess {
@@ -88,7 +95,13 @@ impl ActivationAccess {
     }
 
     pub const fn is_owner_zone_v6(self) -> bool {
-        matches!(self, Self::GraveyardOwner | Self::ExileOwner | Self::HandOwner)
+        matches!(
+            self,
+            Self::GraveyardOwner
+                | Self::ExileOwner
+                | Self::HandOwner
+                | Self::HandOrCommandOwner
+        )
     }
 }
 
@@ -98,16 +111,31 @@ pub enum ManaSpendRestriction {
     CreatureSpellOnly,
     NonartifactSpellProhibited,
     SpellTypesAny(Vec<CardType>),
+    AbilityAny,
+    KickedSpellOnly,
+    SpellSubtypesAny(Vec<String>),
+    AnyOf(Vec<ManaSpendRestriction>),
 }
 
 impl ManaSpendRestriction {
     pub fn requires_v6(&self) -> bool {
-        matches!(self, Self::NonartifactSpellProhibited | Self::SpellTypesAny(_))
+        matches!(
+            self,
+            Self::NonartifactSpellProhibited
+                | Self::SpellTypesAny(_)
+                | Self::AbilityAny
+                | Self::KickedSpellOnly
+                | Self::SpellSubtypesAny(_)
+                | Self::AnyOf(_)
+        )
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
         match self {
-            Self::CreatureSpellOnly | Self::NonartifactSpellProhibited => Ok(()),
+            Self::CreatureSpellOnly
+            | Self::NonartifactSpellProhibited
+            | Self::AbilityAny
+            | Self::KickedSpellOnly => Ok(()),
             Self::SpellTypesAny(types) => {
                 if types.is_empty() {
                     return Err("SpellTypesAny mana restriction requires at least one card type");
@@ -115,6 +143,39 @@ impl ManaSpendRestriction {
                 for (index, card_type) in types.iter().enumerate() {
                     if types[..index].contains(card_type) {
                         return Err("SpellTypesAny mana restriction contains duplicate card types");
+                    }
+                }
+                Ok(())
+            }
+            Self::SpellSubtypesAny(subtypes) => {
+                if subtypes.is_empty() {
+                    return Err("SpellSubtypesAny mana restriction requires at least one subtype");
+                }
+                for (index, subtype) in subtypes.iter().enumerate() {
+                    if !is_normalized_subtype(subtype) {
+                        return Err(
+                            "SpellSubtypesAny mana restriction requires normalized subtypes",
+                        );
+                    }
+                    if subtypes[..index].contains(subtype) {
+                        return Err(
+                            "SpellSubtypesAny mana restriction contains duplicate subtypes",
+                        );
+                    }
+                }
+                Ok(())
+            }
+            Self::AnyOf(restrictions) => {
+                if restrictions.len() < 2 {
+                    return Err("AnyOf mana restriction requires at least two alternatives");
+                }
+                for (index, restriction) in restrictions.iter().enumerate() {
+                    if matches!(restriction, Self::AnyOf(_)) {
+                        return Err("AnyOf mana restriction cannot be nested");
+                    }
+                    restriction.validate()?;
+                    if restrictions[..index].contains(restriction) {
+                        return Err("AnyOf mana restriction contains duplicate alternatives");
                     }
                 }
                 Ok(())
@@ -128,9 +189,39 @@ impl ManaSpendRestriction {
 pub enum ActivationTiming {
     Priority,
     Sorcery,
+    AnyUpkeep,
+    ActivatorsDrawStep,
+    OpponentsSorcery,
 }
 
+impl ActivationTiming {
+    pub const fn requires_v6(self) -> bool {
+        matches!(
+            self,
+            Self::AnyUpkeep | Self::ActivatorsDrawStep | Self::OpponentsSorcery
+        )
+    }
+}
+
+/// CR 722.1 Station activation cost (tap other creature(s) you control).
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct StationCost {
+    pub count: u8,
+    #[serde(default = "default_true")]
+    pub other_creature: bool,
+}
+
+impl StationCost {
+    pub fn validate(self) -> Result<(), &'static str> {
+        if self.count == 0 {
+            return Err("station cost creature count must be positive");
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActivationCost {
     pub mana: ManaCost,
@@ -140,10 +231,16 @@ pub struct ActivationCost {
     pub exile_source: bool,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub life_payment: u32,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub energy_payment: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loyalty_delta: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crew_power: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub selected_cost: Option<SelectedCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub station: Option<StationCost>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize, Serialize)]
@@ -168,6 +265,13 @@ pub enum ActivationResult {
 pub enum ManaOutput {
     FixedBundle(ManaBundle),
     OneFrom(ManaColorDomain),
+    OneEachFromDomain {
+        domain: ManaColorDomain,
+    },
+    MultipleOfOneColor {
+        amount: u32,
+        domain: ManaColorDomain,
+    },
     ChosenColor,
     Quantity {
         quantity: QueryQuantity,
@@ -205,6 +309,10 @@ pub enum ManaOutput {
 pub enum ManaColorDomain {
     FixedColors(Vec<ManaColor>),
     CommanderIdentity,
+    QueryColors {
+        relation: SeatRelation,
+        predicate: ObjectPredicate,
+    },
 }
 
 /// Color-domain and per-unit scaling binding for evaluating `ManaOutput::Quantity`.
@@ -221,6 +329,10 @@ pub struct QuantityManaBinding {
 }
 
 impl ManaColorDomain {
+    pub const fn requires_v6(&self) -> bool {
+        matches!(self, Self::QueryColors { .. })
+    }
+
     pub fn validate(&self) -> Result<(), &'static str> {
         match self {
             Self::FixedColors(colors)
@@ -229,6 +341,18 @@ impl ManaColorDomain {
                 Ok(())
             }
             Self::CommanderIdentity => Ok(()),
+            Self::QueryColors {
+                relation: _,
+                predicate,
+            } => {
+                predicate
+                    .validate()
+                    .map_err(|_| "invalid mana color domain predicate")?;
+                if predicate.zones.is_empty() {
+                    return Err("query mana color domain predicate requires at least one zone");
+                }
+                Ok(())
+            }
             Self::FixedColors(_) => {
                 Err("fixed mana color domain must be non-empty and strictly sorted")
             }
@@ -240,13 +364,16 @@ impl ManaColorDomain {
         commander_colors: &[ManaColor],
     ) -> Result<Vec<ManaColor>, &'static str> {
         self.validate()?;
-        Ok(match self {
-            Self::FixedColors(colors) => colors.clone(),
-            Self::CommanderIdentity => ManaColor::ALL
+        match self {
+            Self::FixedColors(colors) => Ok(colors.clone()),
+            Self::CommanderIdentity => Ok(ManaColor::ALL
                 .into_iter()
                 .filter(|color| commander_colors.contains(color))
-                .collect(),
-        })
+                .collect()),
+            Self::QueryColors { .. } => {
+                Err("query mana color domain requires live board state to resolve")
+            }
+        }
     }
 }
 
@@ -298,28 +425,41 @@ impl QuantityManaBinding {
 }
 
 impl ActivationCost {
-    pub fn reserves_source(self) -> bool {
+    pub fn reserves_source(&self) -> bool {
         self.tap_source || self.sacrifice_source || self.exile_source
     }
 
-    pub fn costs_mana(self) -> bool {
+    pub fn costs_mana(&self) -> bool {
         self.mana.generic > 0 || self.mana.colored.iter().any(|&amount| amount != 0)
     }
 
-    pub const fn has_non_mana_payment(self) -> bool {
-        self.life_payment > 0 || self.loyalty_delta.is_some() || self.crew_power.is_some()
+    pub const fn has_non_mana_payment(&self) -> bool {
+        self.life_payment > 0
+            || self.energy_payment > 0
+            || self.loyalty_delta.is_some()
+            || self.crew_power.is_some()
+            || self.selected_cost.is_some()
+            || self.station.is_some()
     }
 
-    pub const fn requires_v6(self) -> bool {
+    pub const fn requires_v6(&self) -> bool {
         self.exile_source || self.has_non_mana_payment()
     }
 
-    pub fn validate(self) -> Result<(), &'static str> {
+    pub fn validate(&self) -> Result<(), &'static str> {
         if self.exile_source && self.sacrifice_source {
             return Err("activation cost cannot both sacrifice and exile its source");
         }
         if self.crew_power == Some(0) {
             return Err("crew power requirement must be positive");
+        }
+        if let Some(selected) = &self.selected_cost {
+            selected
+                .validate()
+                .map_err(|_| "invalid selected activation cost")?;
+        }
+        if let Some(station) = self.station {
+            station.validate()?;
         }
         let mut colored_sum = 0u32;
         for amount in self.mana.colored {
@@ -337,6 +477,7 @@ impl ActivationCost {
 impl ActivationSpec {
     pub fn requires_v6(&self) -> bool {
         self.access.is_owner_zone_v6()
+            || self.timing.requires_v6()
             || self.cost.requires_v6()
             || self.requirements.requires_v6()
             || self
@@ -361,8 +502,11 @@ impl ActivationSpec {
                 sacrifice_source: false,
                 exile_source: false,
                 life_payment: 0,
+                energy_payment: 0,
                 loyalty_delta: None,
                 crew_power: None,
+                selected_cost: None,
+                station: None,
             },
             result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
             spend_restriction: None,
@@ -371,30 +515,40 @@ impl ActivationSpec {
     }
 
     pub fn validate_zone_access(&self, supplemental: Option<&CostSpec>) -> Result<(), &'static str> {
+        let hand_exile_fixed_mana = self.access == ActivationAccess::HandOwner
+            && self.cost.exile_source
+            && matches!(self.result, ActivationResult::Mana(ManaOutput::FixedBundle(_)));
         let allows_exile_source = matches!(
             self.access,
             ActivationAccess::GraveyardOwner | ActivationAccess::OwnGraveyard
-        );
+        ) || hand_exile_fixed_mana;
         let valid_exile = !self.cost.exile_source || allows_exile_source;
         let valid_price = if self.access.is_owner_zone_v6() {
             self.cost.costs_mana()
                 || self.cost.life_payment > 0
+                || self.cost.energy_payment > 0
+                || self.cost.selected_cost.is_some()
                 || (self.cost.exile_source && allows_exile_source)
+                || !self.requirements.price_options.is_empty()
+                || supplemental.is_some()
         } else {
-            self.timing == ActivationTiming::Priority
-                && (self.cost.costs_mana() || (self.cost.exile_source && allows_exile_source))
+            (self.timing == ActivationTiming::Priority
+                || self.timing == ActivationTiming::Sorcery)
+                && (self.cost.costs_mana()
+                    || (self.cost.exile_source && allows_exile_source)
+                    || supplemental.is_some())
                 && !self.cost.has_non_mana_payment()
         };
+        let valid_result = self.result == ActivationResult::Stack || hand_exile_fixed_mana;
         if valid_price
             && valid_exile
-            && self.result == ActivationResult::Stack
+            && valid_result
             && !self.cost.tap_source
             && !self.cost.sacrifice_source
             && self.cost.loyalty_delta.is_none()
             && self.cost.crew_power.is_none()
+            && self.cost.station.is_none()
             && self.spend_restriction.is_none()
-            && self.requirements.is_empty()
-            && supplemental.is_none()
         {
             Ok(())
         } else {
@@ -403,6 +557,14 @@ impl ActivationSpec {
     }
 
     pub fn validate_stack_result(&self, supplemental: Option<&CostSpec>) -> Result<(), &'static str> {
+        self.validate_stack_result_for_version(supplemental, 0)
+    }
+
+    pub fn validate_stack_result_for_version(
+        &self,
+        supplemental: Option<&CostSpec>,
+        version: u16,
+    ) -> Result<(), &'static str> {
         if self.cost.costs_mana()
             || self.cost.reserves_source()
             || self.cost.has_non_mana_payment()
@@ -412,7 +574,11 @@ impl ActivationSpec {
         {
             Ok(())
         } else if self.timing == ActivationTiming::Sorcery {
-            // The whole-card validator binds this to exact ordinary Equip.
+            // Pre-v6 whole-card validation binds this to exact ordinary Equip.
+            Ok(())
+        } else if version >= 6 && self.access == ActivationAccess::BattlefieldController {
+            // Schema-v6 admits verified battlefield {0}: stack activations
+            // (e.g. en-Kor, Reconnaissance, Blinking Spirit, Ghost Town, Chronatog).
             Ok(())
         } else {
             Err("unsupported activation with no payable cost")
@@ -420,23 +586,70 @@ impl ActivationSpec {
     }
 
     pub fn validate_mana_result(&self, output: &ManaOutput) -> Result<(), &'static str> {
+        self.validate_mana_result_with_supplemental(output, None)
+    }
+
+    fn mana_supplemental_ok(&self, cost: &CostSpec) -> bool {
+        self.timing == ActivationTiming::Priority
+            && !self.cost.exile_source
+            && cost.x_units == 0
+            && cost.kicker.is_none()
+            && !cost.objects.is_empty()
+            && cost.objects.iter().all(|object| {
+                object.is_tap_payment()
+                    || matches!(
+                        object,
+                        super::cost::ObjectCost::Sacrifice { .. }
+                            | super::cost::ObjectCost::Selected {
+                                term: super::selected_cost::SelectedCost {
+                                    operation: super::selected_cost::SelectedOperation::Sacrifice,
+                                    ..
+                                },
+                            }
+                    )
+            })
+    }
+
+    pub fn validate_mana_result_with_supplemental(
+        &self,
+        output: &ManaOutput,
+        supplemental: Option<&CostSpec>,
+    ) -> Result<(), &'static str> {
         if self.requirements.mana_self_damage.is_some() && !self.is_mana_self_damage() {
             return Err(
                 "Mana self-damage requires a priority battlefield tap-only mana ability with no other costs, restrictions or requirements",
             );
         }
-        if self.cost.exile_source {
+        let hand_exile_fixed_mana = self.access == ActivationAccess::HandOwner
+            && self.timing == ActivationTiming::Priority
+            && self.cost.exile_source
+            && !self.cost.tap_source
+            && !self.cost.sacrifice_source
+            && !self.cost.costs_mana()
+            && !self.cost.has_non_mana_payment()
+            && self.cost.loyalty_delta.is_none()
+            && self.cost.crew_power.is_none()
+            && self.spend_restriction.is_none()
+            && supplemental.is_none()
+            && matches!(output, ManaOutput::FixedBundle(_));
+        if self.cost.exile_source && !hand_exile_fixed_mana {
             return Err("unsupported mana activation cost");
         }
-        if self.is_tap_sacrifice_mana()
+        if hand_exile_fixed_mana
+            || self.is_tap_sacrifice_mana()
             || (self.timing == ActivationTiming::Priority
                 && self.cost.tap_source
                 && !self.cost.sacrifice_source
                 && !self.cost.costs_mana())
+            || (self.timing == ActivationTiming::Priority
+                && (self.requirements.source_counter.is_some()
+                    || !self.requirements.price_options.is_empty()
+                    || self.cost.selected_cost.is_some()))
+            || supplemental.is_some_and(|cost| self.mana_supplemental_ok(cost))
         {
             output.validate()
         } else if self.timing == ActivationTiming::Priority {
-            super::cost::validate_priced_mana_input(self.cost, output)
+            super::cost::validate_priced_mana_input(self.cost.clone(), output)
                 .map_err(|_| "unsupported mana activation cost")?;
             output.validate()
         } else {
@@ -479,6 +692,8 @@ impl ActivationSpec {
             && !self.cost.costs_mana()
             && self.cost.loyalty_delta.is_none()
             && self.cost.crew_power.is_none()
+            && self.cost.selected_cost.is_none()
+            && self.cost.station.is_none()
             && matches!(&self.result, ActivationResult::Mana(_))
             && self.requirements.condition.is_some()
             && self.requirements.source_counter.is_none()
@@ -488,16 +703,64 @@ impl ActivationSpec {
             && self.requirements.mana_self_damage.is_none()
     }
 
+    /// True when this activation is a priority battlefield mana ability carrying
+    /// one or more admitted requirement fields (`condition`, `source_counter`,
+    /// activation limits, or alternate `price_options`) and no attachment or
+    /// `mana_self_damage`.
+    pub fn has_admitted_mana_requirements(&self) -> bool {
+        self.access == ActivationAccess::BattlefieldController
+            && self.timing == ActivationTiming::Priority
+            && !self.cost.exile_source
+            && self.cost.loyalty_delta.is_none()
+            && self.cost.crew_power.is_none()
+            && self.cost.selected_cost.is_none()
+            && self.cost.station.is_none()
+            && matches!(&self.result, ActivationResult::Mana(_))
+            && self.requirements.attachment.is_none()
+            && self.requirements.mana_self_damage.is_none()
+            && (self.requirements.condition.is_some()
+                || self.requirements.source_counter.is_some()
+                || self.requirements.has_limits()
+                || !self.requirements.price_options.is_empty())
+    }
+
     pub fn validate(&self, supplemental: Option<&CostSpec>) -> Result<(), &'static str> {
+        self.validate_for_version(supplemental, 0)
+    }
+
+    pub fn validate_for_version(
+        &self,
+        supplemental: Option<&CostSpec>,
+        version: u16,
+    ) -> Result<(), &'static str> {
         self.requirements
             .validate()
             .map_err(|_| "invalid activation requirements")?;
         self.cost.validate()?;
+        if version < 6
+            && (self.timing.requires_v6()
+                || self.access == ActivationAccess::HandOrCommandOwner
+                || self.cost.selected_cost.is_some()
+                || self.cost.station.is_some()
+                || matches!(
+                    &self.result,
+                    ActivationResult::Mana(output)
+                        if matches!(output, ManaOutput::OneEachFromDomain { .. })
+                            || output
+                                .bound_color_domain()
+                                .is_some_and(|domain| domain.requires_v6())
+                ))
+        {
+            return Err(
+                "wave 5A activation timing, access, cost or color-domain mana requires schema-v6",
+            );
+        }
         if self.cost.loyalty_delta.is_some()
             && (self.access != ActivationAccess::BattlefieldController
                 || self.timing != ActivationTiming::Sorcery
                 || self.result != ActivationResult::Stack
-                || self.cost.crew_power.is_some())
+                || self.cost.crew_power.is_some()
+                || self.cost.station.is_some())
         {
             return Err("loyalty activation requires a battlefield sorcery stack ability");
         }
@@ -505,20 +768,42 @@ impl ActivationSpec {
             && (self.access != ActivationAccess::BattlefieldController
                 || self.result != ActivationResult::Stack
                 || self.cost.reserves_source()
-                || self.cost.costs_mana())
+                || self.cost.costs_mana()
+                || self.cost.station.is_some())
         {
             return Err("crew activation requires a battlefield stack ability without tap, sacrifice or mana cost");
         }
-        if self.access != ActivationAccess::BattlefieldController {
-            return self.validate_zone_access(supplemental);
+        if self.cost.station.is_some()
+            && (self.access != ActivationAccess::BattlefieldController
+                || self.timing != ActivationTiming::Sorcery
+                || self.result != ActivationResult::Stack
+                || self.cost.reserves_source()
+                || self.cost.costs_mana()
+                || self.cost.loyalty_delta.is_some()
+                || self.cost.crew_power.is_some())
+        {
+            return Err(
+                "station activation requires a battlefield sorcery stack ability without tap, sacrifice, exile, mana, loyalty or crew cost",
+            );
         }
+        if self.access != ActivationAccess::BattlefieldController {
+            self.validate_zone_access(supplemental)?;
+            if !matches!(
+                self.result,
+                ActivationResult::Mana(ManaOutput::FixedBundle(_))
+            ) {
+                return Ok(());
+            }
+        }
+        let mana_supplemental_ok = supplemental.is_some_and(|cost| self.mana_supplemental_ok(cost));
         if supplemental.is_some_and(|cost| {
-            cost.objects.is_empty() || cost.x_units != 0 || cost.kicker.is_some()
+            (cost.objects.is_empty() && cost.x_units == 0) || cost.kicker.is_some()
         }) || !matches!(self.result, ActivationResult::Stack)
-            && (supplemental.is_some()
+            && ((supplemental.is_some() && !mana_supplemental_ok)
                 || (!self.requirements.is_empty()
                     && !self.requirements.has_only_mana_self_damage()
-                    && !self.is_conditional_mana()))
+                    && !self.is_conditional_mana()
+                    && !self.has_admitted_mana_requirements()))
         {
             return Err(
                 "Supplemental activation prices require an ordinary authored stack ability",
@@ -534,23 +819,14 @@ impl ActivationSpec {
             if !matches!(&self.result, ActivationResult::Mana(_)) {
                 return Err("Mana spend restriction requires a mana activation result");
             }
-            if matches!(restriction, ManaSpendRestriction::CreatureSpellOnly)
-                && (self.timing != ActivationTiming::Priority
-                    || !self.cost.tap_source
-                    || self.cost.sacrifice_source
-                    || self.cost.costs_mana()
-                    || !matches!(&self.result, ActivationResult::Mana(ManaOutput::OneFrom(
-                        ManaColorDomain::FixedColors(colors)
-                    )) if colors.as_slice() == &ManaColor::ALL[..5]))
-            {
-                return Err(
-                    "Restricted mana requires the exact unpriced five-color creature-only tap domain",
-                );
-            }
         }
         match &self.result {
-            ActivationResult::Stack => self.validate_stack_result(supplemental),
-            ActivationResult::Mana(output) => self.validate_mana_result(output),
+            ActivationResult::Stack => {
+                self.validate_stack_result_for_version(supplemental, version)
+            }
+            ActivationResult::Mana(output) => {
+                self.validate_mana_result_with_supplemental(output, supplemental)
+            }
         }
     }
 
@@ -563,7 +839,11 @@ impl ActivationSpec {
                 ActivationResult::Mana(ManaOutput::FixedBundle(_)) => true,
                 ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
                     colors,
-                ))) => colors.as_slice() == &ManaColor::ALL[..5],
+                )))
+                | ActivationResult::Mana(ManaOutput::MultipleOfOneColor {
+                    domain: ManaColorDomain::FixedColors(colors),
+                    ..
+                }) => colors.as_slice() == &ManaColor::ALL[..5],
                 _ => false,
             }
     }
@@ -571,17 +851,21 @@ impl ActivationSpec {
 
 impl ManaOutput {
     pub const fn requires_v6(&self) -> bool {
-        !matches!(
-            self,
-            Self::FixedBundle(_) | Self::OneFrom(_) | Self::ChosenColor
-        )
+        match self {
+            Self::FixedBundle(_) | Self::ChosenColor => false,
+            Self::OneFrom(domain) => domain.requires_v6(),
+            Self::OneEachFromDomain { .. }
+            | Self::MultipleOfOneColor { .. }
+            | Self::Quantity { .. }
+            | Self::ControlledLandSubtypePair { .. }
+            | Self::ControlledCreatureThreshold { .. }
+            | Self::PublicBoard { .. }
+            | Self::OpponentsAttackedThisTurn { .. } => true,
+        }
     }
 
     pub const fn is_dynamic(&self) -> bool {
-        !matches!(
-            self,
-            Self::FixedBundle(_) | Self::OneFrom(_) | Self::ChosenColor
-        )
+        self.requires_v6()
     }
 
     pub const fn requires_color_domain_binding(&self) -> bool {
@@ -593,6 +877,8 @@ impl ManaOutput {
             Self::Quantity { quantity } | Self::PublicBoard { quantity, .. } => Some(quantity),
             Self::FixedBundle(_)
             | Self::OneFrom(_)
+            | Self::OneEachFromDomain { .. }
+            | Self::MultipleOfOneColor { .. }
             | Self::ChosenColor
             | Self::ControlledLandSubtypePair { .. }
             | Self::ControlledCreatureThreshold { .. }
@@ -602,7 +888,9 @@ impl ManaOutput {
 
     pub fn bound_color_domain(&self) -> Option<ManaColorDomain> {
         match self {
-            Self::OneFrom(domain) => Some(domain.clone()),
+            Self::OneFrom(domain)
+            | Self::OneEachFromDomain { domain }
+            | Self::MultipleOfOneColor { domain, .. } => Some(domain.clone()),
             Self::PublicBoard { color, .. } | Self::OpponentsAttackedThisTurn { color, .. } => {
                 Some(ManaColorDomain::FixedColors(vec![*color]))
             }
@@ -620,6 +908,8 @@ impl ManaOutput {
             Self::OpponentsAttackedThisTurn { per_opponent, .. } => Some(*per_opponent),
             Self::FixedBundle(_)
             | Self::OneFrom(_)
+            | Self::OneEachFromDomain { .. }
+            | Self::MultipleOfOneColor { .. }
             | Self::ChosenColor
             | Self::Quantity { .. }
             | Self::ControlledLandSubtypePair { .. }
@@ -705,6 +995,20 @@ impl ManaOutput {
                 }
                 Ok(())
             }
+            Self::OneEachFromDomain { domain } => {
+                domain.validate()?;
+                Ok(())
+            }
+            Self::MultipleOfOneColor { amount, domain } => {
+                if *amount < 2 {
+                    return Err("multiple-of-one-color mana amount must be at least 2");
+                }
+                domain.validate()?;
+                if matches!(domain, ManaColorDomain::FixedColors(colors) if colors.len() < 2) {
+                    return Err("invalid fixed mana output or color domain");
+                }
+                Ok(())
+            }
             Self::ChosenColor => Ok(()),
             Self::Quantity { quantity } => quantity
                 .validate()
@@ -774,7 +1078,9 @@ impl ManaOutput {
         match self {
             Self::FixedBundle(bundle) => checked_mana_bundle_sum(*bundle) == Ok(1),
             Self::OneFrom(_) | Self::ChosenColor => true,
-            Self::Quantity { .. }
+            Self::MultipleOfOneColor { .. }
+            | Self::OneEachFromDomain { .. }
+            | Self::Quantity { .. }
             | Self::ControlledLandSubtypePair { .. }
             | Self::ControlledCreatureThreshold { .. }
             | Self::PublicBoard { .. }
@@ -802,8 +1108,11 @@ mod tests {
             sacrifice_source: false,
             exile_source: false,
             life_payment: 0,
+            energy_payment: 0,
             loyalty_delta: None,
             crew_power: None,
+            selected_cost: None,
+            station: None,
         }
     }
 
@@ -1026,6 +1335,7 @@ mod tests {
             spend_restriction: None,
             requirements: ActivationRequirements {
                 mana_self_damage: Some(1),
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
         };
@@ -1036,6 +1346,7 @@ mod tests {
         let zero_damage = ActivationSpec {
             requirements: ActivationRequirements {
                 mana_self_damage: Some(0),
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
             ..valid.clone()
@@ -1086,6 +1397,7 @@ mod tests {
             requirements: ActivationRequirements {
                 mana_self_damage: Some(1),
                 limit: Some(crate::game::artifacts::activation_requirements::ActivationUseLimit::OncePerTurn),
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
             ..valid.clone()
@@ -1324,6 +1636,7 @@ mod tests {
             spend_restriction: None,
             requirements: ActivationRequirements {
                 condition: Some(artifact_condition.clone()),
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
         };
@@ -1357,24 +1670,29 @@ mod tests {
                 source_counter: Some(SourceCounterCost {
                     counter: CounterKind::Charge,
                     amount: 1,
+                    any_kind: false,
                 }),
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
             ..mox_opal.clone()
         };
         assert!(!with_counter.is_conditional_mana());
-        assert!(with_counter.validate(None).is_err());
+        assert!(with_counter.has_admitted_mana_requirements());
+        assert!(with_counter.validate(None).is_ok());
 
         let with_limit = ActivationSpec {
             requirements: ActivationRequirements {
                 condition: Some(artifact_condition.clone()),
                 limit: Some(ActivationUseLimit::OncePerTurn),
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
             ..mox_opal.clone()
         };
         assert!(!with_limit.is_conditional_mana());
-        assert!(with_limit.validate(None).is_err());
+        assert!(with_limit.has_admitted_mana_requirements());
+        assert!(with_limit.validate(None).is_ok());
 
         let with_price_option = ActivationSpec {
             requirements: ActivationRequirements {
@@ -1388,17 +1706,20 @@ mod tests {
                     life: 0,
                     snow: 0,
                 }],
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
             ..mox_opal.clone()
         };
         assert!(!with_price_option.is_conditional_mana());
-        assert!(with_price_option.validate(None).is_err());
+        assert!(with_price_option.has_admitted_mana_requirements());
+        assert!(with_price_option.validate(None).is_ok());
 
         let with_attachment = ActivationSpec {
             requirements: ActivationRequirements {
                 condition: Some(artifact_condition.clone()),
                 attachment: Some(AttachmentActivation::Equip),
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
             ..mox_opal.clone()
@@ -1410,6 +1731,7 @@ mod tests {
             requirements: ActivationRequirements {
                 condition: Some(artifact_condition),
                 mana_self_damage: Some(1),
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
             ..mox_opal.clone()
@@ -1434,7 +1756,8 @@ mod tests {
             ..mox_opal.clone()
         };
         assert!(!sac_cond.is_conditional_mana());
-        assert!(sac_cond.validate(None).is_err());
+        assert!(sac_cond.has_admitted_mana_requirements());
+        assert!(sac_cond.validate(None).is_ok());
 
         let exile_cond = ActivationSpec {
             cost: ActivationCost {
@@ -1459,7 +1782,8 @@ mod tests {
             ..mox_opal.clone()
         };
         assert!(!priced_cond.is_conditional_mana());
-        assert!(priced_cond.validate(None).is_err());
+        assert!(priced_cond.has_admitted_mana_requirements());
+        assert!(priced_cond.validate(None).is_ok());
 
         let sorcery_cond = ActivationSpec {
             timing: ActivationTiming::Sorcery,
@@ -1483,7 +1807,7 @@ mod tests {
         };
         assert!(exile_mana.validate(None).is_err());
 
-        // Supplemental object costs (Ashnod's Altar / Phyrexian Tower) remain rejected on mana.
+        // Supplemental sacrifice object costs (Ashnod's Altar / Phyrexian Tower) are admitted on mana in V6.
         let supplemental_sac = CostSpec {
             objects: vec![ObjectCost::Sacrifice {
                 predicate: ObjectPredicate {
@@ -1497,6 +1821,7 @@ mod tests {
             addons: Vec::new(),
             payment_modifiers: Vec::new(),
             extended_mana: None,
+            ..Default::default()
         };
         let ashnods_altar = ActivationSpec {
             access: ActivationAccess::BattlefieldController,
@@ -1506,7 +1831,7 @@ mod tests {
             spend_restriction: None,
             requirements: ActivationRequirements::default(),
         };
-        assert!(ashnods_altar.validate(Some(&supplemental_sac)).is_err());
+        assert!(ashnods_altar.validate(Some(&supplemental_sac)).is_ok());
         let phyrexian_tower = ActivationSpec {
             cost: ActivationCost {
                 tap_source: true,
@@ -1515,8 +1840,8 @@ mod tests {
             result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 2, 0, 0, 0])),
             ..ashnods_altar
         };
-        assert!(phyrexian_tower.validate(Some(&supplemental_sac)).is_err());
-        assert!(mox_opal.validate(Some(&supplemental_sac)).is_err());
+        assert!(phyrexian_tower.validate(Some(&supplemental_sac)).is_ok());
+        assert!(mox_opal.validate(Some(&supplemental_sac)).is_ok());
     }
 
     #[test]
@@ -1614,7 +1939,7 @@ mod tests {
         assert!(own_gy_exile_only.validate(None).is_ok());
         assert!(own_gy_exile_only.requires_v6());
 
-        // Adjacent rejects: ExileOwner, CyclingHand, and HandOwner cannot set exile_source.
+        // Adjacent rejects: ExileOwner, CyclingHand, and HandOwner cannot set exile_source on stack abilities.
         for disallowed in [
             ActivationAccess::ExileOwner,
             ActivationAccess::CyclingHand,
@@ -1635,12 +1960,13 @@ mod tests {
             assert!(bad_access.validate(None).is_err());
         }
 
-        // Adjacent rejects: OwnGraveyard keeps Priority-only and no life_payment.
+        // OwnGraveyard allows Sorcery timing in V6 while still rejecting life_payment.
         let own_gy_sorcery = ActivationSpec {
             timing: ActivationTiming::Sorcery,
             ..own_gy_exile.clone()
         };
-        assert!(own_gy_sorcery.validate(None).is_err());
+        assert!(own_gy_sorcery.validate(None).is_ok());
+        assert!(own_gy_sorcery.requires_v6());
 
         let own_gy_life = ActivationSpec {
             cost: ActivationCost {
@@ -1653,7 +1979,7 @@ mod tests {
         };
         assert!(own_gy_life.validate(None).is_err());
 
-        // Adjacent rejects: incompatible source reservations, mana result, requirements, supplemental.
+        // Adjacent rejects: incompatible source reservations and mana result.
         let gy_sac_and_exile = ActivationSpec {
             cost: ActivationCost {
                 mana: mana_4g,
@@ -1682,14 +2008,17 @@ mod tests {
         };
         assert!(gy_exile_mana.validate(None).is_err());
 
+        // Admitted v6 owner-zone shapes: turn/phase limits and supplemental costs are allowed.
         let gy_exile_limit = ActivationSpec {
             requirements: ActivationRequirements {
                 limit: Some(ActivationUseLimit::OncePerTurn),
+                class_level_equals: None,
                 ..ActivationRequirements::default()
             },
             ..gy_owner_sorcery.clone()
         };
-        assert!(gy_exile_limit.validate(None).is_err());
+        assert!(gy_exile_limit.validate(None).is_ok());
+        assert!(gy_exile_limit.requires_v6());
 
         let supplemental = CostSpec {
             objects: vec![ObjectCost::Discard],
@@ -1698,8 +2027,9 @@ mod tests {
             addons: Vec::new(),
             payment_modifiers: Vec::new(),
             extended_mana: None,
+            ..Default::default()
         };
-        assert!(gy_owner_sorcery.validate(Some(&supplemental)).is_err());
+        assert!(gy_owner_sorcery.validate(Some(&supplemental)).is_ok());
 
         // Unpaid non-exile graveyard cost remains rejected.
         let unpaid = ActivationSpec {
@@ -1707,5 +2037,575 @@ mod tests {
             ..gy_owner_sorcery
         };
         assert!(unpaid.validate(None).is_err());
+    }
+
+    #[test]
+    fn multiple_of_one_color_mana_validation_and_helpers() {
+        let five_colors = ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec());
+        let two_colors = ManaColorDomain::FixedColors(vec![ManaColor::White, ManaColor::Blue]);
+        let lotus = ManaOutput::MultipleOfOneColor {
+            amount: 3,
+            domain: five_colors.clone(),
+        };
+        assert!(lotus.validate().is_ok());
+        assert!(lotus.requires_v6());
+        assert_eq!(lotus.quantity(), None);
+        assert_eq!(lotus.bound_color_domain(), Some(five_colors));
+        assert_eq!(lotus.per_unit(), None);
+        assert!(!lotus.unit_alternatives());
+
+        let two_color_valid = ManaOutput::MultipleOfOneColor {
+            amount: 2,
+            domain: two_colors.clone(),
+        };
+        assert!(two_color_valid.validate().is_ok());
+
+        let commander_valid = ManaOutput::MultipleOfOneColor {
+            amount: 3,
+            domain: ManaColorDomain::CommanderIdentity,
+        };
+        assert!(commander_valid.validate().is_ok());
+        assert_eq!(
+            commander_valid.bound_color_domain(),
+            Some(ManaColorDomain::CommanderIdentity)
+        );
+
+        let lotus_spec = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                tap_source: true,
+                sacrifice_source: true,
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(lotus),
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(lotus_spec.is_tap_sacrifice_mana());
+
+        let non_five_sac = ActivationSpec {
+            result: ActivationResult::Mana(two_color_valid),
+            ..lotus_spec.clone()
+        };
+        assert!(!non_five_sac.is_tap_sacrifice_mana());
+
+        let commander_sac = ActivationSpec {
+            result: ActivationResult::Mana(commander_valid),
+            ..lotus_spec
+        };
+        assert!(!commander_sac.is_tap_sacrifice_mana());
+
+        for invalid in [
+            ManaOutput::MultipleOfOneColor {
+                amount: 0,
+                domain: two_colors.clone(),
+            },
+            ManaOutput::MultipleOfOneColor {
+                amount: 1,
+                domain: two_colors,
+            },
+            ManaOutput::MultipleOfOneColor {
+                amount: 3,
+                domain: ManaColorDomain::FixedColors(Vec::new()),
+            },
+            ManaOutput::MultipleOfOneColor {
+                amount: 3,
+                domain: ManaColorDomain::FixedColors(vec![ManaColor::White]),
+            },
+            ManaOutput::MultipleOfOneColor {
+                amount: 3,
+                domain: ManaColorDomain::FixedColors(vec![ManaColor::Blue, ManaColor::White]),
+            },
+        ] {
+            assert!(invalid.validate().is_err(), "{invalid:?} should be rejected");
+        }
+    }
+
+    #[test]
+    fn energy_payment_validates_serializes_and_gates_owner_zone_v6() {
+        let default_json = serde_json::to_string(&base_cost()).expect("serialize base_cost");
+        assert!(!default_json.contains("energy_payment"));
+        let decoded_default: ActivationCost =
+            serde_json::from_str(&default_json).expect("deserialize base_cost");
+        assert_eq!(decoded_default.energy_payment, 0);
+        assert!(!decoded_default.has_non_mana_payment());
+        assert!(!decoded_default.requires_v6());
+
+        let energy_cost = ActivationCost {
+            energy_payment: 2,
+            ..base_cost()
+        };
+        assert!(energy_cost.has_non_mana_payment());
+        assert!(energy_cost.requires_v6());
+        assert!(energy_cost.validate().is_ok());
+        let encoded = serde_json::to_string(&energy_cost).expect("serialize energy_cost");
+        assert!(encoded.contains("\"energy_payment\":2"));
+        let decoded: ActivationCost =
+            serde_json::from_str(&encoded).expect("deserialize energy_cost");
+        assert_eq!(decoded, energy_cost);
+
+        // Salvation Colossus shape: GraveyardOwner Unearth paid with energy_payment: 8.
+        let gy_owner_energy = ActivationSpec {
+            access: ActivationAccess::GraveyardOwner,
+            timing: ActivationTiming::Sorcery,
+            cost: ActivationCost {
+                energy_payment: 8,
+                ..base_cost()
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(gy_owner_energy.requires_v6());
+        assert!(gy_owner_energy.validate(None).is_ok());
+
+        let gy_owner_energy_exile = ActivationSpec {
+            cost: ActivationCost {
+                energy_payment: 8,
+                exile_source: true,
+                ..base_cost()
+            },
+            ..gy_owner_energy.clone()
+        };
+        assert!(gy_owner_energy_exile.validate(None).is_ok());
+
+        // Non-owner zones reject energy_payment via !has_non_mana_payment().
+        for access in [ActivationAccess::OwnGraveyard, ActivationAccess::CyclingHand] {
+            let disallowed = ActivationSpec {
+                access,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost {
+                        generic: 2,
+                        colored: [0; 6],
+                    },
+                    energy_payment: 2,
+                    ..base_cost()
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: ActivationRequirements::default(),
+            };
+            assert!(disallowed.validate(None).is_err());
+        }
+
+        // Mana self-damage rejects energy_payment.
+        let energy_self_damage = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                tap_source: true,
+                energy_payment: 1,
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0])),
+            spend_restriction: None,
+            requirements: ActivationRequirements {
+                mana_self_damage: Some(1),
+                class_level_equals: None,
+                ..ActivationRequirements::default()
+            },
+        };
+        assert!(!energy_self_damage.is_mana_self_damage());
+        assert!(energy_self_damage.validate(None).is_err());
+    }
+
+    #[test]
+    fn zero_mana_stack_and_max_speed_condition_validate_by_version() {
+        use crate::game::artifacts::quantity::PublicCondition;
+
+        let zero_stack = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: base_cost(),
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(zero_stack.validate(None).is_err());
+        assert!(zero_stack.validate_stack_result(None).is_err());
+        assert!(zero_stack.validate_for_version(None, 0).is_err());
+        assert!(zero_stack.validate_for_version(None, 4).is_err());
+        assert!(zero_stack.validate_for_version(None, 5).is_err());
+        assert!(zero_stack.validate_stack_result_for_version(None, 5).is_err());
+        assert!(zero_stack.validate_for_version(None, 6).is_ok());
+        assert!(zero_stack.validate_stack_result_for_version(None, 6).is_ok());
+        assert!(zero_stack.validate_for_version(None, 7).is_ok());
+
+        for non_battlefield in [
+            ActivationAccess::GraveyardOwner,
+            ActivationAccess::OwnGraveyard,
+            ActivationAccess::ExileOwner,
+            ActivationAccess::HandOwner,
+            ActivationAccess::CyclingHand,
+        ] {
+            let spec = ActivationSpec {
+                access: non_battlefield,
+                ..zero_stack.clone()
+            };
+            assert!(spec.validate_for_version(None, 6).is_err());
+            assert!(spec.validate_stack_result_for_version(None, 6).is_err());
+        }
+
+        // Existing ActivationRequirements::condition carries CR 702.179 max speed cleanly.
+        let max_speed_req = ActivationRequirements {
+            condition: Some(PublicCondition::ControllerMaxSpeed),
+            ..ActivationRequirements::default()
+        };
+        assert!(max_speed_req.requires_v6());
+        assert!(max_speed_req.validate().is_ok());
+
+        let max_speed_zero_stack = ActivationSpec {
+            requirements: max_speed_req.clone(),
+            ..zero_stack
+        };
+        assert!(max_speed_zero_stack.requires_v6());
+        assert!(max_speed_zero_stack.validate_for_version(None, 5).is_err());
+        assert!(max_speed_zero_stack.validate_for_version(None, 6).is_ok());
+
+        let max_speed_mana = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                tap_source: true,
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+            spend_restriction: None,
+            requirements: max_speed_req,
+        };
+        assert!(max_speed_mana.is_conditional_mana());
+        assert!(max_speed_mana.requires_v6());
+        assert!(max_speed_mana.validate(None).is_ok());
+        assert!(max_speed_mana.validate_for_version(None, 6).is_ok());
+    }
+
+    #[test]
+    fn wave5a_selected_cost_station_query_colors_timing_and_command_access_validate() {
+        use crate::game::artifacts::selected_cost::{
+            PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
+        };
+
+        // 0. Legacy JSON without selected_cost or station still deserializes to None and omits them on serialize.
+        let default_json = serde_json::to_string(&base_cost()).expect("serialize base_cost");
+        assert!(!default_json.contains("selected_cost"));
+        assert!(!default_json.contains("station"));
+        let decoded_default: ActivationCost =
+            serde_json::from_str(&default_json).expect("deserialize legacy ActivationCost");
+        assert_eq!(decoded_default, base_cost());
+
+        // 1. ActivationCost::selected_cost (selected-cost.v3 mana & stack).
+        let sac_creature = SelectedCost::sacrifice(
+            1,
+            SourceRelation::Eligible,
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            }),
+        );
+        let phyrexian_altar = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                selected_cost: Some(sac_creature.clone()),
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
+                ManaColor::ALL[..5].to_vec(),
+            ))),
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(phyrexian_altar.cost.has_non_mana_payment());
+        assert!(phyrexian_altar.cost.requires_v6());
+        assert!(phyrexian_altar.requires_v6());
+        assert!(!phyrexian_altar.is_mana_self_damage());
+        assert!(!phyrexian_altar.is_conditional_mana());
+        assert!(!phyrexian_altar.has_admitted_mana_requirements());
+        assert!(phyrexian_altar.validate_for_version(None, 5).is_err());
+        assert!(phyrexian_altar.validate_for_version(None, 6).is_ok());
+
+        let encoded_altar =
+            serde_json::to_string(&phyrexian_altar).expect("serialize phyrexian_altar");
+        assert!(encoded_altar.contains("\"selected_cost\""));
+        assert_eq!(
+            serde_json::from_str::<ActivationSpec>(&encoded_altar)
+                .expect("deserialize phyrexian_altar"),
+            phyrexian_altar
+        );
+
+        let bad_selected = ActivationSpec {
+            cost: ActivationCost {
+                selected_cost: Some(SelectedCost {
+                    count: 0,
+                    ..sac_creature
+                }),
+                ..base_cost()
+            },
+            ..phyrexian_altar.clone()
+        };
+        assert!(bad_selected.validate_for_version(None, 6).is_err());
+
+        let selected_exile_mana = ActivationSpec {
+            cost: ActivationCost {
+                exile_source: true,
+                ..phyrexian_altar.cost.clone()
+            },
+            ..phyrexian_altar
+        };
+        assert!(selected_exile_mana.validate_for_version(None, 6).is_err());
+
+        // 2. ActivationCost::station (CR 722.1).
+        let station_spec = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Sorcery,
+            cost: ActivationCost {
+                station: Some(StationCost {
+                    count: 1,
+                    other_creature: true,
+                }),
+                ..base_cost()
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(station_spec.cost.has_non_mana_payment());
+        assert!(station_spec.cost.requires_v6());
+        assert!(station_spec.requires_v6());
+        assert!(station_spec.validate_for_version(None, 5).is_err());
+        assert!(station_spec.validate_for_version(None, 6).is_ok());
+
+        let decoded_station_cost: StationCost =
+            serde_json::from_str(r#"{"count":1}"#).expect("default other_creature");
+        assert!(decoded_station_cost.other_creature);
+        let encoded_station = serde_json::to_string(&station_spec).expect("serialize station");
+        assert_eq!(
+            serde_json::from_str::<ActivationSpec>(&encoded_station)
+                .expect("deserialize station"),
+            station_spec
+        );
+
+        for invalid_station in [
+            ActivationSpec {
+                cost: ActivationCost {
+                    station: Some(StationCost {
+                        count: 0,
+                        other_creature: true,
+                    }),
+                    ..base_cost()
+                },
+                ..station_spec.clone()
+            },
+            ActivationSpec {
+                timing: ActivationTiming::Priority,
+                ..station_spec.clone()
+            },
+            ActivationSpec {
+                result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+                ..station_spec.clone()
+            },
+            ActivationSpec {
+                cost: ActivationCost {
+                    tap_source: true,
+                    ..station_spec.cost.clone()
+                },
+                ..station_spec.clone()
+            },
+            ActivationSpec {
+                cost: ActivationCost {
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    },
+                    ..station_spec.cost.clone()
+                },
+                ..station_spec.clone()
+            },
+            ActivationSpec {
+                cost: ActivationCost {
+                    crew_power: Some(2),
+                    ..station_spec.cost.clone()
+                },
+                ..station_spec.clone()
+            },
+            ActivationSpec {
+                cost: ActivationCost {
+                    loyalty_delta: Some(1),
+                    ..station_spec.cost.clone()
+                },
+                ..station_spec
+            },
+        ] {
+            assert!(
+                invalid_station.validate_for_version(None, 6).is_err(),
+                "expected invalid station shape to fail: {invalid_station:?}"
+            );
+        }
+
+        // 3. ManaColorDomain::QueryColors & ManaOutput::OneEachFromDomain.
+        let query_domain = ManaColorDomain::QueryColors {
+            relation: SeatRelation::ContextController,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(query_domain.requires_v6());
+        assert!(query_domain.validate().is_ok());
+        assert!(query_domain.resolve_colors(&[]).is_err());
+
+        let bad_query_domain = ManaColorDomain::QueryColors {
+            relation: SeatRelation::Opponent,
+            predicate: ObjectPredicate {
+                zones: Vec::new(),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(bad_query_domain.validate().is_err());
+
+        let one_each = ManaOutput::OneEachFromDomain {
+            domain: query_domain.clone(),
+        };
+        assert!(one_each.requires_v6());
+        assert!(one_each.is_dynamic());
+        assert!(!one_each.unit_alternatives());
+        assert_eq!(one_each.quantity(), None);
+        assert_eq!(one_each.per_unit(), None);
+        assert_eq!(one_each.bound_color_domain(), Some(query_domain.clone()));
+        assert!(one_each.validate().is_ok());
+
+        let one_each_spec = ActivationSpec {
+            access: ActivationAccess::BattlefieldController,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                tap_source: true,
+                ..base_cost()
+            },
+            result: ActivationResult::Mana(one_each),
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(one_each_spec.requires_v6());
+        assert!(one_each_spec.validate_for_version(None, 5).is_err());
+        assert!(one_each_spec.validate_for_version(None, 6).is_ok());
+
+        let one_from_query = ActivationSpec {
+            result: ActivationResult::Mana(ManaOutput::OneFrom(query_domain)),
+            ..one_each_spec.clone()
+        };
+        assert!(one_from_query.requires_v6());
+        assert!(one_from_query.validate_for_version(None, 5).is_err());
+        assert!(one_from_query.validate_for_version(None, 6).is_ok());
+
+        let encoded_one_each =
+            serde_json::to_string(&one_each_spec).expect("serialize one_each_spec");
+        assert_eq!(
+            serde_json::from_str::<ActivationSpec>(&encoded_one_each)
+                .expect("deserialize one_each_spec"),
+            one_each_spec
+        );
+
+        assert!(!ManaColorDomain::CommanderIdentity.requires_v6());
+        assert!(
+            !ManaOutput::OneFrom(ManaColorDomain::CommanderIdentity).requires_v6()
+        );
+        assert!(
+            !ManaOutput::OneFrom(ManaColorDomain::CommanderIdentity).is_dynamic()
+        );
+
+        // 4. ActivationTiming::{AnyUpkeep, ActivatorsDrawStep, OpponentsSorcery}.
+        assert!(!ActivationTiming::Priority.requires_v6());
+        assert!(!ActivationTiming::Sorcery.requires_v6());
+        for (timing, expected_json) in [
+            (ActivationTiming::AnyUpkeep, "\"any_upkeep\""),
+            (
+                ActivationTiming::ActivatorsDrawStep,
+                "\"activators_draw_step\"",
+            ),
+            (ActivationTiming::OpponentsSorcery, "\"opponents_sorcery\""),
+        ] {
+            assert!(timing.requires_v6());
+            assert_eq!(
+                serde_json::to_string(&timing).expect("serialize timing"),
+                expected_json
+            );
+            assert_eq!(
+                serde_json::from_str::<ActivationTiming>(expected_json)
+                    .expect("deserialize timing"),
+                timing
+            );
+            let spec = ActivationSpec {
+                access: ActivationAccess::BattlefieldController,
+                timing,
+                cost: ActivationCost {
+                    tap_source: true,
+                    ..base_cost()
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: ActivationRequirements::default(),
+            };
+            assert!(spec.requires_v6());
+            assert!(spec.validate_for_version(None, 5).is_err());
+            assert!(spec.validate_for_version(None, 6).is_ok());
+        }
+
+        // 5. ActivationAccess::HandOrCommandOwner (Commander Ninjutsu / Yuriko).
+        assert!(ActivationAccess::HandOrCommandOwner.is_owner_zone_v6());
+        assert_eq!(
+            serde_json::to_string(&ActivationAccess::HandOrCommandOwner)
+                .expect("serialize HandOrCommandOwner"),
+            "\"hand_or_command_owner\""
+        );
+        let yuriko = ActivationSpec {
+            access: ActivationAccess::HandOrCommandOwner,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                mana: ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 1, 0, 0, 0],
+                },
+                selected_cost: Some(SelectedCost {
+                    operation: SelectedOperation::ReturnToOwnerHand,
+                    access: PayerAccess::ControlledBattlefield,
+                    source_relation: SourceRelation::Another,
+                    count: 1,
+                    predicate: None,
+                }),
+                ..base_cost()
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(yuriko.requires_v6());
+        assert!(yuriko.validate_for_version(None, 5).is_err());
+        assert!(yuriko.validate_for_version(None, 6).is_ok());
+
+        for bad_ninjutsu in [
+            ActivationSpec {
+                cost: ActivationCost {
+                    exile_source: true,
+                    ..yuriko.cost.clone()
+                },
+                ..yuriko.clone()
+            },
+            ActivationSpec {
+                cost: ActivationCost {
+                    tap_source: true,
+                    ..yuriko.cost.clone()
+                },
+                ..yuriko.clone()
+            },
+            ActivationSpec {
+                result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 1, 0, 0, 0, 0])),
+                ..yuriko
+            },
+        ] {
+            assert!(bad_ninjutsu.validate_for_version(None, 6).is_err());
+        }
     }
 }

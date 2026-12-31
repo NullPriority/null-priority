@@ -43,7 +43,7 @@ include = ["quorune*", "server*"]
 
 [[tool.setuptools-rust.ext-modules]]
 target = "_np_rules_native"
-path = "rust/rules-runtime/Cargo.toml"
+path = "rust/python/Cargo.toml"
 binding = "PyO3"
 cargo-manifest-args = ["--locked"]
 

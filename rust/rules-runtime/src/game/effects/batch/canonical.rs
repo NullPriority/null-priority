@@ -10,11 +10,14 @@ use crate::game::artifacts::effect_operands::{
 };
 use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
 use crate::game::artifacts::recipient::CompanionGain;
-use crate::game::combat::creature_damage::{CreatureDamageMode, prepare_creature_damage};
+use crate::game::combat::creature_damage::{
+    CreatureDamageMode, PowerDamageParticipant, live_battlefield_creatures, prepare_cohort_damage,
+    prepare_creature_damage,
+};
 use crate::game::effects::{amounts, bindings, effect_error, invalid_state};
 use crate::game::events::{self, DamageProposal, DamageTarget, EventId, LifeGainPlan};
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{SeatId, State};
+use crate::game::state::{ObjectRef, SeatId, State};
 use crate::game::wire::{Error, Target};
 use std::collections::BTreeSet;
 
@@ -94,6 +97,194 @@ fn legal_damage_target(
     }
 }
 
+fn is_cohort(participant: PowerDamageParticipant) -> bool {
+    matches!(
+        participant,
+        PowerDamageParticipant::EachCreature | PowerDamageParticipant::EachOtherCreature
+    )
+}
+
+fn resolve_single_object(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    participant: PowerDamageParticipant,
+) -> Result<Option<ObjectRef>, Error> {
+    match participant {
+        PowerDamageParticipant::Target(slot) => {
+            bindings::legal_damage_object(state, catalog, entry, usize::from(slot))
+        }
+        PowerDamageParticipant::Source => Ok(bindings::live_battlefield_source(state, entry)),
+        PowerDamageParticipant::EachCreature | PowerDamageParticipant::EachOtherCreature => {
+            Ok(None)
+        }
+    }
+}
+
+fn resolve_single_target(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    participant: PowerDamageParticipant,
+) -> Result<Option<DamageTarget>, Error> {
+    match participant {
+        PowerDamageParticipant::Target(slot) => {
+            legal_damage_target(state, catalog, entry, usize::from(slot))
+        }
+        PowerDamageParticipant::Source => {
+            Ok(bindings::live_battlefield_source(state, entry).map(DamageTarget::Object))
+        }
+        PowerDamageParticipant::EachCreature | PowerDamageParticipant::EachOtherCreature => {
+            Ok(None)
+        }
+    }
+}
+
+fn prepare_power_damage(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    source: PowerDamageParticipant,
+    recipient: PowerDamageParticipant,
+    mode: CreatureDamageMode,
+) -> Result<Vec<DamageProposal>, Error> {
+    let proposals = match mode {
+        CreatureDamageMode::OneSided => {
+            if !is_cohort(source) && !is_cohort(recipient) {
+                let striker = resolve_single_object(state, catalog, entry, source)?;
+                let other = resolve_single_target(state, catalog, entry, recipient)?;
+                prepare_grouped_two_role_damage(
+                    state,
+                    catalog,
+                    None,
+                    striker.map(DamageTarget::Object),
+                    other,
+                    GroupedDamageKind::Bite,
+                )?
+            } else {
+                let single_source = if is_cohort(source) {
+                    None
+                } else {
+                    match resolve_single_object(state, catalog, entry, source)? {
+                        Some(object) => Some(object),
+                        None => return Ok(Vec::new()),
+                    }
+                };
+                let single_recipient = if is_cohort(recipient) {
+                    None
+                } else {
+                    match resolve_single_target(state, catalog, entry, recipient)? {
+                        Some(target) => Some(target),
+                        None => return Ok(Vec::new()),
+                    }
+                };
+                let single_recipient_object = single_recipient.and_then(|target| match target {
+                    DamageTarget::Object(object) => Some(object),
+                    DamageTarget::Player(_) => None,
+                });
+                let strikers = match source {
+                    PowerDamageParticipant::EachCreature => {
+                        live_battlefield_creatures(state, catalog, None)?
+                    }
+                    PowerDamageParticipant::EachOtherCreature => live_battlefield_creatures(
+                        state,
+                        catalog,
+                        single_recipient_object.or(entry.object.source),
+                    )?,
+                    _ => single_source.into_iter().collect(),
+                };
+                let recipients: Vec<DamageTarget> = match recipient {
+                    PowerDamageParticipant::EachCreature => {
+                        live_battlefield_creatures(state, catalog, None)?
+                            .into_iter()
+                            .map(DamageTarget::Object)
+                            .collect()
+                    }
+                    PowerDamageParticipant::EachOtherCreature => live_battlefield_creatures(
+                        state,
+                        catalog,
+                        single_source.or(entry.object.source),
+                    )?
+                    .into_iter()
+                    .map(DamageTarget::Object)
+                    .collect(),
+                    _ => single_recipient.into_iter().collect(),
+                };
+                let skip_self = source == PowerDamageParticipant::EachOtherCreature
+                    || recipient == PowerDamageParticipant::EachOtherCreature;
+                let mut proposals = Vec::new();
+                for striker in strikers {
+                    for &target in &recipients {
+                        if skip_self && DamageTarget::Object(striker) == target {
+                            continue;
+                        }
+                        proposals.extend(prepare_grouped_two_role_damage(
+                            state,
+                            catalog,
+                            None,
+                            Some(DamageTarget::Object(striker)),
+                            Some(target),
+                            GroupedDamageKind::Bite,
+                        )?);
+                    }
+                }
+                proposals
+            }
+        }
+        CreatureDamageMode::Fight | CreatureDamageMode::TrampleExcess => {
+            if !is_cohort(source) && !is_cohort(recipient) {
+                let striker = resolve_single_object(state, catalog, entry, source)?;
+                let other = resolve_single_object(state, catalog, entry, recipient)?;
+                prepare_creature_damage(state, catalog, striker, other, mode)?
+            } else {
+                let single_source = if is_cohort(source) {
+                    None
+                } else {
+                    match resolve_single_object(state, catalog, entry, source)? {
+                        Some(object) => Some(object),
+                        None => return Ok(Vec::new()),
+                    }
+                };
+                let single_recipient = if is_cohort(recipient) {
+                    None
+                } else {
+                    match resolve_single_object(state, catalog, entry, recipient)? {
+                        Some(object) => Some(object),
+                        None => return Ok(Vec::new()),
+                    }
+                };
+                let strikers = match source {
+                    PowerDamageParticipant::EachCreature => {
+                        live_battlefield_creatures(state, catalog, None)?
+                    }
+                    PowerDamageParticipant::EachOtherCreature => live_battlefield_creatures(
+                        state,
+                        catalog,
+                        single_recipient.or(entry.object.source),
+                    )?,
+                    _ => single_source.into_iter().collect(),
+                };
+                let recipients: Vec<ObjectRef> = match recipient {
+                    PowerDamageParticipant::EachCreature => {
+                        live_battlefield_creatures(state, catalog, None)?
+                    }
+                    PowerDamageParticipant::EachOtherCreature => live_battlefield_creatures(
+                        state,
+                        catalog,
+                        single_source.or(entry.object.source),
+                    )?,
+                    _ => single_recipient.into_iter().collect(),
+                };
+                let skip_self = source == PowerDamageParticipant::EachOtherCreature
+                    || recipient == PowerDamageParticipant::EachOtherCreature;
+                prepare_cohort_damage(state, catalog, &strikers, &recipients, mode, skip_self)?
+            }
+        }
+    };
+    checked_damage_total(&proposals)?;
+    Ok(proposals)
+}
+
 pub(crate) fn prepare(
     state: &State,
     catalog: &Catalog,
@@ -145,32 +336,7 @@ pub(crate) fn prepare(
             recipient,
             mode,
         } => {
-            let striker =
-                bindings::legal_damage_object(state, catalog, entry, usize::from(*source))?;
-            let proposals = match mode {
-                CreatureDamageMode::OneSided => {
-                    let other =
-                        legal_damage_target(state, catalog, entry, usize::from(*recipient))?;
-                    prepare_grouped_two_role_damage(
-                        state,
-                        catalog,
-                        None,
-                        striker.map(DamageTarget::Object),
-                        other,
-                        GroupedDamageKind::Bite,
-                    )?
-                }
-                CreatureDamageMode::Fight | CreatureDamageMode::TrampleExcess => {
-                    let other = bindings::legal_damage_object(
-                        state,
-                        catalog,
-                        entry,
-                        usize::from(*recipient),
-                    )?;
-                    prepare_creature_damage(state, catalog, striker, other, *mode)?
-                }
-            };
-            checked_damage_total(&proposals)?;
+            let proposals = prepare_power_damage(state, catalog, entry, *source, *recipient, *mode)?;
             Some(PreparedCanonicalEffect::Damage(proposals))
         }
         CanonicalEffect::Draw { amount, recipient } => binding
@@ -342,4 +508,423 @@ pub(crate) fn commit_destruction_batch(
     let outcome = events::commit_destructions(state, catalog, draft)
         .map_err(|error| effect_error(entry, error))?;
     Ok(Some(outcome))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::artifacts::action_targets::TargetRequirement;
+    use crate::game::artifacts::{
+        AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor, ManaCost, Operation,
+        fixture_ability, fixture_catalog_v6_with_tokens,
+    };
+    use crate::game::events::{DamageKeywords, DamageSource};
+    use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+    use crate::game::state::{
+        Fixture, FixtureCard, FixturePlayer, GameConfig, StackId, Zone,
+    };
+    use crate::game::wire::ErrorCode;
+
+    const A: SeatId = SeatId(0);
+    const B: SeatId = SeatId(1);
+
+    fn test_uuid(id: &str) -> String {
+        let mut hex = String::with_capacity(32);
+        for byte in id.bytes().chain(std::iter::repeat(0u8)).take(16) {
+            use std::fmt::Write;
+            let _ = write!(hex, "{byte:02x}");
+        }
+        format!(
+            "{}-{}-{}-{}-{}",
+            &hex[0..8],
+            &hex[8..12],
+            &hex[12..16],
+            &hex[16..20],
+            &hex[20..32]
+        )
+    }
+
+    fn creature_def(id: &str, power: i32, toughness: i32) -> CardDefinition {
+        let pin = "1".repeat(64);
+        let uuid = test_uuid(id);
+        CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: uuid.clone(),
+            name: id.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(power),
+            toughness: Some(toughness),
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{uuid}:spell"),
+                AbilityKind::Spell,
+                vec![],
+                vec![],
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn spell_def(
+        id: &str,
+        targets: Vec<TargetRequirement>,
+        instructions: Vec<Operation>,
+    ) -> CardDefinition {
+        let pin = "1".repeat(64);
+        let uuid = test_uuid(id);
+        CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: uuid.clone(),
+            name: id.into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Green],
+            color_identity: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 1, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{uuid}:spell"),
+                AbilityKind::Spell,
+                targets,
+                instructions,
+            )],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn setup(defs: Vec<CardDefinition>, cards: Vec<(&str, SeatId, Zone)>) -> (Catalog, State) {
+        let catalog = fixture_catalog_v6_with_tokens(defs, vec![]).unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "canonical-power-damage-tests".into(),
+                seed: 2,
+                first_player: A,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: cards
+                    .into_iter()
+                    .map(|(definition, owner, zone)| FixtureCard {
+                        definition: test_uuid(definition),
+                        owner,
+                        controller: owner,
+                        zone,
+                        tapped: false,
+                        commander: false,
+                    })
+                    .collect(),
+            },
+        )
+        .unwrap();
+        (catalog, state)
+    }
+
+    fn ref_of(state: &State, def: &str) -> ObjectRef {
+        let uuid = test_uuid(def);
+        state
+            .battlefield()
+            .find(|card| card.definition == uuid)
+            .unwrap()
+            .reference()
+    }
+
+    fn make_entry(card_id: &str, source: ObjectRef, targets: Vec<Target>) -> StackEntry {
+        let uuid = test_uuid(card_id);
+        StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: A,
+                kind: StackKind::Spell,
+                source: Some(source),
+                program: ProgramRef {
+                    card: uuid.clone(),
+                    ability: Some(format!("{uuid}:spell")),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        }
+    }
+
+    fn damage_proposals(result: Option<PreparedCanonicalEffect>) -> Vec<DamageProposal> {
+        match result {
+            Some(PreparedCanonicalEffect::Damage(proposals)) => proposals,
+            _ => panic!("expected prepared damage proposals"),
+        }
+    }
+
+    #[test]
+    fn power_damage_resolves_target_source_and_cohort_participants() {
+        let (catalog, state) = setup(
+            vec![
+                creature_def("alpha", 4, 4),
+                creature_def("beta", 2, 3),
+                creature_def("gamma", 3, 5),
+                spell_def(
+                    "fight_spell",
+                    vec![TargetRequirement::Creature, TargetRequirement::Creature],
+                    vec![Operation::CreaturePowerDamage {
+                        source: 0,
+                        recipient: 1,
+                        mode: CreatureDamageMode::Fight,
+                    }],
+                ),
+                spell_def(
+                    "bite_creature",
+                    vec![TargetRequirement::Creature],
+                    vec![Operation::CreaturePowerDamage {
+                        source: 0,
+                        recipient: 0,
+                        mode: CreatureDamageMode::OneSided,
+                    }],
+                ),
+                spell_def(
+                    "ping_player",
+                    vec![TargetRequirement::Player],
+                    vec![Operation::Damage {
+                        amount: 1,
+                        target: 0,
+                    }],
+                ),
+            ],
+            vec![
+                ("alpha", A, Zone::Battlefield),
+                ("beta", B, Zone::Battlefield),
+                ("gamma", B, Zone::Battlefield),
+            ],
+        );
+        let alpha = ref_of(&state, "alpha");
+        let beta = ref_of(&state, "beta");
+        let gamma = ref_of(&state, "gamma");
+
+        // Legacy Target(0) -> Target(1) Fight.
+        let fight_entry = make_entry(
+            "fight_spell",
+            alpha,
+            vec![
+                Target::Object { object: alpha },
+                Target::Object { object: beta },
+            ],
+        );
+        let fight_props = damage_proposals(
+            prepare(
+                &state,
+                &catalog,
+                &fight_entry,
+                &CanonicalEffect::CreaturePowerDamage {
+                    source: PowerDamageParticipant::Target(0),
+                    recipient: PowerDamageParticipant::Target(1),
+                    mode: CreatureDamageMode::Fight,
+                },
+                None,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            fight_props
+                .iter()
+                .map(|p| (p.source.object, p.target, p.amount))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some(alpha), DamageTarget::Object(beta), 4),
+                (Some(beta), DamageTarget::Object(alpha), 2),
+            ]
+        );
+
+        // Source -> EachOtherCreature OneSided.
+        let source_entry = make_entry("alpha", alpha, vec![]);
+        let source_sweep = damage_proposals(
+            prepare(
+                &state,
+                &catalog,
+                &source_entry,
+                &CanonicalEffect::CreaturePowerDamage {
+                    source: PowerDamageParticipant::Source,
+                    recipient: PowerDamageParticipant::EachOtherCreature,
+                    mode: CreatureDamageMode::OneSided,
+                },
+                None,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            source_sweep
+                .iter()
+                .map(|p| (p.source.object, p.target, p.amount))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some(alpha), DamageTarget::Object(beta), 4),
+                (Some(alpha), DamageTarget::Object(gamma), 4),
+            ]
+        );
+
+        // EachOtherCreature -> Target(creature) excludes target creature.
+        let bite_entry = make_entry(
+            "bite_creature",
+            alpha,
+            vec![Target::Object { object: beta }],
+        );
+        let pile_on = damage_proposals(
+            prepare(
+                &state,
+                &catalog,
+                &bite_entry,
+                &CanonicalEffect::CreaturePowerDamage {
+                    source: PowerDamageParticipant::EachOtherCreature,
+                    recipient: PowerDamageParticipant::Target(0),
+                    mode: CreatureDamageMode::OneSided,
+                },
+                None,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            pile_on
+                .iter()
+                .map(|p| (p.source.object, p.target, p.amount))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some(alpha), DamageTarget::Object(beta), 4),
+                (Some(gamma), DamageTarget::Object(beta), 3),
+            ]
+        );
+
+        // EachOtherCreature -> Target(player) excludes entry.object.source.
+        let player_entry = make_entry("ping_player", alpha, vec![Target::Player { seat: B }]);
+        let player_sweep = damage_proposals(
+            prepare(
+                &state,
+                &catalog,
+                &player_entry,
+                &CanonicalEffect::CreaturePowerDamage {
+                    source: PowerDamageParticipant::EachOtherCreature,
+                    recipient: PowerDamageParticipant::Target(0),
+                    mode: CreatureDamageMode::OneSided,
+                },
+                None,
+            )
+            .unwrap(),
+        );
+        assert_eq!(
+            player_sweep
+                .iter()
+                .map(|p| (p.source.object, p.target, p.amount))
+                .collect::<Vec<_>>(),
+            vec![
+                (Some(beta), DamageTarget::Player(B), 2),
+                (Some(gamma), DamageTarget::Player(B), 3),
+            ]
+        );
+
+        // EachCreature -> EachCreature OneSided hits self for 1x power.
+        let board_sweep = damage_proposals(
+            prepare(
+                &state,
+                &catalog,
+                &source_entry,
+                &CanonicalEffect::CreaturePowerDamage {
+                    source: PowerDamageParticipant::EachCreature,
+                    recipient: PowerDamageParticipant::EachCreature,
+                    mode: CreatureDamageMode::OneSided,
+                },
+                None,
+            )
+            .unwrap(),
+        );
+        assert_eq!(board_sweep.len(), 9);
+        assert_eq!(checked_damage_total(&board_sweep).unwrap(), 27);
+    }
+
+    #[test]
+    fn power_damage_checked_total_rejects_overflow() {
+        let source = DamageSource {
+            object: None,
+            controller: A,
+            keywords: DamageKeywords::default(),
+            colors: Default::default(),
+            protection_creature: None,
+        };
+        let proposals = vec![
+            DamageProposal {
+                source,
+                target: DamageTarget::Player(B),
+                amount: u32::MAX,
+                combat: false,
+            },
+            DamageProposal {
+                source,
+                target: DamageTarget::Player(A),
+                amount: 1,
+                combat: false,
+            },
+        ];
+        assert_eq!(
+            checked_damage_total(&proposals).unwrap_err().code,
+            ErrorCode::InvalidState
+        );
+    }
 }

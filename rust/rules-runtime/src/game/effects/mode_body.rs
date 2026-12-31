@@ -55,6 +55,23 @@ impl ModeRange {
     pub(crate) const fn contains(self, count: usize) -> bool {
         count >= self.min && count <= self.max
     }
+
+    /// Inclusive optional mode cardinality bounds allowing zero chosen modes (`0..=max`).
+    #[allow(dead_code)]
+    pub(crate) const fn optional(max: usize) -> Self {
+        Self { min: 0, max }
+    }
+
+    /// Validate an optional zero-min range against the available authored modes.
+    #[allow(dead_code)]
+    pub(crate) fn validate_optional_against(self, available: usize) -> Result<(), Error> {
+        if self.min > self.max || self.max > available {
+            return Err(invalid_state(
+                "optional modal cardinality range exceeds the available authored modes",
+            ));
+        }
+        Ok(())
+    }
 }
 
 pub(crate) fn validate_unique_modes(bodies: &[AdmittedModeBody<'_>]) -> Result<(), Error> {
@@ -95,6 +112,73 @@ pub(crate) fn select_bodies_in_range<'a>(
     if !range.contains(chosen.len()) {
         return Err(invalid_state(
             "chosen mode count is outside the required min_modes/max_modes range",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    for mode in chosen {
+        if !seen.insert(*mode) {
+            return Err(invalid_state("chosen modes contain a duplicate mode id"));
+        }
+        if !all.iter().any(|body| body.mode == Some(*mode)) {
+            return Err(invalid_state(
+                "chosen mode id is outside the available authored modes",
+            ));
+        }
+    }
+    let selected: Vec<AdmittedModeBody<'a>> = all
+        .iter()
+        .filter(|body| body.mode.is_some_and(|mode| seen.contains(&mode)))
+        .map(|body| AdmittedModeBody {
+            mode: body.mode,
+            instructions: body.instructions,
+        })
+        .collect();
+    if !selected
+        .iter()
+        .filter_map(|body| body.mode)
+        .eq(chosen.iter().copied())
+    {
+        return Err(invalid_state(
+            "chosen modes do not preserve distinct printed order",
+        ));
+    }
+    Ok(selected)
+}
+
+/// Select the exact chosen mode bodies in printed order for an optional
+/// zero-min modal range, returning `Ok(Vec::new())` when `chosen` is empty
+/// and `range.min == 0`. When `legal_mode_counts` is present, `chosen.len()`
+/// must be a member of that discrete whitelist.
+#[allow(dead_code)]
+pub(crate) fn select_optional_bodies_in_range<'a>(
+    all: &[AdmittedModeBody<'a>],
+    chosen: &[ModeId],
+    range: ModeRange,
+    legal_mode_counts: Option<&[u16]>,
+) -> Result<Vec<AdmittedModeBody<'a>>, Error> {
+    validate_unique_modes(all)?;
+    range.validate_optional_against(all.len())?;
+    if let Some(allowed) = legal_mode_counts {
+        let count = u16::try_from(chosen.len()).map_err(|_| {
+            invalid_state("chosen mode count exceeds legal_mode_counts representation")
+        })?;
+        if !allowed.contains(&count) {
+            return Err(invalid_state(
+                "chosen mode count is not listed in legal_mode_counts",
+            ));
+        }
+    }
+    if !range.contains(chosen.len()) {
+        return Err(invalid_state(
+            "chosen mode count is outside the required min_modes/max_modes range",
+        ));
+    }
+    if chosen.is_empty() {
+        return Ok(Vec::new());
+    }
+    if all.is_empty() {
+        return Err(invalid_state(
+            "non-modal body cannot satisfy a modal selection",
         ));
     }
     let mut seen = BTreeSet::new();
@@ -402,5 +486,84 @@ mod tests {
             .unwrap();
         assert_eq!(second.mode, Some(ModeId(2)));
         assert_eq!(second.operation, &Operation::Draw { amount: 3 });
+    }
+
+    #[test]
+    fn select_optional_bodies_in_range_allows_zero_and_enforces_legal_mode_counts() {
+        let m0 = [Operation::Draw { amount: 1 }];
+        let m1 = [Operation::GainLife { amount: 2 }];
+        let m2 = [Operation::Draw { amount: 3 }];
+        let all = [
+            AdmittedModeBody {
+                mode: Some(ModeId(0)),
+                instructions: &m0,
+            },
+            AdmittedModeBody {
+                mode: Some(ModeId(1)),
+                instructions: &m1,
+            },
+            AdmittedModeBody {
+                mode: Some(ModeId(2)),
+                instructions: &m2,
+            },
+        ];
+
+        let optional = ModeRange::optional(2);
+        assert!(select_optional_bodies_in_range(&all, &[], optional, None)
+            .unwrap()
+            .is_empty());
+        assert_eq!(
+            select_optional_bodies_in_range(&all, &[ModeId(1)], optional, None)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(
+            select_optional_bodies_in_range(&all, &[ModeId(0), ModeId(2)], optional, None)
+                .unwrap()
+                .len(),
+            2
+        );
+        assert!(
+            select_optional_bodies_in_range(&all, &[ModeId(0), ModeId(1), ModeId(2)], optional, None)
+                .is_err()
+        );
+        assert!(select_optional_bodies_in_range(&all, &[ModeId(2), ModeId(0)], optional, None).is_err());
+        assert!(select_optional_bodies_in_range(&all, &[ModeId(0), ModeId(0)], optional, None).is_err());
+        assert!(select_optional_bodies_in_range(&all, &[ModeId(4)], optional, None).is_err());
+
+        let legal_pair = [0u16, 2u16];
+        assert!(select_optional_bodies_in_range(&all, &[], optional, Some(&legal_pair))
+            .unwrap()
+            .is_empty());
+        assert!(select_optional_bodies_in_range(
+            &all,
+            &[ModeId(1)],
+            optional,
+            Some(&legal_pair)
+        )
+        .is_err());
+        assert_eq!(
+            select_optional_bodies_in_range(
+                &all,
+                &[ModeId(0), ModeId(2)],
+                optional,
+                Some(&legal_pair)
+            )
+            .unwrap()
+            .len(),
+            2
+        );
+        assert!(select_optional_bodies_in_range(
+            &all,
+            &[],
+            optional,
+            Some(&[1u16, 2u16])
+        )
+        .is_err());
+        assert!(select_optional_bodies_in_range(&[], &[], ModeRange::optional(0), Some(&legal_pair))
+            .unwrap()
+            .is_empty());
+        assert!(select_optional_bodies_in_range(&all, &[], ModeRange::new(1, 2).unwrap(), None).is_err());
     }
 }

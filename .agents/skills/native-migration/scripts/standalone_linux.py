@@ -139,7 +139,7 @@ def build_evidence(stage: Path, build: Path):
         "target": BINARY,
         "binary_sha256": binary_sha256,
         "manifest_sha256": files["rust/rules-runtime/Cargo.toml"],
-        "lock_sha256": files["rust/rules-runtime/Cargo.lock"],
+        "lock_sha256": files["Cargo.lock"],
         "selected_graph": graph_evidence(build / "cargo-tree.txt"),
         "build_target": build_target(build / "cargo-build.jsonl"),
         "linkage": static_elf(binary, build / "elf.txt"),

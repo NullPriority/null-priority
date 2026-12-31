@@ -25,7 +25,7 @@ pub enum TokenNameMode {
 /// Delayed end-of-turn cleanup action attached to a created token (CR 111.10 / CR 603.7).
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
-pub enum TokenEndOfTurnCleanup {
+pub(crate) enum TokenEndOfTurnCleanup {
     #[default]
     None,
     Sacrifice,
@@ -33,7 +33,7 @@ pub enum TokenEndOfTurnCleanup {
 }
 
 impl TokenEndOfTurnCleanup {
-    pub const fn is_none(&self) -> bool {
+    pub(crate) const fn is_none(&self) -> bool {
         matches!(self, Self::None)
     }
 }
@@ -44,7 +44,7 @@ impl TokenEndOfTurnCleanup {
 /// `(tapped: false, attacking: true)` (e.g., Brimaz) are valid Magic token entries.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct TokenCreationFlags {
+pub(crate) struct TokenCreationFlags {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub tapped: bool,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -54,7 +54,7 @@ pub struct TokenCreationFlags {
 }
 
 impl TokenCreationFlags {
-    pub const fn plain() -> Self {
+    pub(crate) const fn plain() -> Self {
         Self {
             tapped: false,
             attacking: false,
@@ -62,7 +62,7 @@ impl TokenCreationFlags {
         }
     }
 
-    pub const fn tapped() -> Self {
+    pub(crate) const fn tapped() -> Self {
         Self {
             tapped: true,
             attacking: false,
@@ -70,7 +70,7 @@ impl TokenCreationFlags {
         }
     }
 
-    pub const fn tapped_and_attacking() -> Self {
+    pub(crate) const fn tapped_and_attacking() -> Self {
         Self {
             tapped: true,
             attacking: true,
@@ -78,7 +78,7 @@ impl TokenCreationFlags {
         }
     }
 
-    pub const fn with_end_of_turn(self, end_of_turn: TokenEndOfTurnCleanup) -> Self {
+    pub(crate) const fn with_end_of_turn(self, end_of_turn: TokenEndOfTurnCleanup) -> Self {
         Self {
             tapped: self.tapped,
             attacking: self.attacking,
@@ -86,23 +86,23 @@ impl TokenCreationFlags {
         }
     }
 
-    pub const fn sacrifice_at_end_of_turn(self) -> Self {
+    pub(crate) const fn sacrifice_at_end_of_turn(self) -> Self {
         self.with_end_of_turn(TokenEndOfTurnCleanup::Sacrifice)
     }
 
-    pub const fn exile_at_end_of_turn(self) -> Self {
+    pub(crate) const fn exile_at_end_of_turn(self) -> Self {
         self.with_end_of_turn(TokenEndOfTurnCleanup::Exile)
     }
 
-    pub const fn is_plain(self) -> bool {
+    pub(crate) const fn is_plain(self) -> bool {
         !self.tapped && !self.attacking && self.end_of_turn.is_none()
     }
 
-    pub const fn requires_v6(self) -> bool {
+    pub(crate) const fn requires_v6(self) -> bool {
         !self.is_plain()
     }
 
-    pub fn from_wire_flags(
+    pub(crate) fn from_wire_flags(
         tapped: bool,
         attacking: bool,
         sacrifice_at_end_of_turn: bool,
@@ -127,7 +127,7 @@ impl TokenCreationFlags {
         })
     }
 
-    pub fn validate_for_pack(self, version: u16) -> Result<(), ArtifactError> {
+    pub(crate) fn validate_for_pack(self, version: u16) -> Result<(), ArtifactError> {
         if self.requires_v6() && version < 6 {
             return Err(ArtifactError::new(
                 "tapped, attacking, or end-of-turn token cleanup flags require schema-v6",

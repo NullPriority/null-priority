@@ -7,12 +7,13 @@ use crate::game::artifacts::instruction::{
     DamagePreventionKind, DamagePreventionMode, DamagePreventionSubject,
 };
 use crate::game::artifacts::prevention_scope::{
-    DamagePreventionScope, ResolvedScopeRefs, ScopeObjectRef, ScopeTargetKind,
+    DamagePreventionScope, ResolvedScopeRefs, ScopeObjectRef,
 };
 use crate::game::events::{
     self, DamageModifierEffect, DamageScope, DamageTarget, DynamicShieldFilter, NewDamageModifier,
     PreventionAmount,
 };
+use crate::game::layers::Duration;
 use crate::game::scheduler::{self, StackEntry};
 use crate::game::state::{ObjectRef, State, Zone};
 use crate::game::wire::{Error, Target};
@@ -153,6 +154,10 @@ pub(super) fn apply(
     };
     let (amount, label) = match mode {
         DamagePreventionMode::All => (PreventionAmount::All, "Prevent all damage".to_string()),
+        DamagePreventionMode::NextInstance => (
+            PreventionAmount::NextInstance { limit: None },
+            "Prevent the next damage".to_string(),
+        ),
         DamagePreventionMode::Amount { amount } => {
             let n = amounts::magnitude(state, catalog, entry, amount)?;
             if n == 0 {
@@ -195,13 +200,148 @@ pub(super) fn apply(
     Ok(true)
 }
 
+fn resolve_subject_target(
+    state: &State,
+    entry: &StackEntry,
+    subject: &DamagePreventionSubject,
+) -> Result<Option<DamageTarget>, Error> {
+    match subject {
+        DamagePreventionSubject::Any => Ok(None),
+        DamagePreventionSubject::Controller => {
+            if !state
+                .player(entry.object.controller)
+                .is_ok_and(|player| player.in_game)
+            {
+                return Ok(None);
+            }
+            Ok(Some(DamageTarget::Player(entry.object.controller)))
+        }
+        DamagePreventionSubject::Source => {
+            Ok(bindings::live_battlefield_source(state, entry).map(DamageTarget::Object))
+        }
+        DamagePreventionSubject::Target { slot } => {
+            let Some(target) = bindings::current_bound_target(state, entry, usize::from(*slot))?
+            else {
+                return Ok(None);
+            };
+            match target {
+                Target::Player { seat } => {
+                    if !state.player(seat).is_ok_and(|player| player.in_game) {
+                        return Ok(None);
+                    }
+                    Ok(Some(DamageTarget::Player(seat)))
+                }
+                Target::Object { object } => {
+                    if !state.object(object).is_ok_and(|card| {
+                        card.zone == Zone::Battlefield && !card.phased_out
+                    }) {
+                        return Ok(None);
+                    }
+                    Ok(Some(DamageTarget::Object(object)))
+                }
+                Target::Stack { .. } => Ok(None),
+            }
+        }
+    }
+}
+
+fn expires_after_turn_for(state: &State, duration: Option<Duration>) -> Option<u64> {
+    match duration {
+        Some(Duration::UntilEndOfTurn) => Some(scheduler::turn(state).number),
+        _ => None,
+    }
+}
+
+/// Register a single-instance prevention shield scoped to a player-chosen
+/// damage source, preparing `PendingInstruction::ChooseDamageSource`.
+pub(super) fn apply_chosen_source_shield(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    chosen_source: ObjectRef,
+    subject: &DamagePreventionSubject,
+    mode: &DamagePreventionMode,
+    duration: Option<Duration>,
+) -> Result<bool, Error> {
+    let subject_target = match subject {
+        DamagePreventionSubject::Any => None,
+        _ => match resolve_subject_target(state, entry, subject)? {
+            Some(target) => Some(target),
+            None => return Ok(false),
+        },
+    };
+    let (limit, label) = match mode {
+        DamagePreventionMode::All => (None, "Prevent all damage from chosen source".to_string()),
+        DamagePreventionMode::NextInstance => {
+            (None, "Prevent the next damage from chosen source".to_string())
+        }
+        DamagePreventionMode::Amount { amount } => {
+            let n = amounts::magnitude(state, catalog, entry, amount)?;
+            if n == 0 {
+                return Ok(false);
+            }
+            (
+                Some(n),
+                format!("Prevent the next {n} damage from chosen source"),
+            )
+        }
+    };
+    let expires_after_turn = expires_after_turn_for(state, duration);
+    events::register_chosen_source_shield(
+        state,
+        chosen_source,
+        subject_target,
+        limit,
+        expires_after_turn,
+        label,
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    Ok(true)
+}
+
+/// Register a damage redirection modifier scoped to a player-chosen damage
+/// source, preparing `PendingInstruction::ChooseDamageSource`.
+pub(super) fn apply_chosen_source_redirection(
+    state: &mut State,
+    _catalog: &Catalog,
+    entry: &StackEntry,
+    chosen_source: ObjectRef,
+    subject: &DamagePreventionSubject,
+    destination: &DamagePreventionSubject,
+    duration: Option<Duration>,
+    chosen_source_redirection_version: Option<u32>,
+) -> Result<bool, Error> {
+    let subject_target = match subject {
+        DamagePreventionSubject::Any => None,
+        _ => match resolve_subject_target(state, entry, subject)? {
+            Some(target) => Some(target),
+            None => return Ok(false),
+        },
+    };
+    let Some(destination_target) = resolve_subject_target(state, entry, destination)? else {
+        return Ok(false);
+    };
+    let expires_after_turn = expires_after_turn_for(state, duration);
+    events::register_chosen_source_redirection(
+        state,
+        chosen_source,
+        subject_target,
+        destination_target,
+        chosen_source_redirection_version,
+        expires_after_turn,
+        "Redirect damage from chosen source".to_string(),
+    )
+    .map_err(|error| effect_error(entry, error))?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::game::artifacts::quantity::AmountExpr;
     use crate::game::artifacts::{
         AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
-        ManaCost, Operation, TargetRequirement, fixture_catalog_v6,
+        ManaCost, Operation, ScopeTargetKind, TargetRequirement, fixture_catalog_v6,
     };
     use crate::game::events::{
         DamageKeywords, DamageProgress, DamageProposal, DamageSource, EventId, EventKind,
@@ -221,6 +361,8 @@ mod tests {
     ) -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: SPELL.into(),
@@ -315,6 +457,8 @@ mod tests {
             triggered_target_groups: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
             object: StackObject {
                 controller: CASTER,
                 kind: StackKind::Spell,
@@ -565,6 +709,8 @@ mod tests {
     fn creature_definition(id: &str, name: &str) -> CardDefinition {
         let pin = "2".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -686,6 +832,8 @@ mod tests {
             triggered_target_groups: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
             object: StackObject {
                 controller: CASTER,
                 kind: StackKind::Spell,
@@ -1016,5 +1164,152 @@ mod tests {
         );
         assert_eq!(state.player(CASTER).unwrap().life, 38);
         assert_eq!(prevented_events(&state), vec![3]);
+    }
+
+    #[test]
+    fn chosen_source_shield_prevents_only_chosen_source_and_validates_limit() {
+        let (catalog, mut state, entry, creature_a, creature_b) = setup_with_creatures(
+            vec![],
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::NextInstance,
+                damage_kind: DamagePreventionKind::Any,
+                application_group: None,
+                scope: None,
+            },
+        );
+        let _turn = scheduler::turn(&state).number;
+
+        assert!(
+            apply_chosen_source_shield(
+                &mut state,
+                &catalog,
+                &entry,
+                creature_b,
+                &DamagePreventionSubject::Controller,
+                &DamagePreventionMode::Amount {
+                    amount: AmountExpr::Fixed(0),
+                },
+                Some(Duration::UntilEndOfTurn),
+            )
+            .is_err()
+        );
+
+        let applied = apply_chosen_source_shield(
+            &mut state,
+            &catalog,
+            &entry,
+            creature_b,
+            &DamagePreventionSubject::Controller,
+            &DamagePreventionMode::NextInstance,
+            Some(Duration::UntilEndOfTurn),
+        )
+        .unwrap();
+        assert!(applied);
+
+        // Damage from non-chosen source is untouched.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_a),
+            CASTER,
+            DamageTarget::Player(CASTER),
+            2,
+            false,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 38);
+
+        // Next damage from chosen source is prevented once.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            4,
+            false,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 38);
+        assert_eq!(prevented_events(&state), vec![4]);
+
+        // Subsequent damage from chosen source is no longer prevented.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            3,
+            false,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 35);
+    }
+
+    #[test]
+    fn chosen_source_redirection_redirects_only_chosen_source_and_validates_version() {
+        let (catalog, mut state, entry, creature_a, creature_b) = setup_with_creatures(
+            vec![],
+            Operation::CreateDamagePreventionShield {
+                subject: DamagePreventionSubject::Any,
+                mode: DamagePreventionMode::NextInstance,
+                damage_kind: DamagePreventionKind::Any,
+                application_group: None,
+                scope: None,
+            },
+        );
+        let _turn = scheduler::turn(&state).number;
+
+        assert!(
+            apply_chosen_source_redirection(
+                &mut state,
+                &catalog,
+                &entry,
+                creature_b,
+                &DamagePreventionSubject::Controller,
+                &DamagePreventionSubject::Any,
+                Some(Duration::UntilEndOfTurn),
+                Some(99),
+            )
+            .is_err()
+        );
+
+        let applied = apply_chosen_source_redirection(
+            &mut state,
+            &catalog,
+            &entry,
+            creature_b,
+            &DamagePreventionSubject::Controller,
+            &DamagePreventionSubject::Any,
+            Some(Duration::UntilEndOfTurn),
+            Some(1),
+        )
+        .unwrap();
+        assert!(applied);
+
+        // Damage from non-chosen source is not redirected.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_a),
+            CASTER,
+            DamageTarget::Player(CASTER),
+            2,
+            false,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 38);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 40);
+
+        // Damage from chosen source is redirected to opponent.
+        deal_damage_from(
+            &mut state,
+            &catalog,
+            Some(creature_b),
+            OPPONENT,
+            DamageTarget::Player(CASTER),
+            4,
+            false,
+        );
+        assert_eq!(state.player(CASTER).unwrap().life, 38);
+        assert_eq!(state.player(OPPONENT).unwrap().life, 36);
     }
 }

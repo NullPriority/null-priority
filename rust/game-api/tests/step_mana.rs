@@ -577,6 +577,7 @@ fn native_attached_land_riders_and_mana_self_damage_validation() {
     );
 
     let pain_mana = ActivationRequirements {
+        class_level_equals: None,
         mana_self_damage: Some(1),
         ..ActivationRequirements::default()
     };
@@ -584,12 +585,14 @@ fn native_attached_land_riders_and_mana_self_damage_validation() {
     assert!(pain_mana.validate().is_ok());
 
     let zero_damage = ActivationRequirements {
+        class_level_equals: None,
         mana_self_damage: Some(0),
         ..ActivationRequirements::default()
     };
     assert!(zero_damage.validate().is_err());
 
     let attach_with_damage = ActivationRequirements {
+        class_level_equals: None,
         attachment: Some(AttachmentActivation::Equip),
         mana_self_damage: Some(1),
         ..ActivationRequirements::default()
@@ -1172,9 +1175,13 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
         },
         tap_source: true,
         sacrifice_source: false,
+        exile_source: false,
         life_payment: 0,
         loyalty_delta: None,
         crew_power: None,
+        energy_payment: 0,
+        selected_cost: None,
+        station: None,
     };
     let green_mana = ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0]);
     let v5_tap_mana = ActivationSpec {
@@ -1192,6 +1199,7 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
 
     let v6_pain_mana = ActivationSpec {
         requirements: ActivationRequirements {
+            class_level_equals: None,
             mana_self_damage: Some(1),
             ..ActivationRequirements::default()
         },
@@ -1216,6 +1224,7 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
     let invalid_specs = [
         ActivationSpec {
             requirements: ActivationRequirements {
+                class_level_equals: None,
                 mana_self_damage: Some(0),
                 ..ActivationRequirements::default()
             },
@@ -1223,6 +1232,7 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
         },
         ActivationSpec {
             requirements: ActivationRequirements {
+                class_level_equals: None,
                 mana_self_damage: Some((i32::MAX as u32) + 1),
                 ..ActivationRequirements::default()
             },
@@ -1258,6 +1268,7 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
         },
         ActivationSpec {
             requirements: ActivationRequirements {
+                class_level_equals: None,
                 mana_self_damage: Some(1),
                 limit: Some(ActivationUseLimit::OncePerTurn),
                 ..ActivationRequirements::default()
@@ -1266,6 +1277,7 @@ fn native_mana_self_damage_carve_out_v6_vs_v5_and_restricted_spec() {
         },
         ActivationSpec {
             requirements: ActivationRequirements {
+                class_level_equals: None,
                 mana_self_damage: Some(1),
                 attachment: Some(AttachmentActivation::Equip),
                 ..ActivationRequirements::default()

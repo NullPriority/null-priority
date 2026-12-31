@@ -408,9 +408,12 @@ fn real_pongify_gives_the_token_to_the_exact_target_controller() {
                 &catalog,
                 bears,
                 crate::game::layers::Modifier {
+                    granted_abilities: Vec::new(),
                     power: 0,
                     toughness: 0,
                     keywords: vec![Keyword::Indestructible],
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             )
             .unwrap();

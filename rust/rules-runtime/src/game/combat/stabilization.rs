@@ -222,6 +222,8 @@ mod tests {
         let pin = "1".repeat(64);
         let uuid = test_uuid(id);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: uuid.clone(),
             name: id.into(),
             card_types: vec![CardType::Creature],
@@ -261,6 +263,8 @@ mod tests {
         let pin = "1".repeat(64);
         let uuid = test_uuid(id);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: uuid.clone(),
             name: id.into(),
             card_types: vec![CardType::Planeswalker],

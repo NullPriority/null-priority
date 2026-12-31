@@ -61,6 +61,9 @@ enum LibraryForm<'a> {
         ordered: bool,
         operand: PrivateOperand,
     },
+    MillFollowup {
+        cards: &'a ChoiceSlot,
+    },
 }
 
 impl<'a> LibraryForm<'a> {
@@ -103,12 +106,18 @@ impl<'a> LibraryForm<'a> {
                 cards: slot("search_cards")?,
                 destination: BasicLandDestination::HandRevealed,
             }),
+            LibraryInstruction::MillAndFollowup { .. }
+            | LibraryInstruction::MillAmountAndFollowup { .. } => Ok(Self::MillFollowup {
+                cards: slot("mill_followup_cards")?,
+            }),
             LibraryInstruction::Selection { .. }
+            | LibraryInstruction::VariableSelection { .. }
             | LibraryInstruction::Shuffle
             | LibraryInstruction::SearchTargetControllerBasic { .. }
             | LibraryInstruction::RevealLandOrHand
             | LibraryInstruction::ExileTopAndPermit { .. }
-            | LibraryInstruction::Mill { .. } => Err(unscoped_candidate()),
+            | LibraryInstruction::Mill { .. }
+            | LibraryInstruction::MillAmount { .. } => Err(unscoped_candidate()),
         }
     }
 }
@@ -121,7 +130,9 @@ pub(super) fn domain(kind: LibraryInstruction, offer: &Offer) -> Result<&[Choice
         LibraryForm::Scry { .. } | LibraryForm::Surveil { .. } | LibraryForm::Explore { .. } => {
             return Err(unscoped_candidate());
         }
-        LibraryForm::Search { cards, .. } | LibraryForm::Selection { cards, .. } => &cards.options,
+        LibraryForm::Search { cards, .. }
+        | LibraryForm::Selection { cards, .. }
+        | LibraryForm::MillFollowup { cards } => &cards.options,
     })
 }
 
@@ -176,7 +187,7 @@ impl<'a> LibraryChoice<'a> {
             | LibraryForm::Surveil { .. }
             | LibraryForm::Explore { .. } => "semantic.choice",
             LibraryForm::Search { .. } => "semantic.search",
-            LibraryForm::Selection { .. } => "semantic.choice",
+            LibraryForm::Selection { .. } | LibraryForm::MillFollowup { .. } => "semantic.choice",
         }
     }
 
@@ -189,9 +200,9 @@ impl<'a> LibraryChoice<'a> {
             LibraryForm::Scry { top, bottom } => (*top, Some(*bottom)),
             LibraryForm::Surveil { top, graveyard }
             | LibraryForm::Explore { top, graveyard } => (*top, Some(*graveyard)),
-            LibraryForm::Search { cards, .. } | LibraryForm::Selection { cards, .. } => {
-                (*cards, None)
-            }
+            LibraryForm::Search { cards, .. }
+            | LibraryForm::Selection { cards, .. }
+            | LibraryForm::MillFollowup { cards } => (*cards, None),
         };
         if slot.options.len() != self.previews.len()
             || !slot
@@ -264,6 +275,24 @@ impl<'a> LibraryChoice<'a> {
                     "Confirm selection",
                 )
             }
+            LibraryForm::MillFollowup { cards } => (
+                json!({
+                    "name": "mill_followup_cards",
+                    "control": "refs",
+                    "label": "Choose milled cards to put into your hand",
+                    "required": cards.min > 0,
+                    "minimum": cards.min,
+                    "maximum": cards.max,
+                    "ordered": false,
+                    "options": options,
+                }),
+                json!({
+                    "operation": "mill_followup",
+                    "preview_cards": previews,
+                    "presentation": {"title": "Choose milled cards to put into your hand"},
+                }),
+                "Confirm selection",
+            ),
             LibraryForm::Selection {
                 cards,
                 ordered,
@@ -299,6 +328,17 @@ impl<'a> LibraryChoice<'a> {
                         "hand",
                         "put_land_tapped",
                         "Choose a land from your hand",
+                        None,
+                        None,
+                    ),
+                    PrivateOperand::Hand(HandSelection::PutCard { tapped, .. }) => (
+                        "hand",
+                        if *tapped {
+                            "put_card_tapped"
+                        } else {
+                            "put_card"
+                        },
+                        "Choose a card from your hand",
                         None,
                         None,
                     ),
@@ -354,6 +394,53 @@ impl<'a> LibraryChoice<'a> {
                             LibraryRestDestination::Bottom => "bottom",
                             LibraryRestDestination::Graveyard => "graveyard",
                         }),
+                    ),
+                    PrivateOperand::Library(LibrarySelection::TopAllMatchingToHandAndRest {
+                        rest,
+                        ..
+                    }) => (
+                        "library",
+                        "top_all_matching_to_hand_and_rest",
+                        "Choose cards to put into your hand",
+                        None,
+                        Some(match rest {
+                            LibraryRestDestination::Bottom => "bottom",
+                            LibraryRestDestination::Graveyard => "graveyard",
+                        }),
+                    ),
+                    PrivateOperand::Library(LibrarySelection::TopOptionalSlotsToHandAndRest {
+                        rest,
+                        ..
+                    }) => (
+                        "library",
+                        "top_optional_slots_to_hand_and_rest",
+                        "Choose cards to put into your hand",
+                        None,
+                        Some(match rest {
+                            LibraryRestDestination::Bottom => "bottom",
+                            LibraryRestDestination::Graveyard => "graveyard",
+                        }),
+                    ),
+                    PrivateOperand::Library(LibrarySelection::TopToHandAndTop {
+                        take_hand,
+                        rest,
+                        ..
+                    }) => (
+                        "library",
+                        "top_to_hand_and_top",
+                        "Choose cards to put into your hand",
+                        Some(*take_hand),
+                        Some(match rest {
+                            LibraryRestDestination::Bottom => "bottom",
+                            LibraryRestDestination::Graveyard => "graveyard",
+                        }),
+                    ),
+                    PrivateOperand::Library(LibrarySelection::TopOptionalGraveyard { .. }) => (
+                        "library",
+                        "top_optional_graveyard",
+                        "Choose a card to put into your graveyard",
+                        Some(1),
+                        None,
                     ),
                     PrivateOperand::Library(LibrarySelection::SearchLand { .. }) => (
                         "library",
@@ -460,6 +547,9 @@ impl<'a> LibraryChoice<'a> {
                 ]
             }
             LibraryForm::Search { cards, .. } => vec![self.lane(cards, raw.get("search_cards"))?],
+            LibraryForm::MillFollowup { cards } => {
+                vec![self.lane(cards, raw.get("mill_followup_cards"))?]
+            }
             LibraryForm::Selection { cards, .. } => {
                 vec![self.lane(cards, raw.get("selection_cards"))?]
             }

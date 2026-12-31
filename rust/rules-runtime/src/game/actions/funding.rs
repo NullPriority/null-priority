@@ -219,6 +219,10 @@ pub(super) fn discover(
             };
             if !activation::available(state, catalog, player, card, spec, &ability.id, None)?
                 || spec.cost.has_non_mana_payment()
+                || spec.requirements.source_counter.is_some()
+                || !spec.requirements.price_options.is_empty()
+                || ability.costs.is_some()
+                || (!spec.cost.tap_source && !spec.cost.sacrifice_source)
             {
                 continue;
             }
@@ -1480,6 +1484,8 @@ mod intrinsic_discovery_tests {
 
     fn desert_def(id: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: "Desert Wastes".into(),
             card_types: vec![CardType::Land],
@@ -1513,6 +1519,9 @@ mod intrinsic_discovery_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle([
                             0, 0, 0, 0, 0, 1,
@@ -1565,6 +1574,7 @@ mod intrinsic_discovery_tests {
                     format!("{omen_id}:static:front:n1"),
                     AbilityKind::QualifiedContinuous {
                         modifier: QualifiedContinuousModifier {
+                            control_change: None,
                             base: ContinuousModifier {
                                 recipients: RecipientBinding::Battlefield {
                                     predicate: ObjectPredicate {
@@ -1575,9 +1585,12 @@ mod intrinsic_discovery_tests {
                                     },
                                 },
                                 modifier: Modifier {
+                                    granted_abilities: Vec::new(),
                                     power: 0,
                                     toughness: 0,
                                     keywords: Vec::new(),
+                                    remove_keywords: Vec::new(),
+                                    protection: Vec::new(),
                                 },
                             },
                             condition: None,
@@ -1601,6 +1614,7 @@ mod intrinsic_discovery_tests {
                             granted_abilities: Vec::new(),
                             all_creature_types: false,
                             leveler_bands: None,
+                            station_symbols: None,
                         },
                     },
                     Vec::new(),
@@ -1609,6 +1623,8 @@ mod intrinsic_discovery_tests {
             ],
             source: prov(),
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
 
         let desert = desert_def(desert_id);
@@ -1701,6 +1717,8 @@ mod intrinsic_discovery_tests {
     fn discover_fails_closed_for_multi_generic_priced_mana_abilities() {
         let kaleidostone_id = "95000000-0000-0000-0000-000000000003";
         let kaleidostone = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: kaleidostone_id.into(),
             name: "Kaleidostone".into(),
             card_types: vec![CardType::Artifact],
@@ -1744,6 +1762,9 @@ mod intrinsic_discovery_tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Mana(ManaOutput::FixedBundle([
                                 1, 1, 1, 1, 1, 0,

@@ -226,7 +226,14 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::CastStaticRule { .. }
         | AbilityKind::HandSizeAdjustment { .. }
         | AbilityKind::TriggerMultiplier { .. }
-        | AbilityKind::Entry { .. } => false,
+        | AbilityKind::TriggerMultiplierV2 { .. }
+        | AbilityKind::TriggerProhibition { .. }
+        | AbilityKind::LegendRuleExemption { .. }
+        | AbilityKind::CounterProhibition { .. }
+        | AbilityKind::Entry { .. }
+        | AbilityKind::StartYourEngines
+        | AbilityKind::Daybound
+        | AbilityKind::Nightbound => false,
         AbilityKind::CastCost { modifier } => {
             modifier.quantity.is_none() && !modifier.applies_to_self && !modifier.requires_v6()
         }
@@ -343,98 +350,12 @@ fn validate_predicate_versions(
     Ok(())
 }
 
-fn is_creature_power_damage_pair(
-    targets: &[TargetRequirement],
-    instructions: &[Operation],
-) -> bool {
-    targets.len() == 2
-        && matches!(
-            instructions,
-            [
-                Operation::CreaturePowerDamage {
-                    source: 0,
-                    recipient: 1,
-                    ..
-                },
-                ..
-            ]
-        )
-}
-
-fn is_v6_prelude_creature_power_damage_pair(
-    targets: &[TargetRequirement],
-    instructions: &[Operation],
-) -> bool {
-    targets.len() == 2
-        && matches!(
-            instructions,
-            [
-                Operation::ModifyTarget { target: 0, .. }
-                    | Operation::AddCounters { target: 0, .. }
-                    | Operation::Proliferate,
-                Operation::CreaturePowerDamage {
-                    source: 0,
-                    recipient: 1,
-                    ..
-                }
-            ]
-        )
-}
-
-fn target_slots_within_limit(
-    targets: &[TargetRequirement],
-    instructions: &[Operation],
-    version: u16,
-    grouped_min_version: u16,
-) -> bool {
-    if targets.len() <= 1 {
-        return true;
-    }
-    if version >= grouped_min_version && is_creature_power_damage_pair(targets, instructions) {
-        return true;
-    }
-    if version >= 6 {
-        if is_v6_prelude_creature_power_damage_pair(targets, instructions) {
-            return true;
-        }
-        let multi_limit = instructions.iter().find_map(|operation| match operation {
-            Operation::ReanimateTargets { targets: slots, .. }
-            | Operation::ExileTargets { targets: slots }
-            | Operation::LinkedExileSetup {
-                subject: super::instruction::LinkedExileSubject::Targets { slots },
-                ..
-            } => Some(slots.len().min(4)),
-            Operation::Sequence { body }
-                if !body.is_empty()
-                    && body.iter().all(|child| {
-                        matches!(
-                            child,
-                            Operation::TapTarget { .. }
-                                | Operation::Detain { .. }
-                                | Operation::Suspect { .. }
-                                | Operation::ProhibitNextUntap { .. }
-                        )
-                    }) =>
-            {
-                Some(body.len().min(4))
-            }
-            Operation::CreateTokenCopy {
-                target,
-                origin,
-                recipient: Some(super::RecipientRef::AnnouncedTarget { slot }),
-                ..
-            } if !matches!(origin, super::instruction::CopySpecOrigin::Source)
-                && *slot != *target =>
-            {
-                Some(2)
-            }
-            _ => None,
-        });
-        if let Some(limit) = multi_limit {
-            return targets.len() <= limit;
-        }
-    }
-    false
+fn predicate_requires_v5_outside_keywords(predicate: &ObjectPredicate) -> bool {
+    predicate.token.is_some()
+        || predicate
+            .any_of
+            .iter()
+            .any(predicate_requires_v5_outside_keywords)
 }
 
 fn is_ordinary_equip_target_for_version(targets: &[TargetRequirement], version: u16) -> bool {
@@ -620,7 +541,7 @@ fn validate_card_types(
     if invalid_spell_combo
         || invalid_land_combo
         || (card.basic && !land)
-        || (card.snow && (version < 5 || instant_or_sorcery || card.token))
+        || (card.snow && (version < 5 || card.token))
         || (card.world && (version < 6 || card.token || card.card_types != [CardType::Enchantment]))
         || invalid_saga
         || if version >= 6 {
@@ -853,6 +774,7 @@ fn validate_granted_equip(
         || activation.requirements
             == super::ActivationRequirements {
                 attachment: Some(AttachmentActivation::Equip),
+                class_level_equals: None,
                 ..super::ActivationRequirements::default()
             };
     if activation.access != super::ActivationAccess::BattlefieldController
@@ -948,7 +870,12 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             .map_err(invalid)?;
         }
         if !ability.has_valid_id_prefix(&card.id)
-            || !target_slots_within_limit(&ability.targets, &ability.instructions, version, 4)
+            || !super::target_plan::target_slots_within_limit(
+                &ability.targets,
+                &ability.instructions,
+                version,
+                4,
+            )
         {
             return Err(invalid("invalid ability key or number of target slots"));
         }
@@ -1037,6 +964,26 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     ));
                 }
             }
+            AbilityKind::TriggerMultiplierV2 { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "trigger multiplier v2 requires schema-v6",
+                    &invalid,
+                )?;
+                rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::TriggerProhibition { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "trigger prohibition requires schema-v6",
+                    &invalid,
+                )?;
+                rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
             AbilityKind::StaticActionPermission { permission } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 check_schema_min(
@@ -1061,15 +1008,25 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 rule.validate().map_err(|e| invalid(e.message()))?;
             }
             AbilityKind::Activated { activation } => {
-                if instant_or_sorcery
-                    && !(version >= 4 && activation.access == super::ActivationAccess::CyclingHand)
-                {
+                let spell_side_admitted = (version >= 4
+                    && activation.access == super::ActivationAccess::CyclingHand)
+                    || (version >= 5
+                        && activation.access == super::ActivationAccess::OwnGraveyard)
+                    || (version >= 6
+                        && matches!(
+                            activation.access,
+                            super::ActivationAccess::GraveyardOwner
+                                | super::ActivationAccess::ExileOwner
+                                | super::ActivationAccess::HandOwner
+                                | super::ActivationAccess::HandOrCommandOwner
+                        ));
+                if instant_or_sorcery && !spell_side_admitted {
                     return Err(invalid(
                         "spell-side activated ability has no admitted source scope",
                     ));
                 }
                 activation
-                    .validate(ability.costs.as_ref())
+                    .validate_for_version(ability.costs.as_ref(), version)
                     .map_err(invalid)?;
                 if version < 4
                     && (activation.access != super::ActivationAccess::BattlefieldController
@@ -1156,10 +1113,13 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                                 .costs
                                 .as_ref()
                                 .is_none_or(|cost| cost.objects.is_empty())
-                            && !(version >= 4 && has_equip && ordinary_equip(ability)) =>
+                            && !(version >= 4 && has_equip && ordinary_equip(ability))
+                            && !(version >= 6
+                                && activation.access
+                                    == super::ActivationAccess::BattlefieldController) =>
                     {
                         return Err(invalid(
-                            "zero stack payment requires the exact V4 ordinary Equip result",
+                            "zero stack payment requires the exact V4 ordinary Equip result or schema-v6 battlefield activation",
                         ));
                     }
                     ActivationResult::Stack => {}
@@ -1169,7 +1129,40 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 if (instant_or_sorcery
                     && !matches!(
                         event,
-                        TriggerEvent::DelayedBoundary | TriggerEvent::SelfCardDiscarded
+                        TriggerEvent::DelayedBoundary
+                            | TriggerEvent::SelfCardDiscarded
+                            | TriggerEvent::SelfMutated
+                            | TriggerEvent::SelfClassLevelChanged { .. }
+                    )
+                    && !matches!(
+                        event,
+                        TriggerEvent::Subscription(sub)
+                            if matches!(sub.timing, crate::game::events::Timing::Cycled)
+                                || (sub.source == crate::game::events::SourceRoster::Graveyard
+                                    && match ability.instructions.as_slice() {
+                                        [Operation::ReturnSourceToHand] => true,
+                                        [Operation::OptionalControlled { optional }] => {
+                                            optional.actor == super::RecipientRef::Controller
+                                                && matches!(
+                                                    optional.body.as_slice(),
+                                                    [Operation::ReturnSourceToHand]
+                                                )
+                                        }
+                                        [Operation::OfferOptionalManaPayment {
+                                            payer,
+                                            then_body,
+                                            else_body,
+                                            ..
+                                        }] => {
+                                            *payer == super::RecipientRef::Controller
+                                                && else_body.is_empty()
+                                                && matches!(
+                                                    then_body.as_slice(),
+                                                    [Operation::ReturnSourceToHand]
+                                                )
+                                        }
+                                        _ => false,
+                                    })
                     ))
                     || (ability.instructions.is_empty() && ability.modes.is_empty())
                     || !event.is_closed()
@@ -1234,7 +1227,12 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 if version < 6 && modifier.requires_v6() {
                     return Err(invalid("cast cost modifier requires schema-v6"));
                 }
-                if modifier.predicate.requires_v5() {
+                let disallowed_v5_qualifier = if version >= 6 {
+                    predicate_requires_v5_outside_keywords(&modifier.predicate)
+                } else {
+                    modifier.predicate.requires_v5()
+                };
+                if disallowed_v5_qualifier {
                     return Err(invalid(
                         "cast price qualifier is outside this versioned prospective source scope",
                     ));
@@ -1269,7 +1267,13 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
             }
             AbilityKind::Entry { rule } => {
                 let shell_forbidden = instant_or_sorcery
-                    && !matches!(rule, super::EntryRule::MadnessDiscard { .. });
+                    && !matches!(
+                        rule,
+                        super::EntryRule::MadnessDiscard { .. }
+                            | super::EntryRule::DrawReplacement {
+                                rule: super::DrawReplacementRule::Dredge { .. }
+                            }
+                    );
                 check_static_shell(shell_forbidden, ability, &invalid)?;
                 validate_entry_rule(card, rule, version, has_kicker, &mut entry_axes, &invalid)?;
             }
@@ -1436,6 +1440,38 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     ));
                 }
             }
+            AbilityKind::StartYourEngines => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "Start your engines!", &invalid)?;
+            }
+            AbilityKind::Daybound => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "daybound", &invalid)?;
+            }
+            AbilityKind::Nightbound => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "nightbound", &invalid)?;
+            }
+            AbilityKind::LegendRuleExemption { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "legend rule exemption requires schema-v6",
+                    &invalid,
+                )?;
+                rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::CounterProhibition { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "counter prohibition requires schema-v6",
+                    &invalid,
+                )?;
+                rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
         }
         if ability
             .instructions
@@ -1478,10 +1514,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
         && ((version >= 4
             && matches!(card.abilities.as_slice(), [ability] if nonmana_search_land_for_version(ability, version)))
             || (version >= 6
-                && card
-                    .abilities
-                    .iter()
-                    .any(|ability| nonmana_search_land_for_version(ability, version))
+                && !card.abilities.is_empty()
                 && card.abilities.iter().all(|ability| {
                     matches!(
                         ability.kind,
@@ -1500,6 +1533,10 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::UnlimitedHandSize
                             | AbilityKind::HandSizeAdjustment { .. }
                             | AbilityKind::TriggerMultiplier { .. }
+                            | AbilityKind::TriggerMultiplierV2 { .. }
+                            | AbilityKind::TriggerProhibition { .. }
+                            | AbilityKind::LegendRuleExemption { .. }
+                            | AbilityKind::CounterProhibition { .. }
                     )
                 })));
     if version >= 5 && land && !distinct_intrinsic_mana(card, mana_count) {
@@ -1614,9 +1651,8 @@ fn validate_ability_costs(
         AbilityKind::Activated { activation }
             if version >= 5
                 && activation.result == ActivationResult::Stack
-                && !cost.objects.is_empty()
-                && cost.x_units == 0
-                && cost.kicker.is_none() =>
+                && cost.kicker.is_none()
+                && (!cost.objects.is_empty() || (version >= 6 && cost.x_units > 0)) =>
         {
             cost.validate_for_activation()
         }
@@ -1671,7 +1707,12 @@ fn validate_ability_modes(
             .any(|(index, mode)| {
                 !mode.has_valid_id(index)
                     || mode.instructions.is_empty()
-                    || !target_slots_within_limit(&mode.targets, &mode.instructions, version, 6)
+                    || !super::target_plan::target_slots_within_limit(
+                        &mode.targets,
+                        &mode.instructions,
+                        version,
+                        6,
+                    )
             })
     {
         return Err(invalid("invalid complete authored mode inventory"));
@@ -1981,8 +2022,35 @@ fn validate_entry_rule(
     }
     rule.validate()
         .map_err(|error| invalid(&error.to_string()))?;
-    if (version < 5 && (rule.requires_entry_choice_carrier() || !entry_axes.is_empty()))
-        || !entry_axes.insert(rule.stacking_axis())
+    let allow_repeated_counter_modifier =
+        version >= 6 && matches!(rule, super::EntryRule::ModifiesEntryCounters { .. });
+    let allow_riot_with_plus_one = version >= 6
+        && {
+            let mut riot_count = 0usize;
+            let mut plus_one_count = 0usize;
+            for ability in &card.abilities {
+                if let AbilityKind::Entry { rule: other } = &ability.kind {
+                    match other {
+                        super::EntryRule::Riot { .. } => riot_count += 1,
+                        super::EntryRule::PlusOneCounters { .. } => plus_one_count += 1,
+                        _ => {}
+                    }
+                }
+            }
+            riot_count == 1
+                && plus_one_count == 1
+                && matches!(
+                    rule,
+                    super::EntryRule::Riot { .. } | super::EntryRule::PlusOneCounters { .. }
+                )
+        };
+    let allow_external_entry_tapped =
+        version >= 6 && matches!(rule, super::EntryRule::ExternalEntryTapped { .. });
+    if version < 5 && (rule.requires_entry_choice_carrier() || !entry_axes.is_empty())
+        || !(allow_external_entry_tapped
+            || entry_axes.insert(rule.stacking_axis())
+            || allow_repeated_counter_modifier
+            || allow_riot_with_plus_one)
     {
         return Err(invalid(
             "entry rule requires schema-v5 or repeats an authored entry axis",
@@ -2294,6 +2362,13 @@ pub(super) fn materialize_tokens(
             .abilities
             .iter()
             .find(|ability| ability.id == token.parent_ability)
+            .or_else(|| {
+                parent.secondary_face.as_ref().and_then(|face| {
+                    face.abilities
+                        .iter()
+                        .find(|ability| ability.id == token.parent_ability)
+                })
+            })
             .ok_or_else(|| invalid("parent ability unavailable"))?;
         let mut matches = false;
         if matches!(
@@ -2349,6 +2424,8 @@ pub(super) fn materialize_tokens(
         let mut source = parent.source.clone();
         source.commander_legal = false;
         rows.push(CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: token.id.clone(),
             name: token.name.clone(),
             card_types: token.card_types.clone(),
@@ -2676,6 +2753,8 @@ mod tests {
 
     fn base_card(card_types: Vec<CardType>) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: CARD_A.into(),
             name: "Validation Fixture".into(),
             card_types,
@@ -2747,8 +2826,11 @@ mod tests {
                 sacrifice_source: false,
                 exile_source: false,
                 life_payment: 0,
+                energy_payment: 0,
                 loyalty_delta: None,
                 crew_power: None,
+                selected_cost: None,
+                station: None,
             },
             result: ActivationResult::Stack,
             spend_restriction: None,
@@ -2824,8 +2906,11 @@ mod tests {
                         sacrifice_source: false,
                         exile_source: false,
                         life_payment: 0,
+                        energy_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(super::super::ManaOutput::FixedBundle(bundle)),
                     spend_restriction: None,
@@ -3785,8 +3870,11 @@ mod tests {
                         sacrifice_source: true,
                         exile_source: false,
                         life_payment: 0,
+                        energy_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Stack,
                     spend_restriction: None,
@@ -3819,8 +3907,11 @@ mod tests {
                         sacrifice_source: false,
                         exile_source: false,
                         life_payment: 0,
+                        energy_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Stack,
                     spend_restriction: None,
@@ -3841,11 +3932,37 @@ mod tests {
         assert!(validate_card(&card, 6).is_ok());
         assert!(validate_card(&card, 5).is_err());
 
-        // A land with only a non-search utility ability still fails closed on v6.
+        // Under schema-v6, non-basic lands with non-empty abilities in the
+        // allowlist pass even without a search ability; v5 stays gated.
         let mut no_search = base_card(vec![CardType::Land]);
         no_search.mana_cost = None;
-        no_search.abilities = vec![utility_ability];
-        assert!(validate_card(&no_search, 6).is_err());
+        no_search.abilities = vec![utility_ability.clone()];
+        assert!(validate_card(&no_search, 6).is_ok());
+        assert!(validate_card(&no_search, 5).is_err());
+
+        // Empty non-basic lands, basic lands without mana, and lands with
+        // disallowed ability kinds (such as Spell) still fail closed on v6.
+        let mut empty_land = base_card(vec![CardType::Land]);
+        empty_land.mana_cost = None;
+        assert!(validate_card(&empty_land, 6).is_err());
+
+        let mut basic_nonmana = no_search.clone();
+        basic_nonmana.basic = true;
+        assert!(validate_card(&basic_nonmana, 6).is_err());
+
+        let mut spell_land = base_card(vec![CardType::Land]);
+        spell_land.mana_cost = None;
+        spell_land.abilities = vec![AbilityDefinition {
+            id: format!("{CARD_A}:spell:front"),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }];
+        assert!(validate_card(&spell_land, 6).is_err());
     }
 
     #[test]
@@ -3895,8 +4012,11 @@ mod tests {
                             sacrifice_source: true,
                             exile_source: false,
                             life_payment: 0,
+                            energy_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -3934,7 +4054,7 @@ mod tests {
         assert!(validate_card(&vista, 6).is_ok());
         assert!(validate_card(&vista, 5).is_err());
 
-        // Non-land or Hand destination search fails closed even on v6.
+        // Non-land or Hand destination search lands (e.g. Eye of Ugin) pass v6, remain rejected on v5.
         let non_land = make_fetch_land(
             LibraryCardFilter {
                 types_all: vec![CardType::Creature],
@@ -3942,7 +4062,8 @@ mod tests {
             },
             LibrarySearchDestination::Battlefield,
         );
-        assert!(validate_card(&non_land, 6).is_err());
+        assert!(validate_card(&non_land, 6).is_ok());
+        assert!(validate_card(&non_land, 5).is_err());
         let to_hand = make_fetch_land(
             LibraryCardFilter {
                 types_all: vec![CardType::Land],
@@ -3950,7 +4071,8 @@ mod tests {
             },
             LibrarySearchDestination::Hand,
         );
-        assert!(validate_card(&to_hand, 6).is_err());
+        assert!(validate_card(&to_hand, 6).is_ok());
+        assert!(validate_card(&to_hand, 5).is_err());
 
         // Multi-mana land with non-unit bundle (e.g. Crystal Vein / Havenwood Battleground).
         let mut sac_mana_land = base_card(vec![CardType::Land]);
@@ -3969,8 +4091,11 @@ mod tests {
                             sacrifice_source: true,
                             exile_source: false,
                             life_payment: 0,
+                            energy_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 2])),
                         spend_restriction: None,
@@ -4049,8 +4174,11 @@ mod tests {
                             sacrifice_source: false,
                             exile_source: false,
                             life_payment: 0,
+                            energy_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -4079,8 +4207,11 @@ mod tests {
                             sacrifice_source: false,
                             exile_source: false,
                             life_payment: 0,
+                            energy_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -4123,9 +4254,12 @@ mod tests {
                     predicate: equip_target_predicate(),
                 },
                 modifier: Modifier {
+                    granted_abilities: Vec::new(),
                     power,
                     toughness,
                     keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             },
             condition: None,
@@ -4141,6 +4275,8 @@ mod tests {
             granted_abilities: Vec::new(),
             all_creature_types: false,
             leveler_bands: None,
+            control_change: None,
+            station_symbols: None,
         };
 
         let base_anthem = empty_qualified(1, 1);
@@ -4181,14 +4317,14 @@ mod tests {
         assert!(validate_card(&mixed, 6).is_ok());
         assert!(validate_card(&mixed, 5).is_err());
 
-        // All-unqualified multi-member group (e.g., current Scion of Draco lowering) stays rejected.
-        let all_unqualified = group_card(vec![base_anthem.clone(), base_anthem]);
-        assert!(
-            validate_card(&all_unqualified, 6)
-                .unwrap_err()
-                .to_string()
-                .contains("qualified modifier has no qualifier")
-        );
+        // Two-member plain unqualified group (e.g., Scion of Draco) is admitted on v6 only.
+        let all_unqualified = group_card(vec![base_anthem.clone(), base_anthem.clone()]);
+        assert!(validate_card(&all_unqualified, 6).is_ok());
+        assert!(validate_card(&all_unqualified, 5).is_err());
+
+        // Single-member unqualified group stays rejected on v6.
+        let single_unqualified = group_card(vec![base_anthem]);
+        assert!(validate_card(&single_unqualified, 6).is_err());
 
         // Empty unqualified modifier stays rejected even alongside a qualified sibling.
         let empty_in_group = group_card(vec![empty_qualified(0, 0), bound_rule]);
@@ -4265,8 +4401,11 @@ mod tests {
                         sacrifice_source: true,
                         exile_source: false,
                         life_payment: 0,
+                        energy_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Stack,
                     spend_restriction: None,
@@ -4301,8 +4440,11 @@ mod tests {
                         sacrifice_source: false,
                         exile_source: false,
                         life_payment: 0,
+                        energy_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0])),
                     spend_restriction: None,
@@ -4318,7 +4460,8 @@ mod tests {
         });
         assert!(validate_card(&modal_mana, 6).is_err());
 
-        // Priority-timing {0} stack activation remains rejected (also blocked by ActivationSpec::validate_stack_result).
+        // Priority-timing {0} battlefield stack activation is admitted on schema-v6
+        // and remains rejected on schema-v4/v5.
         let zero_stack = creature_with_ability(AbilityDefinition {
             id: format!("{CARD_A}:activated:zero"),
             kind: AbilityKind::Activated {
@@ -4331,8 +4474,11 @@ mod tests {
                         sacrifice_source: false,
                         exile_source: false,
                         life_payment: 0,
+                        energy_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Stack,
                     spend_restriction: None,
@@ -4346,7 +4492,65 @@ mod tests {
             mode_count: None,
             target_groups: Vec::new(),
         });
-        assert!(validate_card(&zero_stack, 6).is_err());
+        assert!(validate_card(&zero_stack, 6).is_ok());
+        assert!(validate_card(&zero_stack, 5).is_err());
+        assert!(validate_card(&zero_stack, 4).is_err());
+
+        // Non-Equip sorcery {0} stack activation is also admitted on v6 and rejected on v4/v5.
+        let mut zero_sorcery = zero_stack.clone();
+        if let AbilityKind::Activated { activation } = &mut zero_sorcery.abilities[1].kind {
+            activation.timing = ActivationTiming::Sorcery;
+        }
+        assert!(validate_card(&zero_sorcery, 6).is_ok());
+        assert!(validate_card(&zero_sorcery, 5).is_err());
+        assert!(validate_card(&zero_sorcery, 4).is_err());
+
+        // CR 702.179 max speed uses ActivationRequirements::condition = PublicCondition::ControllerMaxSpeed.
+        let mut max_speed_stack = zero_stack;
+        if let AbilityKind::Activated { activation } = &mut max_speed_stack.abilities[1].kind {
+            activation.requirements.condition =
+                Some(super::super::quantity::PublicCondition::ControllerMaxSpeed);
+        }
+        assert!(validate_card(&max_speed_stack, 6).is_ok());
+        assert!(validate_card(&max_speed_stack, 5).is_err());
+        assert!(validate_card(&max_speed_stack, 4).is_err());
+
+        let max_speed_mana = creature_with_ability(AbilityDefinition {
+            id: format!("{CARD_A}:activated:max_speed_mana"),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: zero_mana(),
+                        tap_source: true,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        energy_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                        selected_cost: None,
+                        station: None,
+                    },
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+                    spend_restriction: None,
+                    requirements: ActivationRequirements {
+                        condition: Some(super::super::quantity::PublicCondition::ControllerMaxSpeed),
+                        ..ActivationRequirements::default()
+                    },
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        });
+        assert!(validate_card(&max_speed_mana, 6).is_ok());
+        assert!(validate_card(&max_speed_mana, 5).is_err());
+        assert!(validate_card(&max_speed_mana, 4).is_err());
     }
 
     #[test]
@@ -4870,9 +5074,12 @@ mod tests {
                 Operation::ModifyTarget {
                     target: 0,
                     modifier: Modifier {
+                        granted_abilities: Vec::new(),
                         power: 2,
                         toughness: 2,
                         keywords: Vec::new(),
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
                     },
                     condition: None,
                 },
@@ -4933,9 +5140,12 @@ mod tests {
                     Operation::ModifyTarget {
                         target: 1,
                         modifier: Modifier {
+                            granted_abilities: Vec::new(),
                             power: 1,
                             toughness: 0,
                             keywords: Vec::new(),
+                            remove_keywords: Vec::new(),
+                            protection: Vec::new(),
                         },
                         condition: None,
                     },
@@ -4994,5 +5204,208 @@ mod tests {
                     .contains("invalid ability key or number of target slots")
             );
         }
+    }
+
+    #[test]
+    fn v5_and_v6_allow_snow_instant_and_sorcery_but_reject_v4_and_tokens() {
+        for card_type in [CardType::Instant, CardType::Sorcery] {
+            let mut card = base_card(vec![card_type]);
+            card.snow = true;
+            card.abilities.push(AbilityDefinition {
+                id: format!("{CARD_A}:spell:front"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![Operation::Draw { amount: 1 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            });
+            assert!(validate_card(&card, 6).is_ok());
+            assert!(validate_card(&card, 5).is_ok());
+            assert!(validate_card(&card, 4).is_err());
+        }
+
+        let mut snow_token = base_card(vec![CardType::Creature]);
+        snow_token.snow = true;
+        snow_token.token = true;
+        snow_token.mana_cost = None;
+        snow_token.power = Some(1);
+        snow_token.toughness = Some(1);
+        assert!(validate_card(&snow_token, 6).is_err());
+    }
+
+    #[test]
+    fn v6_cast_cost_allows_keywords_all_predicate_and_keeps_v5_and_token_gated() {
+        use super::super::action_targets::AffectedSpellController;
+        use super::super::{CastCostModifier, Keyword};
+
+        let make_card = |predicate: ObjectPredicate| {
+            let mut card = base_card(vec![CardType::Creature]);
+            card.power = Some(2);
+            card.toughness = Some(2);
+            card.abilities = vec![
+                AbilityDefinition {
+                    id: format!("{CARD_A}:spell:front"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{CARD_A}:static:front:0"),
+                    kind: AbilityKind::CastCost {
+                        modifier: CastCostModifier {
+                            predicate,
+                            generic_reduction: 1,
+                            generic_increase: 0,
+                            affected_controller: AffectedSpellController::SourceController,
+                            quantity: None,
+                            applies_to_self: false,
+                            condition: None,
+                            target_condition: None,
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ];
+            card
+        };
+
+        let flying_spell = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            types_all: vec![CardType::Creature],
+            keywords_all: vec![Keyword::Flying],
+            ..ObjectPredicate::default()
+        };
+        let card = make_card(flying_spell.clone());
+        assert!(validate_card(&card, 6).is_ok());
+        assert!(validate_card(&card, 5).is_err());
+
+        let token_spell = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            types_all: vec![CardType::Creature],
+            token: Some(true),
+            ..ObjectPredicate::default()
+        };
+        assert!(validate_card(&make_card(token_spell), 6).is_err());
+    }
+
+    #[test]
+    fn v6_allows_multiple_modifies_entry_counters_rules_without_relaxing_other_axes() {
+        use super::super::entry::{
+            CounterReplacementCondition, EntryCounterEffectScope, EntryCounterRelation,
+            EntryCounterTargetKind,
+        };
+
+        let make_rule = |placing_player_relation: EntryCounterRelation,
+                         multiplier: u32,
+                         additional: u32| EntryRule::ModifiesEntryCounters {
+            condition: CounterReplacementCondition {
+                effect_scope: EntryCounterEffectScope::Any,
+                placing_player_relation,
+                target_controller_relation: EntryCounterRelation::SourceController,
+                target_kinds: vec![EntryCounterTargetKind::Permanent],
+                counter_names: vec![CounterKind::PlusOnePlusOne],
+                target_types_all: Vec::new(),
+                target_types_any: Vec::new(),
+                exclude_source: false,
+                only_source: false,
+                instruction_order_version: None,
+            },
+            multiplier,
+            additional: additional as i32,
+            halve_round_down: false,
+        };
+
+        let mut card = base_card(vec![CardType::Creature]);
+        card.power = Some(2);
+        card.toughness = Some(2);
+        card.abilities = vec![
+            AbilityDefinition {
+                id: format!("{CARD_A}:spell:front"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{CARD_A}:static:front:0"),
+                kind: AbilityKind::Entry {
+                    rule: make_rule(EntryCounterRelation::SourceController, 2, 0),
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{CARD_A}:static:front:1"),
+                kind: AbilityKind::Entry {
+                    rule: make_rule(EntryCounterRelation::Opponent, 1, 1),
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+        assert!(validate_card(&card, 6).is_ok());
+        assert!(validate_card(&card, 5).is_err());
+
+        // Other entry axes remain strictly unique on v6.
+        let mut dup_tapped = base_card(vec![CardType::Artifact]);
+        dup_tapped.abilities = vec![
+            AbilityDefinition {
+                id: format!("{CARD_A}:spell:front"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{CARD_A}:static:front:0"),
+                kind: AbilityKind::Entry {
+                    rule: EntryRule::Tapped,
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            AbilityDefinition {
+                id: format!("{CARD_A}:static:front:1"),
+                kind: AbilityKind::Entry {
+                    rule: EntryRule::Tapped,
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+        ];
+        assert!(validate_card(&dup_tapped, 6).is_err());
     }
 }

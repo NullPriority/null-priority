@@ -419,6 +419,8 @@ mod tests {
 
         let pin = "0".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: "thriving-land-fixture".into(),
             name: "Thriving Land Fixture".into(),
             card_types: vec![CardType::Land],

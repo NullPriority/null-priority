@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use super::{CardType, Keyword, ManaColor, unique};
-use crate::game::state::{ObjectId, ObjectRef, SeatId, Zone};
+use crate::game::state::{ObjectRef, SeatId, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
@@ -143,6 +143,15 @@ pub enum CombatStateFilter {
     AttackingOrTapped,
 }
 
+/// Closed v6 damage-history filter for battlefield object predicates.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DamageHistoryFilter {
+    WasDealtDamage,
+    DealtDamageToActor,
+    DealtDamage,
+}
+
 /// Minimum count filter for a normalized counter name on a permanent.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -183,6 +192,7 @@ pub struct ObjectStateFacts<'a> {
     pub modified: Option<bool>,
     pub monstrous: Option<bool>,
     pub face_down: Option<bool>,
+    pub suspended: Option<bool>,
     pub counters: Option<&'a BTreeMap<String, u32>>,
 }
 
@@ -204,6 +214,8 @@ pub struct ObjectStatePredicate {
     pub monstrous: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub face_down: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub suspended: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub has_any_counter: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -221,6 +233,7 @@ impl ObjectStatePredicate {
             && self.modified.is_none()
             && self.monstrous.is_none()
             && self.face_down.is_none()
+            && self.suspended.is_none()
             && self.has_any_counter.is_none()
             && self.counter_absence.is_none()
             && self.counter_minimum.is_none()
@@ -232,9 +245,24 @@ impl ObjectStatePredicate {
                 "state_predicate must specify at least one condition",
             ));
         }
-        if zones != [Zone::Battlefield] {
+        let has_battlefield_condition = self.equipped.is_some()
+            || self.enchanted.is_some()
+            || self.goaded.is_some()
+            || self.entered_this_turn.is_some()
+            || self.modified.is_some()
+            || self.monstrous.is_some()
+            || self.face_down.is_some()
+            || self.has_any_counter.is_some()
+            || self.counter_absence.is_some()
+            || self.counter_minimum.is_some();
+        if has_battlefield_condition && zones != [Zone::Battlefield] {
             return Err(invalid_predicate(
                 "state_predicate requires an exact battlefield zone scope",
+            ));
+        }
+        if self.suspended == Some(true) && !zones.contains(&Zone::Exile) {
+            return Err(invalid_predicate(
+                "suspended=true requires the exile zone scope",
             ));
         }
         if let Some(name) = self.counter_absence.as_deref()
@@ -296,6 +324,11 @@ impl ObjectStatePredicate {
         {
             return false;
         }
+        if let Some(required) = self.suspended
+            && facts.suspended != Some(required)
+        {
+            return false;
+        }
         if let Some(required) = self.has_any_counter
             && !facts
                 .counters
@@ -324,6 +357,8 @@ impl ObjectStatePredicate {
 pub enum PowerBound {
     AtLeast(i32),
     AtMost(i32),
+    GreaterThanSource,
+    LessThanSource,
 }
 
 impl PowerBound {
@@ -331,6 +366,24 @@ impl PowerBound {
         match self {
             Self::AtLeast(bound) => power >= bound,
             Self::AtMost(bound) => power <= bound,
+            // Fail closed until callers supply the source creature's power.
+            Self::GreaterThanSource | Self::LessThanSource => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToughnessBound {
+    AtLeast(i32),
+    AtMost(i32),
+}
+
+impl ToughnessBound {
+    pub const fn matches(self, toughness: i32) -> bool {
+        match self {
+            Self::AtLeast(bound) => toughness >= bound,
+            Self::AtMost(bound) => toughness <= bound,
         }
     }
 }
@@ -341,6 +394,8 @@ pub enum ManaValueFilter {
     Equal(u32),
     AtMost(u32),
     AtLeast(u32),
+    AtMostSourcePower,
+    LessThanSourcePower,
 }
 
 impl ManaValueFilter {
@@ -349,6 +404,8 @@ impl ManaValueFilter {
             Self::Equal(bound) => mana_value == bound,
             Self::AtMost(bound) => mana_value <= bound,
             Self::AtLeast(bound) => mana_value >= bound,
+            // Fail closed until callers supply the source creature's power.
+            Self::AtMostSourcePower | Self::LessThanSourcePower => false,
         }
     }
 }
@@ -408,6 +465,10 @@ pub struct ObjectPredicate {
     pub keywords_none: Vec<Keyword>,
     pub legendary: Option<bool>,
     pub power: Option<PowerBound>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toughness: Option<ToughnessBound>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub equal_power_toughness: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub mana_value: Option<ManaValueFilter>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -423,6 +484,10 @@ pub struct ObjectPredicate {
     pub exclude_attached_object: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_source_attached_object: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub damage_history: Option<DamageHistoryFilter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub literal_name: Option<String>,
 }
 
 fn is_normalized_token(value: &str) -> bool {
@@ -491,6 +556,20 @@ impl ObjectPredicate {
         if self.is_source_attached_object.is_some() && !self.zones.contains(&Zone::Battlefield) {
             return Err(invalid_predicate(
                 "is_source_attached_object requires the battlefield zone scope",
+            ));
+        }
+        if self.damage_history.is_some() && !self.zones.contains(&Zone::Battlefield) {
+            return Err(invalid_predicate(
+                "damage_history requires the battlefield zone scope",
+            ));
+        }
+        if self
+            .literal_name
+            .as_deref()
+            .is_some_and(|name| name.is_empty() || name.trim() != name)
+        {
+            return Err(invalid_predicate(
+                "Invalid literal_name in object predicate",
             ));
         }
         if self.is_source_attached_object == Some(true) && self.exclude_attached_object {
@@ -692,10 +771,28 @@ impl ObjectPredicate {
             || self.is_source
             || self.exclude_attached_object
             || self.is_source_attached_object.is_some()
+            || self.damage_history.is_some()
+            || self.literal_name.is_some()
+            || self.toughness.is_some()
+            || self.equal_power_toughness
+            || matches!(
+                self.power,
+                Some(PowerBound::GreaterThanSource | PowerBound::LessThanSource)
+            )
+            || matches!(
+                self.mana_value,
+                Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
+            )
     }
 
     pub fn needs_completed_facts(&self) -> bool {
         self.power.is_some()
+            || self.toughness.is_some()
+            || self.equal_power_toughness
+            || matches!(
+                self.mana_value,
+                Some(ManaValueFilter::AtMostSourcePower | ManaValueFilter::LessThanSourcePower)
+            )
             || !self.keywords_all.is_empty()
             || !self.keywords_none.is_empty()
             || self.any_of.iter().any(Self::needs_completed_facts)
@@ -715,10 +812,12 @@ impl ObjectPredicate {
         if self.exclude_source && context.source == Some(subject.reference) {
             return false;
         }
-        // Fail closed until `PredicateSubject` carries attachment/combat facts.
+        // Fail closed until `PredicateSubject` carries attachment/combat/damage-history/name facts.
         if self.exclude_attached_object
             || self.is_source_attached_object.is_some()
             || self.combat_state.is_some()
+            || self.damage_history.is_some()
+            || self.literal_name.is_some()
         {
             return false;
         }
@@ -878,6 +977,10 @@ impl ObjectPredicate {
         {
             return false;
         }
+        // Fail closed until `PredicateSubject` carries toughness.
+        if self.toughness.is_some() || self.equal_power_toughness {
+            return false;
+        }
         if !self
             .keywords_all
             .iter()
@@ -969,6 +1072,7 @@ impl<'a> PredicateSubject<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::state::ObjectId;
 
     #[test]
     fn counter_absence_requires_v6_and_normalized_battlefield_name() {
@@ -1047,6 +1151,10 @@ mod tests {
             "is_source",
             "exclude_attached_object",
             "is_source_attached_object",
+            "damage_history",
+            "literal_name",
+            "toughness",
+            "equal_power_toughness",
         ] {
             assert!(!obj.contains_key(omitted), "{omitted} should be omitted");
         }
@@ -1227,6 +1335,7 @@ mod tests {
                 modified: None,
                 monstrous: None,
                 face_down: None,
+                suspended: None,
                 entered_this_turn: Some(true),
                 counters: Some(&counters),
             },
@@ -1880,5 +1989,301 @@ mod tests {
             ..ObjectPredicate::default()
         };
         assert!(!pred.matches(&subject, ctx));
+    }
+
+    #[test]
+    fn damage_history_validates_requires_v6_roundtrips_and_fails_closed() {
+        let default_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        assert_eq!(default_pred.damage_history, None);
+        assert!(!default_pred.requires_v6());
+        let encoded_default = serde_json::to_value(&default_pred).unwrap();
+        assert!(
+            !encoded_default
+                .as_object()
+                .unwrap()
+                .contains_key("damage_history")
+        );
+
+        for (variant, expected_wire) in [
+            (DamageHistoryFilter::WasDealtDamage, "was_dealt_damage"),
+            (
+                DamageHistoryFilter::DealtDamageToActor,
+                "dealt_damage_to_actor",
+            ),
+            (DamageHistoryFilter::DealtDamage, "dealt_damage"),
+        ] {
+            let pred = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                damage_history: Some(variant),
+                ..ObjectPredicate::default()
+            };
+            assert!(pred.validate().is_ok());
+            assert!(pred.requires_v6());
+            assert!(!pred.requires_v4());
+            assert!(!pred.requires_v5());
+            let encoded = serde_json::to_value(&pred).unwrap();
+            assert_eq!(encoded["damage_history"], expected_wire);
+            let decoded: ObjectPredicate = serde_json::from_value(encoded).unwrap();
+            assert_eq!(decoded, pred);
+        }
+
+        let multi_zone_with_bf = ObjectPredicate {
+            zones: vec![Zone::Battlefield, Zone::Graveyard],
+            damage_history: Some(DamageHistoryFilter::WasDealtDamage),
+            ..ObjectPredicate::default()
+        };
+        assert!(multi_zone_with_bf.validate().is_ok());
+
+        let wrong_zone = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            damage_history: Some(DamageHistoryFilter::WasDealtDamage),
+            ..ObjectPredicate::default()
+        };
+        assert!(wrong_zone.validate().is_err());
+
+        let subject = PredicateSubject {
+            reference: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            zone: Zone::Battlefield,
+            controller: SeatId(0),
+            owner: Some(SeatId(0)),
+            types: &[CardType::Creature],
+            is_kindred: false,
+            subtypes: &[],
+            supertypes: &[],
+            colors: &[],
+            keywords: &[],
+            legendary: false,
+            commander: Some(false),
+            token: Some(false),
+            tapped: Some(false),
+            phased_out: Some(false),
+            known_to_actor: Some(true),
+            power: Some(2),
+            mana_value: Some(2),
+            state: ObjectStateFacts::default(),
+        };
+        let ctx = PredicateMatchContext {
+            controller: SeatId(0),
+            source: None,
+            source_owner: Some(SeatId(0)),
+            target_player: None,
+        };
+        let pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            damage_history: Some(DamageHistoryFilter::DealtDamageToActor),
+            ..ObjectPredicate::default()
+        };
+        assert!(!pred.matches(&subject, ctx));
+    }
+
+    #[test]
+    fn literal_name_validates_requires_v6_roundtrips_and_fails_closed() {
+        let default_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        assert_eq!(default_pred.literal_name, None);
+        assert!(!default_pred.requires_v6());
+        let encoded_default = serde_json::to_value(&default_pred).unwrap();
+        assert!(
+            !encoded_default
+                .as_object()
+                .unwrap()
+                .contains_key("literal_name")
+        );
+
+        let pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            literal_name: Some("Sol Ring".into()),
+            ..ObjectPredicate::default()
+        };
+        assert!(pred.validate().is_ok());
+        assert!(pred.requires_v6());
+        assert!(!pred.requires_v4());
+        assert!(!pred.requires_v5());
+        let encoded = serde_json::to_value(&pred).unwrap();
+        assert_eq!(encoded["literal_name"], "Sol Ring");
+        let decoded: ObjectPredicate = serde_json::from_value(encoded).unwrap();
+        assert_eq!(decoded, pred);
+
+        for bad in ["", "   ", " Sol Ring", "Sol Ring "] {
+            let invalid = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                literal_name: Some(bad.into()),
+                ..ObjectPredicate::default()
+            };
+            assert!(invalid.validate().is_err(), "{bad:?} should be rejected");
+        }
+
+        let subject = PredicateSubject {
+            reference: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            zone: Zone::Battlefield,
+            controller: SeatId(0),
+            owner: Some(SeatId(0)),
+            types: &[CardType::Artifact],
+            is_kindred: false,
+            subtypes: &[],
+            supertypes: &[],
+            colors: &[],
+            keywords: &[],
+            legendary: false,
+            commander: Some(false),
+            token: Some(false),
+            tapped: Some(false),
+            phased_out: Some(false),
+            known_to_actor: Some(true),
+            power: None,
+            mana_value: Some(1),
+            state: ObjectStateFacts::default(),
+        };
+        let ctx = PredicateMatchContext {
+            controller: SeatId(0),
+            source: None,
+            source_owner: Some(SeatId(0)),
+            target_player: None,
+        };
+        assert!(!pred.matches(&subject, ctx));
+    }
+
+    #[test]
+    fn wave5a_toughness_equal_pt_source_bounds_and_suspended() {
+        // ToughnessBound
+        assert!(ToughnessBound::AtLeast(3).matches(3));
+        assert!(!ToughnessBound::AtLeast(3).matches(2));
+        assert!(ToughnessBound::AtMost(3).matches(3));
+        assert!(!ToughnessBound::AtMost(3).matches(4));
+
+        let t_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            toughness: Some(ToughnessBound::AtMost(4)),
+            ..ObjectPredicate::default()
+        };
+        assert!(t_pred.validate().is_ok());
+        assert!(t_pred.requires_v6());
+        assert!(t_pred.needs_completed_facts());
+        let t_json = serde_json::to_value(&t_pred).unwrap();
+        assert_eq!(t_json["toughness"], serde_json::json!({"at_most": 4}));
+        assert_eq!(serde_json::from_value::<ObjectPredicate>(t_json).unwrap(), t_pred);
+
+        // equal_power_toughness
+        let eq_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            equal_power_toughness: true,
+            ..ObjectPredicate::default()
+        };
+        assert!(eq_pred.validate().is_ok());
+        assert!(eq_pred.requires_v6());
+        assert!(eq_pred.needs_completed_facts());
+        let eq_json = serde_json::to_value(&eq_pred).unwrap();
+        assert_eq!(eq_json["equal_power_toughness"], true);
+        assert_eq!(serde_json::from_value::<ObjectPredicate>(eq_json).unwrap(), eq_pred);
+
+        // PowerBound source-relative variants fail closed without source power.
+        assert!(!PowerBound::GreaterThanSource.matches(100));
+        assert!(!PowerBound::LessThanSource.matches(0));
+        for (variant, expected) in [
+            (PowerBound::GreaterThanSource, "greater_than_source"),
+            (PowerBound::LessThanSource, "less_than_source"),
+        ] {
+            let pred = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                power: Some(variant),
+                ..ObjectPredicate::default()
+            };
+            assert!(pred.validate().is_ok());
+            assert!(pred.requires_v6());
+            assert!(pred.needs_completed_facts());
+            let json = serde_json::to_value(&pred).unwrap();
+            assert_eq!(json["power"], expected);
+            assert_eq!(serde_json::from_value::<ObjectPredicate>(json).unwrap(), pred);
+        }
+
+        // ManaValueFilter source-relative variants fail closed without source power.
+        assert!(!ManaValueFilter::AtMostSourcePower.matches(0));
+        assert!(!ManaValueFilter::LessThanSourcePower.matches(0));
+        for (variant, expected) in [
+            (ManaValueFilter::AtMostSourcePower, "at_most_source_power"),
+            (ManaValueFilter::LessThanSourcePower, "less_than_source_power"),
+        ] {
+            let pred = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                mana_value: Some(variant),
+                ..ObjectPredicate::default()
+            };
+            assert!(pred.validate().is_ok());
+            assert!(pred.requires_v6());
+            assert!(pred.needs_completed_facts());
+            let json = serde_json::to_value(&pred).unwrap();
+            assert_eq!(json["mana_value"], expected);
+            assert_eq!(serde_json::from_value::<ObjectPredicate>(json).unwrap(), pred);
+        }
+
+        // ObjectStatePredicate::suspended
+        let susp_exile = ObjectStatePredicate {
+            suspended: Some(true),
+            ..ObjectStatePredicate::default()
+        };
+        assert!(!susp_exile.is_empty());
+        assert!(susp_exile.validate(&[Zone::Exile]).is_ok());
+        assert!(susp_exile.validate(&[Zone::Battlefield, Zone::Exile]).is_ok());
+        assert!(susp_exile.validate(&[Zone::Battlefield]).is_err());
+        assert!(susp_exile.validate(&[Zone::Graveyard]).is_err());
+        assert!(!susp_exile.matches(ObjectStateFacts::default()));
+        assert!(!susp_exile.matches(ObjectStateFacts {
+            suspended: Some(false),
+            ..ObjectStateFacts::default()
+        }));
+        assert!(susp_exile.matches(ObjectStateFacts {
+            suspended: Some(true),
+            ..ObjectStateFacts::default()
+        }));
+        let susp_json = serde_json::to_value(&susp_exile).unwrap();
+        assert_eq!(susp_json["suspended"], true);
+        assert_eq!(
+            serde_json::from_value::<ObjectStatePredicate>(susp_json).unwrap(),
+            susp_exile
+        );
+
+        let subject = PredicateSubject {
+            reference: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            zone: Zone::Battlefield,
+            controller: SeatId(0),
+            owner: Some(SeatId(0)),
+            types: &[CardType::Creature],
+            is_kindred: false,
+            subtypes: &[],
+            supertypes: &[],
+            colors: &[],
+            keywords: &[],
+            legendary: false,
+            commander: Some(false),
+            token: Some(false),
+            tapped: Some(false),
+            phased_out: Some(false),
+            known_to_actor: Some(true),
+            power: Some(3),
+            mana_value: Some(2),
+            state: ObjectStateFacts::default(),
+        };
+        let ctx = PredicateMatchContext {
+            controller: SeatId(0),
+            source: None,
+            source_owner: Some(SeatId(0)),
+            target_player: None,
+        };
+        assert!(!t_pred.matches(&subject, ctx));
+        assert!(!eq_pred.matches(&subject, ctx));
     }
 }

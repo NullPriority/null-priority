@@ -108,7 +108,6 @@ pub fn evaluate_player_losses(
 }
 
 #[derive(Default)]
-#[cfg_attr(feature = "python", derive(pyo3::FromPyObject), pyo3(from_item_all))]
 pub struct PermanentSnapshot {
     pub id: String,
     pub role: bool,
@@ -133,9 +132,7 @@ pub struct PermanentSnapshot {
     pub saga_sacrifice: bool,
     pub pair: (i64, i64),
     pub maxima_and_actual: Vec<(String, i64, i64)>,
-    #[cfg_attr(feature = "python", pyo3(default))]
     pub battle_protector: Option<String>,
-    #[cfg_attr(feature = "python", pyo3(default))]
     pub other_zone_attachment_controller: Option<String>,
 }
 
@@ -492,73 +489,6 @@ pub fn evaluate_with_influence(
         saga_indexes: saga,
         deathtouch_checks: into_strings(deathtouch),
     })
-}
-
-#[cfg(feature = "python")]
-pub mod python {
-    use pyo3::types::{PySet, PyTuple};
-    use pyo3::{intern, prelude::*};
-
-    /// Read classifications first, then timestamps. The two passes preserve
-    /// state order and the engine's observation boundary.
-    #[pyfunction(signature = (host, *, single_pass = false))]
-    pub fn world_timestamp_changes<'py>(
-        host: &Bound<'py, PyAny>,
-        single_pass: bool,
-    ) -> PyResult<(Bound<'py, PyTuple>, Bound<'py, PyTuple>)> {
-        let py = host.py();
-        let current_cards = || {
-            host.getattr(intern!(py, "state"))?
-                .getattr(intern!(py, "cards"))?
-                .call_method0(intern!(py, "values"))
-        };
-        let mut clears = Vec::new();
-        let mut gains = Vec::new();
-        let object_id = intern!(py, "object_id");
-        let timestamp = intern!(py, "world_supertype_timestamp");
-        let has_world = |card: &Bound<'py, PyAny>| -> PyResult<bool> {
-            Ok(card.getattr(intern!(py, "zone"))?.eq("battlefield")?
-                && host
-                    .call_method1(intern!(py, "_has_world_supertype"), (card,))?
-                    .is_truthy()?)
-        };
-        if single_pass {
-            // Stock classifications observe an immutable read frame. Only
-            // read IDs for actual gains/losses and preserve table order.
-            let classify = host.getattr(intern!(py, "_has_world_supertype"))?;
-            let zone = intern!(py, "zone");
-            let battlefield = intern!(py, "battlefield");
-            for card in current_cards()?.try_iter()? {
-                let card = card?;
-                let is_world = card.getattr(zone)?.eq(battlefield)?
-                    && classify.call1((&card,))?.is_truthy()?;
-                match (is_world, card.getattr(timestamp)?.is_none()) {
-                    (true, true) => gains.push(card.getattr(object_id)?),
-                    (false, false) => clears.push(card.getattr(object_id)?),
-                    _ => (),
-                }
-            }
-            return Ok((PyTuple::new(py, clears)?, PyTuple::new(py, gains)?));
-        }
-        let worlds = PySet::empty(py)?;
-        for card in current_cards()?.try_iter()? {
-            let card = card?;
-            if has_world(&card)? {
-                worlds.add(card.getattr(object_id)?)?;
-            }
-        }
-        for card in current_cards()?.try_iter()? {
-            let card = card?;
-            let known_world = worlds.contains(card.getattr(object_id)?)?;
-            let timestamp = card.getattr(timestamp)?;
-            if known_world && timestamp.is_none() {
-                gains.push(card.getattr(object_id)?);
-            } else if !known_world && !timestamp.is_none() {
-                clears.push(card.getattr(object_id)?);
-            }
-        }
-        Ok((PyTuple::new(py, clears)?, PyTuple::new(py, gains)?))
-    }
 }
 
 fn resolve_attachment_legality(

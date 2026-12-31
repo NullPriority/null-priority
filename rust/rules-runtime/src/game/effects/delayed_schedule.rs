@@ -21,6 +21,12 @@ use crate::game::wire::Error;
 /// cleanly instead of hanging indefinitely:
 /// - `NextAnyUpkeep` (`next_turn_after_sequence`): fires on any player's upkeep
 ///   strictly on `created_turn + 1`, and expires without firing if that turn is missed.
+/// - `EndOfCombat`: fires on the current turn's `Step::EndCombat` when scheduled
+///   before `Step::EndCombat`, or on `created_turn + 1`'s `Step::EndCombat` when
+///   scheduled during `Step::EndCombat` / `Step::PostcombatMain` / `Step::End` /
+///   `Step::Cleanup` (preventing immediate re-fire on the current combat's end).
+///   With `expires_turn = created_turn + 1`, a skipped combat on turn + 1 expires
+///   cleanly.
 /// - `NextEndStep`: fires on the current turn's `Step::End` when scheduled before
 ///   `Step::End`, or on `created_turn + 1`'s `Step::End` when scheduled during
 ///   `Step::End` / `Step::Cleanup` (preventing immediate re-fire on the current end step).
@@ -42,6 +48,17 @@ fn resolve_clock_and_expiry(
     match timing {
         DelayedScheduleTiming::NextAnyUpkeep => {
             Ok((DelayClock::AnyUpkeep { turn: next_turn }, next_turn))
+        }
+        DelayedScheduleTiming::EndOfCombat => {
+            let due_turn = if matches!(
+                step,
+                Step::EndCombat | Step::PostcombatMain | Step::End | Step::Cleanup
+            ) {
+                next_turn
+            } else {
+                created_turn
+            };
+            Ok((DelayClock::EndOfCombat { turn: due_turn }, next_turn))
         }
         DelayedScheduleTiming::NextEndStep => {
             let due_turn = if matches!(step, Step::End | Step::Cleanup) {
@@ -199,6 +216,8 @@ mod tests {
     fn fixture_catalog(_timing: DelayedScheduleTiming, companion_ops: Vec<Operation>) -> Catalog {
         let pin = "1".repeat(64);
         let card = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: SPELL.into(),
@@ -333,6 +352,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
         (state, entry, created)
     }
@@ -554,6 +575,94 @@ mod tests {
         let mut state = round_trip(&state, &catalog);
         advance_step(&mut state, &catalog, 2, OPPONENT, Step::Cleanup);
         advance_step(&mut state, &catalog, 3, CASTER, Step::End);
+        assert!(fired_events(&state).is_empty());
+        state.events.validate().unwrap();
+        state.events.validate_catalog(&catalog).unwrap();
+        events::validate_turn_occurrences(&state).unwrap();
+    }
+
+    #[test]
+    fn end_of_combat_fires_once_and_defers_past_current_combat() {
+        let catalog = fixture_catalog(
+            DelayedScheduleTiming::EndOfCombat,
+            vec![Operation::Draw { amount: 1 }],
+        );
+        // Case A: scheduled before Step::EndCombat fires once on the current turn's end of combat.
+        let (mut state, entry, created) = setup_state(&catalog, Step::CombatDamage);
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &catalog,
+                &entry,
+                DelayedScheduleTiming::EndOfCombat,
+                &DELAYED_ABILITY.into(),
+                false,
+            )
+            .unwrap()
+        );
+        let mut state = round_trip(&state, &catalog);
+        let eoc_1 = advance_step(&mut state, &catalog, 1, CASTER, Step::EndCombat);
+        advance_step(&mut state, &catalog, 2, OPPONENT, Step::EndCombat);
+        assert_eq!(
+            fired_events(&state),
+            vec![(
+                CASTER,
+                DelayClock::EndOfCombat { turn: 1 },
+                Some(eoc_1),
+                Some(created),
+            )]
+        );
+        state.events.validate().unwrap();
+        state.events.validate_catalog(&catalog).unwrap();
+        events::validate_turn_occurrences(&state).unwrap();
+
+        // Case B: scheduled during Step::EndCombat defers to turn + 1's end of combat.
+        let (mut state, entry, created) = setup_state(&catalog, Step::EndCombat);
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &catalog,
+                &entry,
+                DelayedScheduleTiming::EndOfCombat,
+                &DELAYED_ABILITY.into(),
+                false,
+            )
+            .unwrap()
+        );
+        let mut state = round_trip(&state, &catalog);
+        advance_step(&mut state, &catalog, 1, CASTER, Step::PostcombatMain);
+        assert!(fired_events(&state).is_empty());
+        let eoc_2 = advance_step(&mut state, &catalog, 2, OPPONENT, Step::EndCombat);
+        advance_step(&mut state, &catalog, 3, CASTER, Step::EndCombat);
+        assert_eq!(
+            fired_events(&state),
+            vec![(
+                CASTER,
+                DelayClock::EndOfCombat { turn: 2 },
+                Some(eoc_2),
+                Some(created),
+            )]
+        );
+        state.events.validate().unwrap();
+        state.events.validate_catalog(&catalog).unwrap();
+        events::validate_turn_occurrences(&state).unwrap();
+
+        // Case C: scheduled during Step::PostcombatMain expires if turn + 1's end of combat is missed.
+        let (mut state, entry, _created) = setup_state(&catalog, Step::PostcombatMain);
+        assert!(
+            execute_schedule_delayed_trigger(
+                &mut state,
+                &catalog,
+                &entry,
+                DelayedScheduleTiming::EndOfCombat,
+                &DELAYED_ABILITY.into(),
+                false,
+            )
+            .unwrap()
+        );
+        let mut state = round_trip(&state, &catalog);
+        advance_step(&mut state, &catalog, 2, OPPONENT, Step::End);
+        advance_step(&mut state, &catalog, 3, CASTER, Step::EndCombat);
         assert!(fired_events(&state).is_empty());
         state.events.validate().unwrap();
         state.events.validate_catalog(&catalog).unwrap();

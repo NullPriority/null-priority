@@ -191,6 +191,7 @@ impl TokenCopyOverrides {
             power,
             toughness,
             remove_legendary: false,
+            remove_mana_cost: false,
         }
         .into_option()
     }
@@ -466,9 +467,12 @@ pub(super) fn create_copy_token_with_overrides(
 
     let granted_keywords = if !overrides.granted_keywords.is_empty() {
         let modifier = Modifier {
+            granted_abilities: Vec::new(),
             power: 0,
             toughness: 0,
             keywords: overrides.granted_keywords.clone(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         };
         layers::add_until_end_of_turn_set(state, catalog, &created, modifier)?;
         overrides.granted_keywords.clone()
@@ -632,6 +636,8 @@ mod tests {
         let pin = "1".repeat(64);
         let is_creature = card_types.contains(&CardType::Creature);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -765,6 +771,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 

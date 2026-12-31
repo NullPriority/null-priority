@@ -364,6 +364,9 @@ mod tests {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Stack,
                         },
@@ -396,6 +399,9 @@ mod tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle([
                             0, 0, 0, 0, 0, 1,
@@ -422,6 +428,8 @@ mod tests {
             }]
         };
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -565,6 +573,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 
@@ -627,9 +637,12 @@ mod tests {
         );
 
         let modifier = Modifier {
+            granted_abilities: Vec::new(),
             power: 3,
             toughness: 1,
             keywords: vec![Keyword::Flying],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         };
         assert!(
             modify_attached_eot(
@@ -701,9 +714,12 @@ mod tests {
         let (catalog, mut state, aura, host) = setup();
         let entry = make_entry(aura, None, vec![], None);
         let modifier = Modifier {
+            granted_abilities: Vec::new(),
             power: 1,
             toughness: 1,
             keywords: vec![],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         };
 
         state.detach(aura).unwrap();
@@ -820,9 +836,12 @@ mod tests {
                 &[],
                 None,
                 &Modifier {
+                    granted_abilities: Vec::new(),
                     power: 2,
                     toughness: 2,
                     keywords: vec![],
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             )
             .unwrap()
@@ -878,9 +897,12 @@ mod tests {
                     &[CardType::Creature],
                     None,
                     &Modifier {
+                        granted_abilities: Vec::new(),
                         power: 2,
                         toughness: 0,
                         keywords: vec![Keyword::Flying],
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
                     },
                 )
                 .unwrap()

@@ -1,0 +1,952 @@
+//! Workspace tier, dependency edge, cycle, cdylib, and lint-inheritance verifier.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use serde_json::{Value, json};
+
+use crate::{expect_value, read_json_file, set_once, write_json_report};
+
+const HELP: &str = "\
+Usage: xtask arch [--metadata-file PATH] [--arch-file PATH] [--manifest-path PATH] [--output PATH]";
+
+#[derive(Debug)]
+struct ArchOptions {
+    metadata_file: Option<PathBuf>,
+    arch_file: Option<PathBuf>,
+    manifest_path: Option<PathBuf>,
+    output: Option<PathBuf>,
+}
+
+#[derive(Debug)]
+struct ForbiddenEdge {
+    from: String,
+    to: String,
+    reason: String,
+}
+
+#[derive(Debug)]
+struct ArchPolicy {
+    tiers: BTreeMap<String, u64>,
+    allowed_edges: BTreeMap<String, BTreeSet<String>>,
+    adapter_cdylib_crates: BTreeSet<String>,
+    external_dep_allowlist: BTreeMap<String, BTreeSet<String>>,
+    forbidden_edges: Vec<ForbiddenEdge>,
+    require_workspace_lints: bool,
+}
+
+#[derive(Debug)]
+struct Violation {
+    code: &'static str,
+    crate_name: String,
+    detail: String,
+}
+
+impl Violation {
+    fn to_json(&self) -> Value {
+        json!({
+            "code": self.code,
+            "crate": self.crate_name,
+            "detail": self.detail,
+        })
+    }
+}
+
+#[derive(Debug)]
+struct MemberDep {
+    name: String,
+    kind: String,
+}
+
+#[derive(Debug)]
+struct WorkspaceMember {
+    name: String,
+    manifest_path: PathBuf,
+    has_cdylib: bool,
+    dependencies: Vec<MemberDep>,
+}
+
+pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<i32, String> {
+    let Some(options) = parse_args(args)? else {
+        println!("{HELP}");
+        return Ok(0);
+    };
+
+    let metadata = match &options.metadata_file {
+        Some(path) => read_json_file(path)?,
+        None => run_cargo_metadata(options.manifest_path.as_deref())?,
+    };
+
+    let arch_path = resolve_arch_path(&options, &metadata);
+    let policy_json = read_json_file(&arch_path)?;
+    let policy = parse_policy(&policy_json)?;
+
+    let report = check_metadata(&metadata, &policy)?;
+    let passed = report["status"].as_str() == Some("ok");
+    write_json_report(options.output.as_deref(), &report)?;
+    Ok(if passed { 0 } else { 1 })
+}
+
+fn parse_args(mut args: impl Iterator<Item = String>) -> Result<Option<ArchOptions>, String> {
+    let mut metadata_file = None;
+    let mut arch_file = None;
+    let mut manifest_path = None;
+    let mut output = None;
+
+    while let Some(flag) = args.next() {
+        match flag.as_str() {
+            "-h" | "--help" => return Ok(None),
+            "--metadata-file" => {
+                set_once(&mut metadata_file, &flag, expect_value(&mut args, &flag)?)?;
+            }
+            "--arch-file" => {
+                set_once(&mut arch_file, &flag, expect_value(&mut args, &flag)?)?;
+            }
+            "--manifest-path" => {
+                set_once(&mut manifest_path, &flag, expect_value(&mut args, &flag)?)?;
+            }
+            "--output" => {
+                set_once(&mut output, &flag, expect_value(&mut args, &flag)?)?;
+            }
+            other => return Err(format!("unknown argument '{other}' for arch\n{HELP}")),
+        }
+    }
+
+    Ok(Some(ArchOptions {
+        metadata_file: metadata_file.map(PathBuf::from),
+        arch_file: arch_file.map(PathBuf::from),
+        manifest_path: manifest_path.map(PathBuf::from),
+        output: output.map(PathBuf::from),
+    }))
+}
+
+fn resolve_arch_path(options: &ArchOptions, metadata: &Value) -> PathBuf {
+    if let Some(path) = &options.arch_file {
+        return path.clone();
+    }
+    if let Some(root) = metadata.get("workspace_root").and_then(Value::as_str) {
+        let candidate = Path::new(root).join("xtask").join("architecture.json");
+        if candidate.is_file() {
+            return candidate;
+        }
+    }
+    PathBuf::from("xtask/architecture.json")
+}
+
+fn run_cargo_metadata(manifest_path: Option<&Path>) -> Result<Value, String> {
+    let mut cmd = Command::new("cargo");
+    cmd.args([
+        "metadata",
+        "--format-version",
+        "1",
+        "--offline",
+        "--locked",
+        "--all-features",
+    ]);
+    if let Some(path) = manifest_path {
+        cmd.arg("--manifest-path").arg(path);
+    }
+
+    let output = cmd
+        .output()
+        .map_err(|err| format!("failed to execute cargo metadata: {err}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "cargo metadata failed with {}: {}",
+            output.status,
+            stderr.trim()
+        ));
+    }
+
+    serde_json::from_slice(&output.stdout)
+        .map_err(|err| format!("failed to parse cargo metadata JSON: {err}"))
+}
+
+fn parse_policy(value: &Value) -> Result<ArchPolicy, String> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| "architecture policy must be a JSON object".to_owned())?;
+
+    let tiers_obj = obj
+        .get("tiers")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "architecture policy missing object 'tiers'".to_owned())?;
+    let mut tiers = BTreeMap::new();
+    for (name, tier_val) in tiers_obj {
+        let tier = tier_val
+            .as_u64()
+            .ok_or_else(|| format!("tier for crate '{name}' must be a non-negative integer"))?;
+        tiers.insert(name.clone(), tier);
+    }
+
+    let allowed_obj = obj
+        .get("allowed_edges")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "architecture policy missing object 'allowed_edges'".to_owned())?;
+    let mut allowed_edges = BTreeMap::new();
+    for (from, targets_val) in allowed_obj {
+        let targets_arr = targets_val
+            .as_array()
+            .ok_or_else(|| format!("allowed_edges['{from}'] must be an array of strings"))?;
+        let mut set = BTreeSet::new();
+        for target in targets_arr {
+            let name = target
+                .as_str()
+                .ok_or_else(|| format!("allowed_edges['{from}'] entry must be a string"))?;
+            set.insert(name.to_owned());
+        }
+        allowed_edges.insert(from.clone(), set);
+    }
+
+    let mut adapter_cdylib_crates = BTreeSet::new();
+    if let Some(arr) = obj.get("adapter_cdylib_crates") {
+        let items = arr
+            .as_array()
+            .ok_or_else(|| "adapter_cdylib_crates must be an array of strings".to_owned())?;
+        for item in items {
+            let name = item
+                .as_str()
+                .ok_or_else(|| "adapter_cdylib_crates entry must be a string".to_owned())?;
+            adapter_cdylib_crates.insert(name.to_owned());
+        }
+    }
+
+    let mut external_dep_allowlist = BTreeMap::new();
+    if let Some(map_val) = obj.get("external_dep_allowlist") {
+        let map = map_val
+            .as_object()
+            .ok_or_else(|| "external_dep_allowlist must be an object".to_owned())?;
+        for (dep, crates_val) in map {
+            let arr = crates_val.as_array().ok_or_else(|| {
+                format!("external_dep_allowlist['{dep}'] must be an array of strings")
+            })?;
+            let mut allow = BTreeSet::new();
+            for item in arr {
+                let name = item.as_str().ok_or_else(|| {
+                    format!("external_dep_allowlist['{dep}'] entry must be a string")
+                })?;
+                allow.insert(name.to_owned());
+            }
+            external_dep_allowlist.insert(dep.clone(), allow);
+        }
+    }
+
+    let mut forbidden_edges = Vec::new();
+    if let Some(arr_val) = obj.get("forbidden_edges") {
+        let arr = arr_val
+            .as_array()
+            .ok_or_else(|| "forbidden_edges must be an array".to_owned())?;
+        for entry in arr {
+            let entry_obj = entry
+                .as_object()
+                .ok_or_else(|| "forbidden_edges entry must be an object".to_owned())?;
+            let from = entry_obj
+                .get("from")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "forbidden_edges entry missing string 'from'".to_owned())?;
+            let to = entry_obj
+                .get("to")
+                .and_then(Value::as_str)
+                .ok_or_else(|| "forbidden_edges entry missing string 'to'".to_owned())?;
+            let reason = entry_obj
+                .get("reason")
+                .and_then(Value::as_str)
+                .unwrap_or("explicitly forbidden by architecture policy");
+            forbidden_edges.push(ForbiddenEdge {
+                from: from.to_owned(),
+                to: to.to_owned(),
+                reason: reason.to_owned(),
+            });
+        }
+    }
+
+    let require_workspace_lints = obj
+        .get("require_workspace_lints")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+
+    Ok(ArchPolicy {
+        tiers,
+        allowed_edges,
+        adapter_cdylib_crates,
+        external_dep_allowlist,
+        forbidden_edges,
+        require_workspace_lints,
+    })
+}
+
+fn check_metadata(metadata: &Value, policy: &ArchPolicy) -> Result<Value, String> {
+    let members = extract_workspace_members(metadata)?;
+    let member_names: BTreeSet<String> = members.iter().map(|m| m.name.clone()).collect();
+    let mut violations = Vec::new();
+
+    // 1. Validate policy consistency: allowed_edges must not introduce reverse edges or cycles.
+    validate_policy_graph(policy, &mut violations);
+
+    // 2. Build runtime (normal + build) dependency graph over workspace members for cycle detection.
+    let mut graph: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for member in &members {
+        graph.entry(member.name.clone()).or_default();
+
+        if !policy.tiers.contains_key(&member.name) {
+            violations.push(Violation {
+                code: "unknown_member_tier",
+                crate_name: member.name.clone(),
+                detail: format!(
+                    "workspace member '{}' is missing from architecture.json tiers",
+                    member.name
+                ),
+            });
+        }
+
+        if !policy.allowed_edges.contains_key(&member.name) {
+            violations.push(Violation {
+                code: "unknown_member_edges",
+                crate_name: member.name.clone(),
+                detail: format!(
+                    "workspace member '{}' is missing from architecture.json allowed_edges",
+                    member.name
+                ),
+            });
+        }
+
+        if member.has_cdylib && !policy.adapter_cdylib_crates.contains(&member.name) {
+            violations.push(Violation {
+                code: "non_adapter_cdylib",
+                crate_name: member.name.clone(),
+                detail: format!(
+                    "crate '{}' builds a cdylib target but is not listed in adapter_cdylib_crates",
+                    member.name
+                ),
+            });
+        }
+
+        if policy.require_workspace_lints {
+            check_manifest_lints(&member.name, &member.manifest_path, &mut violations);
+        }
+
+        for dep in &member.dependencies {
+            let is_runtime_dep = dep.kind == "normal" || dep.kind == "build";
+
+            // Explicit forbidden edges apply to all dependency kinds (normal, build, dev).
+            for rule in &policy.forbidden_edges {
+                if rule.from == member.name && rule.to == dep.name {
+                    violations.push(Violation {
+                        code: "forbidden_edge",
+                        crate_name: member.name.clone(),
+                        detail: format!(
+                            "{} -> {} ({}): {}",
+                            member.name, dep.name, dep.kind, rule.reason
+                        ),
+                    });
+                }
+            }
+
+            // External dependency allowlist (e.g., pyo3 restricted to adapter crates).
+            if let Some(allowed_crates) = policy.external_dep_allowlist.get(&dep.name)
+                && !allowed_crates.contains(&member.name)
+            {
+                violations.push(Violation {
+                    code: "forbidden_external_dep",
+                    crate_name: member.name.clone(),
+                    detail: format!(
+                        "crate '{}' depends on '{}' ({}), which is only allowed in {:?}",
+                        member.name, dep.name, dep.kind, allowed_crates
+                    ),
+                });
+            }
+
+            // Internal workspace member edges.
+            if member_names.contains(&dep.name) || policy.tiers.contains_key(&dep.name) {
+                if is_runtime_dep {
+                    graph
+                        .entry(member.name.clone())
+                        .or_default()
+                        .insert(dep.name.clone());
+                }
+
+                if let (Some(&from_tier), Some(&to_tier)) =
+                    (policy.tiers.get(&member.name), policy.tiers.get(&dep.name))
+                    && from_tier < to_tier
+                {
+                    violations.push(Violation {
+                        code: "reverse_tier_edge",
+                        crate_name: member.name.clone(),
+                        detail: format!(
+                            "reverse tier dependency {} (T{from_tier}) -> {} (T{to_tier}) ({})",
+                            member.name, dep.name, dep.kind
+                        ),
+                    });
+                }
+
+                if is_runtime_dep
+                    && let Some(allowed) = policy.allowed_edges.get(&member.name)
+                    && !allowed.contains(&dep.name)
+                {
+                    violations.push(Violation {
+                        code: "disallowed_edge",
+                        crate_name: member.name.clone(),
+                        detail: format!(
+                            "dependency {} -> {} ({}) is not in allowed_edges",
+                            member.name, dep.name, dep.kind
+                        ),
+                    });
+                }
+            }
+        }
+    }
+
+    // 3. Also inspect `resolve.nodes` if present to catch resolved/renamed workspace deps.
+    check_resolved_edges(metadata, &member_names, policy, &mut graph, &mut violations);
+
+    // 4. Topological cycle detection (Kahn's algorithm) over normal + build workspace graph.
+    let cycle_nodes = detect_cycle_nodes(&graph);
+    if !cycle_nodes.is_empty() {
+        violations.push(Violation {
+            code: "dependency_cycle",
+            crate_name: cycle_nodes.join(", "),
+            detail: format!(
+                "workspace dependency cycle detected involving crates: {}",
+                cycle_nodes.join(", ")
+            ),
+        });
+    }
+
+    let status = if violations.is_empty() {
+        "ok"
+    } else {
+        "failed"
+    };
+    let violation_values: Vec<Value> = violations.iter().map(Violation::to_json).collect();
+
+    Ok(json!({
+        "status": status,
+        "workspace_members_checked": members.len(),
+        "violation_count": violation_values.len(),
+        "cycle_nodes": cycle_nodes,
+        "violations": violation_values,
+    }))
+}
+
+fn validate_policy_graph(policy: &ArchPolicy, violations: &mut Vec<Violation>) {
+    for (from, targets) in &policy.allowed_edges {
+        for to in targets {
+            if let (Some(&from_tier), Some(&to_tier)) =
+                (policy.tiers.get(from), policy.tiers.get(to))
+                && from_tier < to_tier
+            {
+                violations.push(Violation {
+                    code: "policy_reverse_tier_edge",
+                    crate_name: from.clone(),
+                    detail: format!(
+                        "architecture.json allowed_edges permits reverse edge {from} (T{from_tier}) -> {to} (T{to_tier})"
+                    ),
+                });
+            }
+        }
+    }
+    let policy_cycles = detect_cycle_nodes(&policy.allowed_edges);
+    if !policy_cycles.is_empty() {
+        violations.push(Violation {
+            code: "policy_cycle",
+            crate_name: policy_cycles.join(", "),
+            detail: format!(
+                "architecture.json allowed_edges contains a cycle involving: {}",
+                policy_cycles.join(", ")
+            ),
+        });
+    }
+}
+
+fn extract_workspace_members(metadata: &Value) -> Result<Vec<WorkspaceMember>, String> {
+    let member_ids: BTreeSet<&str> = metadata
+        .get("workspace_members")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "cargo metadata missing array 'workspace_members'".to_owned())?
+        .iter()
+        .filter_map(Value::as_str)
+        .collect();
+
+    let packages = metadata
+        .get("packages")
+        .and_then(Value::as_array)
+        .ok_or_else(|| "cargo metadata missing array 'packages'".to_owned())?;
+
+    let mut members = Vec::new();
+    for pkg in packages {
+        let Some(pkg_id) = pkg.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        if !member_ids.contains(pkg_id) {
+            continue;
+        }
+        let name = pkg
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("package '{pkg_id}' missing string 'name'"))?
+            .to_owned();
+        let manifest_path = pkg
+            .get("manifest_path")
+            .and_then(Value::as_str)
+            .ok_or_else(|| format!("package '{name}' missing string 'manifest_path'"))?;
+
+        let has_cdylib = pkg
+            .get("targets")
+            .and_then(Value::as_array)
+            .is_some_and(|targets| {
+                targets.iter().any(|target| {
+                    target
+                        .get("kind")
+                        .and_then(Value::as_array)
+                        .is_some_and(|kinds| kinds.iter().any(|k| k.as_str() == Some("cdylib")))
+                })
+            });
+
+        let mut dependencies = Vec::new();
+        if let Some(deps) = pkg.get("dependencies").and_then(Value::as_array) {
+            for dep in deps {
+                let dep_name = dep
+                    .get("name")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| format!("package '{name}' has dependency missing 'name'"))?;
+                let kind = dep.get("kind").and_then(Value::as_str).unwrap_or("normal");
+                dependencies.push(MemberDep {
+                    name: dep_name.to_owned(),
+                    kind: kind.to_owned(),
+                });
+            }
+        }
+
+        members.push(WorkspaceMember {
+            name,
+            manifest_path: PathBuf::from(manifest_path),
+            has_cdylib,
+            dependencies,
+        });
+    }
+
+    members.sort_by(|left, right| left.name.cmp(&right.name));
+    Ok(members)
+}
+
+fn check_resolved_edges(
+    metadata: &Value,
+    member_names: &BTreeSet<String>,
+    policy: &ArchPolicy,
+    graph: &mut BTreeMap<String, BTreeSet<String>>,
+    violations: &mut Vec<Violation>,
+) {
+    let Some(resolve_nodes) = metadata
+        .get("resolve")
+        .and_then(|r| r.get("nodes"))
+        .and_then(Value::as_array)
+    else {
+        return;
+    };
+    let Some(packages) = metadata.get("packages").and_then(Value::as_array) else {
+        return;
+    };
+
+    let id_to_name: BTreeMap<&str, &str> = packages
+        .iter()
+        .filter_map(|pkg| {
+            let id = pkg.get("id")?.as_str()?;
+            let name = pkg.get("name")?.as_str()?;
+            Some((id, name))
+        })
+        .collect();
+
+    let mut seen_disallowed = BTreeSet::new();
+
+    for node in resolve_nodes {
+        let Some(from_id) = node.get("id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(&from_name) = id_to_name.get(from_id) else {
+            continue;
+        };
+        if !member_names.contains(from_name) {
+            continue;
+        }
+        let Some(deps) = node.get("deps").and_then(Value::as_array) else {
+            continue;
+        };
+        for dep in deps {
+            let Some(to_id) = dep.get("pkg").and_then(Value::as_str) else {
+                continue;
+            };
+            let Some(&to_name) = id_to_name.get(to_id) else {
+                continue;
+            };
+
+            let is_non_dev = dep
+                .get("dep_kinds")
+                .and_then(Value::as_array)
+                .is_none_or(|kinds| {
+                    kinds.is_empty()
+                        || kinds
+                            .iter()
+                            .any(|k| k.get("kind").and_then(Value::as_str) != Some("dev"))
+                });
+
+            if is_non_dev && (member_names.contains(to_name) || policy.tiers.contains_key(to_name))
+            {
+                let inserted = graph
+                    .entry(from_name.to_owned())
+                    .or_default()
+                    .insert(to_name.to_owned());
+                if inserted
+                    && let Some(allowed) = policy.allowed_edges.get(from_name)
+                    && !allowed.contains(to_name)
+                    && seen_disallowed.insert((from_name.to_owned(), to_name.to_owned()))
+                {
+                    violations.push(Violation {
+                        code: "resolved_disallowed_edge",
+                        crate_name: from_name.to_owned(),
+                        detail: format!(
+                            "resolved dependency {from_name} -> {to_name} is not in allowed_edges"
+                        ),
+                    });
+                }
+            }
+        }
+    }
+}
+
+fn check_manifest_lints(crate_name: &str, manifest_path: &Path, violations: &mut Vec<Violation>) {
+    let contents = match fs::read_to_string(manifest_path) {
+        Ok(text) => text,
+        Err(err) => {
+            violations.push(Violation {
+                code: "missing_manifest",
+                crate_name: crate_name.to_owned(),
+                detail: format!(
+                    "cannot read manifest '{}' for lints check: {err}",
+                    manifest_path.display()
+                ),
+            });
+            return;
+        }
+    };
+
+    if !manifest_inherits_workspace_lints(&contents) {
+        violations.push(Violation {
+            code: "missing_workspace_lints",
+            crate_name: crate_name.to_owned(),
+            detail: format!(
+                "manifest '{}' must declare '[lints]' with 'workspace = true'",
+                manifest_path.display()
+            ),
+        });
+    }
+}
+
+fn manifest_inherits_workspace_lints(toml_text: &str) -> bool {
+    let mut in_lints_section = false;
+    for raw_line in toml_text.lines() {
+        let line = strip_toml_comment(raw_line).trim();
+        if line.is_empty() {
+            continue;
+        }
+        if line.starts_with('[') && line.ends_with(']') {
+            let header = line[1..line.len() - 1].trim();
+            in_lints_section = header == "lints";
+            continue;
+        }
+        if in_lints_section
+            && let Some((key, val)) = line.split_once('=')
+            && key.trim() == "workspace"
+            && val.trim() == "true"
+        {
+            return true;
+        }
+        if !in_lints_section
+            && let Some((key, val)) = line.split_once('=')
+            && key.trim() == "lints.workspace"
+            && val.trim() == "true"
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn strip_toml_comment(line: &str) -> &str {
+    let mut in_single = false;
+    let mut in_double = false;
+    let mut escaped = false;
+    for (idx, ch) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match ch {
+            '\\' if in_double => escaped = true,
+            '"' if !in_single => in_double = !in_double,
+            '\'' if !in_double => in_single = !in_single,
+            '#' if !in_single && !in_double => return &line[..idx],
+            _ => {}
+        }
+    }
+    line
+}
+
+fn detect_cycle_nodes(graph: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
+    let mut all_nodes = BTreeSet::new();
+    for (from, targets) in graph {
+        all_nodes.insert(from.clone());
+        for to in targets {
+            all_nodes.insert(to.clone());
+        }
+    }
+
+    let mut indegree: BTreeMap<String, usize> =
+        all_nodes.iter().map(|n| (n.clone(), 0usize)).collect();
+    for targets in graph.values() {
+        for to in targets {
+            if let Some(deg) = indegree.get_mut(to) {
+                *deg += 1;
+            }
+        }
+    }
+
+    let mut queue: VecDeque<String> = indegree
+        .iter()
+        .filter_map(|(node, &deg)| (deg == 0).then(|| node.clone()))
+        .collect();
+    let mut visited = 0usize;
+
+    while let Some(node) = queue.pop_front() {
+        visited += 1;
+        if let Some(targets) = graph.get(&node) {
+            for target in targets {
+                if let Some(deg) = indegree.get_mut(target) {
+                    *deg -= 1;
+                    if *deg == 0 {
+                        queue.push_back(target.clone());
+                    }
+                }
+            }
+        }
+    }
+
+    if visited == all_nodes.len() {
+        return Vec::new();
+    }
+
+    indegree
+        .into_iter()
+        .filter_map(|(node, deg)| (deg > 0).then_some(node))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::unique_temp_dir;
+
+    fn sample_policy() -> ArchPolicy {
+        let value = json!({
+            "schema_version": 1,
+            "tiers": {
+                "np-rules-native": 0,
+                "xtask": 0,
+                "np-lowering": 1,
+                "null-priority-game-api": 1,
+                "np-browser-rules": 1,
+                "np-python": 1,
+                "null-priority-python-host": 2,
+                "null-priority-pyo3-poc": 2
+            },
+            "allowed_edges": {
+                "np-rules-native": [],
+                "xtask": [],
+                "np-lowering": ["np-rules-native"],
+                "null-priority-game-api": ["np-rules-native"],
+                "np-browser-rules": ["np-rules-native"],
+                "np-python": ["np-rules-native", "np-lowering"],
+                "null-priority-python-host": ["null-priority-game-api"],
+                "null-priority-pyo3-poc": ["null-priority-game-api"]
+            },
+            "adapter_cdylib_crates": [
+                "np-python",
+                "np-browser-rules",
+                "null-priority-python-host",
+                "null-priority-pyo3-poc"
+            ],
+            "external_dep_allowlist": {
+                "pyo3": ["np-python", "null-priority-python-host", "null-priority-pyo3-poc"]
+            },
+            "forbidden_edges": [
+                {"from": "np-rules-native", "to": "np-lowering", "reason": "no engine->compiler"},
+                {"from": "np-rules-native", "to": "pyo3", "reason": "no engine->pyo3"}
+            ],
+            "require_workspace_lints": true
+        });
+        parse_policy(&value).expect("parse sample policy")
+    }
+
+    fn write_manifest(dir: &Path, name: &str, with_lints: bool) -> String {
+        let crate_dir = dir.join(name);
+        fs::create_dir_all(&crate_dir).expect("create crate dir");
+        let manifest = crate_dir.join("Cargo.toml");
+        let body = if with_lints {
+            format!("[package]\nname = \"{name}\"\n\n[lints]\nworkspace = true # inherit\n")
+        } else {
+            format!("[package]\nname = \"{name}\"\n")
+        };
+        fs::write(&manifest, body).expect("write manifest");
+        manifest.to_string_lossy().into_owned()
+    }
+
+    fn violation_codes(report: &Value) -> BTreeSet<String> {
+        report["violations"]
+            .as_array()
+            .expect("violations array")
+            .iter()
+            .filter_map(|v| v["code"].as_str().map(str::to_owned))
+            .collect()
+    }
+
+    #[test]
+    fn valid_graph_passes() {
+        let dir = unique_temp_dir("arch-valid");
+        let m_rules = write_manifest(&dir, "np-rules-native", true);
+        let m_lower = write_manifest(&dir, "np-lowering", true);
+        let m_py = write_manifest(&dir, "np-python", true);
+        let metadata = json!({
+            "workspace_members": ["id-rules", "id-lower", "id-py"],
+            "packages": [
+                {
+                    "id": "id-rules",
+                    "name": "np-rules-native",
+                    "manifest_path": m_rules,
+                    "targets": [{"kind": ["rlib"]}],
+                    "dependencies": [{"name": "serde", "kind": null}]
+                },
+                {
+                    "id": "id-lower",
+                    "name": "np-lowering",
+                    "manifest_path": m_lower,
+                    "targets": [{"kind": ["rlib"]}],
+                    "dependencies": [{"name": "np-rules-native", "kind": null}]
+                },
+                {
+                    "id": "id-py",
+                    "name": "np-python",
+                    "manifest_path": m_py,
+                    "targets": [{"kind": ["cdylib"]}],
+                    "dependencies": [
+                        {"name": "np-rules-native", "kind": null},
+                        {"name": "np-lowering", "kind": null},
+                        {"name": "pyo3", "kind": null}
+                    ]
+                }
+            ]
+        });
+
+        let report = check_metadata(&metadata, &sample_policy()).expect("check metadata");
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(report["status"], "ok", "unexpected report: {report}");
+        assert_eq!(report["violation_count"], 0);
+    }
+
+    #[test]
+    fn detects_forged_tier_and_forbidden_edge() {
+        let dir = unique_temp_dir("arch-forged");
+        let m_rules = write_manifest(&dir, "np-rules-native", true);
+        let m_rogue = write_manifest(&dir, "rogue-crate", true);
+        let metadata = json!({
+            "workspace_members": ["id-rules", "id-rogue"],
+            "packages": [
+                {
+                    "id": "id-rules",
+                    "name": "np-rules-native",
+                    "manifest_path": m_rules,
+                    "targets": [{"kind": ["cdylib"]}],
+                    "dependencies": [
+                        {"name": "np-lowering", "kind": null},
+                        {"name": "pyo3", "kind": "dev"}
+                    ]
+                },
+                {
+                    "id": "id-rogue",
+                    "name": "rogue-crate",
+                    "manifest_path": m_rogue,
+                    "targets": [{"kind": ["rlib"]}],
+                    "dependencies": []
+                }
+            ]
+        });
+
+        let report = check_metadata(&metadata, &sample_policy()).expect("check metadata");
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(report["status"], "failed");
+        let codes = violation_codes(&report);
+        assert!(codes.contains("forbidden_edge"));
+        assert!(codes.contains("forbidden_external_dep"));
+        assert!(codes.contains("reverse_tier_edge"));
+        assert!(codes.contains("non_adapter_cdylib"));
+        assert!(codes.contains("unknown_member_tier"));
+        assert!(codes.contains("unknown_member_edges"));
+    }
+
+    #[test]
+    fn detects_dependency_cycle() {
+        let dir = unique_temp_dir("arch-cycle");
+        let m_a = write_manifest(&dir, "np-lowering", true);
+        let m_b = write_manifest(&dir, "np-python", true);
+        let metadata = json!({
+            "workspace_members": ["id-lower", "id-py"],
+            "packages": [
+                {
+                    "id": "id-lower",
+                    "name": "np-lowering",
+                    "manifest_path": m_a,
+                    "targets": [{"kind": ["rlib"]}],
+                    "dependencies": [{"name": "np-python", "kind": null}]
+                },
+                {
+                    "id": "id-py",
+                    "name": "np-python",
+                    "manifest_path": m_b,
+                    "targets": [{"kind": ["cdylib"]}],
+                    "dependencies": [{"name": "np-lowering", "kind": null}]
+                }
+            ]
+        });
+
+        let report = check_metadata(&metadata, &sample_policy()).expect("check metadata");
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(report["status"], "failed");
+        let codes = violation_codes(&report);
+        assert!(codes.contains("dependency_cycle"));
+        assert!(codes.contains("disallowed_edge"));
+    }
+
+    #[test]
+    fn detects_missing_workspace_lints() {
+        let dir = unique_temp_dir("arch-lints");
+        let m_rules = write_manifest(&dir, "np-rules-native", false);
+        let metadata = json!({
+            "workspace_members": ["id-rules"],
+            "packages": [
+                {
+                    "id": "id-rules",
+                    "name": "np-rules-native",
+                    "manifest_path": m_rules,
+                    "targets": [{"kind": ["rlib"]}],
+                    "dependencies": []
+                }
+            ]
+        });
+
+        let report = check_metadata(&metadata, &sample_policy()).expect("check metadata");
+        let _ = fs::remove_dir_all(&dir);
+        assert_eq!(report["status"], "failed");
+        assert!(violation_codes(&report).contains("missing_workspace_lints"));
+    }
+}

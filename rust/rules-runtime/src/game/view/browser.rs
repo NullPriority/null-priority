@@ -125,7 +125,7 @@ fn priority_receipt(
     Ok(json!({"holds": holds, "policy": policy}))
 }
 
-pub(crate) fn priority_holds_recorded(
+pub fn priority_holds_recorded(
     game: &mut Game,
     seat: SeatId,
     seats: &[String],
@@ -588,15 +588,15 @@ fn project_card(observation: &Observation, card: &CardView) -> Value {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct BrowserResponse {
-    pub(crate) expected_revision: u64,
-    pub(crate) decision_id: DecisionId,
-    pub(crate) offer_id: OfferId,
+pub struct BrowserResponse {
+    pub expected_revision: u64,
+    pub decision_id: DecisionId,
+    pub offer_id: OfferId,
     choices: Map<String, Value>,
 }
 
 impl BrowserResponse {
-    pub(crate) fn decode(data: &[u8], invalid: &'static str) -> Result<Self, Error> {
+    pub fn decode(data: &[u8], invalid: &'static str) -> Result<Self, Error> {
         serde_json::from_slice(data).map_err(|_| Error::new(ErrorCode::InvalidSelection, invalid))
     }
 }
@@ -609,7 +609,7 @@ pub fn quote_payment(game: &Game, pilot: SeatId, data: &[u8]) -> Result<Value, E
     )
 }
 
-pub(crate) fn quote_payment_input(
+pub fn quote_payment_input(
     game: &Game,
     pilot: SeatId,
     input: BrowserResponse,
@@ -664,7 +664,7 @@ pub fn submit(game: &mut Game, pilot: SeatId, data: &[u8]) -> Result<Value, Erro
     submit_recorded(game, pilot, data).map(|(value, _)| value)
 }
 
-pub(crate) fn submit_recorded(
+pub fn submit_recorded(
     game: &mut Game,
     pilot: SeatId,
     data: &[u8],
@@ -676,7 +676,7 @@ pub(crate) fn submit_recorded(
     )
 }
 
-pub(crate) fn submit_recorded_input(
+pub fn submit_recorded_input(
     game: &mut Game,
     pilot: SeatId,
     input: BrowserResponse,
@@ -735,7 +735,7 @@ pub(super) fn label(observation: &Observation, seat: SeatId) -> Option<&str> {
     observation.player(seat).map(|player| player.label.as_str())
 }
 
-pub(crate) fn step_name(step: Step) -> (&'static str, &'static str) {
+pub fn step_name(step: Step) -> (&'static str, &'static str) {
     match step {
         Step::Opening => ("pregame", "mulligan"),
         Step::Untap => ("beginning", "untap"),

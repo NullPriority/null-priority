@@ -1,6 +1,7 @@
+use super::damage::CounterRemovalSpec;
 use super::{
-    DamageModifier, DamageModifierEffect, DamageProposal, DamageScope, DamageSource, EventError,
-    ModifierId, NewDamageModifier, PreventionAftermath, PreventionAmount,
+    DamageModifier, DamageModifierEffect, DamageProposal, DamageScope, DamageSource, DamageTarget,
+    EventError, EventKind, ModifierId, NewDamageModifier, PreventionAftermath, PreventionAmount,
 };
 use crate::game::artifacts::damage_rules::{
     DamageRecipientPredicate, PreventionProhibition, PreventionProhibitionScope,
@@ -9,6 +10,7 @@ use crate::game::artifacts::{
     AbilityDefinition, AbilityId, AbilityKind, CardDefinition, CardType, Catalog, DamageRule,
     ManaColor, ObjectPredicate,
 };
+use crate::game::combat::CombatEvent;
 use crate::game::layers::{MatchContext, current_characteristics, matches_source_facts};
 use crate::game::state::{ObjectKind, ObjectRef, SeatId, State, Zone};
 use serde::{Deserialize, Serialize};
@@ -39,6 +41,8 @@ pub(super) struct CatalogModifier {
     pub combat: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub application_group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub attached_object: Option<ObjectRef>,
 }
 
 impl CatalogModifier {
@@ -46,6 +50,7 @@ impl CatalogModifier {
         &self,
         source: DamageSource,
         combat: bool,
+        target_object: Option<ObjectRef>,
         target_controller: SeatId,
         target_is_player: bool,
         target_types: &[CardType],
@@ -53,8 +58,11 @@ impl CatalogModifier {
         if self.combat.is_some_and(|required| required != combat) {
             return false;
         }
-        if !self.recipient.matches_recipient(
+        if !self.recipient.matches_recipient_with_refs(
             self.controller,
+            Some(self.provider),
+            self.attached_object,
+            target_object,
             target_controller,
             target_is_player,
             target_types,
@@ -132,6 +140,52 @@ fn is_source_predicate_sealed(predicate: &ObjectPredicate) -> bool {
         && !predicate.needs_completed_facts()
 }
 
+fn is_source_unblocked(state: &State, source: ObjectRef) -> bool {
+    let combat = &state.combat;
+    let Some(attack) = combat.attacks().find(|attack| attack.attacker == source) else {
+        return false;
+    };
+    if combat
+        .effective_blocks()
+        .iter()
+        .any(|pair| pair.attacker == source)
+        || combat.blocks().any(|pair| pair.attacker == source)
+    {
+        return false;
+    }
+    if let Some(declaration) = crate::game::combat::attack_scope_receipt(state) {
+        let band_members = combat
+            .attack_bands()
+            .iter()
+            .find(|band| band.members.contains(&source))
+            .map(|band| band.members.as_slice());
+        let was_blocked_in_events =
+            super::events_after(state, declaration)
+                .iter()
+                .any(|event| match &event.kind {
+                    EventKind::Combat(CombatEvent::BlockersDeclared { blockers, .. }) => {
+                        blockers.iter().any(|pair| {
+                            pair.attacker == source
+                                || band_members
+                                    .is_some_and(|members| members.contains(&pair.attacker))
+                        })
+                    }
+                    EventKind::Combat(CombatEvent::BlockingPairs { pairs, .. }) => {
+                        pairs.iter().any(|pair| {
+                            pair.attacker == source
+                                || band_members
+                                    .is_some_and(|members| members.contains(&pair.attacker))
+                        })
+                    }
+                    _ => false,
+                });
+        if was_blocked_in_events {
+            return false;
+        }
+    }
+    combat.blockers_declared().contains(&attack.defender)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn matches_damage_source(
     state: &State,
@@ -142,9 +196,18 @@ fn matches_damage_source(
     context: MatchContext,
     require_untapped: bool,
     source_controller_turn_only: bool,
+    source_unblocked: bool,
 ) -> Result<bool, EventError> {
     if source_controller_turn_only && source.controller != state.active_player() {
         return Ok(false);
+    }
+    if source_unblocked {
+        let Some(object) = source.object else {
+            return Ok(false);
+        };
+        if !is_source_unblocked(state, object) {
+            return Ok(false);
+        }
     }
     if require_untapped {
         let Some(object) = source.object else {
@@ -236,10 +299,27 @@ pub(super) fn gather(
     proposals: &[DamageProposal],
     active: &[DamageModifier],
 ) -> Result<Vec<CatalogModifier>, EventError> {
+    let (modifiers, counter_removal_specs) =
+        gather_with_counter_removals(state, catalog, proposals, active)?;
+    if !counter_removal_specs.is_empty() {
+        return Err(EventError::Unsupported(
+            "PreventAndRemoveCounter requires DamageBasis::capture to use gather_with_counter_removals",
+        ));
+    }
+    Ok(modifiers)
+}
+
+pub(super) fn gather_with_counter_removals(
+    state: &State,
+    catalog: &Catalog,
+    proposals: &[DamageProposal],
+    active: &[DamageModifier],
+) -> Result<(Vec<CatalogModifier>, Vec<(ModifierId, CounterRemovalSpec)>), EventError> {
     #[cfg(feature = "native-profile")]
     let _profile = crate::game::profile::scope("events.damage_modifiers");
     let sources = collect_damage_sources(proposals, active);
     let mut modifiers = Vec::new();
+    let mut counter_removal_specs = Vec::new();
     for_each_live_battlefield_ability(
         state,
         catalog,
@@ -254,10 +334,12 @@ pub(super) fn gather(
                 combat,
                 source_untapped,
                 source_controller_turn_only,
+                source_unblocked,
                 application_group,
                 scope,
                 effect,
                 label,
+                counter_removal,
             ) = match rule {
                 DamageRule::AddAmount {
                     source,
@@ -279,10 +361,12 @@ pub(super) fn gather(
                         *combat,
                         false,
                         false,
+                        false,
                         None,
                         scope,
                         DamageModifierEffect::Add { amount: *amount },
                         format!("{} adds {amount} to this damage", definition.name),
+                        None,
                     )
                 }
                 DamageRule::Multiply {
@@ -300,10 +384,12 @@ pub(super) fn gather(
                         *combat,
                         false,
                         false,
+                        false,
                         None,
                         DamageScope::Any,
                         DamageModifierEffect::Multiply { factor: *factor },
                         format!("{} multiplies this damage by {factor}", definition.name),
+                        None,
                     )
                 }
                 DamageRule::PreventAmount {
@@ -322,6 +408,7 @@ pub(super) fn gather(
                         *combat,
                         *source_untapped,
                         false,
+                        false,
                         None,
                         DamageScope::Any,
                         DamageModifierEffect::Prevent {
@@ -329,6 +416,7 @@ pub(super) fn gather(
                             aftermath: None,
                         },
                         format!("{} prevents {amount} of this damage", definition.name),
+                        None,
                     )
                 }
                 DamageRule::PreventAll {
@@ -347,6 +435,7 @@ pub(super) fn gather(
                         *combat,
                         false,
                         *source_controller_turn_only,
+                        false,
                         application_group.clone(),
                         DamageScope::Any,
                         DamageModifierEffect::Prevent {
@@ -354,10 +443,126 @@ pub(super) fn gather(
                             aftermath: None,
                         },
                         format!("{} prevents all of this damage", definition.name),
+                        None,
+                    )
+                }
+                DamageRule::PreventHalfRoundedUp {
+                    source,
+                    recipient,
+                    combat,
+                } => {
+                    rule.validate().map_err(|_| {
+                        EventError::Unsupported("unrepresented half-prevention damage rule")
+                    })?;
+                    (
+                        source,
+                        *recipient,
+                        *combat,
+                        false,
+                        false,
+                        false,
+                        None,
+                        DamageScope::Any,
+                        DamageModifierEffect::Prevent {
+                            amount: PreventionAmount::HalfRoundedUp,
+                            aftermath: None,
+                        },
+                        format!(
+                            "{} prevents half of this damage, rounded up",
+                            definition.name
+                        ),
+                        None,
                     )
                 }
                 DamageRule::ProhibitPrevention(_)
                 | DamageRule::ProhibitPreventionScoped { .. } => return Ok(()),
+                DamageRule::PreventAndRemoveCounter {
+                    source,
+                    recipient,
+                    combat,
+                    counter_name,
+                    amount,
+                    require_counter,
+                } => {
+                    rule.validate().map_err(|_| {
+                        EventError::Unsupported(
+                            "unrepresented counter-removal prevention damage rule",
+                        )
+                    })?;
+                    let live_count = state.counter_count(provider, counter_name)?;
+                    if *require_counter && live_count == 0 {
+                        return Ok(());
+                    }
+                    let prevention_amount = match amount {
+                        Some(fixed) => PreventionAmount::Fixed { amount: *fixed },
+                        None => PreventionAmount::All,
+                    };
+                    let label = match amount {
+                        Some(fixed) => format!(
+                            "{} prevents {fixed} of this damage and removes a {counter_name} counter",
+                            definition.name
+                        ),
+                        None => format!(
+                            "{} prevents all of this damage and removes a {counter_name} counter",
+                            definition.name
+                        ),
+                    };
+                    let spec = CounterRemovalSpec {
+                        subject: provider,
+                        counter_name: counter_name.clone(),
+                        require_counter: *require_counter,
+                        remaining: live_count,
+                    };
+                    (
+                        source,
+                        *recipient,
+                        *combat,
+                        false,
+                        false,
+                        false,
+                        None,
+                        DamageScope::Any,
+                        DamageModifierEffect::Prevent {
+                            amount: prevention_amount,
+                            aftermath: None,
+                        },
+                        label,
+                        Some(spec),
+                    )
+                }
+                DamageRule::RedirectToSource {
+                    source,
+                    recipient,
+                    combat,
+                    redirector_untapped,
+                    source_unblocked,
+                } => {
+                    rule.validate().map_err(|_| {
+                        EventError::Unsupported("unrepresented redirect-to-source damage rule")
+                    })?;
+                    if *redirector_untapped
+                        && !state
+                            .object(provider)
+                            .is_ok_and(|card| card.zone == Zone::Battlefield && !card.tapped)
+                    {
+                        return Ok(());
+                    }
+                    (
+                        source,
+                        *recipient,
+                        *combat,
+                        false,
+                        false,
+                        *source_unblocked,
+                        None,
+                        DamageScope::Any,
+                        DamageModifierEffect::Redirect {
+                            target: DamageTarget::Object(provider),
+                        },
+                        format!("{} redirects this damage to itself", definition.name),
+                        None,
+                    )
+                }
             };
             let id = CATALOG_MODIFIER_ID
                 .checked_add(modifiers.len() as u64)
@@ -378,17 +583,22 @@ pub(super) fn gather(
                     context,
                     source_untapped,
                     source_controller_turn_only,
+                    source_unblocked,
                 )? && !qualified_sources.contains(source)
                 {
                     qualified_sources.push(*source);
                 }
+            }
+            let modifier_id = ModifierId(id);
+            if let Some(spec) = counter_removal {
+                counter_removal_specs.push((modifier_id, spec));
             }
             modifiers.push(CatalogModifier {
                 provider,
                 ability: ability.id.clone(),
                 controller,
                 modifier: DamageModifier {
-                    id: ModifierId(id),
+                    id: modifier_id,
                     spec: NewDamageModifier {
                         scope,
                         effect,
@@ -404,11 +614,15 @@ pub(super) fn gather(
                 recipient,
                 combat,
                 application_group,
+                attached_object: state.object(provider).ok().and_then(|c| match c.attached_to {
+                    Some(crate::game::state::AttachmentTarget::Object(o)) => Some(o),
+                    _ => None,
+                }),
             });
             Ok(())
         },
     )?;
-    Ok(modifiers)
+    Ok((modifiers, counter_removal_specs))
 }
 
 /// Gather active battlefield `PreventionProhibition` static rules (CR 615.12),
@@ -479,6 +693,7 @@ pub(super) fn gather_scoped_prevention_prohibitions(
                             context,
                             false,
                             false,
+                            false,
                         )? && !matched.contains(source)
                         {
                             matched.push(*source);
@@ -540,6 +755,255 @@ pub(super) fn apply_scoped_prevention_prohibitions(
     {
         proposal.source.keywords.prevention_prohibited = true;
     }
+}
+
+/// Source matcher for a chosen-damage-source prevention shield or redirection
+/// (`Operation::ChooseDamageSource`).
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum ChosenSourceMatcher {
+    /// Matches damage dealt by a specific chosen object reference.
+    Object(ObjectRef),
+    /// Matches damage whose source satisfies a runtime object predicate.
+    Predicate {
+        controller: SeatId,
+        provider: Option<ObjectRef>,
+        predicate: ObjectPredicate,
+    },
+}
+
+impl ChosenSourceMatcher {
+    pub(crate) fn matches_chosen_source(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        source: DamageSource,
+    ) -> Result<bool, EventError> {
+        match self {
+            Self::Object(target) => Ok(source.object == Some(*target)),
+            Self::Predicate {
+                controller,
+                provider,
+                predicate,
+            } => {
+                let (colors, len) = source.colors.unpack();
+                let context = MatchContext {
+                    controller: *controller,
+                    source: *provider,
+                };
+                matches_damage_source(
+                    state,
+                    catalog,
+                    source,
+                    &colors[..len],
+                    predicate,
+                    context,
+                    false,
+                    false,
+                    false,
+                )
+            }
+        }
+    }
+}
+
+/// Validated `chosen_source_redirection_version` for
+/// `Operation::ChooseDamageSource`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum ChosenSourceRedirectionVersion {
+    /// Version 1: redirects matching damage from the chosen source to the
+    /// configured destination.
+    V1 = 1,
+    /// Version 2: redirects matching damage from the chosen source to the
+    /// configured destination under version-2 validation.
+    V2 = 2,
+}
+
+impl ChosenSourceRedirectionVersion {
+    pub(crate) fn from_raw(version: Option<u32>) -> Result<Self, EventError> {
+        match version.unwrap_or(1) {
+            1 => Ok(Self::V1),
+            2 => Ok(Self::V2),
+            _ => Err(EventError::Invalid(
+                "chosen_source_redirection_version must be 1 or 2",
+            )),
+        }
+    }
+}
+
+/// Single-instance (`next_instance`) source-scoped damage prevention shield.
+///
+/// Consumes at most one matching damage proposal, honoring CR 615.12
+/// (`prevention_prohibited`) and leaving the shield unused when damage cannot
+/// be prevented or when the proposal amount is 0.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SourceScopedShield {
+    pub matcher: ChosenSourceMatcher,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target: Option<DamageTarget>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
+    #[serde(default)]
+    pub consumed: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_after_turn: Option<u64>,
+}
+
+impl SourceScopedShield {
+    pub(crate) fn try_consume_instance(
+        &mut self,
+        state: &State,
+        catalog: &Catalog,
+        proposal: &mut DamageProposal,
+        current_turn: u64,
+    ) -> Result<u32, EventError> {
+        if self.consumed
+            || proposal.amount == 0
+            || proposal.source.keywords.prevention_prohibited
+            || self
+                .expires_after_turn
+                .is_some_and(|turn| turn < current_turn)
+        {
+            return Ok(0);
+        }
+        if self.target.is_some_and(|target| target != proposal.target) {
+            return Ok(0);
+        }
+        if !self
+            .matcher
+            .matches_chosen_source(state, catalog, proposal.source)?
+        {
+            return Ok(0);
+        }
+        let prevented = proposal.amount.min(self.limit.unwrap_or(proposal.amount));
+        proposal.amount -= prevented;
+        self.consumed = true;
+        Ok(prevented)
+    }
+
+    pub(crate) fn to_damage_modifier_spec(
+        &self,
+        label: String,
+    ) -> Result<NewDamageModifier, EventError> {
+        let ChosenSourceMatcher::Object(chosen_source) = self.matcher else {
+            return Err(EventError::Unsupported(
+                "predicate-based chosen source shield requires direct evaluation",
+            ));
+        };
+        build_chosen_source_shield_modifier(
+            chosen_source,
+            self.target,
+            self.limit,
+            self.expires_after_turn,
+            label,
+        )
+    }
+}
+
+/// Build a `NewDamageModifier` representing a single-instance
+/// (`PreventionAmount::NextInstance`) prevention shield scoped to a chosen
+/// damage source `ObjectRef`.
+pub(crate) fn build_chosen_source_shield_modifier(
+    chosen_source: ObjectRef,
+    subject: Option<DamageTarget>,
+    limit: Option<u32>,
+    expires_after_turn: Option<u64>,
+    label: String,
+) -> Result<NewDamageModifier, EventError> {
+    if limit == Some(0) {
+        return Err(EventError::Invalid(
+            "chosen source prevention shield limit must be positive",
+        ));
+    }
+    if label.trim().is_empty() {
+        return Err(EventError::Invalid("damage modifier has no label"));
+    }
+    let scope = subject.map_or(DamageScope::Source(chosen_source), DamageScope::Target);
+    Ok(NewDamageModifier {
+        scope,
+        effect: DamageModifierEffect::Prevent {
+            amount: PreventionAmount::NextInstance { limit },
+            aftermath: None,
+        },
+        label,
+        expires_after_turn,
+        combat: None,
+        application_group: None,
+        source: Some(chosen_source),
+        scope_filter: None,
+    })
+}
+
+/// Register a single-instance source-scoped damage prevention shield on `state`.
+pub(crate) fn register_chosen_source_shield(
+    state: &mut State,
+    chosen_source: ObjectRef,
+    subject: Option<DamageTarget>,
+    limit: Option<u32>,
+    expires_after_turn: Option<u64>,
+    label: String,
+) -> Result<ModifierId, EventError> {
+    let spec = build_chosen_source_shield_modifier(
+        chosen_source,
+        subject,
+        limit,
+        expires_after_turn,
+        label,
+    )?;
+    super::register_damage_modifier(state, spec)
+}
+
+/// Build a `NewDamageModifier` representing source-scoped damage redirection
+/// for `Operation::ChooseDamageSource`, validating
+/// `chosen_source_redirection_version` (1 or 2).
+pub(crate) fn build_chosen_source_redirection_modifier(
+    chosen_source: ObjectRef,
+    subject: Option<DamageTarget>,
+    destination: DamageTarget,
+    chosen_source_redirection_version: Option<u32>,
+    expires_after_turn: Option<u64>,
+    label: String,
+) -> Result<NewDamageModifier, EventError> {
+    let _version = ChosenSourceRedirectionVersion::from_raw(chosen_source_redirection_version)?;
+    if label.trim().is_empty() {
+        return Err(EventError::Invalid("damage modifier has no label"));
+    }
+    let scope = subject.map_or(DamageScope::Source(chosen_source), DamageScope::Target);
+    Ok(NewDamageModifier {
+        scope,
+        effect: DamageModifierEffect::Redirect {
+            target: destination,
+        },
+        label,
+        expires_after_turn,
+        combat: None,
+        application_group: None,
+        source: Some(chosen_source),
+        scope_filter: None,
+    })
+}
+
+/// Register a source-scoped damage redirection modifier on `state`.
+pub(crate) fn register_chosen_source_redirection(
+    state: &mut State,
+    chosen_source: ObjectRef,
+    subject: Option<DamageTarget>,
+    destination: DamageTarget,
+    chosen_source_redirection_version: Option<u32>,
+    expires_after_turn: Option<u64>,
+    label: String,
+) -> Result<ModifierId, EventError> {
+    let spec = build_chosen_source_redirection_modifier(
+        chosen_source,
+        subject,
+        destination,
+        chosen_source_redirection_version,
+        expires_after_turn,
+        label,
+    )?;
+    super::register_damage_modifier(state, spec)
 }
 
 #[cfg(test)]
@@ -644,14 +1108,15 @@ mod tests {
             },
             qualified_sources: vec![qualified],
             recipient: DamageRecipientPredicate::OpponentPermanent,
+            attached_object: None,
             combat: Some(true),
             application_group: None,
         };
-        assert!(entry.matches(qualified, true, bob, false, &[CardType::Creature]));
-        assert!(!entry.matches(qualified, false, bob, false, &[CardType::Creature]));
-        assert!(!entry.matches(qualified, true, bob, true, &[]));
-        assert!(!entry.matches(qualified, true, alice, false, &[CardType::Creature]));
-        assert!(!entry.matches(other, true, bob, false, &[CardType::Creature]));
+        assert!(entry.matches(qualified, true, None, bob, false, &[CardType::Creature]));
+        assert!(!entry.matches(qualified, false, None, bob, false, &[CardType::Creature]));
+        assert!(!entry.matches(qualified, true, None, bob, true, &[]));
+        assert!(!entry.matches(qualified, true, None, alice, false, &[CardType::Creature]));
+        assert!(!entry.matches(other, true, None, bob, false, &[CardType::Creature]));
     }
 
     #[test]
@@ -744,5 +1209,687 @@ mod tests {
 
         predicate.subtypes_all = vec!["human".to_string(), "warrior".to_string()];
         assert!(!super::is_source_predicate_sealed(&predicate));
+    }
+
+    fn test_creature_def(
+        id: &str,
+        name: &str,
+        abilities: Vec<AbilityDefinition>,
+    ) -> CardDefinition {
+        let mut all_abilities = vec![crate::game::artifacts::fixture_ability(
+            format!("{id}:spell"),
+            AbilityKind::Spell,
+            Vec::new(),
+            Vec::new(),
+        )];
+        all_abilities.extend(abilities);
+        CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: all_abilities,
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        }
+    }
+
+    fn test_state_with_cards(
+        catalog: &Catalog,
+        cards: Vec<crate::game::state::FixtureCard>,
+    ) -> State {
+        State::from_fixture(
+            catalog,
+            crate::game::state::Fixture {
+                game_id: "damage-modifiers-ext-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: crate::game::state::GameConfig::default(),
+                players: vec![
+                    crate::game::state::FixturePlayer {
+                        label: "Alice".into(),
+                        life: 20,
+                    },
+                    crate::game::state::FixturePlayer {
+                        label: "Bob".into(),
+                        life: 20,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap()
+    }
+
+    fn find_battlefield_ref(state: &State, def_id: &str) -> ObjectRef {
+        state
+            .battlefield()
+            .find(|card| card.definition == def_id)
+            .unwrap()
+            .reference()
+    }
+
+    fn object_source(object: ObjectRef, controller: SeatId) -> DamageSource {
+        DamageSource {
+            object: Some(object),
+            controller,
+            keywords: DamageKeywords::default(),
+            colors: SourceColors::default(),
+            protection_creature: Some(true),
+        }
+    }
+
+    fn set_combat_state(
+        state: &mut State,
+        attacking_player: SeatId,
+        declaration: Option<super::super::EventId>,
+        blockers_declared: Vec<SeatId>,
+        attacks: Vec<(crate::game::combat::AttackAssignment, bool)>,
+        blocks: Vec<(crate::game::combat::BlockAssignment, SeatId)>,
+    ) {
+        let attacks_json: Vec<_> = attacks
+            .into_iter()
+            .map(|(assignment, was_blocked)| {
+                serde_json::json!({
+                    "assignment": assignment,
+                    "was_blocked": was_blocked,
+                })
+            })
+            .collect();
+        let blocks_json: Vec<_> = blocks
+            .into_iter()
+            .map(|(assignment, controller)| {
+                serde_json::json!({
+                    "assignment": assignment,
+                    "controller": controller,
+                })
+            })
+            .collect();
+        state.combat = serde_json::from_value(serde_json::json!({
+            "attacking_player": attacking_player,
+            "declaration": declaration,
+            "attackers_declared": true,
+            "had_attackers": !attacks_json.is_empty(),
+            "blockers_declared": blockers_declared,
+            "attacks": attacks_json,
+            "blocks": blocks_json,
+            "ordinary_second_damage": [],
+            "damage": null,
+        }))
+        .unwrap();
+    }
+
+    #[test]
+    fn prevent_and_remove_counter_gates_on_live_counters_and_emits_spec() {
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let phantom_id = "00000000-0000-0000-0000-000000000101";
+        let fixed_id = "00000000-0000-0000-0000-000000000102";
+        let attacker_id = "00000000-0000-0000-0000-000000000103";
+
+        let phantom_def = test_creature_def(
+            phantom_id,
+            "Phantom Test",
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{phantom_id}:static"),
+                AbilityKind::DamageRule {
+                    rule: DamageRule::PreventAndRemoveCounter {
+                        source: ObjectPredicate::default(),
+                        recipient: DamageRecipientPredicate::SelfSource,
+                        combat: None,
+                        counter_name: "+1/+1".into(),
+                        amount: None,
+                        require_counter: true,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let fixed_def = test_creature_def(
+            fixed_id,
+            "Fixed Counter Ward",
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{fixed_id}:static"),
+                AbilityKind::DamageRule {
+                    rule: DamageRule::PreventAndRemoveCounter {
+                        source: ObjectPredicate::default(),
+                        recipient: DamageRecipientPredicate::SelfSource,
+                        combat: Some(true),
+                        counter_name: "+1/+1".into(),
+                        amount: Some(3),
+                        require_counter: false,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let attacker_def = test_creature_def(attacker_id, "Attacker", Vec::new());
+        let catalog =
+            crate::game::artifacts::fixture_catalog_v6(vec![phantom_def, fixed_def, attacker_def])
+                .unwrap();
+
+        let make_card = |def_id: &str, seat: SeatId| crate::game::state::FixtureCard {
+            definition: def_id.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = test_state_with_cards(
+            &catalog,
+            vec![
+                make_card(phantom_id, alice),
+                make_card(fixed_id, alice),
+                make_card(attacker_id, bob),
+            ],
+        );
+        let phantom = find_battlefield_ref(&state, phantom_id);
+        let fixed = find_battlefield_ref(&state, fixed_id);
+        let attacker = find_battlefield_ref(&state, attacker_id);
+        let src = object_source(attacker, bob);
+        let proposals = vec![
+            DamageProposal {
+                source: src,
+                target: DamageTarget::Object(phantom),
+                amount: 4,
+                combat: true,
+            },
+            DamageProposal {
+                source: src,
+                target: DamageTarget::Object(fixed),
+                amount: 4,
+                combat: true,
+            },
+        ];
+
+        // With 0 counters: require_counter=true skips phantom; require_counter=false keeps fixed.
+        let (mods_zero, specs_zero) =
+            gather_with_counter_removals(&state, &catalog, &proposals, &[]).unwrap();
+        assert_eq!(mods_zero.len(), 1);
+        assert_eq!(mods_zero[0].provider, fixed);
+        assert_eq!(
+            mods_zero[0].modifier.spec.effect,
+            DamageModifierEffect::Prevent {
+                amount: PreventionAmount::Fixed { amount: 3 },
+                aftermath: None,
+            }
+        );
+        assert_eq!(
+            specs_zero,
+            vec![(
+                mods_zero[0].modifier.id,
+                CounterRemovalSpec {
+                    subject: fixed,
+                    counter_name: "+1/+1".into(),
+                    require_counter: false,
+                    remaining: 0,
+                },
+            )]
+        );
+        assert!(gather(&state, &catalog, &proposals, &[]).is_err());
+
+        // With 2 counters on phantom: emits PreventionAmount::All + matching CounterRemovalSpec.
+        state
+            .object_mut(phantom)
+            .unwrap()
+            .counters
+            .insert("+1/+1".into(), 2);
+        let (mods_live, specs_live) =
+            gather_with_counter_removals(&state, &catalog, &proposals, &[]).unwrap();
+        let phantom_mod = mods_live.iter().find(|m| m.provider == phantom).unwrap();
+        assert_eq!(
+            phantom_mod.modifier.spec.effect,
+            DamageModifierEffect::Prevent {
+                amount: PreventionAmount::All,
+                aftermath: None,
+            }
+        );
+        assert!(phantom_mod.matches(src, true, Some(phantom), alice, false, &[CardType::Creature]));
+        assert!(!phantom_mod.matches(src, true, Some(fixed), alice, false, &[CardType::Creature]));
+        assert!(specs_live.contains(&(
+            phantom_mod.modifier.id,
+            CounterRemovalSpec {
+                subject: phantom,
+                counter_name: "+1/+1".into(),
+                require_counter: true,
+                remaining: 2,
+            },
+        )));
+    }
+
+    #[test]
+    fn redirect_to_source_gates_untapped_and_unblocked_and_redirects_to_provider() {
+        use crate::game::combat::{AttackAssignment, BlockAssignment};
+
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let redirector_id = "00000000-0000-0000-0000-000000000201";
+        let attacker_id = "00000000-0000-0000-0000-000000000202";
+        let blocker_id = "00000000-0000-0000-0000-000000000203";
+
+        let redirector_def = test_creature_def(
+            redirector_id,
+            "Guardian Test",
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{redirector_id}:static"),
+                AbilityKind::DamageRule {
+                    rule: DamageRule::RedirectToSource {
+                        source: ObjectPredicate {
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                        recipient: DamageRecipientPredicate::Controller,
+                        combat: Some(true),
+                        redirector_untapped: true,
+                        source_unblocked: true,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let attacker_def = test_creature_def(attacker_id, "Attacker", Vec::new());
+        let blocker_def = test_creature_def(blocker_id, "Blocker", Vec::new());
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            redirector_def,
+            attacker_def,
+            blocker_def,
+        ])
+        .unwrap();
+
+        let make_card = |def_id: &str, seat: SeatId, tapped: bool| crate::game::state::FixtureCard {
+            definition: def_id.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped,
+            commander: false,
+        };
+        let mut state = test_state_with_cards(
+            &catalog,
+            vec![
+                make_card(redirector_id, alice, false),
+                make_card(attacker_id, bob, false),
+                make_card(blocker_id, alice, false),
+            ],
+        );
+        let redirector = find_battlefield_ref(&state, redirector_id);
+        let attacker = find_battlefield_ref(&state, attacker_id);
+        let blocker = find_battlefield_ref(&state, blocker_id);
+        let src = object_source(attacker, bob);
+        let proposals = vec![DamageProposal {
+            source: src,
+            target: DamageTarget::Player(alice),
+            amount: 3,
+            combat: true,
+        }];
+
+        // Non-attacking source: RedirectToSource emits modifier with empty qualified_sources.
+        let mods_idle = gather(&state, &catalog, &proposals, &[]).unwrap();
+        assert_eq!(mods_idle.len(), 1);
+        assert_eq!(
+            mods_idle[0].modifier.spec.effect,
+            DamageModifierEffect::Redirect {
+                target: DamageTarget::Object(redirector),
+            }
+        );
+        assert!(mods_idle[0].qualified_sources.is_empty());
+
+        let assignment = AttackAssignment {
+            attacker,
+            defender: alice,
+            permanent: None,
+        };
+        // Blockers not declared yet -> not unblocked.
+        set_combat_state(&mut state, bob, None, vec![], vec![(assignment, false)], vec![]);
+        let mods_pre_block = gather(&state, &catalog, &proposals, &[]).unwrap();
+        assert!(mods_pre_block[0].qualified_sources.is_empty());
+
+        // Blockers declared and attacker unblocked -> source qualifies and matches controller.
+        set_combat_state(
+            &mut state,
+            bob,
+            None,
+            vec![alice],
+            vec![(assignment, false)],
+            vec![],
+        );
+        let mods_unblocked = gather(&state, &catalog, &proposals, &[]).unwrap();
+        assert_eq!(mods_unblocked[0].qualified_sources, vec![src]);
+        assert!(mods_unblocked[0].matches(src, true, None, alice, true, &[]));
+        assert!(!mods_unblocked[0].matches(src, false, None, alice, true, &[]));
+        assert!(!mods_unblocked[0].matches(src, true, None, bob, true, &[]));
+
+        // Tapped redirector fails redirector_untapped gate.
+        state.object_mut(redirector).unwrap().tapped = true;
+        let mods_tapped = gather(&state, &catalog, &proposals, &[]).unwrap();
+        assert!(mods_tapped.is_empty());
+        state.object_mut(redirector).unwrap().tapped = false;
+
+        // Currently blocked attacker does not qualify.
+        let block = BlockAssignment { blocker, attacker };
+        set_combat_state(
+            &mut state,
+            bob,
+            None,
+            vec![alice],
+            vec![(assignment, true)],
+            vec![(block, alice)],
+        );
+        let mods_blocked = gather(&state, &catalog, &proposals, &[]).unwrap();
+        assert!(mods_blocked[0].qualified_sources.is_empty());
+
+        // Departed blocker recorded in BlockersDeclared still counts as blocked (CR 509.1h).
+        let decl = super::super::emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: bob,
+                attackers: vec![assignment],
+                declaration: None,
+            }),
+        )
+        .unwrap();
+        set_combat_state(
+            &mut state,
+            bob,
+            Some(decl),
+            vec![alice],
+            vec![(assignment, false)],
+            vec![],
+        );
+        super::super::emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::BlockersDeclared {
+                player: alice,
+                blockers: vec![block],
+                automatic: false,
+            }),
+        )
+        .unwrap();
+        let mods_departed_blocker = gather(&state, &catalog, &proposals, &[]).unwrap();
+        assert!(mods_departed_blocker[0].qualified_sources.is_empty());
+    }
+
+    #[test]
+    fn source_scoped_single_instance_shield_consumes_once_and_respects_source_and_prohibition() {
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let chosen_id = "00000000-0000-0000-0000-000000000301";
+        let other_id = "00000000-0000-0000-0000-000000000302";
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            test_creature_def(chosen_id, "Chosen Source", Vec::new()),
+            test_creature_def(other_id, "Other Source", Vec::new()),
+        ])
+        .unwrap();
+        let make_card = |def_id: &str, seat: SeatId| crate::game::state::FixtureCard {
+            definition: def_id.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let state = test_state_with_cards(
+            &catalog,
+            vec![make_card(chosen_id, bob), make_card(other_id, bob)],
+        );
+        let chosen = find_battlefield_ref(&state, chosen_id);
+        let other = find_battlefield_ref(&state, other_id);
+
+        let mut shield = SourceScopedShield {
+            matcher: ChosenSourceMatcher::Object(chosen),
+            target: Some(DamageTarget::Player(alice)),
+            limit: Some(3),
+            consumed: false,
+            expires_after_turn: Some(5),
+        };
+
+        // Wrong source does not consume shield.
+        let mut wrong_source = DamageProposal {
+            source: object_source(other, bob),
+            target: DamageTarget::Player(alice),
+            amount: 4,
+            combat: false,
+        };
+        assert_eq!(
+            shield
+                .try_consume_instance(&state, &catalog, &mut wrong_source, 1)
+                .unwrap(),
+            0
+        );
+        assert_eq!(wrong_source.amount, 4);
+        assert!(!shield.consumed);
+
+        // Wrong target does not consume shield.
+        let mut wrong_target = DamageProposal {
+            source: object_source(chosen, bob),
+            target: DamageTarget::Player(bob),
+            amount: 4,
+            combat: false,
+        };
+        assert_eq!(
+            shield
+                .try_consume_instance(&state, &catalog, &mut wrong_target, 1)
+                .unwrap(),
+            0
+        );
+        assert!(!shield.consumed);
+
+        // Prevention prohibited (CR 615.12) leaves shield unused.
+        let mut prohibited = DamageProposal {
+            source: DamageSource {
+                keywords: DamageKeywords {
+                    prevention_prohibited: true,
+                    ..DamageKeywords::default()
+                },
+                ..object_source(chosen, bob)
+            },
+            target: DamageTarget::Player(alice),
+            amount: 4,
+            combat: false,
+        };
+        assert_eq!(
+            shield
+                .try_consume_instance(&state, &catalog, &mut prohibited, 1)
+                .unwrap(),
+            0
+        );
+        assert_eq!(prohibited.amount, 4);
+        assert!(!shield.consumed);
+
+        // First matching instance consumes shield up to limit.
+        let mut first = DamageProposal {
+            source: object_source(chosen, bob),
+            target: DamageTarget::Player(alice),
+            amount: 5,
+            combat: false,
+        };
+        assert_eq!(
+            shield
+                .try_consume_instance(&state, &catalog, &mut first, 1)
+                .unwrap(),
+            3
+        );
+        assert_eq!(first.amount, 2);
+        assert!(shield.consumed);
+
+        // Subsequent matching instance is not prevented.
+        let mut second = DamageProposal {
+            source: object_source(chosen, bob),
+            target: DamageTarget::Player(alice),
+            amount: 5,
+            combat: false,
+        };
+        assert_eq!(
+            shield
+                .try_consume_instance(&state, &catalog, &mut second, 1)
+                .unwrap(),
+            0
+        );
+        assert_eq!(second.amount, 5);
+
+        // Predicate matcher works with ObjectPredicate.
+        let mut predicate_shield = SourceScopedShield {
+            matcher: ChosenSourceMatcher::Predicate {
+                controller: alice,
+                provider: None,
+                predicate: ObjectPredicate {
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            },
+            target: None,
+            limit: None,
+            consumed: false,
+            expires_after_turn: None,
+        };
+        let mut pred_proposal = DamageProposal {
+            source: object_source(other, bob),
+            target: DamageTarget::Player(alice),
+            amount: 7,
+            combat: true,
+        };
+        assert_eq!(
+            predicate_shield
+                .try_consume_instance(&state, &catalog, &mut pred_proposal, 1)
+                .unwrap(),
+            7
+        );
+        assert_eq!(pred_proposal.amount, 0);
+        assert!(predicate_shield.consumed);
+        assert!(
+            predicate_shield
+                .to_damage_modifier_spec("Predicate shield".into())
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn chosen_source_shield_and_redirection_builders_validate_and_register() {
+        let [alice, bob] = [SeatId(0), SeatId(1)];
+        let chosen_id = "00000000-0000-0000-0000-000000000401";
+        let dest_id = "00000000-0000-0000-0000-000000000402";
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            test_creature_def(chosen_id, "Chosen Source", Vec::new()),
+            test_creature_def(dest_id, "Redirect Target", Vec::new()),
+        ])
+        .unwrap();
+        let make_card = |def_id: &str, seat: SeatId| crate::game::state::FixtureCard {
+            definition: def_id.into(),
+            owner: seat,
+            controller: seat,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = test_state_with_cards(
+            &catalog,
+            vec![make_card(chosen_id, bob), make_card(dest_id, alice)],
+        );
+        let chosen = find_battlefield_ref(&state, chosen_id);
+        let dest = find_battlefield_ref(&state, dest_id);
+
+        // Shield rejects limit == Some(0).
+        assert!(
+            build_chosen_source_shield_modifier(
+                chosen,
+                Some(DamageTarget::Player(alice)),
+                Some(0),
+                None,
+                "Invalid shield".into(),
+            )
+            .is_err()
+        );
+
+        let shield_spec = build_chosen_source_shield_modifier(
+            chosen,
+            Some(DamageTarget::Player(alice)),
+            Some(4),
+            Some(2),
+            "Prevent next 4 from chosen source".into(),
+        )
+        .unwrap();
+        assert_eq!(shield_spec.scope, DamageScope::Target(DamageTarget::Player(alice)));
+        assert_eq!(shield_spec.source, Some(chosen));
+        assert_eq!(
+            shield_spec.effect,
+            DamageModifierEffect::Prevent {
+                amount: PreventionAmount::NextInstance { limit: Some(4) },
+                aftermath: None,
+            }
+        );
+        let _shield_id = register_chosen_source_shield(
+            &mut state,
+            chosen,
+            None,
+            None,
+            Some(2),
+            "Prevent next damage from chosen source".into(),
+        )
+        .unwrap();
+
+        // Redirection validates version 1/2 and rejects unsupported versions.
+        assert!(
+            build_chosen_source_redirection_modifier(
+                chosen,
+                Some(DamageTarget::Player(alice)),
+                DamageTarget::Object(dest),
+                Some(3),
+                None,
+                "Invalid version".into(),
+            )
+            .is_err()
+        );
+
+        for version in [None, Some(1), Some(2)] {
+            let redirect_spec = build_chosen_source_redirection_modifier(
+                chosen,
+                Some(DamageTarget::Player(alice)),
+                DamageTarget::Object(dest),
+                version,
+                Some(3),
+                "Redirect chosen source damage".into(),
+            )
+            .unwrap();
+            assert_eq!(
+                redirect_spec.scope,
+                DamageScope::Target(DamageTarget::Player(alice))
+            );
+            assert_eq!(redirect_spec.source, Some(chosen));
+            assert_eq!(
+                redirect_spec.effect,
+                DamageModifierEffect::Redirect {
+                    target: DamageTarget::Object(dest),
+                }
+            );
+        }
+
+        let _redirect_id = register_chosen_source_redirection(
+            &mut state,
+            chosen,
+            None,
+            DamageTarget::Object(dest),
+            Some(2),
+            Some(3),
+            "Redirect chosen source damage (v2)".into(),
+        )
+        .unwrap();
     }
 }

@@ -26,12 +26,14 @@ pub mod object_predicate;
 pub(crate) mod private_selection;
 mod program;
 pub mod prevention_scope;
+pub mod projection;
 pub mod protection;
 pub mod quantity;
 pub mod recipient;
 mod registration;
 pub mod selected_cost;
 pub(crate) mod source_slots;
+pub(crate) mod target_plan;
 pub mod token;
 pub mod trigger;
 pub mod untap_rule;
@@ -50,46 +52,68 @@ pub use activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
     ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction,
 };
-pub use activation_requirements::ActivationRequirements;
+pub use activation_requirements::{
+    ActivationManaAdjustment, ActivationManaScaling, ActivationRequirements,
+    ManaAdjustmentDirection,
+};
 pub use attachment::AuraEnchant;
 pub use cast_permissions::{
-    CastMethod, CastPermission, ExileCastTiming, FaceDownMethod, FlashCondition,
-    TopOfLibraryFilter,
+    BattlefieldGrantOrigin, BattlefieldGrantTurnLimitedScope, CastMethod, CastPermission,
+    ExileCastTiming, FaceDownMethod, FlashCondition, SourceCastOrigin, TopOfLibraryFilter,
 };
 pub use continuous::{
-    ContinuousModifier, GrantedAbility, HexproofQuality, LevelerBand, LevelerBands,
+    ContinuousModifier, ControlChange, GrantedAbility, HexproofQuality, LevelerBand, LevelerBands,
     QualifiedContinuousModifier, RecipientBinding, RecipientQuantityKind,
-    RecipientQuantityModifier,
+    RecipientQuantityModifier, StationSymbol, StationSymbols,
 };
 pub use cost::{CostSpec, ModeId};
 pub use damage_filter::{
     DamageDealtContext, DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation,
 };
 pub use damage_rules::{DamageRule, PreventionProhibition, PreventionProhibitionScope};
+pub use emblem::{CreateEmblemSpec, EMBLEM_DEFINITION_SCHEMA_VERSION, EmblemDefinition};
 pub use entry::{
-    CounterReplacementCondition, DevourMultiplier, DevourQuality, EntryCounterEffectScope,
-    EntryCounterRelation, EntryCounterTargetKind, EntryRule, LandCountMetric,
+    CounterReplacementCondition, DevourMultiplier, DevourQuality, DrawReplacementRule,
+    EntryCounterEffectScope, EntryCounterRelation, EntryCounterTargetKind, EntryRule,
+    LandCountMetric,
 };
-pub use instruction::{CounterKind, ManaRetention, Operation, RecipientRef};
+pub use instruction::{
+    AttachmentReturnGraveyardScope, AttachmentReturnTiming, AttackDestinationScope,
+    AttackingTokenSource, ChosenCreatureTypeResult, ConniveCardRef, ConnivePlayerRef, CounterKind,
+    CreatureTypeAmount, CreatureTypeChoiceEffect, CreatureTypeTargetSet, DestroyAllFollowup,
+    EventObjectRef, ManaRetention, MultiTargetCounterAmount, Operation, ReanimateDelayedDeparture,
+    ReanimateDeparture, ReanimateEndStep, ReanimateFollowup, ReanimateHasteDuration,
+    ReanimateReturnController, ReanimateSubtypeBonusTokens, ReanimateTransformOverride,
+    RecipientRef, SupportSourceContext,
+};
 pub use instruction_path::InstructionPath;
-pub use library::LibraryInstruction;
+pub use library::{
+    BasicLandDestination, ImpulseDuration, LibraryInstruction, MillFollowup, MillPlayer,
+};
 pub use mana_rider::ImmediateManaRider;
 pub use object_predicate::{
     CombatStateFilter, ControllerRelation, ControllerSeatBinding, CounterMinimumFilter,
-    KindredTypeFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate, ObjectStatePredicate, PowerBound,
-    SeatRelation,
+    DamageHistoryFilter, KindredTypeFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate,
+    ObjectStatePredicate, PowerBound, SeatRelation, ToughnessBound,
 };
 pub use prevention_scope::{
     DamagePreventionScope, PreventionScopeContext, ResolvedScopeRefs, ScopeControllerRelation,
     ScopeObjectRef, ScopeTargetKind,
 };
+pub use private_selection::{
+    ApnapAction, ApnapSelection, ApnapZone, HandSelection, LandPlacement, LandSearch,
+    LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
+    LibrarySelection,
+};
 pub use program::{
     AbilityDefinition, AbilityKind, CounterProhibitionRule, HandSizeScope, LegendRuleExemption,
-    ModeDefinition, TriggerMultiplierPredicate, TriggerMultiplierRuleV2, TriggerProhibitionRule,
+    ModeDefinition, TriggerMultiplierFaction, TriggerMultiplierPredicate,
+    TriggerMultiplierPredicateV2, TriggerMultiplierRuleV2, TriggerProhibitionKind,
+    TriggerProhibitionRule,
 };
 pub use quantity::{
-    AmountArithmetic, ColorSet, DefinedStat, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH, QueryQuantity,
-    RoundingMode, TurnMetric, ZoneScope,
+    AmountArithmetic, ColorSet, DefinedStat, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH,
+    NumericComparison, PowerAggregateReduction, QueryQuantity, RoundingMode, TurnMetric, ZoneScope,
 };
 pub use registration::{
     CardPrinting, CommanderPairingKind, CommanderPermission, OriginalCardIdentity, PrintingMarks,
@@ -105,8 +129,9 @@ pub use untap_rule::{
 };
 pub mod variant_setup;
 
-// Internal `token` specs (`PredefinedTokenKind`/`PredefinedTokenSpec`/`PREDEFINED_TOKENS`)
-// remain `pub(crate)` in `artifacts::token`.
+// Internal `token` tables (`PREDEFINED_TOKENS`/`predefined_ability_token_by_subtype`)
+// remain `pub(crate)` in `artifacts::token`; `PredefinedTokenKind`, `PredefinedTokenSpec`,
+// `predefined_token_by_profile`, and `blood_discard_cost` are `pub` for `np-lowering`.
 
 pub const PACK_SCHEMA_VERSION: u16 = 6;
 pub type CardId = String;
@@ -340,11 +365,116 @@ pub struct ManaCost {
     pub colored: [u16; 6],
 }
 
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CardLayout {
+    #[default]
+    Single,
+    Transform,
+    ModalDfc,
+    Adventure,
+    Split,
+    Prepare,
+    Flip,
+}
+
+impl CardLayout {
+    pub const fn is_default(&self) -> bool {
+        matches!(self, Self::Single)
+    }
+
+    /// CR 712.8e / CR 709.4: back face derives mana value from front face.
+    pub const fn uses_front_mana_value_on_back(self) -> bool {
+        matches!(self, Self::Transform | Self::Flip)
+    }
+
+    /// CR 712.11 / CR 715.3b: FaceState::Back may exist on Zone::Stack without transformed_timestamp.
+    pub const fn allows_back_face_on_stack(self) -> bool {
+        matches!(self, Self::ModalDfc | Self::Adventure)
+    }
+
+    /// CR 712.11: FaceState::Back may exist on Zone::Battlefield without transformed_timestamp.
+    pub const fn allows_non_transformed_back_on_battlefield(self) -> bool {
+        matches!(self, Self::ModalDfc)
+    }
+
+    /// CR 715.4: secondary face characteristics apply only on Zone::Stack.
+    pub const fn secondary_characteristics_stack_only(self) -> bool {
+        matches!(self, Self::Adventure)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CardFaceDefinition {
+    pub face_id: String,
+    pub name: String,
+    pub card_types: Vec<CardType>,
+    pub legendary: bool,
+    pub basic: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub snow: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub world: bool,
+    pub subtypes: Vec<String>,
+    pub power: Option<i32>,
+    pub toughness: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loyalty: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub defense: Option<u32>,
+    pub keywords: Vec<Keyword>,
+    pub colors: Vec<ManaColor>,
+    pub mana_cost: Option<ManaCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub aura_enchant: Option<AuraEnchant>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saga_final_chapter: Option<u32>,
+    pub abilities: Vec<AbilityDefinition>,
+}
+
+/// Zero-allocation read view over either the mirrored primary face on `CardDefinition`
+/// or `CardDefinition::secondary_face`.
+#[derive(Clone, Copy, Debug)]
+pub struct CardFaceRef<'a> {
+    pub name: &'a str,
+    pub card_types: &'a [CardType],
+    pub legendary: bool,
+    pub basic: bool,
+    pub snow: bool,
+    pub world: bool,
+    pub subtypes: &'a [String],
+    pub power: Option<i32>,
+    pub toughness: Option<i32>,
+    pub keywords: &'a [Keyword],
+    pub colors: &'a [ManaColor],
+    pub mana_cost: Option<ManaCost>,
+    pub aura_enchant: Option<&'a AuraEnchant>,
+    pub saga_final_chapter: Option<u32>,
+    pub abilities: &'a [AbilityDefinition],
+}
+
+impl<'a> CardFaceRef<'a> {
+    pub fn has_type(self, card_type: CardType) -> bool {
+        self.card_types.contains(&card_type)
+    }
+
+    pub fn spell_ability(self) -> Option<&'a AbilityDefinition> {
+        self.abilities
+            .iter()
+            .find(|ability| ability.kind == AbilityKind::Spell)
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CardDefinition {
     pub id: CardId,
     pub name: String,
+    #[serde(default, skip_serializing_if = "CardLayout::is_default")]
+    pub layout: CardLayout,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub secondary_face: Option<CardFaceDefinition>,
     pub card_types: Vec<CardType>,
     pub legendary: bool,
     pub basic: bool,
@@ -567,6 +697,8 @@ struct Pack {
     source_slots: Option<source_slots::SourceSlotReceipt>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     registered_decks: Vec<RegisteredDeck>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub emblems: Vec<EmblemDefinition>,
 }
 
 #[derive(Debug)]
@@ -581,6 +713,7 @@ pub struct Catalog {
     effect_index: EffectIndex,
     decks: Vec<DeckDefinition>,
     registered_decks: Vec<RegisteredDeck>,
+    emblems: Vec<EmblemDefinition>,
     tracks_upkeep_boundaries: bool,
 }
 
@@ -667,6 +800,13 @@ impl Catalog {
                 if header.schema_version < 6 {
                     validation::reject_v6_wire_fields(&wire)?;
                 }
+                if header.schema_version < EMBLEM_DEFINITION_SCHEMA_VERSION
+                    && wire.get("emblems").is_some()
+                {
+                    return Err(ArtifactError::new(format!(
+                        "Emblem definitions require schema-v{EMBLEM_DEFINITION_SCHEMA_VERSION}"
+                    )));
+                }
                 if header.schema_version < 5
                     && (wire.get("registered_decks").is_some()
                         || wire["cards"].as_array().is_some_and(|cards| {
@@ -710,6 +850,7 @@ impl Catalog {
         pack.cards.extend(token_rows);
         let (card_index, ability_index, tracks_upkeep_boundaries) =
             index_pack_cards(&pack.cards, pack.schema_version)?;
+        validate_emblems(&pack.emblems, pack.schema_version)?;
         Ok(Self {
             schema_version: pack.schema_version,
             profile,
@@ -721,6 +862,7 @@ impl Catalog {
             effect_index: EffectIndex::new(),
             decks: pack.decks,
             registered_decks: pack.registered_decks,
+            emblems: pack.emblems,
             tracks_upkeep_boundaries,
         })
     }
@@ -796,6 +938,14 @@ impl Catalog {
 
     pub fn registered_decks(&self) -> &[RegisteredDeck] {
         &self.registered_decks
+    }
+
+    pub fn emblem(&self, id: &str) -> Option<&EmblemDefinition> {
+        self.emblems.iter().find(|emblem| emblem.id == id)
+    }
+
+    pub fn emblems(&self) -> &[EmblemDefinition] {
+        &self.emblems
     }
 
     pub fn validate_registered_deck_match(
@@ -986,6 +1136,7 @@ pub(crate) fn assemble_verified_pack_json(
         token_definitions,
         source_slots,
         registered_decks: Vec::new(),
+        emblems: Vec::new(),
     };
     pack.fingerprint = fingerprint(&pack, "fingerprint")?;
     let mut bytes = serde_json::to_vec_pretty(&pack).map_err(|error| {
@@ -1070,6 +1221,7 @@ pub(super) fn fixture_catalog_with_tokens(
         token_definitions,
         source_slots: None,
         registered_decks: Vec::new(),
+        emblems: Vec::new(),
     };
     pack.fingerprint = fingerprint(&pack, "fingerprint")?;
     let bytes = serde_json::to_vec(&pack)
@@ -1140,6 +1292,39 @@ fn synthetic_provenance(
     })
 }
 
+fn validate_emblems(
+    emblems: &[EmblemDefinition],
+    schema_version: u16,
+) -> Result<(), ArtifactError> {
+    if emblems.is_empty() {
+        return Ok(());
+    }
+    if schema_version < EMBLEM_DEFINITION_SCHEMA_VERSION {
+        return Err(ArtifactError::new(format!(
+            "Emblem definitions require schema-v{EMBLEM_DEFINITION_SCHEMA_VERSION}"
+        )));
+    }
+    let mut seen_ids = std::collections::BTreeSet::new();
+    for emblem in emblems {
+        if emblem.requires_v6() && schema_version < EMBLEM_DEFINITION_SCHEMA_VERSION {
+            return Err(ArtifactError::new(format!(
+                "Emblem definition {} requires schema-v{EMBLEM_DEFINITION_SCHEMA_VERSION}",
+                emblem.id
+            )));
+        }
+        emblem
+            .validate()
+            .map_err(|error| ArtifactError::new(error.to_string()))?;
+        if !seen_ids.insert(emblem.id.as_str()) {
+            return Err(ArtifactError::new(format!(
+                "Duplicate emblem definition {}",
+                emblem.id
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn index_pack_cards(
     cards: &[CardDefinition],
     schema_version: u16,
@@ -1187,7 +1372,7 @@ fn index_pack_cards(
     Ok((card_index, ability_index, tracks_upkeep_boundaries))
 }
 
-fn build_synthetic_catalog(
+fn prepare_synthetic_catalog(
     mut cards: Vec<CardDefinition>,
     mut token_definitions: Vec<TokenDefinition>,
     schema_version: u16,
@@ -1204,7 +1389,7 @@ fn build_synthetic_catalog(
     cards.extend(token_rows);
     let (card_index, ability_index, tracks_upkeep_boundaries) =
         index_pack_cards(&cards, schema_version)?;
-    let mut catalog = Catalog {
+    Ok(Catalog {
         schema_version,
         profile,
         pack_fingerprint: "0".repeat(64),
@@ -1215,8 +1400,18 @@ fn build_synthetic_catalog(
         effect_index: EffectIndex::new(),
         decks: Vec::new(),
         registered_decks: Vec::new(),
+        emblems: Vec::new(),
         tracks_upkeep_boundaries,
-    };
+    })
+}
+
+fn build_synthetic_catalog(
+    cards: Vec<CardDefinition>,
+    token_definitions: Vec<TokenDefinition>,
+    schema_version: u16,
+    profile: CapabilityProfile,
+) -> Result<Catalog, ArtifactError> {
+    let mut catalog = prepare_synthetic_catalog(cards, token_definitions, schema_version, profile)?;
     let mut index = EffectIndex::new();
     validation::visit_issues(
         &catalog,
@@ -1249,6 +1444,8 @@ mod tests {
 
     fn test_instant_card(id: &str, name: &str, ability_id: &str, token_id: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.to_owned(),
             name: name.to_owned(),
             card_types: vec![CardType::Instant],
@@ -1484,5 +1681,44 @@ mod tests {
         )
         .expect_err("v4+ packs must require source_slots");
         assert!(error.to_string().contains("Source-slot receipt is required"));
+    }
+
+    fn test_emblem_definition(id: &str) -> EmblemDefinition {
+        EmblemDefinition {
+            id: id.to_owned(),
+            parent_card: "00000000-0000-0000-0000-000000000001".to_owned(),
+            parent_ability: "00000000-0000-0000-0000-000000000001:loyalty:0".to_owned(),
+            instruction_path: None,
+            definition_sha256: "0".repeat(64),
+            name: "Test Emblem".to_owned(),
+            ability_ids: vec![format!("{id}:static:0")],
+            static_only: true,
+            abilities: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn validate_emblems_enforces_v6_uniqueness_and_entry_validity() {
+        assert!(validate_emblems(&[], 3).is_ok());
+
+        let first = test_emblem_definition("emblem:test:0");
+        let second = test_emblem_definition("emblem:test:1");
+        assert!(validate_emblems(&[first.clone(), second], EMBLEM_DEFINITION_SCHEMA_VERSION).is_ok());
+
+        let version_err =
+            validate_emblems(&[first.clone()], EMBLEM_DEFINITION_SCHEMA_VERSION - 1)
+                .expect_err("emblems must require schema-v6");
+        assert!(version_err.to_string().contains("schema-v6"));
+
+        let dup_err = validate_emblems(
+            &[first.clone(), first.clone()],
+            EMBLEM_DEFINITION_SCHEMA_VERSION,
+        )
+        .expect_err("duplicate emblem IDs must be rejected");
+        assert!(dup_err.to_string().contains("Duplicate emblem definition"));
+
+        let mut invalid = first;
+        invalid.ability_ids.clear();
+        assert!(validate_emblems(&[invalid], EMBLEM_DEFINITION_SCHEMA_VERSION).is_err());
     }
 }

@@ -24,7 +24,10 @@ pub(super) struct RegisteredModifierBatch {
 
 fn modifier_layer_steps(modifier: &Modifier) -> Vec<LayerStep> {
     let mut steps = Vec::new();
-    if !modifier.keywords.is_empty() {
+    if !modifier.keywords.is_empty()
+        || !modifier.protection.is_empty()
+        || !modifier.granted_abilities.is_empty()
+    {
         // CR 613.1f: Layer 6 ability grants.
         steps.push(LayerStep::Ability);
     }
@@ -118,9 +121,12 @@ fn register_eot_modifiers(
                 return Ok(None);
             };
             let modifier = Modifier {
+                granted_abilities: Vec::new(),
                 power,
                 toughness,
                 keywords: keywords.to_vec(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             };
             if modifier.is_empty() {
                 return Ok(None);
@@ -315,9 +321,12 @@ pub(super) fn modify_all_matching_permanents_dynamic_until_end_of_turn(
         resolve_amount_delta(state, catalog, entry, toughness_amount)?
     };
     let modifier = Modifier {
+        granted_abilities: Vec::new(),
         power,
         toughness,
         keywords: keywords.to_vec(),
+        remove_keywords: Vec::new(),
+        protection: Vec::new(),
     };
     if modifier.is_empty() {
         return Ok(None);
@@ -440,6 +449,98 @@ pub(super) fn attach_source(
     Ok(true)
 }
 
+/// Attach `entry.object.source` to the entering permanent from `entry.trigger_context`
+/// (`TriggerContext::Entry` or `TriggerContext::SubscribedZone`).
+///
+/// Note: `attachments::prepare_equipment_attachment` returns `Ok(None)` for non-Equipment
+/// (including Auras such as *Shielded by Faith*); `attachments.rs` currently provides only
+/// entry-time Aura helpers (`prepare_aura_entry`, `resume_aura_entry`,
+/// `validate_prepared_aura_attachment`), not a general Aura re-attach helper.
+#[allow(dead_code)]
+pub(super) fn attach_source_to_entry(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<bool, Error> {
+    let source = entry
+        .object
+        .source
+        .ok_or_else(|| invalid_state("attach_source_to_entry lost its source"))?;
+    let entry_obj = match &entry.trigger_context {
+        events::TriggerContext::Entry { permanent } => *permanent,
+        events::TriggerContext::SubscribedZone { subject, .. } => *subject,
+        _ => return Ok(false),
+    };
+    let Some(prepared) = attachments::prepare_equipment_attachment(
+        state,
+        catalog,
+        source,
+        entry_obj,
+        AttachmentPurpose::Effect,
+    )?
+    else {
+        return Ok(false);
+    };
+    state
+        .attach_to_object_with_effect(prepared.source, prepared.recipient, prepared.effect)
+        .map_err(|error| effect_error(entry, error))?;
+    emit_attachment_event(
+        state,
+        catalog,
+        entry,
+        EventKind::AttachmentChanged {
+            source: prepared.source,
+            target: prepared.recipient,
+            previous: prepared.previous,
+        },
+        prepared.source,
+        false,
+    )?;
+    Ok(true)
+}
+
+/// Attach the entering permanent from `entry.trigger_context`
+/// (`TriggerContext::Entry` or `TriggerContext::SubscribedZone`) to `target`.
+#[allow(dead_code)]
+pub(super) fn attach_entry_to_target(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target: ObjectRef,
+) -> Result<bool, Error> {
+    let entry_obj = match &entry.trigger_context {
+        events::TriggerContext::Entry { permanent } => *permanent,
+        events::TriggerContext::SubscribedZone { subject, .. } => *subject,
+        _ => return Ok(false),
+    };
+    let Some(prepared) = attachments::prepare_equipment_attachment(
+        state,
+        catalog,
+        entry_obj,
+        target,
+        AttachmentPurpose::Effect,
+    )?
+    else {
+        return Ok(false);
+    };
+    state
+        .attach_to_object_with_effect(prepared.source, prepared.recipient, prepared.effect)
+        .map_err(|error| effect_error(entry, error))?;
+    emit_attachment_event(
+        state,
+        catalog,
+        entry,
+        EventKind::AttachmentChanged {
+            source: prepared.source,
+            target: prepared.recipient,
+            previous: prepared.previous,
+        },
+        prepared.source,
+        false,
+    )?;
+    Ok(true)
+}
+
 /// Resolve `Operation::UnattachSource` (CR 702.151b Reconfigure unattach).
 ///
 /// Validates source presence, effective controller ownership, live battlefield
@@ -530,6 +631,8 @@ mod tests {
     fn creature_def() -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: CREATURE_ID.into(),
@@ -598,6 +701,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 
@@ -646,9 +751,12 @@ mod tests {
             .reference();
         let entry = test_entry(owner, Some(bear));
         let boost = Modifier {
+            granted_abilities: Vec::new(),
             power: 3,
             toughness: 3,
             keywords: vec![Keyword::Trample],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         };
         assert!(modify_source(&mut state, &catalog, &entry, &boost).unwrap());
         let facts = layers::current_characteristics(&state, &catalog, bear)
@@ -666,6 +774,8 @@ mod tests {
     fn equipment_def() -> CardDefinition {
         let pin = "2".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: EQUIPMENT_ID.into(),
@@ -756,9 +866,12 @@ mod tests {
         let entry = test_entry(owner, Some(bears[0]));
 
         let stats_only = Modifier {
+            granted_abilities: Vec::new(),
             power: 1,
             toughness: 2,
             keywords: vec![],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         };
         let source_batch =
             apply_source_characteristics_until_end_of_turn(&mut state, &catalog, &entry, &stats_only)
@@ -775,9 +888,12 @@ mod tests {
             ..ObjectPredicate::default()
         };
         let with_kw = Modifier {
+            granted_abilities: Vec::new(),
             power: 2,
             toughness: 2,
             keywords: vec![Keyword::Trample],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         };
         let stamp_before = state.timestamp();
         let selection_batch = modify_all_matching_permanents_until_end_of_turn(

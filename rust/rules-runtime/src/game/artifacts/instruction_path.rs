@@ -139,7 +139,10 @@ impl InstructionBranch {
 }
 
 /// Walk immutable program authority in authored order, checking every address.
-pub(crate) fn visit_instruction_paths<'a>(
+///
+/// Exposed as `pub` so `np-lowering` can collect keyword evidence over lowered
+/// ability bodies without duplicating instruction-tree traversal.
+pub fn visit_instruction_paths<'a>(
     body: &'a [Operation],
     mut visit: impl FnMut(&InstructionPath, &'a Operation),
 ) -> Result<(), &'static str> {
@@ -255,6 +258,7 @@ mod tests {
         let ops = [Operation::OfferOptionalPayment {
             payer: RecipientRef::Controller,
             cost: OptionalPaymentCost::PayLife { amount: 2 },
+            mandatory: false,
             then_body: vec![Operation::Draw { amount: 1 }],
             else_body: vec![Operation::GainLife { amount: 2 }],
         }];

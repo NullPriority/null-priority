@@ -580,6 +580,7 @@ fn empty_blocker_domains_keep_other_defenders_and_the_full_priority_round() {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();
@@ -3352,6 +3353,8 @@ mod v6_scheduler_witnesses {
         let mut bundle = [0u32; 6];
         bundle[ManaColor::Red.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: MOUNTAIN.into(),
             name: "Mountain".into(),
             card_types: vec![CardType::Land],
@@ -3385,6 +3388,9 @@ mod v6_scheduler_witnesses {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                         spend_restriction: None,
@@ -3405,6 +3411,8 @@ mod v6_scheduler_witnesses {
 
     fn bear_def() -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: BEAR.into(),
             name: "Scheduler Bear".into(),
             card_types: vec![CardType::Creature],
@@ -3432,6 +3440,8 @@ mod v6_scheduler_witnesses {
 
     fn sorcery_def(id: &str, name: &str, op: Operation) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Sorcery],
@@ -3459,6 +3469,8 @@ mod v6_scheduler_witnesses {
 
     fn spark_def() -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: SPARK.into(),
             name: "Scheduler Spark".into(),
             card_types: vec![CardType::Instant],
@@ -3795,9 +3807,12 @@ mod v6_scheduler_witnesses {
             &catalog,
             bear,
             Modifier {
+                granted_abilities: Vec::new(),
                 power: 2,
                 toughness: 2,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         )
         .unwrap();
@@ -3806,9 +3821,12 @@ mod v6_scheduler_witnesses {
             &catalog,
             bear,
             Modifier {
+                granted_abilities: Vec::new(),
                 power: 1,
                 toughness: 1,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
             },
         )
         .unwrap();
@@ -4163,6 +4181,8 @@ mod v6_scheduler_witnesses {
     ) -> (CardDefinition, TokenDefinition) {
         let token_id = format!("token:{id}:spell:0");
         let card = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Sorcery],
@@ -4218,6 +4238,8 @@ mod v6_scheduler_witnesses {
 
     fn bolt_def() -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: BOLT.into(),
             name: "Scheduler Bolt".into(),
             card_types: vec![CardType::Instant],
@@ -5001,6 +5023,8 @@ mod v6_scheduler_witnesses {
         const STORM_SPARK: &str = "64000000-0000-0000-0000-000000000099";
 
         let storm_spark = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: STORM_SPARK.into(),
             name: "Storm Spark".into(),
             card_types: vec![CardType::Instant],

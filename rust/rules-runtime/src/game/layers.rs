@@ -29,7 +29,7 @@ pub use forms::{
     CopyValues, FaceDownPreset, FaceDownValues, NameStickerEdit, TextBoxSnapshot,
     TextTransferMode, add_oracle_names, apply_color_add, apply_color_remove, apply_color_set,
     apply_subtype_add, apply_subtype_remove, apply_subtype_set, apply_type_add, apply_type_remove,
-    apply_type_set, insert_name_sticker, is_changeling_label, name_with_sticker,
+    apply_type_set, copy_values_from_object, insert_name_sticker, is_changeling_label, name_with_sticker,
     set_captured_text_box, transfer_text,
 };
 pub use influence::{InfluenceOrigin, InfluenceSnapshot, InfluenceTurn};
@@ -49,11 +49,13 @@ pub use facts::{
 };
 pub(crate) use facts::{CharacteristicRead, activation_available, active_source_abilities};
 pub(crate) use hand_limit::{HandLimit, hand_limit};
-pub(crate) use modifiers::add_zone_object_keywords;
+pub(crate) use modifiers::{
+    add_subtypes_and_modifier_until_end_of_turn, add_zone_object_keywords, keywords_unique,
+};
 pub use modifiers::{
     Duration, LayerOperation, LayerStep, LinkedExileModifierScope, Modifier,
     RecipientQuantityKind, RecipientQuantityOperand, TimedModifier,
-    add_card_types_until_end_of_turn, add_creature_subtype_persistent,
+    add_card_types_until_end_of_turn, add_copy_values_for_duration, add_switch_pt_for_duration, add_creature_subtype_persistent,
     add_declaration_restriction_until_end_of_turn,
     add_quantity_until_end_of_turn,
     add_quantity_until_end_of_turn_set, add_until_end_of_turn, add_until_end_of_turn_set,
@@ -61,7 +63,7 @@ pub use modifiers::{
     expire_end_of_combat, expire_end_of_turn, expire_on_turn_advance, expire_on_upkeep,
     order_layer_effects, prune_stale_modifiers, remove_keywords_until_end_of_turn_set,
     resolve_linked_exile_stats, resolve_linked_exile_subtypes, set_base_pt_until_end_of_turn,
-    validate_journal,
+    set_source_characteristics_until_end_of_turn, validate_journal,
 };
 pub use predicates::{
     ExtendedObjectFilters, MatchContext, matches, matches_any, matches_source_facts,

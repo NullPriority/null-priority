@@ -1,9 +1,6 @@
 //! One delayed trigger for every eligible production unit used on a cast.
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
 
-#[cfg_attr(feature = "python", pyfunction)]
-fn commander_spend_scry(
+pub fn commander_spend_scry(
     producer: &str,
     caster: &str,
     owner: &str,
@@ -15,11 +12,6 @@ fn commander_spend_scry(
     } else {
         0
     }
-}
-
-#[cfg(feature = "python")]
-pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(commander_spend_scry, module)?)
 }
 
 #[cfg(test)]

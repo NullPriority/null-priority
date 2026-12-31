@@ -422,23 +422,39 @@ struct ZoneBasis {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     finality_exile: Vec<ObjectRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    unearth_exile: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    death_exile: Vec<ObjectRef>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     madness_redirects: Vec<(ObjectRef, MadnessRedirect)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    graveyard_exile: Vec<ObjectRef>,
 }
 
 fn resolve_zone_destination(
     proposal: &ZoneProposal,
     enters_command: bool,
     finality_exile: bool,
+    unearth_exile: bool,
+    death_exile: bool,
     madness_redirected: bool,
+    graveyard_exile: bool,
 ) -> Zone {
     if enters_command {
         Zone::Command
-    } else if finality_exile
+    } else if unearth_exile
+        && proposal.origin == Zone::Battlefield
+        && proposal.destination != Zone::Exile
+    {
+        // CR 702.84a: if an unearthed permanent would leave the battlefield,
+        // exile it instead of putting it anywhere else.
+        Zone::Exile
+    } else if (finality_exile || death_exile)
         && proposal.origin == Zone::Battlefield
         && proposal.destination == Zone::Graveyard
     {
-        // CR 122.1h: a permanent with a finality counter put into a graveyard
-        // from the battlefield is exiled instead.
+        // CR 122.1h / CR 614.6: a permanent with a finality counter or an active
+        // death-to-exile mark put into a graveyard from the battlefield is exiled instead.
         Zone::Exile
     } else if madness_redirected
         && proposal.origin == Zone::Hand
@@ -446,9 +462,101 @@ fn resolve_zone_destination(
     {
         // CR 702.35a: discarding a card with madness exiles it instead.
         Zone::Exile
+    } else if graveyard_exile
+        && proposal.origin != Zone::Graveyard
+        && proposal.destination == Zone::Graveyard
+    {
+        // CR 614.6: battlefield graveyard-exile replacements (Rest in Peace,
+        // Leyline of the Void, Dryad Militant, Anafenza, etc.).
+        Zone::Exile
     } else {
         proposal.destination
     }
+}
+
+fn matches_graveyard_exile_replacement(
+    state: &State,
+    catalog: &Catalog,
+    before: &ZoneDeparture,
+    proposal: &ZoneProposal,
+) -> Result<bool, EventError> {
+    use crate::game::artifacts::entry::{EntryRule, GraveyardExileScope};
+    use crate::game::artifacts::{AbilityKind, CardType};
+    use crate::game::layers::current_characteristics;
+    use crate::game::state::ObjectKind;
+
+    if proposal.destination != Zone::Graveyard || before.origin == Zone::Graveyard {
+        return Ok(false);
+    }
+
+    let subject = state.object(proposal.object)?;
+    let is_card = subject.kind.is_card();
+    let is_card_or_token = matches!(subject.kind, ObjectKind::Card | ObjectKind::Token);
+    let subject_definition_id = state
+        .copied_token_form(proposal.object)
+        .map_or(&subject.definition, |form| &form.definition);
+    let subject_definition = catalog.card(subject_definition_id).ok_or(EventError::Invalid(
+        "zone proposal object has no loaded definition",
+    ))?;
+    let is_creature = if before.origin == Zone::Battlefield {
+        current_characteristics(state, catalog, proposal.object)
+            .map_err(EventError::Dependency)?
+            .map_or_else(
+                || subject_definition.has_type(CardType::Creature),
+                |facts| facts.has_type(CardType::Creature),
+            )
+    } else {
+        subject_definition.has_type(CardType::Creature)
+    };
+    let is_instant_or_sorcery = subject_definition.has_type(CardType::Instant)
+        || subject_definition.has_type(CardType::Sorcery);
+
+    for source in state.battlefield() {
+        let reference = source.reference();
+        // Do NOT skip `reference == proposal.object`: Rest in Peace and SourceDies
+        // must exile themselves when moving from the battlefield to a graveyard.
+        if source.phased_out || source.face_down {
+            continue;
+        }
+        if !state.player(source.controller)?.in_game {
+            continue;
+        }
+        let source_definition_id = state
+            .copied_token_form(reference)
+            .map_or(&source.definition, |form| &form.definition);
+        let source_definition = catalog.card(source_definition_id).ok_or(EventError::Invalid(
+            "graveyard exile replacement source has no loaded definition",
+        ))?;
+        for ability in &source_definition.abilities {
+            let AbilityKind::Entry {
+                rule: EntryRule::GraveyardExileReplacement { scope },
+            } = &ability.kind
+            else {
+                continue;
+            };
+            let matched = match scope {
+                GraveyardExileScope::CardOrToken => is_card_or_token,
+                GraveyardExileScope::OpponentCard => is_card && before.owner != source.controller,
+                GraveyardExileScope::Permanent => before.origin == Zone::Battlefield,
+                GraveyardExileScope::OpponentCreatureCard => {
+                    is_card && is_creature && before.owner != source.controller
+                }
+                GraveyardExileScope::InstantOrSorceryCard => is_card && is_instant_or_sorcery,
+                GraveyardExileScope::OpponentControlledCreature => {
+                    before.origin == Zone::Battlefield
+                        && is_creature
+                        && before.controller != source.controller
+                }
+                GraveyardExileScope::SourceDies => {
+                    reference == proposal.object && before.origin == Zone::Battlefield
+                }
+            };
+            if matched {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 impl ZoneBasis {
@@ -531,15 +639,42 @@ impl ZoneBasis {
         }
         let mut entries = Vec::new();
         let mut finality_exile = Vec::new();
+        let mut unearth_exile = Vec::new();
+        let mut death_exile = Vec::new();
         let mut madness_redirects = Vec::new();
+        let mut graveyard_exile = Vec::new();
+        let turn_seq = state.turn_sequence();
         for (proposal, before) in proposals.iter().zip(&prior) {
             // CR 122.1h: track battlefield->graveyard moves of permanents with finality counters.
             if proposal.is_finality_candidate() && state.has_finality_counter(proposal.object) {
                 finality_exile.push(proposal.object);
             }
+            // CR 702.84a: unearthed permanents leaving the battlefield are exiled instead.
+            if proposal.origin == Zone::Battlefield
+                && proposal.destination != Zone::Exile
+                && state
+                    .object(proposal.object)
+                    .is_ok_and(|card| card.permanent_statuses().unearthed)
+            {
+                unearth_exile.push(proposal.object);
+            }
+            // CR 614.6: track battlefield->graveyard moves of incarnations with an active death-to-exile mark.
+            if proposal.origin == Zone::Battlefield
+                && proposal.destination == Zone::Graveyard
+                && super::has_death_exile_mark(&state.death_exile_marks, proposal.object, turn_seq)
+            {
+                death_exile.push(proposal.object);
+            }
             // CR 702.35a: capture validated madness discard-to-exile redirects.
             if let Some((_, redirect)) = redirect_madness_discard(catalog, before, *proposal)? {
                 madness_redirects.push((proposal.object, redirect));
+            }
+            // CR 614.6: capture battlefield graveyard-exile replacements (including self).
+            if proposal.destination == Zone::Graveyard
+                && before.origin != Zone::Graveyard
+                && matches_graveyard_exile_replacement(state, catalog, before, proposal)?
+            {
+                graveyard_exile.push(proposal.object);
             }
             if let Some(entry) = prepare_entry_plan(state, catalog, proposal, before)? {
                 if entry.extended {
@@ -552,7 +687,10 @@ impl ZoneBasis {
             apnap,
             entries,
             finality_exile,
+            unearth_exile,
+            death_exile,
             madness_redirects,
+            graveyard_exile,
         })
     }
 
@@ -996,10 +1134,13 @@ fn progress(
                     proposal,
                     command.contains(&proposal.object),
                     basis.finality_exile.contains(&proposal.object),
+                    basis.unearth_exile.contains(&proposal.object),
+                    basis.death_exile.contains(&proposal.object),
                     basis
                         .madness_redirects
                         .iter()
                         .any(|(subject, _)| *subject == proposal.object),
+                    basis.graveyard_exile.contains(&proposal.object),
                 );
                 let library_position = if destination == Zone::Library {
                     options
@@ -1711,6 +1852,9 @@ fn commit_zone_transaction(
         {
             state.set_tapped(object, true)?;
         }
+        if entry.prepared {
+            state.object_mut(object)?.prepared = true;
+        }
         if let Some(color) = entry.color {
             state.install_entry_color(object, color)?;
         }
@@ -1787,6 +1931,11 @@ fn commit_zone_transaction(
         installed_counters.push((placed, entry.opponent));
     }
     crate::game::layers::prune_stale_modifiers(state);
+    if !state.death_exile_marks.is_empty() {
+        let mut marks = std::mem::take(&mut state.death_exile_marks);
+        super::prune_death_exile_marks(state, &mut marks);
+        state.death_exile_marks = marks;
+    }
     together(state)?;
     super::destruction_regeneration::prune_regeneration_shields(state);
 
@@ -2294,6 +2443,8 @@ mod tests {
 
     fn card_with_abilities(id: &str, abilities: Vec<AbilityDefinition>) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: id.into(),
             card_types: Vec::new(),
@@ -2467,16 +2618,51 @@ mod tests {
             discard_actor: None,
         };
         assert_eq!(
-            resolve_zone_destination(&die, false, false, false),
+            resolve_zone_destination(&die, false, false, false, false, false, false),
             Zone::Graveyard
         );
         assert_eq!(
-            resolve_zone_destination(&die, false, true, false),
+            resolve_zone_destination(&die, false, true, false, false, false, false),
             Zone::Exile
         );
         assert_eq!(
-            resolve_zone_destination(&die, true, true, false),
+            resolve_zone_destination(&die, true, true, false, false, false, false),
             Zone::Command
+        );
+        assert_eq!(
+            resolve_zone_destination(&die, false, false, true, false, false, false),
+            Zone::Exile
+        );
+        assert_eq!(
+            resolve_zone_destination(&die, false, false, false, true, false, false),
+            Zone::Exile
+        );
+        assert_eq!(
+            resolve_zone_destination(&die, true, false, false, true, false, false),
+            Zone::Command
+        );
+        assert_eq!(
+            resolve_zone_destination(&die, false, false, false, false, false, true),
+            Zone::Exile
+        );
+        // CR 903.9a: command zone choice still wins over graveyard-exile replacement.
+        assert_eq!(
+            resolve_zone_destination(&die, true, false, false, false, false, true),
+            Zone::Command
+        );
+
+        let bounce = ZoneProposal {
+            destination: Zone::Hand,
+            ..die
+        };
+        assert_eq!(
+            resolve_zone_destination(&bounce, false, false, true, false, false, false),
+            Zone::Exile
+        );
+        // Death-exile mark only replaces battlefield-to-graveyard moves, not bounces.
+        assert_eq!(
+            resolve_zone_destination(&bounce, false, false, false, true, false, false),
+            Zone::Hand
         );
 
         let discard = ZoneProposal {
@@ -2485,17 +2671,27 @@ mod tests {
             ..die
         };
         assert_eq!(
-            resolve_zone_destination(&discard, false, false, false),
+            resolve_zone_destination(&discard, false, false, false, false, false, false),
             Zone::Graveyard
         );
         assert_eq!(
-            resolve_zone_destination(&discard, false, false, true),
+            resolve_zone_destination(&discard, false, false, false, false, true, false),
             Zone::Exile
         );
         // Finality only applies from the battlefield, not from hand discards.
         assert_eq!(
-            resolve_zone_destination(&discard, false, true, false),
+            resolve_zone_destination(&discard, false, true, false, false, false, false),
             Zone::Graveyard
+        );
+        // Death-exile mark only applies from the battlefield, not from hand discards.
+        assert_eq!(
+            resolve_zone_destination(&discard, false, false, false, true, false, false),
+            Zone::Graveyard
+        );
+        // Graveyard-exile replacement applies from non-graveyard origins such as hand.
+        assert_eq!(
+            resolve_zone_destination(&discard, false, false, false, false, false, true),
+            Zone::Exile
         );
     }
 
@@ -2583,7 +2779,10 @@ mod tests {
             apnap: vec![owner, SeatId(1)],
             entries: Vec::new(),
             finality_exile: Vec::new(),
+            unearth_exile: Vec::new(),
+            death_exile: Vec::new(),
             madness_redirects: Vec::new(),
+            graveyard_exile: Vec::new(),
         };
         let ZoneProgress::Complete(draft) =
             progress(vec![proposal], basis, options, Vec::new()).unwrap()
@@ -2751,5 +2950,57 @@ mod tests {
         assert_eq!(requests.len(), 1);
         assert_eq!(requests.get(&obj), Some(&(DepartureCause::Move, demand)));
         assert!(departure_requests(BTreeMap::new()).is_empty());
+    }
+
+    #[test]
+    fn death_exile_basis_redirects_battlefield_to_graveyard_and_omits_when_empty() {
+        let obj = ObjectRef {
+            id: ObjectId(12),
+            incarnation: 2,
+        };
+        let owner = SeatId(0);
+        let proposal = ZoneProposal {
+            object: obj,
+            origin: Zone::Battlefield,
+            owner,
+            destination: Zone::Graveyard,
+            controller: Some(owner),
+            discard_actor: None,
+        };
+        let departure = ZoneDeparture {
+            object: obj,
+            origin: Zone::Battlefield,
+            definition: "creature".into(),
+            owner,
+            controller: owner,
+            physical: Some(PhysicalCardId(12)),
+            commander: None,
+            discard_actor: None,
+        };
+        let empty_basis = ZoneBasis {
+            prior: vec![departure.clone()],
+            apnap: vec![owner, SeatId(1)],
+            entries: Vec::new(),
+            finality_exile: Vec::new(),
+            unearth_exile: Vec::new(),
+            death_exile: Vec::new(),
+            madness_redirects: Vec::new(),
+            graveyard_exile: Vec::new(),
+        };
+        let empty_json = serde_json::to_value(&empty_basis).unwrap();
+        assert!(empty_json.get("death_exile").is_none());
+
+        let marked_basis = ZoneBasis {
+            death_exile: vec![obj],
+            ..empty_basis
+        };
+        let ZoneProgress::Complete(draft) =
+            progress(vec![proposal], marked_basis, ZoneOptions::default(), Vec::new()).unwrap()
+        else {
+            panic!("expected completed draft");
+        };
+        let movement = &draft.resolved.movements()[0];
+        assert_eq!(movement.destination(), Zone::Exile);
+        assert_eq!(movement.controller(), None);
     }
 }

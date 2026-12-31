@@ -40,8 +40,8 @@ pub(crate) struct VisibleBoundary {
     pub revision: u64,
     pub event: EventId,
     pub seats: BTreeMap<SeatId, String>,
-    pub objects: BTreeMap<ObjectRef, PublicPermanent>,
-    pub stack: BTreeMap<StackId, PublicStackRow>,
+    pub(super) objects: BTreeMap<ObjectRef, PublicPermanent>,
+    pub(super) stack: BTreeMap<StackId, PublicStackRow>,
 }
 
 impl VisibleBoundary {

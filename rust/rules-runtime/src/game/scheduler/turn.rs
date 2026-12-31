@@ -874,6 +874,8 @@ mod tests {
     fn dummy_card(id: &str) -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),

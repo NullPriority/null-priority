@@ -412,6 +412,8 @@ mod tests {
         let pin = "1".repeat(64);
         let ability_id = format!("{SOURCE_ID}:spell");
         let card = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: SOURCE_ID.into(),
@@ -513,6 +515,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
         (state, catalog, entry)
     }

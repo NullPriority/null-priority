@@ -5,7 +5,6 @@ use serde_json::{Value, json, value::RawValue};
 
 use crate::VerifiedCheckpoint;
 use crate::native_record::admission::{test_reopen_encoded, test_verified_from_json};
-use crate::native_record::dialect::MarkerPresence;
 
 use super::read::*;
 use super::write::*;

@@ -1207,6 +1207,8 @@ mod tests {
         let pin = "1".repeat(64);
         let uuid = "00000000-0000-0000-0000-000000000101".to_owned();
         let def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: uuid.clone(),
             name: "toxic_striker".into(),
             card_types: vec![CardType::Creature],

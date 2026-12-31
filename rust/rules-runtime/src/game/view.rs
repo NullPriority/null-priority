@@ -5,8 +5,51 @@ mod decision;
 pub mod events;
 mod forms;
 mod library;
-#[cfg(feature = "python")]
+#[cfg(feature = "native-game")]
 pub(crate) mod motion;
+
+#[cfg(feature = "native-game")]
+pub mod motion_projection {
+    //! Narrow read-only façade for attaching motion cues across an established projection gap.
+
+    use serde_json::Value;
+
+    use super::{Observation, motion};
+    use crate::game::events::{Event, EventId};
+    use crate::game::state::State;
+
+    /// Opaque projection boundary retained only with an authenticated prior view cursor.
+    pub struct VisibleBoundary(motion::VisibleBoundary);
+
+    impl VisibleBoundary {
+        pub fn capture(view: &Observation, state: &State, timeline: Option<String>) -> Self {
+            Self(motion::VisibleBoundary::capture(view, state, timeline))
+        }
+
+        pub fn follows(&self, previous: &Self) -> bool {
+            self.0.follows(&previous.0)
+        }
+
+        pub fn revision(&self) -> u64 {
+            self.0.revision
+        }
+
+        pub fn event(&self) -> EventId {
+            self.0.event
+        }
+    }
+
+    pub fn attach(
+        previous: &VisibleBoundary,
+        current: &VisibleBoundary,
+        view: &Observation,
+        state: &State,
+        journal: &[Event],
+        rows: &mut [Value],
+    ) {
+        motion::attach(&previous.0, &current.0, view, state, journal, rows);
+    }
+}
 
 use std::{collections::BTreeMap, sync::Arc};
 
@@ -197,7 +240,7 @@ pub struct StackView {
     pub name: Option<String>,
     pub source: Option<ObjectRef>,
     pub(crate) note: Option<String>,
-    #[cfg(feature = "python")]
+    #[cfg(feature = "native-game")]
     pub(crate) announcement: Option<super::events::EventId>,
     pub targets: Vec<Target>,
 }
@@ -379,12 +422,13 @@ pub fn observe(
         None => None,
     };
     let characteristics = CharacteristicRead::new(state, catalog);
-    let static_library_top_sources = static_library_top_permissions(&characteristics)?;
+    let static_visibility_sources = static_visibility_permissions(&characteristics)?;
     let mut players = Vec::new();
     for player in state.players() {
         let seat = player.id;
         let zone = |zone| cards_in(state, seat, zone);
-        let authorized = |card: &Card| hidden_visible(state, card, viewer_seat);
+        let authorized =
+            |card: &Card| hidden_visible(state, card, viewer_seat, &static_visibility_sources);
         let project = |card| card_view(&characteristics, card, authorized(card));
         let hand = zone(Zone::Hand)
             .filter(|card| authorized(card))
@@ -405,7 +449,7 @@ pub fn observe(
             state,
             viewer,
             seat,
-            &static_library_top_sources,
+            &static_visibility_sources,
         );
         let known_library_top = library
             .iter()
@@ -583,7 +627,7 @@ pub fn observe(
                 .source
                 .and_then(|reference| state.object(reference).ok())
                 .is_some_and(|card| {
-                    hidden_visible(state, card, viewer_seat)
+                    hidden_visible(state, card, viewer_seat, &static_visibility_sources)
                         || (!card.face_down && is_public_zone(card.zone))
                 });
             let definition = public_source
@@ -602,7 +646,7 @@ pub fn observe(
                     .filter(|source| observation.visible_card(*source).is_some()),
                 note: viewer_seat.and_then(|author| scheduler::stack_note(state, entry, author))
                     .map(|note| note.text.clone()),
-                #[cfg(feature = "python")]
+                #[cfg(feature = "native-game")]
                 announcement: public_title.and(entry.public_announcement),
                 targets: object
                     .targets
@@ -1069,7 +1113,7 @@ fn cards_in(state: &State, seat: SeatId, zone: Zone) -> impl Iterator<Item = &Ca
         .filter_map(move |id| state.card(*id))
 }
 
-fn static_library_top_permissions(
+fn static_visibility_permissions(
     characteristics: &CharacteristicRead<'_>,
 ) -> Result<Vec<StaticPermissionSource>, Error> {
     let state = characteristics.state();
@@ -1090,6 +1134,7 @@ fn static_library_top_permissions(
                     && matches!(
                         permission,
                         StaticActionPermission::LibraryTopVisibility { .. }
+                            | StaticActionPermission::PublicHandVisibility { .. }
                     )
                 {
                     sources.push(StaticPermissionSource {
@@ -1104,7 +1149,12 @@ fn static_library_top_permissions(
     Ok(sources)
 }
 
-fn hidden_visible(state: &State, card: &Card, viewer: Option<SeatId>) -> bool {
+fn hidden_visible(
+    state: &State,
+    card: &Card,
+    viewer: Option<SeatId>,
+    public_hand_sources: &[StaticPermissionSource],
+) -> bool {
     if viewer.is_some_and(|seat| card.revealed_to.contains(&seat)) {
         return true;
     }
@@ -1115,6 +1165,20 @@ fn hidden_visible(state: &State, card: &Card, viewer: Option<SeatId>) -> bool {
             .iter()
             .all(|player| card.revealed_to.contains(&player.id));
     if public {
+        return true;
+    }
+    if card.zone == Zone::Library && state.library_top_is_revealed(card.reference()) {
+        return true;
+    }
+    if card.zone == Zone::Hand
+        && !card.face_down
+        && w9_static_permissions::is_hand_publicly_visible_to_viewer(
+            state,
+            viewer.map_or(Viewer::Spectator, Viewer::Seat),
+            card.owner,
+            public_hand_sources,
+        )
+    {
         return true;
     }
     viewer.is_some_and(|seat| {
@@ -1377,6 +1441,8 @@ pub(super) fn fixture_land_definition(
     use super::artifacts::activation::ActivationSpec;
     use super::artifacts::{AbilityDefinition, AbilityKind, CardDefinition, CardProvenance};
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: id.into(),
         name: name.into(),
         card_types: vec![CardType::Land],
@@ -1418,7 +1484,7 @@ pub(super) fn fixture_land_definition(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::artifacts::fixture_catalog;
+    use crate::game::artifacts::{fixture_catalog, fixture_catalog_v6};
     use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
     #[test]
@@ -1515,6 +1581,8 @@ mod tests {
     ) -> super::super::artifacts::CardDefinition {
         use super::super::artifacts::{CardDefinition, CardProvenance, ManaCost};
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Creature],
@@ -2000,5 +2068,258 @@ mod tests {
                 .as_deref(),
             Some("SENTINEL_ORIGINAL_ARTIFACT")
         );
+    }
+
+    #[test]
+    fn public_library_top_reveal_exposes_only_exact_top_and_ends_on_shuffle() {
+        let first_id = "60000000-0000-4000-8000-000000000011";
+        let second_id = "60000000-0000-4000-8000-000000000012";
+        let catalog = fixture_catalog(vec![
+            fixture_land_definition(first_id, "Library First Sentinel"),
+            fixture_land_definition(second_id, "Library Second Sentinel"),
+        ])
+        .unwrap();
+        let owner = SeatId(0);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "public-reveal-view".into(),
+                seed: 17,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: vec![
+                    FixtureCard {
+                        definition: first_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: second_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Library,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+
+        let shuffle = super::super::events::shuffle_library_for_effect(&mut state, owner, None)
+            .unwrap();
+        let receipt = super::super::events::reveal_public_library_top(&mut state, owner, shuffle)
+            .unwrap()
+            .unwrap();
+        let top_ref = receipt.object();
+        let (top_name, hidden_name) = if receipt.card() == first_id {
+            ("Library First Sentinel", "Library Second Sentinel")
+        } else {
+            ("Library Second Sentinel", "Library First Sentinel")
+        };
+
+        for viewer in [Viewer::Seat(owner), Viewer::Seat(SeatId(1)), Viewer::Spectator] {
+            let scoped = observe(&catalog, &state, viewer, None).unwrap();
+            let top = &scoped.player(owner).unwrap().known_library_top;
+            assert_eq!(top.len(), 1);
+            assert_eq!(top[0].reference, top_ref);
+            assert_eq!(top[0].name.as_deref(), Some(top_name));
+            let serialized = browser::capture(&scoped).unwrap().to_string();
+            assert!(!serialized.contains(hidden_name));
+        }
+
+        super::super::events::shuffle_library_for_effect(&mut state, owner, None).unwrap();
+        for viewer in [Viewer::Seat(owner), Viewer::Seat(SeatId(1)), Viewer::Spectator] {
+            let scoped = observe(&catalog, &state, viewer, None).unwrap();
+            assert!(scoped.player(owner).unwrap().known_library_top.is_empty());
+        }
+    }
+
+    #[test]
+    fn public_hand_visibility_respects_scope_phase_out_and_zone() {
+        use super::super::artifacts::{AbilityDefinition, CardDefinition, CardProvenance};
+        use super::super::effects::w9_static_permissions::HandVisibilityScope;
+
+        let hand_vis_def = |id: &str, name: &str, scope: HandVisibilityScope| CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            world: false,
+            basic: false,
+            snow: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: format!("{id}:fixture:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{id}:fixture:hand-vis"),
+                    kind: AbilityKind::StaticActionPermission {
+                        permission: StaticActionPermission::PublicHandVisibility { scope },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: "0".repeat(64),
+                rulings_source_hash: "0".repeat(64),
+                card_program_fingerprint: "0".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+
+        let all_id = "60000000-0000-4000-8000-000000000101";
+        let opp_id = "60000000-0000-4000-8000-000000000102";
+        let p0_card_id = "60000000-0000-4000-8000-000000000103";
+        let p1_card_id = "60000000-0000-4000-8000-000000000104";
+        let catalog = fixture_catalog_v6(vec![
+            hand_vis_def(all_id, "Revelation Fixture", HandVisibilityScope::AllPlayers),
+            hand_vis_def(
+                opp_id,
+                "Telepathy Fixture",
+                HandVisibilityScope::SourceOpponents,
+            ),
+            fixture_land_definition(p0_card_id, "P0 Hand Sentinel"),
+            fixture_land_definition(p1_card_id, "P1 Hand Sentinel"),
+        ])
+        .unwrap();
+        let p0 = SeatId(0);
+        let p1 = SeatId(1);
+        let players = || {
+            ["A", "B"]
+                .into_iter()
+                .map(|label| FixturePlayer {
+                    label: label.into(),
+                    life: 40,
+                })
+                .collect()
+        };
+        let make_state = |game_id: &str, enabler_def: &str, enabler_zone: Zone| {
+            State::from_fixture(
+                &catalog,
+                Fixture {
+                    game_id: game_id.into(),
+                    seed: 19,
+                    first_player: p0,
+                    config: GameConfig::default(),
+                    players: players(),
+                    cards: vec![
+                        FixtureCard {
+                            definition: enabler_def.into(),
+                            owner: p0,
+                            controller: p0,
+                            zone: enabler_zone,
+                            tapped: false,
+                            commander: false,
+                        },
+                        FixtureCard {
+                            definition: p0_card_id.into(),
+                            owner: p0,
+                            controller: p0,
+                            zone: Zone::Hand,
+                            tapped: false,
+                            commander: false,
+                        },
+                        FixtureCard {
+                            definition: p1_card_id.into(),
+                            owner: p1,
+                            controller: p1,
+                            zone: Zone::Hand,
+                            tapped: false,
+                            commander: false,
+                        },
+                    ],
+                },
+            )
+            .unwrap()
+        };
+
+        // AllPlayers on battlefield reveals both hands to seats and spectators.
+        let mut all_state = make_state("hand-vis-all", all_id, Zone::Battlefield);
+        for viewer in [Viewer::Seat(p0), Viewer::Seat(p1), Viewer::Spectator] {
+            let scoped = observe(&catalog, &all_state, viewer, None).unwrap();
+            assert_eq!(scoped.player(p0).unwrap().hand.len(), 1);
+            assert_eq!(
+                scoped.player(p0).unwrap().hand[0].name.as_deref(),
+                Some("P0 Hand Sentinel")
+            );
+            assert_eq!(scoped.player(p1).unwrap().hand.len(), 1);
+            assert_eq!(
+                scoped.player(p1).unwrap().hand[0].name.as_deref(),
+                Some("P1 Hand Sentinel")
+            );
+        }
+
+        // Phasing out hides each player's hand from opponents and spectators again.
+        let enabler = all_state.objects_in(p0, Zone::Battlefield)[0];
+        let enabler_ref = all_state.card(enabler).unwrap().reference();
+        all_state.object_mut(enabler_ref).unwrap().phased_out = true;
+        let p0_view = observe(&catalog, &all_state, Viewer::Seat(p0), None).unwrap();
+        assert_eq!(p0_view.player(p0).unwrap().hand.len(), 1);
+        assert!(p0_view.player(p1).unwrap().hand.is_empty());
+        let p1_view = observe(&catalog, &all_state, Viewer::Seat(p1), None).unwrap();
+        assert!(p1_view.player(p0).unwrap().hand.is_empty());
+        assert_eq!(p1_view.player(p1).unwrap().hand.len(), 1);
+        let spec_view = observe(&catalog, &all_state, Viewer::Spectator, None).unwrap();
+        assert!(spec_view.player(p0).unwrap().hand.is_empty());
+        assert!(spec_view.player(p1).unwrap().hand.is_empty());
+
+        // SourceOpponents on battlefield reveals only opponents' hands.
+        let opp_state = make_state("hand-vis-opp", opp_id, Zone::Battlefield);
+        let p0_view = observe(&catalog, &opp_state, Viewer::Seat(p0), None).unwrap();
+        assert_eq!(p0_view.player(p0).unwrap().hand.len(), 1);
+        assert_eq!(p0_view.player(p1).unwrap().hand.len(), 1);
+        let p1_view = observe(&catalog, &opp_state, Viewer::Seat(p1), None).unwrap();
+        assert!(p1_view.player(p0).unwrap().hand.is_empty());
+        assert_eq!(p1_view.player(p1).unwrap().hand.len(), 1);
+        let spec_view = observe(&catalog, &opp_state, Viewer::Spectator, None).unwrap();
+        assert!(spec_view.player(p0).unwrap().hand.is_empty());
+        assert_eq!(spec_view.player(p1).unwrap().hand.len(), 1);
+
+        // Off-battlefield source (graveyard) grants no extra hand visibility.
+        let gy_state = make_state("hand-vis-gy", all_id, Zone::Graveyard);
+        let p0_view = observe(&catalog, &gy_state, Viewer::Seat(p0), None).unwrap();
+        assert_eq!(p0_view.player(p0).unwrap().hand.len(), 1);
+        assert!(p0_view.player(p1).unwrap().hand.is_empty());
+        let p1_view = observe(&catalog, &gy_state, Viewer::Seat(p1), None).unwrap();
+        assert!(p1_view.player(p0).unwrap().hand.is_empty());
+        assert_eq!(p1_view.player(p1).unwrap().hand.len(), 1);
+        let spec_view = observe(&catalog, &gy_state, Viewer::Spectator, None).unwrap();
+        assert!(spec_view.player(p0).unwrap().hand.is_empty());
+        assert!(spec_view.player(p1).unwrap().hand.is_empty());
     }
 }

@@ -1,0 +1,1118 @@
+//! Life/loyalty/counter costs, usage limits, activation conditions, and local mana adjustments.
+
+use serde_json::{Map, Value, json};
+use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_i32, exact_str, exact_u16, exact_u32, has_exact_keys, is_version_one};
+use crate::lowering::costs::checked_mana_vector;
+use crate::lowering::input::{AbilityIR, parse_type_line};
+use crate::lowering::predicates::lower_object_predicate_ext;
+use crate::lowering::quantities::{lower_counter_kind, lower_public_condition, lower_public_query};
+use _np_rules_native::game::artifacts::activation_requirements::{ActivationManaAdjustment, ActivationManaScaling, ActivationRequirements, ActivationUseLimit, ManaAdjustmentDirection, SourceCounterCost};
+use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
+use _np_rules_native::game::artifacts::{CardType, ControllerRelation, CounterKind, ManaCost, ObjectPredicate};
+use _np_rules_native::game::state::Zone;
+
+use super::catalog::{EXHAUST_ONCE_CAPABILITY, ONCE_PER_OBJECT_CAPABILITY, ONCE_PER_TURN_CAPABILITY, SOURCE_COUNTER_ANY_KIND_CAPABILITY, SOURCE_COUNTER_CAPABILITY, TWICE_PER_TURN_CAPABILITY, mana_is_nonzero};
+
+pub(super) fn checked_life_payment(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+) -> LoweringResult<u32> {
+    let raw_life = match raw.get("life_payment") {
+        None => return Ok(0),
+        Some(value) => exact_u32(value, "activation life_payment")?,
+    };
+    if raw_life == 0 {
+        return Ok(0);
+    }
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "activation life_payment requires schema-v6",
+        ));
+    }
+    if ability
+        .cost_schema
+        .as_ref()
+        .and_then(|schema| schema.get("life_payment"))
+        != Some(&json!(raw_life))
+    {
+        return Err(LoweringError::native(
+            "activation life_payment differs from its bound cost_schema",
+        ));
+    }
+    Ok(raw_life)
+}
+
+pub(super) fn loyalty_activation(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+    mana: ManaCost,
+) -> LoweringResult<Option<i32>> {
+    let Some(raw_delta) = raw.get("loyalty_delta").filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+    let delta = exact_i32(raw_delta, "loyalty_delta")?;
+    let is_planeswalker_face = ctx.face.is_some_and(|face| {
+        let (_, types, _) = parse_type_line(&face.type_line);
+        types.iter().any(|t| t == "planeswalker")
+    });
+    // `oracle-ir-v1301` emits `sorcery_speed: false` on printed planeswalker loyalty
+    // abilities; CR 606.3 always forces sorcery timing, which `lower_activation` emits
+    // unconditionally and `artifacts/validation.rs` + `actions/activation.rs` enforce.
+    let sorcery_flag_ok = raw.get("sorcery_speed") == Some(&json!(true))
+        || (raw.get("sorcery_speed") == Some(&json!(false)) && is_planeswalker_face);
+    if ctx.schema_version < 6
+        || ability.active_zone != "battlefield"
+        || raw.get("zones") != Some(&json!(["battlefield"]))
+        || !sorcery_flag_ok
+        || raw.get("mana_ability") != Some(&json!(false))
+        || raw.get("tap_source") != Some(&json!(false))
+        || raw.get("sacrifice_source") != Some(&json!(false))
+        || raw.get("discard_source") != Some(&json!(false))
+        || raw.get("exile_source") != Some(&json!(false))
+        || raw.get("untap_source") != Some(&json!(false))
+        || raw.get("life_payment") != Some(&json!(0))
+        || mana_is_nonzero(mana)
+        || ability
+            .cost_schema
+            .as_ref()
+            .and_then(|schema| schema.get("loyalty_delta"))
+            != Some(&json!(delta))
+        || (ability.effects.is_empty() && !(ctx.schema_version >= 6 && !ability.modes.is_empty()))
+    {
+        return Err(LoweringError::native(
+            "loyalty activation requires schema-v6 sorcery-speed loyalty-only cost",
+        ));
+    }
+    Ok(Some(delta))
+}
+
+pub(super) fn source_counter_cost(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    receipt: &Value,
+) -> LoweringResult<Option<SourceCounterCost>> {
+    if receipt.is_null() {
+        return Ok(None);
+    }
+    let map = receipt.as_object().ok_or_else(|| {
+        LoweringError::native("source counter price lacks its exact verified removal declaration")
+    })?;
+    if map.len() != 3
+        || !map.contains_key("amount")
+        || !map.contains_key("counter_name")
+        || ability
+            .cost_schema
+            .as_ref()
+            .and_then(|schema| schema.get("source_counter_removal_cost"))
+            != Some(receipt)
+    {
+        return Err(LoweringError::native(
+            "source counter price lacks its exact verified removal declaration",
+        ));
+    }
+    let schema_version = map.get("schema_version").unwrap_or(&Value::Null);
+    let amount = exact_u32(&map["amount"], "source counter removal amount")?;
+    if amount == 0 {
+        return Err(LoweringError::native(
+            "source counter removal amount must be positive",
+        ));
+    }
+    if is_version_one(schema_version) {
+        if !ability.has_capability(SOURCE_COUNTER_CAPABILITY) {
+            return Err(LoweringError::native(
+                "source counter price lacks its exact verified removal declaration",
+            ));
+        }
+        let counter_name = exact_str(&map["counter_name"], "source counter_name")?;
+        if ctx.schema_version < 6 && (counter_name != "page" || amount != 1) {
+            return Err(LoweringError::native(
+                "source counter price outside page/1 requires schema-v6",
+            ));
+        }
+        let counter = lower_counter_kind(counter_name, ctx.schema_version)?;
+        return Ok(Some(SourceCounterCost {
+            counter,
+            amount,
+            any_kind: false,
+        }));
+    }
+    if schema_version.as_u64() == Some(2) && map["counter_name"].is_null() {
+        if ctx.schema_version < 6 || !ability.has_capability(SOURCE_COUNTER_ANY_KIND_CAPABILITY) {
+            return Err(LoweringError::native(
+                "any-kind source counter price requires schema-v6 capability proof",
+            ));
+        }
+        return Ok(Some(SourceCounterCost {
+            counter: CounterKind::Charge,
+            amount,
+            any_kind: true,
+        }));
+    }
+    Err(LoweringError::native(
+        "source counter price lacks its exact verified removal declaration",
+    ))
+}
+
+pub(super) fn push_activation_limit(
+    requirements: &mut ActivationRequirements,
+    limit: ActivationUseLimit,
+) -> LoweringResult<()> {
+    if requirements.limit.is_none() {
+        requirements.limit = Some(limit);
+    } else if requirements.limit != Some(limit) && !requirements.extra_limits.contains(&limit) {
+        requirements.extra_limits.push(limit);
+    }
+    requirements
+        .validate_limits()
+        .map_err(|err| LoweringError::native(err.detail))
+}
+
+pub(super) fn activation_limit_value(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw_limit: &Value,
+) -> LoweringResult<Option<ActivationUseLimit>> {
+    if raw_limit.is_null() {
+        return Ok(None);
+    }
+    let limit = exact_str(raw_limit, "activation_limit")?;
+    match limit {
+        "once_per_turn" => {
+            if ctx.schema_version < 6 || !ability.has_capability(ONCE_PER_TURN_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "activation use limit \"once_per_turn\" requires schema-v6 capability proof",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::OncePerTurn))
+        }
+        "twice_per_turn" => {
+            if ctx.schema_version < 6 || !ability.has_capability(TWICE_PER_TURN_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "activation use limit \"twice_per_turn\" requires schema-v6 capability proof",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::TwicePerTurn))
+        }
+        "your_turn_only" => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "activation use limit \"your_turn_only\" requires schema-v6",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::YourTurnOnly))
+        }
+        "combat_only" => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "activation use limit \"combat_only\" requires schema-v6",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::CombatOnly))
+        }
+        "sorcery_timing" => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "activation use limit \"sorcery_timing\" requires schema-v6",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::SorceryTiming))
+        }
+        "exhaust_once" => {
+            if ctx.schema_version < 6 || !ability.has_capability(EXHAUST_ONCE_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "activation use limit \"exhaust_once\" requires schema-v6 capability proof",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::ExhaustOnce))
+        }
+        "once_per_object" => {
+            if ctx.schema_version < 6 || !ability.has_capability(ONCE_PER_OBJECT_CAPABILITY) {
+                return Err(LoweringError::native(
+                    "activation use limit \"once_per_object\" requires schema-v6 capability proof",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::OncePerObject))
+        }
+        "power_up_once" => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "activation use limit \"power_up_once\" requires schema-v6",
+                ));
+            }
+            Ok(Some(ActivationUseLimit::PowerUpOnce))
+        }
+        other => Err(LoweringError::native(format!(
+            "unsupported activation_limit {other:?}"
+        ))),
+    }
+}
+
+fn is_current_combat_condition(value: &Value) -> bool {
+    let Some(map) = value.as_object() else {
+        return false;
+    };
+    map.get("kind").and_then(Value::as_str) == Some("public_fact_at_least")
+        && exact_u32(
+            map.get("schema_version").unwrap_or(&Value::Null),
+            "condition.schema_version",
+        )
+        .ok()
+            == Some(4)
+        && map.get("fact").and_then(Value::as_str) == Some("current_combat")
+        && is_version_one(map.get("amount").unwrap_or(&Value::Null))
+        && map.get("fact_parameter").is_none_or(Value::is_null)
+        && map.get("counter_name").is_none_or(Value::is_null)
+        && map.get("predicate").is_none_or(Value::is_null)
+        && map.get("quantity").is_none_or(Value::is_null)
+}
+
+fn lower_stock_activation_condition(
+    ctx: &LoweringContext<'_>,
+    cond_obj: &Map<String, Value>,
+    requirements: &mut ActivationRequirements,
+) -> LoweringResult<bool> {
+    let has_base_keys = cond_obj.len() == 3
+        && cond_obj.contains_key("kind")
+        && cond_obj.contains_key("minimum")
+        && cond_obj.contains_key("card_type");
+    let has_query_keys = cond_obj.len() == 5
+        && cond_obj.contains_key("kind")
+        && cond_obj.contains_key("minimum")
+        && cond_obj.contains_key("card_type")
+        && cond_obj.contains_key("maximum")
+        && cond_obj.contains_key("query");
+    if !has_base_keys && !has_query_keys {
+        return Ok(false);
+    }
+    let kind = exact_str(&cond_obj["kind"], "activation_conditions[].kind")?;
+    let set_condition =
+        |reqs: &mut ActivationRequirements, cond: PublicCondition| -> LoweringResult<()> {
+            if reqs.condition.is_some() {
+                return Err(LoweringError::native(
+                    "activation requires at most one PublicCondition in ActivationRequirements",
+                ));
+            }
+            cond.validate()
+                .map_err(|err| LoweringError::native(err.detail))?;
+            reqs.condition = Some(cond);
+            Ok(())
+        };
+    match kind {
+        "controllers_turn"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "controllers_turn activation limit requires schema-v6",
+                ));
+            }
+            push_activation_limit(requirements, ActivationUseLimit::YourTurnOnly)?;
+            Ok(true)
+        }
+        "controllers_turn_before_attackers"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "controllers_turn_before_attackers activation limit requires schema-v6",
+                ));
+            }
+            push_activation_limit(requirements, ActivationUseLimit::YourTurnBeforeAttackers)?;
+            Ok(true)
+        }
+        "controllers_upkeep"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "controllers_upkeep activation limit requires schema-v6",
+                ));
+            }
+            push_activation_limit(requirements, ActivationUseLimit::YourUpkeepOnly)?;
+            Ok(true)
+        }
+        "token_created_this_turn"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            set_condition(
+                requirements,
+                PublicCondition::ControllerCreatedTokenThisTurn,
+            )?;
+            Ok(true)
+        }
+        "controls_three_same_named_lands"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            };
+            let quantity = QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate,
+                reduction: QueryReduction::MaximumNameCount,
+            };
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity,
+                    minimum: 3,
+                },
+            )?;
+            Ok(true)
+        }
+        "controls_type" if has_base_keys => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "controls_type activation condition requires schema-v6",
+                ));
+            }
+            let minimum = exact_i32(&cond_obj["minimum"], "controls_type.minimum")?;
+            let type_name = exact_str(&cond_obj["card_type"], "controls_type.card_type")?;
+            let card_type = card_type_from_name(type_name).ok_or_else(|| {
+                LoweringError::native(format!(
+                    "controls_type activation condition type {type_name:?} is unsupported"
+                ))
+            })?;
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::ContextController,
+                types_all: vec![card_type],
+                ..ObjectPredicate::default()
+            };
+            let quantity = QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate,
+                reduction: QueryReduction::Count,
+            };
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity,
+                    minimum,
+                },
+            )?;
+            Ok(true)
+        }
+        "graveyard_distinct_types" if has_base_keys && cond_obj["card_type"].is_null() => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "graveyard_distinct_types activation condition requires schema-v6",
+                ));
+            }
+            let minimum = exact_i32(&cond_obj["minimum"], "graveyard_distinct_types.minimum")?;
+            let quantity = QueryQuantity {
+                domain: QueryDomain::Graveyard {
+                    scope: ZoneScope::Controller,
+                },
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::DistinctTypes,
+            };
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity,
+                    minimum,
+                },
+            )?;
+            Ok(true)
+        }
+        "public_query_count" if has_query_keys && cond_obj["card_type"].is_null() => {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "public_query_count activation condition requires schema-v6",
+                ));
+            }
+            let minimum = exact_i32(&cond_obj["minimum"], "public_query_count.minimum")?;
+            let maximum = if cond_obj["maximum"].is_null() {
+                None
+            } else {
+                let max = exact_i32(&cond_obj["maximum"], "public_query_count.maximum")?;
+                if minimum < 0 || max < minimum {
+                    return Err(LoweringError::native(
+                        "public_query_count bounds must satisfy 0 <= minimum <= maximum",
+                    ));
+                }
+                Some(max)
+            };
+            let query_map = cond_obj["query"].as_object().ok_or_else(|| {
+                LoweringError::native("public_query_count query must be a JSON object")
+            })?;
+            let zones = query_map
+                .get("zones")
+                .and_then(Value::as_array)
+                .ok_or_else(|| LoweringError::native("public_query_count query missing zones"))?;
+            if zones.len() != 1 {
+                return Err(LoweringError::native(
+                    "public_query_count requires exactly one zone",
+                ));
+            }
+            let zone_name = exact_str(&zones[0], "public_query_count.query.zones[0]")?;
+            let (domain, zone, controller) = match zone_name {
+                "battlefield" => (
+                    QueryDomain::Battlefield,
+                    Zone::Battlefield,
+                    ControllerRelation::ContextController,
+                ),
+                "graveyard" => (
+                    QueryDomain::Graveyard {
+                        scope: ZoneScope::Controller,
+                    },
+                    Zone::Graveyard,
+                    ControllerRelation::Any,
+                ),
+                "hand" => (
+                    QueryDomain::Hand {
+                        scope: ZoneScope::Controller,
+                    },
+                    Zone::Hand,
+                    ControllerRelation::Any,
+                ),
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "public_query_count zone {other:?} is unsupported"
+                    )));
+                }
+            };
+            let predicate = lower_object_predicate_ext(
+                &cond_obj["query"],
+                Some(&[zone]),
+                Some(controller),
+                Some(false),
+                ctx.schema_version,
+                true,
+                false,
+                false,
+            )?;
+            let quantity = QueryQuantity {
+                domain,
+                predicate,
+                reduction: QueryReduction::Count,
+            };
+            let condition = match maximum {
+                None => PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity,
+                    minimum,
+                },
+                Some(max) if minimum == 0 => PublicCondition::QuantityAtMost {
+                    quantity,
+                    maximum: max,
+                },
+                Some(max) => PublicCondition::All {
+                    conditions: vec![
+                        PublicCondition::QuantityAtLeast {
+                            subject: ConditionSubject::Source,
+                            quantity: quantity.clone(),
+                            minimum,
+                        },
+                        PublicCondition::QuantityAtMost {
+                            quantity,
+                            maximum: max,
+                        },
+                    ],
+                },
+            };
+            set_condition(requirements, condition)?;
+            Ok(true)
+        }
+        "not_controllers_turn"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "not_controllers_turn activation condition requires schema-v6",
+                ));
+            }
+            set_condition(requirements, PublicCondition::OtherTurn)?;
+            Ok(true)
+        }
+        "controller_has_citys_blessing"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "controller_has_citys_blessing activation condition requires schema-v6",
+                ));
+            }
+            set_condition(requirements, PublicCondition::ControllerHasCitysBlessing)?;
+            Ok(true)
+        }
+        "opponent_lost_life_this_turn"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "opponent_lost_life_this_turn activation condition requires schema-v6",
+                ));
+            }
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::LifeLost {
+                            scope: ZoneScope::Opponent,
+                        }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    minimum: 1,
+                },
+            )?;
+            Ok(true)
+        }
+        "controller_cast_instant_sorcery_this_turn"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "controller_cast_instant_sorcery_this_turn activation condition requires schema-v6",
+                ));
+            }
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::InstantOrSorcerySpellsCast {
+                            scope: ZoneScope::Controller,
+                        }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    minimum: 1,
+                },
+            )?;
+            Ok(true)
+        }
+        "source_attacked_this_turn"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "source_attacked_this_turn activation condition requires schema-v6",
+                ));
+            }
+            set_condition(requirements, PublicCondition::SourceAttackedThisTurn)?;
+            Ok(true)
+        }
+        "source_no_charge_counters"
+            if has_base_keys
+                && cond_obj["minimum"].is_null()
+                && cond_obj["card_type"].is_null() =>
+        {
+            if ctx.schema_version < 6 {
+                return Err(LoweringError::native(
+                    "source_no_charge_counters activation condition requires schema-v6",
+                ));
+            }
+            set_condition(
+                requirements,
+                PublicCondition::QuantityAtMost {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::SourceCounter {
+                            counter: CounterKind::Charge,
+                        },
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    maximum: 0,
+                },
+            )?;
+            Ok(true)
+        }
+        other => Err(LoweringError::native(format!(
+            "activation condition {other:?} is not yet represented in artifacts::PublicCondition or ActivationUseLimit"
+        ))),
+    }
+}
+
+pub(super) fn lower_activation_conditions(
+    ctx: &LoweringContext<'_>,
+    cond_list: &[Value],
+    requirements: &mut ActivationRequirements,
+) -> LoweringResult<()> {
+    for entry in cond_list {
+        if let Some(cond_obj) = entry.as_object() {
+            if cond_obj.len() == 1 {
+                if let Some((key, val)) = cond_obj.iter().next() {
+                    match key.as_str() {
+                        "your_turn" if val == &json!(true) => {
+                            if ctx.schema_version < 6 {
+                                return Err(LoweringError::native(
+                                    "your_turn activation limit requires schema-v6",
+                                ));
+                            }
+                            push_activation_limit(requirements, ActivationUseLimit::YourTurnOnly)?;
+                            continue;
+                        }
+                        "combat_only" if val == &json!(true) => {
+                            if ctx.schema_version < 6 {
+                                return Err(LoweringError::native(
+                                    "combat_only activation limit requires schema-v6",
+                                ));
+                            }
+                            push_activation_limit(requirements, ActivationUseLimit::CombatOnly)?;
+                            continue;
+                        }
+                        "sorcery_timing" if val == &json!(true) => {
+                            if ctx.schema_version < 6 {
+                                return Err(LoweringError::native(
+                                    "sorcery_timing activation limit requires schema-v6",
+                                ));
+                            }
+                            push_activation_limit(requirements, ActivationUseLimit::SorceryTiming)?;
+                            continue;
+                        }
+                        "not_your_turn" if val == &json!(true) => {
+                            if ctx.schema_version < 6 {
+                                return Err(LoweringError::native(
+                                    "not_your_turn activation condition requires schema-v6",
+                                ));
+                            }
+                            if requirements.condition.is_some() {
+                                return Err(LoweringError::native(
+                                    "activation requires at most one PublicCondition in ActivationRequirements",
+                                ));
+                            }
+                            requirements.condition = Some(PublicCondition::OtherTurn);
+                            continue;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            if cond_obj.len() == 3
+                && cond_obj.get("kind").and_then(Value::as_str) == Some("fixed_public_state")
+                && exact_u32(
+                    cond_obj.get("schema_version").unwrap_or(&Value::Null),
+                    "activation_conditions[].schema_version",
+                )
+                .ok()
+                    == Some(2)
+            {
+                let inner = cond_obj.get("condition").unwrap_or(&Value::Null);
+                if ctx.schema_version >= 6 && is_current_combat_condition(inner) {
+                    push_activation_limit(requirements, ActivationUseLimit::CombatOnly)?;
+                    continue;
+                }
+                if requirements.condition.is_some() {
+                    return Err(LoweringError::native(
+                        "activation requires at most one PublicCondition in ActivationRequirements",
+                    ));
+                }
+                let condition = lower_public_condition(inner, ctx.schema_version)?;
+                requirements.condition = Some(condition);
+                continue;
+            }
+            if lower_stock_activation_condition(ctx, cond_obj, requirements)? {
+                continue;
+            }
+        }
+        if requirements.condition.is_some() {
+            return Err(LoweringError::native(
+                "activation requires at most one PublicCondition in ActivationRequirements",
+            ));
+        }
+        let condition = lower_public_condition(entry, ctx.schema_version)?;
+        requirements.condition = Some(condition);
+    }
+    Ok(())
+}
+
+pub(super) fn lower_local_mana_adjustment(
+    ctx: &LoweringContext<'_>,
+    raw_adj: &Value,
+) -> LoweringResult<ActivationManaAdjustment> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "ability_local_mana_reduction requires schema version 6+",
+        ));
+    }
+    let map = raw_adj.as_object().ok_or_else(|| {
+        LoweringError::native("ability_local_mana_reduction must be a JSON object")
+    })?;
+    let schema_version = exact_u32(
+        map.get("schema_version").unwrap_or(&Value::Null),
+        "ability_local_mana_reduction.schema_version",
+    )?;
+    let adjustment = match schema_version {
+        2 if map.contains_key("direction") => {
+            let obj = has_exact_keys(
+                raw_adj,
+                &["condition", "direction", "mana", "quantity", "schema_version"],
+                "ability_local_mana_reduction",
+            )?;
+            let direction = match exact_str(&obj["direction"], "ability_local_mana_reduction.direction")? {
+                "reduce" => ManaAdjustmentDirection::Reduce,
+                "increase" => ManaAdjustmentDirection::Increase,
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "unsupported ability_local_mana_reduction direction `{other}`"
+                    )));
+                }
+            };
+            let mana = checked_mana_vector(&obj["mana"], false, "ability_local_mana_reduction")?;
+            let scaling = match (!obj["condition"].is_null(), !obj["quantity"].is_null()) {
+                (true, false) => ActivationManaScaling::PublicCondition {
+                    condition: lower_public_condition(&obj["condition"], ctx.schema_version)?,
+                },
+                (false, true) => {
+                    let quantity = lower_public_query(&obj["quantity"], ctx.schema_version)?;
+                    if quantity
+                        .predicate
+                        .state_predicate
+                        .as_ref()
+                        .is_some_and(|sp| sp.modified.is_some() || sp.monstrous.is_some())
+                    {
+                        return Err(LoweringError::native(
+                            "ability_local_mana_reduction quantity uses unprojected state_predicate",
+                        ));
+                    }
+                    ActivationManaScaling::QueryQuantity { quantity }
+                }
+                _ => {
+                    return Err(LoweringError::native(
+                        "ability_local_mana_reduction v2 requires exactly one of condition or quantity",
+                    ));
+                }
+            };
+            ActivationManaAdjustment {
+                direction,
+                mana,
+                scaling,
+            }
+        }
+        2 if map.contains_key("reduction") => {
+            let obj = has_exact_keys(
+                raw_adj,
+                &[
+                    "counter_name",
+                    "exclude_attached_object",
+                    "exclude_source",
+                    "mana_colors",
+                    "multiplier",
+                    "offset",
+                    "query",
+                    "reduction",
+                    "schema_version",
+                    "scope",
+                ],
+                "ability_local_mana_reduction",
+            )?;
+            if !obj["counter_name"].is_null()
+                || exact_bool(
+                    &obj["exclude_attached_object"],
+                    "ability_local_mana_reduction.exclude_attached_object",
+                )?
+                || exact_bool(
+                    &obj["exclude_source"],
+                    "ability_local_mana_reduction.exclude_source",
+                )?
+                || obj["mana_colors"].as_array().is_none_or(|a| !a.is_empty())
+                || exact_i32(&obj["multiplier"], "ability_local_mana_reduction.multiplier")? != 1
+                || exact_i32(&obj["offset"], "ability_local_mana_reduction.offset")? != 0
+                || exact_str(&obj["scope"], "ability_local_mana_reduction.scope")?
+                    != "controller_zone"
+            {
+                return Err(LoweringError::native(
+                    "unsupported ability_local_mana_reduction v2 reduction parameters",
+                ));
+            }
+            let expected_land_predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            };
+            let scaling = match exact_str(&obj["reduction"], "ability_local_mana_reduction.reduction")? {
+                "distinct_basic_land_types" => {
+                    let quantity = lower_public_query(raw_adj, ctx.schema_version)?;
+                    if quantity.domain
+                        != (QueryDomain::BasicLandTypes {
+                            scope: ZoneScope::Controller,
+                        })
+                        || quantity.predicate != expected_land_predicate
+                        || quantity.reduction != QueryReduction::Count
+                    {
+                        return Err(LoweringError::native(
+                            "ability_local_mana_reduction distinct_basic_land_types requires unfiltered controlled lands",
+                        ));
+                    }
+                    ActivationManaScaling::DistinctBasicLandTypes
+                }
+                "distinct_public_names" => {
+                    let predicate = lower_object_predicate_ext(
+                        &obj["query"],
+                        Some(&[Zone::Battlefield]),
+                        None,
+                        Some(false),
+                        ctx.schema_version,
+                        false,
+                        false,
+                        false,
+                    )?;
+                    if predicate != expected_land_predicate {
+                        return Err(LoweringError::native(
+                            "ability_local_mana_reduction distinct_public_names requires unfiltered controlled lands",
+                        ));
+                    }
+                    ActivationManaScaling::DistinctPublicNames
+                }
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "unsupported ability_local_mana_reduction reduction `{other}`"
+                    )));
+                }
+            };
+            ActivationManaAdjustment {
+                direction: ManaAdjustmentDirection::Reduce,
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                scaling,
+            }
+        }
+        1 if map.contains_key("condition") => {
+            let obj = has_exact_keys(
+                raw_adj,
+                &["condition", "generic", "schema_version"],
+                "ability_local_mana_reduction",
+            )?;
+            let generic = exact_u16(&obj["generic"], "ability_local_mana_reduction.generic")?;
+            if generic == 0 {
+                return Err(LoweringError::native(
+                    "ability_local_mana_reduction.generic must be positive",
+                ));
+            }
+            let condition = lower_public_condition(&obj["condition"], ctx.schema_version)?;
+            ActivationManaAdjustment {
+                direction: ManaAdjustmentDirection::Reduce,
+                mana: ManaCost {
+                    generic,
+                    colored: [0; 6],
+                },
+                scaling: ActivationManaScaling::PublicCondition { condition },
+            }
+        }
+        1 if map.contains_key("scope") => {
+            let obj = has_exact_keys(
+                raw_adj,
+                &[
+                    "counter_name",
+                    "exclude_attached_object",
+                    "exclude_source",
+                    "query",
+                    "schema_version",
+                    "scope",
+                ],
+                "ability_local_mana_reduction",
+            )?;
+            if exact_bool(
+                &obj["exclude_attached_object"],
+                "ability_local_mana_reduction.exclude_attached_object",
+            )? {
+                return Err(LoweringError::native(
+                    "ability_local_mana_reduction exclude_attached_object is not supported",
+                ));
+            }
+            let scaling = match exact_str(&obj["scope"], "ability_local_mana_reduction.scope")? {
+                "source_counter" => {
+                    if exact_bool(
+                        &obj["exclude_source"],
+                        "ability_local_mana_reduction.exclude_source",
+                    )? || !obj["query"].is_null()
+                    {
+                        return Err(LoweringError::native(
+                            "ability_local_mana_reduction source_counter must not carry a query or exclude_source",
+                        ));
+                    }
+                    let name = exact_str(
+                        &obj["counter_name"],
+                        "ability_local_mana_reduction.counter_name",
+                    )?;
+                    let counter = lower_counter_kind(name, ctx.schema_version)?;
+                    ActivationManaScaling::SourceCounter { counter }
+                }
+                "controller_zone" => {
+                    if !obj["counter_name"].is_null() || obj["query"].is_null() {
+                        return Err(LoweringError::native(
+                            "ability_local_mana_reduction controller_zone requires a query without counter_name",
+                        ));
+                    }
+                    let quantity = lower_public_query(raw_adj, ctx.schema_version)?;
+                    if quantity
+                        .predicate
+                        .state_predicate
+                        .as_ref()
+                        .is_some_and(|sp| sp.modified.is_some() || sp.monstrous.is_some())
+                    {
+                        return Err(LoweringError::native(
+                            "ability_local_mana_reduction quantity uses unprojected state_predicate",
+                        ));
+                    }
+                    ActivationManaScaling::QueryQuantity { quantity }
+                }
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "unsupported ability_local_mana_reduction scope `{other}`"
+                    )));
+                }
+            };
+            ActivationManaAdjustment {
+                direction: ManaAdjustmentDirection::Reduce,
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                scaling,
+            }
+        }
+        _ => {
+            return Err(LoweringError::native(
+                "unsupported ability_local_mana_reduction shape",
+            ));
+        }
+    };
+    adjustment
+        .validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(adjustment)
+}
+
+pub(super) fn lower_legendary_creature_reduction(
+    ctx: &LoweringContext<'_>,
+    per_legendary: u64,
+) -> LoweringResult<ActivationManaAdjustment> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "generic_reduction_per_legendary_creature requires schema version 6+",
+        ));
+    }
+    let generic = u16::try_from(per_legendary).map_err(|_| {
+        LoweringError::native("generic_reduction_per_legendary_creature exceeds u16")
+    })?;
+    let adjustment = ActivationManaAdjustment {
+        direction: ManaAdjustmentDirection::Reduce,
+        mana: ManaCost {
+            generic,
+            colored: [0; 6],
+        },
+        scaling: ActivationManaScaling::QueryQuantity {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    supertypes_all: vec!["legendary".to_string()],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+        },
+    };
+    adjustment
+        .validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(adjustment)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{CardProgram, CardRecord};
+
+    fn test_ctx<'a>(
+        record: &'a CardRecord,
+        program: &'a CardProgram,
+        schema_version: u16,
+    ) -> LoweringContext<'a> {
+        LoweringContext::new(record, program, schema_version)
+    }
+
+    #[test]
+    fn source_attacked_this_turn_lowers_to_public_condition() {
+        let record: CardRecord = serde_json::from_value(json!({})).expect("record");
+        let program: CardProgram = serde_json::from_value(json!({ "faces": [] })).expect("program");
+        let ctx = test_ctx(&record, &program, 6);
+        let mut reqs = ActivationRequirements::default();
+        let cond = json!({
+            "kind": "source_attacked_this_turn",
+            "minimum": null,
+            "card_type": null
+        });
+        lower_activation_conditions(&ctx, &[cond], &mut reqs).expect("should lower");
+        assert_eq!(reqs.condition, Some(PublicCondition::SourceAttackedThisTurn));
+    }
+
+    #[test]
+    fn source_attacked_this_turn_requires_schema_v6() {
+        let record: CardRecord = serde_json::from_value(json!({})).expect("record");
+        let program: CardProgram = serde_json::from_value(json!({ "faces": [] })).expect("program");
+        let ctx = test_ctx(&record, &program, 5);
+        let mut reqs = ActivationRequirements::default();
+        let cond = json!({
+            "kind": "source_attacked_this_turn",
+            "minimum": null,
+            "card_type": null
+        });
+        let err = lower_activation_conditions(&ctx, &[cond], &mut reqs).unwrap_err();
+        assert!(err.message.contains("source_attacked_this_turn"));
+        assert!(err.message.contains("schema-v6"));
+    }
+
+    #[test]
+    fn source_attacked_this_turn_rejects_duplicate_or_extra_fields() {
+        let record: CardRecord = serde_json::from_value(json!({})).expect("record");
+        let program: CardProgram = serde_json::from_value(json!({ "faces": [] })).expect("program");
+        let ctx = test_ctx(&record, &program, 6);
+        let mut reqs = ActivationRequirements::default();
+        reqs.condition = Some(PublicCondition::OtherTurn);
+        let cond = json!({
+            "kind": "source_attacked_this_turn",
+            "minimum": null,
+            "card_type": null
+        });
+        assert!(lower_activation_conditions(&ctx, &[cond], &mut reqs).is_err());
+
+        let mut reqs2 = ActivationRequirements::default();
+        let bad_cond = json!({
+            "kind": "source_attacked_this_turn",
+            "minimum": 1,
+            "card_type": null
+        });
+        assert!(lower_activation_conditions(&ctx, &[bad_cond], &mut reqs2).is_err());
+    }
+}

@@ -37,6 +37,20 @@ pub(super) struct LibraryKnowledge {
     issued_revision: u64,
 }
 
+/// Private knowledge of an exact hand occurrence created by an authorized hand look.
+///
+/// Stored in `State::hand_knowledge` (`BTreeMap<ObjectId, HandKnowledge>`,
+/// `#[serde(default, skip_serializing_if = "BTreeMap::is_empty")]`) so legacy
+/// states round-trip identically.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct HandKnowledge {
+    pub(super) viewer: SeatId,
+    pub(super) owner: SeatId,
+    incarnation: u32,
+    issued_revision: u64,
+}
+
 impl State {
     /// Review the actual current library in draw order, top first. Only a
     /// trusted selector may inspect this complete domain.
@@ -187,6 +201,121 @@ impl State {
             {
                 return Err(StateError::InvalidSnapshot(
                     "private library look has no exact current authorized occurrence",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    /// Record private knowledge of the exact `inspected` occurrences currently in
+    /// `owner`'s hand for `viewer`.
+    pub(crate) fn record_hand_knowledge(
+        &mut self,
+        viewer: SeatId,
+        owner: SeatId,
+        inspected: &[ObjectRef],
+    ) -> Result<(), StateError> {
+        self.require_live_seat(viewer, "hand knowledge viewer is out of the game")?;
+        self.require_live_seat(owner, "hand owner is out of the game")?;
+        for &reference in inspected {
+            let card = self.object(reference)?;
+            if card.owner != owner
+                || card.zone != Zone::Hand
+                || !self.objects_in(owner, Zone::Hand).contains(&reference.id)
+            {
+                return Err(StateError::InvalidMutation(
+                    "hand knowledge candidate is outside the specified hand",
+                ));
+            }
+        }
+        let issued_revision = self.revision();
+        for &reference in inspected {
+            self.hand_knowledge.insert(
+                reference.id,
+                HandKnowledge {
+                    viewer,
+                    owner,
+                    incarnation: reference.incarnation,
+                    issued_revision,
+                },
+            );
+        }
+        Ok(())
+    }
+
+    /// Clear all private hand snapshots recorded for `viewer`.
+    pub(crate) fn clear_hand_knowledge_for_viewer(&mut self, viewer: SeatId) {
+        self.hand_knowledge.retain(|_, entry| entry.viewer != viewer);
+    }
+
+    /// Clear all private hand snapshots referencing cards owned by `owner`.
+    pub(crate) fn clear_hand_knowledge_for_owner(&mut self, owner: SeatId) {
+        self.hand_knowledge.retain(|_, entry| entry.owner != owner);
+    }
+
+    /// Remove any private hand snapshot for a specific object (e.g. on zone departure).
+    pub(crate) fn remove_hand_knowledge(&mut self, object: ObjectId) {
+        self.hand_knowledge.remove(&object);
+    }
+
+    /// Return whether `viewer` currently holds private knowledge of the exact
+    /// hand occurrence `reference`.
+    pub(crate) fn hand_known_to(&self, viewer: SeatId, reference: ObjectRef) -> bool {
+        self.hand_knowledge.get(&reference.id).is_some_and(|entry| {
+            entry.viewer == viewer
+                && entry.incarnation == reference.incarnation
+                && self.object(reference).is_ok_and(|card| {
+                    card.owner == entry.owner
+                        && card.zone == Zone::Hand
+                        && self
+                            .objects_in(entry.owner, Zone::Hand)
+                            .contains(&reference.id)
+                })
+        })
+    }
+
+    /// Query the exact live hand occurrences in `owner`'s hand privately known
+    /// to `viewer`. Rejects any `caller` other than `viewer` or `owner` with
+    /// `ErrorCode::ForeignPilot`.
+    pub(crate) fn query_hand_knowledge(
+        &self,
+        caller: SeatId,
+        viewer: SeatId,
+        owner: SeatId,
+    ) -> Result<Vec<ObjectRef>, crate::game::wire::Error> {
+        if caller != viewer && caller != owner {
+            return Err(crate::game::wire::Error::new(
+                crate::game::wire::ErrorCode::ForeignPilot,
+                "private hand knowledge belongs to another pilot",
+            ));
+        }
+        Ok(self
+            .hand_knowledge
+            .iter()
+            .filter_map(|(&id, entry)| {
+                if entry.viewer != viewer || entry.owner != owner {
+                    return None;
+                }
+                let reference = ObjectRef {
+                    id,
+                    incarnation: entry.incarnation,
+                };
+                self.hand_known_to(viewer, reference).then_some(reference)
+            })
+            .collect())
+    }
+
+    pub(super) fn validate_hand_knowledge(&self) -> Result<(), StateError> {
+        for (&id, entry) in &self.hand_knowledge {
+            let reference = ObjectRef {
+                id,
+                incarnation: entry.incarnation,
+            };
+            if entry.issued_revision > self.revision()
+                || !self.hand_known_to(entry.viewer, reference)
+            {
+                return Err(StateError::InvalidSnapshot(
+                    "private hand look has no exact current authorized occurrence",
                 ));
             }
         }

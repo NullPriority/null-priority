@@ -42,6 +42,8 @@ fn card(
     let mut cost = [0; 6];
     cost[color.index()] = colored;
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: id.into(),
         name: name.into(),
         card_types: vec![card_type],
@@ -104,9 +106,12 @@ fn witness_cards() -> Vec<CardDefinition> {
             modifier: StaticModifier {
                 selector: RecipientSelector::ControlledCreatures,
                 modifier: Modifier {
+                    granted_abilities: Vec::new(),
                     power: 1,
                     toughness: 1,
                     keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             }
             .into(),
@@ -154,9 +159,12 @@ fn witness_cards() -> Vec<CardDefinition> {
     growth_spell.instructions = vec![Operation::ModifyTarget {
         target: 0,
         modifier: Modifier {
+            granted_abilities: Vec::new(),
             power: 3,
             toughness: 3,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
         condition: None,
     }];
@@ -415,9 +423,12 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
     let (catalog, mut state) = setup();
     let drake = permanent(&state, DRAKE);
     let grant = Modifier {
+        granted_abilities: Vec::new(),
         power: 0,
         toughness: 0,
         keywords: vec![Keyword::Flying, Keyword::Haste],
+        remove_keywords: Vec::new(),
+        protection: Vec::new(),
     };
     add_until_end_of_turn(&mut state, &catalog, drake, grant).unwrap();
     let current = effective_creature(&state, &catalog, drake)
@@ -434,9 +445,12 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
     );
 
     let overflow = Modifier {
+        granted_abilities: Vec::new(),
         power: i32::MAX,
         toughness: 0,
         keywords: Vec::new(),
+        remove_keywords: Vec::new(),
+        protection: Vec::new(),
     };
     assert_eq!(
         add_until_end_of_turn(&mut state, &catalog, drake, overflow)
@@ -463,6 +477,13 @@ fn temporary_keywords_and_invalid_journal_shapes_are_checked() {
         added_subtypes: Vec::new(),
         base_power: None,
         base_toughness: None,
+        set_colors: None,
+        retain_types: false,
+        retain_creature_subtypes: false,
+        remove_all_abilities: false,
+        switch_pt: false,
+        copy_values: None,
+        copy_timestamp: None,
     });
     assert_eq!(
         validate_journal(&state, &catalog).unwrap_err().code,
@@ -485,6 +506,13 @@ fn timed_modifier_wire_rejects_unsupported_protection_grant() {
         added_subtypes: Vec::new(),
         base_power: None,
         base_toughness: None,
+        set_colors: None,
+        retain_types: false,
+        retain_creature_subtypes: false,
+        remove_all_abilities: false,
+        switch_pt: false,
+        copy_values: None,
+        copy_timestamp: None,
     };
     let mut unsupported = serde_json::to_value(entry).unwrap();
     unsupported["protection"] = serde_json::json!([{"kind": "creature"}]);
@@ -516,9 +544,12 @@ fn pre_v5_catalog_rejects_timed_declaration_rules() {
         duration: Duration::UntilEndOfTurn,
         applied_turn: state.turn_sequence(),
         modifier: Modifier {
+            granted_abilities: Vec::new(),
             power: 0,
             toughness: 0,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
         declaration_rule: Some(DeclarationRestriction::CantBlock),
         keyword_timestamp: None,
@@ -527,6 +558,13 @@ fn pre_v5_catalog_rejects_timed_declaration_rules() {
         added_subtypes: Vec::new(),
         base_power: None,
         base_toughness: None,
+        set_colors: None,
+        retain_types: false,
+        retain_creature_subtypes: false,
+        remove_all_abilities: false,
+        switch_pt: false,
+        copy_values: None,
+        copy_timestamp: None,
     };
     state.continuous_effects.push(entry);
     assert_eq!(
@@ -582,9 +620,12 @@ fn set_fixture() -> (Catalog, State) {
                         predicate: creature.clone(),
                     },
                     modifier: Modifier {
+                        granted_abilities: Vec::new(),
                         power: 2,
                         toughness: 0,
                         keywords: Vec::new(),
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
                     },
                 },
             },
@@ -612,6 +653,9 @@ fn set_fixture() -> (Catalog, State) {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Stack,
                     spend_restriction: None,
@@ -646,6 +690,7 @@ fn set_fixture() -> (Catalog, State) {
         id: format!("{SKYHUNTER}:fixture:equipped"),
         kind: AbilityKind::QualifiedContinuous {
             modifier: QualifiedContinuousModifier {
+                control_change: None,
                 base: ContinuousModifier {
                     recipients: RecipientBinding::SourceObject {
                         predicate: ObjectPredicate {
@@ -655,9 +700,12 @@ fn set_fixture() -> (Catalog, State) {
                         },
                     },
                     modifier: Modifier {
+                        granted_abilities: Vec::new(),
                         power: 1,
                         toughness: 1,
                         keywords: vec![Keyword::Flying],
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
                     },
                 },
                 condition: Some(PublicCondition::QuantityAtLeast {
@@ -677,6 +725,7 @@ fn set_fixture() -> (Catalog, State) {
                 granted_abilities: Vec::new(),
                 all_creature_types: false,
                 leveler_bands: None,
+                station_symbols: None,
             },
         },
         targets: Vec::new(),
@@ -768,9 +817,12 @@ fn prospective_spell_and_locked_recipients_read_their_own_stage() {
         &catalog,
         &recipients,
         Modifier {
+            granted_abilities: Vec::new(),
             power: 1,
             toughness: 1,
             keywords: vec![Keyword::Trample],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )
     .unwrap();
@@ -823,9 +875,12 @@ fn noncreature_keyword_grants_match_without_claiming_colors_or_stats() {
         &catalog,
         land,
         Modifier {
+            granted_abilities: Vec::new(),
             power: 0,
             toughness: 0,
             keywords: vec![Keyword::Hexproof, Keyword::Indestructible],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )
     .unwrap();
@@ -870,9 +925,12 @@ fn static_additive_recipient_cannot_read_its_own_power_stage() {
             predicate: power_predicate.clone(),
         },
         modifier: Modifier {
+            granted_abilities: Vec::new(),
             power: 1,
             toughness: 1,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     };
     // Wave 8: Battlefield bindings with completed-fact predicates are deferred and require schema v6.
@@ -884,9 +942,12 @@ fn static_additive_recipient_cannot_read_its_own_power_stage() {
             predicate: power_predicate,
         },
         modifier: Modifier {
+            granted_abilities: Vec::new(),
             power: 1,
             toughness: 1,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     };
     assert_eq!(
@@ -1190,9 +1251,12 @@ fn public_power_sum_uses_completed_signed_stats_for_the_selected_controller() {
         &catalog,
         bears,
         Modifier {
+            granted_abilities: Vec::new(),
             power: -5,
             toughness: 0,
             keywords: vec![],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )
     .unwrap();
@@ -1239,9 +1303,12 @@ fn public_power_sum_uses_completed_signed_stats_for_the_selected_controller() {
         &catalog,
         bears,
         Modifier {
+            granted_abilities: Vec::new(),
             power: i32::MAX - 3,
             toughness: 0,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )
     .unwrap();
@@ -1260,9 +1327,12 @@ fn public_power_sum_uses_completed_signed_stats_for_the_selected_controller() {
         &catalog,
         drake,
         Modifier {
+            granted_abilities: Vec::new(),
             power: -7,
             toughness: 0,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )
     .unwrap();
@@ -3063,9 +3133,12 @@ fn complete_keyword_selector_observes_live_grants_and_cleanup() {
         &catalog,
         bears,
         Modifier {
+            granted_abilities: Vec::new(),
             power: 0,
             toughness: 0,
             keywords: vec![Keyword::Defender],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )
     .unwrap();
@@ -3188,9 +3261,12 @@ fn alternative_permanent_forms_share_a_complete_effective_keyword_read() {
         &catalog,
         bears,
         Modifier {
+            granted_abilities: Vec::new(),
             power: 0,
             toughness: 0,
             keywords: vec![Keyword::Flying],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )
     .unwrap();
@@ -3440,9 +3516,12 @@ fn cr613_layer_ordering_combines_types_keywords_counters_and_pt_modifiers() {
         &catalog,
         bears,
         Modifier {
+            granted_abilities: Vec::new(),
             power: 3,
             toughness: 3,
             keywords: vec![Keyword::Trample],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )
     .unwrap();
@@ -3660,7 +3739,7 @@ fn face_down_presets_grant_ward_two_only_on_disguise_and_cloak() {
 
 #[test]
 fn unlimited_hand_size_overrides_fixed_deltas_and_floors_and_tracks_presence() {
-    use super::hand_limit::{HandLimit, hand_limit, hand_limit_with_modifiers};
+    use super::hand_limit::{HandLimit, hand_limit};
     use crate::game::artifacts::fixture_catalog_v6;
 
     const TOWER: &str = "30000000-0000-0000-0000-000000000001";
@@ -3793,6 +3872,7 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
         id: format!("{}:leveler:bands", leveler.id),
         kind: AbilityKind::QualifiedContinuous {
             modifier: QualifiedContinuousModifier {
+                control_change: None,
                 base: ContinuousModifier {
                     recipients: RecipientBinding::SourceObject {
                         predicate: ObjectPredicate {
@@ -3802,9 +3882,12 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
                         },
                     },
                     modifier: Modifier {
+                        granted_abilities: Vec::new(),
                         power: 0,
                         toughness: 0,
                         keywords: Vec::new(),
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
                     },
                 },
                 condition: None,
@@ -3839,6 +3922,7 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
                         },
                     ],
                 }),
+                station_symbols: None,
             },
         },
         targets: Vec::new(),
@@ -3861,6 +3945,7 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
         id: format!("{}:anthem:qualifiers", qualifier_anthem.id),
         kind: AbilityKind::QualifiedContinuous {
             modifier: QualifiedContinuousModifier {
+                control_change: None,
                 base: ContinuousModifier {
                     recipients: RecipientBinding::Battlefield {
                         predicate: ObjectPredicate {
@@ -3871,9 +3956,12 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
                         },
                     },
                     modifier: Modifier {
+                        granted_abilities: Vec::new(),
                         power: 0,
                         toughness: 0,
                         keywords: Vec::new(),
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
                     },
                 },
                 condition: None,
@@ -3904,6 +3992,7 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
                 ],
                 all_creature_types: false,
                 leveler_bands: None,
+                station_symbols: None,
             },
         },
         targets: Vec::new(),
@@ -3928,6 +4017,7 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
             id: format!("{}:equipment:forms", form_equipment.id),
             kind: AbilityKind::QualifiedContinuous {
                 modifier: QualifiedContinuousModifier {
+                    control_change: None,
                     base: ContinuousModifier {
                         recipients: RecipientBinding::AttachedObject {
                             predicate: ObjectPredicate {
@@ -3937,9 +4027,12 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
                             },
                         },
                         modifier: Modifier {
+                            granted_abilities: Vec::new(),
                             power: 0,
                             toughness: 0,
                             keywords: Vec::new(),
+                            remove_keywords: Vec::new(),
+                            protection: Vec::new(),
                         },
                     },
                     condition: None,
@@ -3962,6 +4055,7 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
                     granted_abilities: Vec::new(),
                     all_creature_types: false,
                     leveler_bands: None,
+                    station_symbols: None,
                 },
             },
             targets: Vec::new(),
@@ -3988,6 +4082,9 @@ fn world_devoid_changeling_kindred_and_sweep2_qualifiers_evaluate_in_cr613_order
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Stack,
                     spend_restriction: None,

@@ -575,6 +575,8 @@ mod tests {
 
     fn card_base(id: &str, name: &str, card_types: Vec<CardType>) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types,
@@ -833,6 +835,9 @@ mod tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle([1, 0, 0, 0, 0, 0])),
                     spend_restriction: None,

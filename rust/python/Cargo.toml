@@ -1,0 +1,24 @@
+[package]
+name = "np-python"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "np_python_ext"
+crate-type = ["cdylib"]
+
+[features]
+default = []
+native-game = ["np-rules-native/native-game", "dep:ring", "dep:serde", "dep:serde_json"]
+
+[dependencies]
+np-rules-native.workspace = true
+pyo3 = { workspace = true, features = ["extension-module"] }
+ring = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+
+[lints]
+workspace = true

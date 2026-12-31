@@ -5,20 +5,28 @@ use std::borrow::Cow;
 use serde::{Deserialize, Serialize};
 
 use super::definition;
+use super::modifiers::Duration;
 use super::predicates::{MatchContext, PredicateFacts};
 use crate::game::artifacts::continuous::{
     AttachedFormChange, QualifiedContinuousModifier, RecipientBinding,
 };
 use crate::game::artifacts::object_predicate::ObjectPredicate;
-use crate::game::artifacts::{AbilityKind, CardDefinition, CardType, Catalog, Keyword, ManaColor};
+use crate::game::artifacts::instruction::TokenCopyException;
+use crate::game::artifacts::{
+    AbilityDefinition, AbilityKind, CardDefinition, CardFaceDefinition, CardLayout, CardType,
+    Catalog, Keyword, ManaColor,
+};
 use crate::game::attachments::current_object_attachment;
 use crate::game::state::{
-    AttachmentEffect, Card, FaceDownForm, ObjectRef, SeatId, State, SyntheticTokenForm, Zone,
+    AttachmentEffect, Card, FaceDownForm, FaceState, ObjectRef, SeatId, State, SyntheticTokenForm,
+    Zone,
 };
 use crate::game::wire::{Error, ErrorCode};
 
 pub(super) struct EarlyFacts<'a> {
     pub printed: Option<&'a CardDefinition>,
+    pub face_name: Option<&'a str>,
+    pub printed_mana_value_override: Option<u32>,
     pub synthetic_name: Option<String>,
     pub types: Cow<'a, [CardType]>,
     pub subtypes: Cow<'a, [String]>,
@@ -33,11 +41,15 @@ pub(super) struct EarlyFacts<'a> {
     pub removed_keywords: Vec<(u64, &'a [Keyword])>,
 }
 
-fn has_all_creature_types_cda(printed: &CardDefinition, battlefield: bool) -> bool {
-    if printed.keywords.contains(&Keyword::Changeling) {
+fn has_all_creature_types_in_face(
+    keywords: &[Keyword],
+    abilities: &[AbilityDefinition],
+    battlefield: bool,
+) -> bool {
+    if keywords.contains(&Keyword::Changeling) {
         return true;
     }
-    printed.abilities.iter().any(|ability| {
+    abilities.iter().any(|ability| {
         let matches_modifier = |modifier: &QualifiedContinuousModifier| {
             modifier.all_creature_types
                 && match modifier.base.recipients {
@@ -54,6 +66,70 @@ fn has_all_creature_types_cda(printed: &CardDefinition, battlefield: bool) -> bo
             _ => false,
         }
     })
+}
+
+fn has_all_creature_types_cda(printed: &CardDefinition, battlefield: bool) -> bool {
+    has_all_creature_types_in_face(&printed.keywords, &printed.abilities, battlefield)
+}
+
+fn has_all_creature_types_cda_for_card(
+    printed: &CardDefinition,
+    card: &Card,
+    battlefield: bool,
+) -> bool {
+    match printed.layout {
+        CardLayout::Transform | CardLayout::ModalDfc | CardLayout::Flip => {
+            if card.face_state() == FaceState::Back
+                && let Some(secondary) = printed.secondary_face.as_ref()
+            {
+                return has_all_creature_types_in_face(
+                    &secondary.keywords,
+                    &secondary.abilities,
+                    battlefield,
+                );
+            }
+            has_all_creature_types_cda(printed, battlefield)
+        }
+        CardLayout::Adventure => {
+            if card.face_state() == FaceState::Back
+                && card.zone == Zone::Stack
+                && let Some(secondary) = printed.secondary_face.as_ref()
+            {
+                return has_all_creature_types_in_face(
+                    &secondary.keywords,
+                    &secondary.abilities,
+                    battlefield,
+                );
+            }
+            has_all_creature_types_cda(printed, battlefield)
+        }
+        CardLayout::Split => {
+            if card.zone == Zone::Stack {
+                if card.face_state() == FaceState::Back
+                    && let Some(secondary) = printed.secondary_face.as_ref()
+                {
+                    return has_all_creature_types_in_face(
+                        &secondary.keywords,
+                        &secondary.abilities,
+                        battlefield,
+                    );
+                }
+                has_all_creature_types_cda(printed, battlefield)
+            } else {
+                has_all_creature_types_cda(printed, battlefield)
+                    || printed.secondary_face.as_ref().is_some_and(|secondary| {
+                        has_all_creature_types_in_face(
+                            &secondary.keywords,
+                            &secondary.abilities,
+                            battlefield,
+                        )
+                    })
+            }
+        }
+        CardLayout::Single | CardLayout::Prepare => {
+            has_all_creature_types_cda(printed, battlefield)
+        }
+    }
 }
 
 /// True for closed CR 205.3 non-creature subtypes that Changeling never grants.
@@ -132,6 +208,8 @@ impl<'a> EarlyFacts<'a> {
         let all_creature_types = has_all_creature_types_cda(printed, false);
         Self {
             printed: Some(printed),
+            face_name: None,
+            printed_mana_value_override: None,
             synthetic_name: None,
             types: Cow::Borrowed(&printed.card_types),
             subtypes: Cow::Borrowed(&printed.subtypes),
@@ -147,9 +225,153 @@ impl<'a> EarlyFacts<'a> {
         }
     }
 
+    fn printed_secondary(
+        printed: &'a CardDefinition,
+        secondary: &'a CardFaceDefinition,
+        card: &Card,
+    ) -> Self {
+        // CR 702.114a: Devoid is a Layer 5 CDA making the object colorless in all zones.
+        let colors = if secondary.keywords.contains(&Keyword::Devoid) {
+            Cow::Borrowed(&[][..])
+        } else {
+            Cow::Borrowed(secondary.colors.as_slice())
+        };
+        // CR 702.73a: Changeling and SourceAllZones all-creature-types CDAs apply in all zones.
+        let all_creature_types =
+            has_all_creature_types_in_face(&secondary.keywords, &secondary.abilities, false);
+        let printed_mana_value_override = Some(super::facts::printed_mana_value_for_face(
+            printed,
+            card.face_state(),
+            card.zone,
+        ));
+        Self {
+            printed: Some(printed),
+            face_name: Some(secondary.name.as_str()),
+            printed_mana_value_override,
+            synthetic_name: None,
+            types: Cow::Borrowed(&secondary.card_types),
+            subtypes: Cow::Borrowed(&secondary.subtypes),
+            colors,
+            legendary: secondary.legendary,
+            snow: secondary.snow,
+            world: secondary.world,
+            basic: secondary.basic,
+            all_creature_types,
+            base_override: secondary.power.zip(secondary.toughness),
+            ability_loss_at: None,
+            removed_keywords: Vec::new(),
+        }
+    }
+
+    fn printed_split_combined(
+        printed: &'a CardDefinition,
+        secondary: &'a CardFaceDefinition,
+        card: &Card,
+    ) -> Self {
+        let mut types = Cow::Borrowed(printed.card_types.as_slice());
+        if secondary
+            .card_types
+            .iter()
+            .any(|kind| !printed.card_types.contains(kind))
+        {
+            apply_type_add(types.to_mut(), &secondary.card_types);
+        }
+        let mut subtypes = Cow::Borrowed(printed.subtypes.as_slice());
+        if secondary.subtypes.iter().any(|subtype| {
+            !printed
+                .subtypes
+                .iter()
+                .any(|existing| existing.eq_ignore_ascii_case(subtype))
+        }) {
+            apply_subtype_add(subtypes.to_mut(), &secondary.subtypes);
+        }
+        // CR 702.114a: Devoid is a Layer 5 CDA making the object colorless in all zones.
+        let colors = if printed.keywords.contains(&Keyword::Devoid)
+            || secondary.keywords.contains(&Keyword::Devoid)
+        {
+            Cow::Borrowed(&[][..])
+        } else {
+            let mut combined = Cow::Borrowed(printed.colors.as_slice());
+            for &color in &secondary.colors {
+                if !combined.contains(&color) {
+                    combined.to_mut().push(color);
+                }
+            }
+            combined
+        };
+        let all_creature_types = has_all_creature_types_cda(printed, false)
+            || has_all_creature_types_in_face(&secondary.keywords, &secondary.abilities, false);
+        let printed_mana_value_override = Some(super::facts::printed_mana_value_for_face(
+            printed,
+            card.face_state(),
+            card.zone,
+        ));
+        Self {
+            printed: Some(printed),
+            face_name: None,
+            printed_mana_value_override,
+            synthetic_name: None,
+            types,
+            subtypes,
+            colors,
+            legendary: printed.legendary || secondary.legendary,
+            snow: printed.snow || secondary.snow,
+            world: printed.world || secondary.world,
+            basic: printed.basic || secondary.basic,
+            all_creature_types,
+            base_override: None,
+            ability_loss_at: None,
+            removed_keywords: Vec::new(),
+        }
+    }
+
+    pub(super) fn printed_for_card(printed: &'a CardDefinition, card: &Card) -> Self {
+        match printed.layout {
+            CardLayout::Transform | CardLayout::ModalDfc | CardLayout::Flip => {
+                if card.face_state() == FaceState::Back
+                    && let Some(secondary) = printed.secondary_face.as_ref()
+                {
+                    Self::printed_secondary(printed, secondary, card)
+                } else {
+                    Self::printed(printed)
+                }
+            }
+            CardLayout::Adventure => {
+                // CR 715.4: Adventure characteristics apply only on the stack.
+                if card.face_state() == FaceState::Back
+                    && card.zone == Zone::Stack
+                    && let Some(secondary) = printed.secondary_face.as_ref()
+                {
+                    Self::printed_secondary(printed, secondary, card)
+                } else {
+                    Self::printed(printed)
+                }
+            }
+            CardLayout::Split => {
+                if card.zone == Zone::Stack {
+                    if card.face_state() == FaceState::Back
+                        && let Some(secondary) = printed.secondary_face.as_ref()
+                    {
+                        Self::printed_secondary(printed, secondary, card)
+                    } else {
+                        Self::printed(printed)
+                    }
+                } else if let Some(secondary) = printed.secondary_face.as_ref() {
+                    // CR 709.4: Off the stack, a split card has the combined characteristics of both halves.
+                    Self::printed_split_combined(printed, secondary, card)
+                } else {
+                    Self::printed(printed)
+                }
+            }
+            CardLayout::Single | CardLayout::Prepare => Self::printed(printed),
+        }
+    }
+
     pub(super) fn face_down(form: FaceDownForm) -> Self {
         Self {
             printed: None,
+            face_name: None,
+            printed_mana_value_override: None,
             synthetic_name: None,
             types: Cow::Borrowed(&[CardType::Creature]),
             subtypes: Cow::Borrowed(&[]),
@@ -165,19 +387,21 @@ impl<'a> EarlyFacts<'a> {
         }
     }
 
-    pub(super) fn synthetic_token(form: &SyntheticTokenForm) -> Self {
+    pub(super) fn synthetic_token(form: &SyntheticTokenForm, face: FaceState) -> Self {
         Self {
             printed: None,
-            synthetic_name: Some(form.name()),
-            types: Cow::Borrowed(form.card_types()),
-            subtypes: Cow::Owned(form.subtypes()),
+            face_name: None,
+            printed_mana_value_override: None,
+            synthetic_name: Some(form.face_name(face)),
+            types: Cow::Borrowed(form.face_card_types(face)),
+            subtypes: Cow::Owned(form.face_subtypes(face)),
             colors: Cow::Borrowed(form.colors()),
             legendary: false,
             snow: false,
             world: false,
             basic: false,
             all_creature_types: false,
-            base_override: Some(form.base_power_toughness()),
+            base_override: form.face_base_power_toughness(face),
             ability_loss_at: None,
             removed_keywords: Vec::new(),
         }
@@ -215,13 +439,32 @@ impl<'a> EarlyFacts<'a> {
         }
     }
 
+    pub(super) fn supertypes(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        if self.legendary {
+            out.push("Legendary".to_owned());
+        }
+        if self.snow {
+            out.push("Snow".to_owned());
+        }
+        if self.world {
+            out.push("World".to_owned());
+        }
+        if self.basic {
+            out.push("Basic".to_owned());
+        }
+        out
+    }
+
     pub(super) fn mana_value(&self) -> u32 {
-        self.printed.map_or(0, super::facts::printed_mana_value)
+        self.printed_mana_value_override
+            .unwrap_or_else(|| self.printed.map_or(0, super::facts::printed_mana_value))
     }
 
     pub(super) fn name(&self) -> &str {
         self.synthetic_name
             .as_deref()
+            .or(self.face_name)
             .or_else(|| self.printed.map(|p| p.name.as_str()))
             .unwrap_or("")
     }
@@ -347,6 +590,7 @@ fn form_change_applies_in_layer(change: &AttachedFormChange, layer: u8) -> bool 
             | AttachedFormChange::AddCreatureSubtype { .. }
             | AttachedFormChange::AddCardType { .. }
             | AttachedFormChange::SetCardTypes { .. }
+            | AttachedFormChange::RemoveCreature
             | AttachedFormChange::AllCreatureTypes
             | AttachedFormChange::AddBasicLandTypes { .. },
         ) => true,
@@ -399,6 +643,20 @@ fn apply_attached_form_change_in_layer<'a>(
                 && !facts.types.contains(&CardType::Kindred)
             {
                 facts.all_creature_types = false;
+            }
+        }
+        (4, AttachedFormChange::RemoveCreature) => {
+            // CR 613.1d / CR 205.1a: removing Creature strips creature subtypes
+            // unless the object still has Kindred; non-creature subtypes remain.
+            if facts.types.contains(&CardType::Creature) {
+                apply_type_remove(facts.types.to_mut(), &[CardType::Creature]);
+                if !facts.types.contains(&CardType::Kindred) {
+                    facts.all_creature_types = false;
+                    facts
+                        .subtypes
+                        .to_mut()
+                        .retain(|subtype| is_non_creature_subtype(subtype));
+                }
             }
         }
         (4, AttachedFormChange::AllCreatureTypes) => {
@@ -469,11 +727,10 @@ pub(super) fn early_facts<'a>(
     early_facts_inner(state, catalog, card, true)
 }
 
-fn early_facts_inner<'a>(
+fn copiable_facts<'a>(
     state: &State,
     catalog: &'a Catalog,
     card: &Card,
-    apply_global_forms: bool,
 ) -> Result<EarlyFacts<'a>, Error> {
     let reference = card.reference();
     let mut facts = if card.face_down {
@@ -500,9 +757,9 @@ fn early_facts_inner<'a>(
                 "synthetic token characteristics require schema version 6",
             ));
         }
-        EarlyFacts::synthetic_token(form)
+        EarlyFacts::synthetic_token(form, card.face_state())
     } else {
-        EarlyFacts::printed(definition(catalog, card)?)
+        EarlyFacts::printed_for_card(definition(catalog, card)?, card)
     };
     if card.zone != Zone::Battlefield || catalog.schema_version() < 6 {
         return Ok(facts);
@@ -565,9 +822,179 @@ fn early_facts_inner<'a>(
             }
         }
     }
+    Ok(facts)
+}
 
-    if let Some(printed) = facts.printed
-        && has_all_creature_types_cda(printed, true)
+fn copiable_keywords(
+    state: &State,
+    catalog: &Catalog,
+    facts: &EarlyFacts<'_>,
+    card: &Card,
+) -> Vec<Keyword> {
+    if card.face_down {
+        return Vec::new();
+    }
+    let mut keywords = if let Some(printed) = facts.printed {
+        match printed.layout {
+            CardLayout::Transform | CardLayout::ModalDfc | CardLayout::Flip => {
+                if card.face_state() == FaceState::Back
+                    && let Some(secondary) = printed.secondary_face.as_ref()
+                {
+                    secondary.keywords.clone()
+                } else {
+                    printed.keywords.clone()
+                }
+            }
+            CardLayout::Adventure => {
+                if card.face_state() == FaceState::Back
+                    && card.zone == Zone::Stack
+                    && let Some(secondary) = printed.secondary_face.as_ref()
+                {
+                    secondary.keywords.clone()
+                } else {
+                    printed.keywords.clone()
+                }
+            }
+            CardLayout::Split => {
+                if card.zone == Zone::Stack {
+                    if card.face_state() == FaceState::Back
+                        && let Some(secondary) = printed.secondary_face.as_ref()
+                    {
+                        secondary.keywords.clone()
+                    } else {
+                        printed.keywords.clone()
+                    }
+                } else {
+                    let mut combined = printed.keywords.clone();
+                    if let Some(secondary) = printed.secondary_face.as_ref() {
+                        for &keyword in &secondary.keywords {
+                            if !combined.contains(&keyword) {
+                                combined.push(keyword);
+                            }
+                        }
+                    }
+                    combined
+                }
+            }
+            CardLayout::Single | CardLayout::Prepare => printed.keywords.clone(),
+        }
+    } else {
+        Vec::new()
+    };
+    if card.zone == Zone::Battlefield
+        && catalog.schema_version() >= 6
+        && let Some(form) = state.copied_token_form(card.reference())
+        && let Some(exc) = &form.exception
+    {
+        for &keyword in &exc.add_keywords {
+            if !keywords.contains(&keyword) {
+                keywords.push(keyword);
+            }
+        }
+    }
+    keywords
+}
+
+fn copy_duration_survived_cleanup(duration: Duration, applied_turn: u64, current_turn: u64) -> bool {
+    ((duration.expires_on_turn_end() || duration.expires_on_combat_end())
+        && applied_turn != current_turn)
+        || ((duration.expires_on_end_of_next_turn()
+            || duration.expires_on_next_turn()
+            || duration.expires_on_next_upkeep())
+            && current_turn > applied_turn.saturating_add(1))
+}
+
+fn early_facts_inner<'a>(
+    state: &State,
+    catalog: &'a Catalog,
+    card: &Card,
+    apply_global_forms: bool,
+) -> Result<EarlyFacts<'a>, Error> {
+    let reference = card.reference();
+    let mut facts = copiable_facts(state, catalog, card)?;
+    if card.zone != Zone::Battlefield || catalog.schema_version() < 6 {
+        return Ok(facts);
+    }
+
+    // CR 613.1a / 707.2: Apply active Layer 1a CopyValues patches strictly before
+    // Layers 4-7b form edits and timed type/subtype additions, ordered by copy_timestamp
+    // with insertion-index tie breaking. Never recurses back into early_facts_inner.
+    let mut copy_values_replaced_keywords = false;
+    let mut copy_effects: Vec<(u64, usize, &CopyValues)> = state
+        .continuous_effects
+        .iter()
+        .enumerate()
+        .filter(|(_, effect)| {
+            effect.target == reference
+                && !copy_duration_survived_cleanup(
+                    effect.duration,
+                    effect.applied_turn,
+                    state.turn_sequence(),
+                )
+        })
+        .filter_map(|(idx, effect)| {
+            effect
+                .copy_values
+                .as_ref()
+                .map(|copy| (effect.copy_timestamp.unwrap_or(0), idx, copy))
+        })
+        .collect();
+    if !copy_effects.is_empty() {
+        copy_effects.sort_by_key(|&(timestamp, idx, _)| (timestamp, idx));
+        for (_, _, copy) in copy_effects {
+            if let Some(name) = &copy.name {
+                facts.synthetic_name = Some(name.clone());
+            }
+            if let Some(mana_value) = copy.mana_value {
+                let value = u32::try_from(mana_value).map_err(|_| {
+                    Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "copy_values mana_value must fit in u32",
+                    )
+                })?;
+                facts.printed_mana_value_override = Some(value);
+            }
+            if let Some(card_types) = &copy.card_types {
+                apply_type_set(facts.types.to_mut(), card_types);
+                if !facts.types.contains(&CardType::Creature)
+                    && !facts.types.contains(&CardType::Kindred)
+                {
+                    facts.all_creature_types = false;
+                }
+            }
+            if let Some(subtypes) = &copy.subtypes {
+                apply_subtype_set(facts.subtypes.to_mut(), subtypes);
+            }
+            if let Some(supertypes) = &copy.supertypes {
+                facts.legendary = false;
+                facts.snow = false;
+                facts.world = false;
+                facts.basic = false;
+                for supertype in supertypes {
+                    if supertype.eq_ignore_ascii_case("legendary") {
+                        facts.legendary = true;
+                    } else if supertype.eq_ignore_ascii_case("snow") {
+                        facts.snow = true;
+                    } else if supertype.eq_ignore_ascii_case("world") {
+                        facts.world = true;
+                    } else if supertype.eq_ignore_ascii_case("basic") {
+                        facts.basic = true;
+                    }
+                }
+            }
+            if let Some(colors) = &copy.colors {
+                apply_color_set(facts.colors.to_mut(), colors)?;
+            }
+            if let Some(keywords) = &copy.keywords {
+                copy_values_replaced_keywords = true;
+                facts.all_creature_types = keywords.contains(&Keyword::Changeling);
+            }
+        }
+    }
+
+    if !copy_values_replaced_keywords
+        && let Some(printed) = facts.printed
+        && has_all_creature_types_cda_for_card(printed, card, true)
     {
         facts.all_creature_types = true;
     }
@@ -786,7 +1213,133 @@ pub struct CopyValues {
     pub keywords: Option<Vec<Keyword>>,
 }
 
+/// Snapshots Layer 1a copiable values of a live battlefield or graveyard object (CR 707.2).
+/// Returns `Ok(None)` if `model_ref` is missing, stale, phased out, or outside battlefield/graveyard.
+pub fn copy_values_from_object(
+    state: &State,
+    catalog: &Catalog,
+    model_ref: ObjectRef,
+) -> Result<Option<CopyValues>, Error> {
+    let Ok(card) = state.object(model_ref) else {
+        return Ok(None);
+    };
+    if !matches!(card.zone, Zone::Battlefield | Zone::Graveyard) || card.phased_out {
+        return Ok(None);
+    }
+    let facts = copiable_facts(state, catalog, card)?;
+    let name = facts.name().to_owned();
+    let mana_value = i64::from(facts.mana_value());
+    let supertypes = facts.supertypes();
+    let (power, toughness) = match facts.base_override {
+        Some((p, t)) => (Some(p), Some(t)),
+        None => (
+            facts.printed.and_then(|p| p.power),
+            facts.printed.and_then(|p| p.toughness),
+        ),
+    };
+    let keywords = copiable_keywords(state, catalog, &facts, card);
+    Ok(Some(CopyValues {
+        name: Some(name),
+        mana_value: Some(mana_value),
+        card_types: Some(facts.types.into_owned()),
+        subtypes: Some(facts.subtypes.into_owned()),
+        supertypes: Some(supertypes),
+        colors: Some(facts.colors.into_owned()),
+        power: Some(power),
+        toughness: Some(toughness),
+        text: None,
+        executable_text: None,
+        abilities: None,
+        keywords: Some(keywords),
+    }))
+}
+
 impl CopyValues {
+    /// Captures Layer 1a copiable values from a `TextBoxSnapshot` (CR 707.2).
+    pub fn from_snapshot(snapshot: &TextBoxSnapshot) -> Self {
+        Self {
+            name: Some(snapshot.name.clone()),
+            mana_value: snapshot.mana_value,
+            card_types: Some(snapshot.card_types.clone()),
+            subtypes: Some(snapshot.subtypes.clone()),
+            supertypes: Some(snapshot.supertypes.clone()),
+            colors: Some(snapshot.colors.clone()),
+            power: Some(snapshot.power),
+            toughness: Some(snapshot.toughness),
+            text: Some(snapshot.text.clone()),
+            executable_text: Some(snapshot.executable_text.clone()),
+            abilities: Some(snapshot.abilities.clone()),
+            keywords: None,
+        }
+    }
+
+    /// Applies CR 707.9a/b/d `TokenCopyException` overrides onto this `CopyValues` patch.
+    pub fn apply_token_copy_exception(
+        &mut self,
+        exception: &TokenCopyException,
+    ) -> Result<(), Error> {
+        exception.validate()?;
+        if let Some(name) = &exception.name {
+            self.name = Some(name.clone());
+        }
+        if !exception.add_card_types.is_empty() {
+            apply_type_add(
+                self.card_types.get_or_insert_with(Vec::new),
+                &exception.add_card_types,
+            );
+        }
+        if let Some(creature_subtypes) = &exception.set_creature_subtypes {
+            let subtypes = self.subtypes.get_or_insert_with(Vec::new);
+            subtypes.retain(|subtype| is_non_creature_subtype(subtype));
+            apply_subtype_add(subtypes, creature_subtypes);
+        }
+        if !exception.add_subtypes.is_empty() {
+            apply_subtype_add(
+                self.subtypes.get_or_insert_with(Vec::new),
+                &exception.add_subtypes,
+            );
+        }
+        if !exception.add_keywords.is_empty() {
+            let keywords = self.keywords.get_or_insert_with(Vec::new);
+            for &keyword in &exception.add_keywords {
+                if !keywords.contains(&keyword) {
+                    keywords.push(keyword);
+                }
+            }
+        }
+        if let Some(colors) = &exception.set_colors {
+            self.colors = Some(colors.clone());
+        }
+        if !exception.add_colors.is_empty() {
+            let colors = self.colors.get_or_insert_with(Vec::new);
+            for &color in &exception.add_colors {
+                if !colors.contains(&color) {
+                    colors.push(color);
+                }
+            }
+        }
+        if let Some(power) = exception.power {
+            self.power = Some(Some(power));
+        }
+        if let Some(toughness) = exception.toughness {
+            self.toughness = Some(Some(toughness));
+        }
+        if exception.remove_legendary {
+            self.apply_nonlegendary();
+        }
+        if exception.remove_mana_cost {
+            self.mana_value = Some(0);
+        }
+        Ok(())
+    }
+
+    /// Strips `"Legendary"` (case-insensitively) from `self.supertypes` for `*Nonlegendary` scopes (CR 707.9d).
+    pub fn apply_nonlegendary(&mut self) {
+        if let Some(supertypes) = &mut self.supertypes {
+            supertypes.retain(|supertype| !supertype.eq_ignore_ascii_case("legendary"));
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.name.is_none()
             && self.mana_value.is_none()
@@ -1247,6 +1800,8 @@ mod tests {
     ) -> CardDefinition {
         use crate::game::artifacts::{AbilityDefinition, CardProvenance, ManaCost};
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types,
@@ -1524,9 +2079,12 @@ mod tests {
                             base: ContinuousModifier {
                                 recipients,
                                 modifier: Modifier {
+                                    granted_abilities: Vec::new(),
                                     power: 0,
                                     toughness: 0,
                                     keywords: Vec::new(),
+                                    remove_keywords: Vec::new(),
+                                    protection: Vec::new(),
                                 },
                             },
                             condition: None,
@@ -1542,6 +2100,8 @@ mod tests {
                             granted_abilities: Vec::new(),
                             all_creature_types: false,
                             leveler_bands: None,
+                            control_change: None,
+                            station_symbols: None,
                         },
                     },
                     targets: Vec::new(),
@@ -1619,6 +2179,8 @@ mod tests {
             ],
             source: prov(),
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
         let stormtide = CardDefinition {
             id: "93000000-0000-0000-0000-000000000002".into(),
@@ -1655,6 +2217,8 @@ mod tests {
             ],
             source: prov(),
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
         let omen = CardDefinition {
             id: "93000000-0000-0000-0000-000000000003".into(),
@@ -1698,6 +2262,8 @@ mod tests {
             ],
             source: prov(),
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
         let mut plain_land = copy_test_def(
             "93000000-0000-0000-0000-000000000004",
@@ -1727,6 +2293,9 @@ mod tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: crate::game::artifacts::ActivationResult::Mana(
                         crate::game::artifacts::ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
@@ -1794,6 +2363,8 @@ mod tests {
             ],
             source: prov(),
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
 
         let catalog =
@@ -1901,9 +2472,12 @@ mod tests {
                     base: ContinuousModifier {
                         recipients: RecipientBinding::Battlefield { predicate },
                         modifier: Modifier {
+                            granted_abilities: Vec::new(),
                             power: 0,
                             toughness: 0,
                             keywords: Vec::new(),
+                            remove_keywords: Vec::new(),
+                            protection: Vec::new(),
                         },
                     },
                     condition,
@@ -1919,6 +2493,8 @@ mod tests {
                     granted_abilities: Vec::new(),
                     all_creature_types: false,
                     leveler_bands: None,
+                    control_change: None,
+                    station_symbols: None,
                 },
             },
             targets: Vec::new(),
@@ -2467,6 +3043,7 @@ mod tests {
                     id: "94000000-0000-0000-0000-000000000031:static:front:n2".into(),
                     kind: AbilityKind::QualifiedContinuous {
                         modifier: QualifiedContinuousModifier {
+                            control_change: None,
                             base: ContinuousModifier {
                                 recipients: RecipientBinding::AttachedObject {
                                     predicate: ObjectPredicate {
@@ -2475,9 +3052,12 @@ mod tests {
                                     },
                                 },
                                 modifier: Modifier {
+                                    granted_abilities: Vec::new(),
                                     power: 0,
                                     toughness: 0,
                                     keywords: Vec::new(),
+                                    remove_keywords: Vec::new(),
+                                    protection: Vec::new(),
                                 },
                             },
                             condition: None,
@@ -2493,6 +3073,7 @@ mod tests {
                             granted_abilities: Vec::new(),
                             all_creature_types: false,
                             leveler_bands: None,
+                            station_symbols: None,
                         },
                     },
                     targets: Vec::new(),
@@ -2510,6 +3091,8 @@ mod tests {
                 commander_legal: true,
             },
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
 
         let bear = copy_test_def(
@@ -2556,5 +3139,308 @@ mod tests {
         let silenced = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
         assert!(!silenced.has_type(CardType::Enchantment));
         assert_eq!(silenced.colors.as_ref(), &[ManaColor::Green][..]);
+    }
+
+    #[test]
+    fn attached_form_change_remove_creature_strips_creature_type_in_layer_four() {
+        assert!(!form_change_applies_in_layer(
+            &AttachedFormChange::RemoveCreature,
+            3
+        ));
+        assert!(form_change_applies_in_layer(
+            &AttachedFormChange::RemoveCreature,
+            4
+        ));
+        assert!(!form_change_applies_in_layer(
+            &AttachedFormChange::RemoveCreature,
+            5
+        ));
+        assert!(!form_change_applies_in_layer(
+            &AttachedFormChange::RemoveCreature,
+            6
+        ));
+        assert!(!form_change_applies_in_layer(
+            &AttachedFormChange::RemoveCreature,
+            7
+        ));
+
+        let god = copy_test_def(
+            "94000000-0000-0000-0000-000000000040",
+            "Heliod, God Fixture",
+            vec![CardType::Enchantment, CardType::Creature],
+            true,
+            vec!["God", "Shrine"],
+            vec![ManaColor::White],
+            Some(5),
+            Some(6),
+        );
+        let mut facts = EarlyFacts::printed(&god);
+        facts.all_creature_types = true;
+        apply_attached_form_change_in_layer(&mut facts, 1, &AttachedFormChange::RemoveCreature, 4)
+            .unwrap();
+        assert_eq!(facts.types.as_ref(), &[CardType::Enchantment]);
+        assert_eq!(facts.subtypes.as_ref(), &["Shrine".to_string()]);
+        assert!(!facts.all_creature_types);
+
+        // Kindred keeps creature subtypes when Creature is removed.
+        let kindred = copy_test_def(
+            "94000000-0000-0000-0000-000000000041",
+            "Kindred God Fixture",
+            vec![CardType::Kindred, CardType::Creature],
+            false,
+            vec!["God"],
+            vec![ManaColor::White],
+            Some(2),
+            Some(2),
+        );
+        let mut kindred_facts = EarlyFacts::printed(&kindred);
+        kindred_facts.all_creature_types = true;
+        apply_attached_form_change_in_layer(
+            &mut kindred_facts,
+            1,
+            &AttachedFormChange::RemoveCreature,
+            4,
+        )
+        .unwrap();
+        assert_eq!(kindred_facts.types.as_ref(), &[CardType::Kindred]);
+        assert_eq!(kindred_facts.subtypes.as_ref(), &["God".to_string()]);
+        assert!(kindred_facts.all_creature_types);
+    }
+
+    #[test]
+    fn synthetic_token_incubator_uses_active_face_characteristics() {
+        let form = SyntheticTokenForm::Incubator {
+            source: ObjectRef {
+                id: crate::game::state::ObjectId(1),
+                incarnation: 1,
+            },
+        };
+        let front = EarlyFacts::synthetic_token(&form, FaceState::Front);
+        assert_eq!(front.name(), "Incubator Token");
+        assert_eq!(front.types.as_ref(), &[CardType::Artifact]);
+        assert_eq!(front.subtypes.as_ref(), &["Incubator".to_string()]);
+        assert!(front.colors.is_empty());
+        assert_eq!(front.base_override, None);
+
+        let back = EarlyFacts::synthetic_token(&form, FaceState::Back);
+        assert_eq!(back.name(), "Phyrexian Token");
+        assert_eq!(
+            back.types.as_ref(),
+            &[CardType::Artifact, CardType::Creature]
+        );
+        assert_eq!(back.subtypes.as_ref(), &["Phyrexian".to_string()]);
+        assert!(back.colors.is_empty());
+        assert_eq!(back.base_override, Some((0, 0)));
+    }
+
+    #[test]
+    fn copy_values_from_snapshot_and_token_copy_exception_override() {
+        let model = TextBoxSnapshot {
+            name: "Ragavan, Nimble Pilferer".into(),
+            additional_rules_names: vec!["Old Alias".into()],
+            text: "Whenever Ragavan deals combat damage...".into(),
+            executable_text: "Whenever Ragavan deals combat damage...".into(),
+            display_only: false,
+            abilities: vec!["Dash {1}{R}".into()],
+            mana_value: Some(1),
+            colors: vec![ManaColor::Red],
+            supertypes: vec!["Legendary".into(), "Snow".into()],
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["Monkey".into(), "Pirate".into(), "Treasure".into()],
+            power: Some(2),
+            toughness: Some(1),
+        };
+
+        let mut values = CopyValues::from_snapshot(&model);
+        assert_eq!(values.name.as_deref(), Some("Ragavan, Nimble Pilferer"));
+        assert_eq!(values.mana_value, Some(1));
+        assert_eq!(values.card_types.as_deref(), Some(&[CardType::Creature][..]));
+        assert_eq!(
+            values.subtypes.as_deref(),
+            Some(&["Monkey".to_owned(), "Pirate".to_owned(), "Treasure".to_owned()][..])
+        );
+        assert_eq!(
+            values.supertypes.as_deref(),
+            Some(&["Legendary".to_owned(), "Snow".to_owned()][..])
+        );
+        assert_eq!(values.colors.as_deref(), Some(&[ManaColor::Red][..]));
+        assert_eq!(values.power, Some(Some(2)));
+        assert_eq!(values.toughness, Some(Some(1)));
+        assert_eq!(values.abilities.as_deref(), Some(&["Dash {1}{R}".to_owned()][..]));
+        assert_eq!(values.keywords, None);
+
+        // Blank name exception is rejected before mutating CopyValues.
+        let invalid = TokenCopyException {
+            name: Some("   ".into()),
+            ..TokenCopyException::default()
+        };
+        assert!(values.apply_token_copy_exception(&invalid).is_err());
+        assert_eq!(values.name.as_deref(), Some("Ragavan, Nimble Pilferer"));
+
+        // Apply valid CR 707.9 exception: rename, add Artifact + Construct + Flying,
+        // replace creature subtypes while retaining non-creature "Treasure",
+        // set/add colors, override P/T, remove Legendary, remove mana cost.
+        let exception = TokenCopyException {
+            name: Some("Mycosynth Copy".into()),
+            add_card_types: vec![CardType::Artifact, CardType::Creature],
+            add_subtypes: vec!["Construct".into(), "treasure".into()],
+            add_keywords: vec![Keyword::Flying, Keyword::Haste],
+            set_colors: Some(vec![ManaColor::Blue]),
+            add_colors: vec![ManaColor::Blue, ManaColor::Black],
+            set_creature_subtypes: Some(vec!["Spirit".into()]),
+            power: Some(3),
+            toughness: Some(4),
+            remove_legendary: true,
+            remove_mana_cost: true,
+        };
+        values.apply_token_copy_exception(&exception).unwrap();
+
+        assert_eq!(values.name.as_deref(), Some("Mycosynth Copy"));
+        assert_eq!(values.mana_value, Some(0));
+        assert_eq!(
+            values.card_types.as_deref(),
+            Some(&[CardType::Creature, CardType::Artifact][..])
+        );
+        assert_eq!(
+            values.subtypes.as_deref(),
+            Some(&["Treasure".to_owned(), "Spirit".to_owned(), "Construct".to_owned()][..])
+        );
+        assert_eq!(values.supertypes.as_deref(), Some(&["Snow".to_owned()][..]));
+        assert_eq!(
+            values.colors.as_deref(),
+            Some(&[ManaColor::Blue, ManaColor::Black][..])
+        );
+        assert_eq!(
+            values.keywords.as_deref(),
+            Some(&[Keyword::Flying, Keyword::Haste][..])
+        );
+        assert_eq!(values.power, Some(Some(3)));
+        assert_eq!(values.toughness, Some(Some(4)));
+
+        let mut target = TextBoxSnapshot {
+            name: "Original".into(),
+            additional_rules_names: vec!["Stale".into()],
+            ..TextBoxSnapshot::default()
+        };
+        values.apply_to_snapshot(&mut target).unwrap();
+        assert_eq!(target.name, "Mycosynth Copy");
+        assert!(target.additional_rules_names.is_empty());
+        assert_eq!(target.mana_value, Some(0));
+        assert_eq!(target.card_types, vec![CardType::Creature, CardType::Artifact]);
+        assert_eq!(target.subtypes, vec!["Treasure", "Spirit", "Construct"]);
+        assert_eq!(target.supertypes, vec!["Snow"]);
+        assert_eq!(target.colors, vec![ManaColor::Blue, ManaColor::Black]);
+        assert_eq!(target.power, Some(3));
+        assert_eq!(target.toughness, Some(4));
+        assert_eq!(target.abilities, vec!["Dash {1}{R}"]);
+    }
+
+    #[test]
+    fn copy_values_apply_nonlegendary_strips_case_insensitively() {
+        let mut values = CopyValues {
+            supertypes: Some(vec!["legendary".into(), "Snow".into(), "LEGENDARY".into()]),
+            ..CopyValues::default()
+        };
+        values.apply_nonlegendary();
+        assert_eq!(values.supertypes.as_deref(), Some(&["Snow".to_owned()][..]));
+
+        let mut none_supertypes = CopyValues::default();
+        none_supertypes.apply_nonlegendary();
+        assert_eq!(none_supertypes.supertypes, None);
+    }
+
+    #[test]
+    fn copy_values_from_object_snapshots_battlefield_and_graveyard_and_ignores_missing() {
+        use crate::game::state::{FixtureCard, ObjectId, ObjectKind, SeatId};
+
+        let mut legend = copy_test_def(
+            "94000000-0000-0000-0000-000000000050",
+            "Legendary Bear Fixture",
+            vec![CardType::Creature],
+            true,
+            vec!["Bear"],
+            vec![ManaColor::Green],
+            Some(3),
+            Some(2),
+        );
+        legend.snow = true;
+        legend.keywords = vec![Keyword::Vigilance];
+
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::GameConfig;
+
+        let catalog = fixture_catalog_v6(vec![legend]).unwrap();
+        let mut state = State::empty(
+            "forms-copy-values-from-object".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+
+        let bf_ref = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000050", SeatId(0));
+        let gy_ref = state
+            .insert_card(
+                FixtureCard {
+                    definition: "94000000-0000-0000-0000-000000000050".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Graveyard,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        let hand_ref = state
+            .insert_card(
+                FixtureCard {
+                    definition: "94000000-0000-0000-0000-000000000050".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+
+        let missing_ref = ObjectRef {
+            id: ObjectId(9999),
+            incarnation: 1,
+        };
+        assert_eq!(copy_values_from_object(&state, &catalog, missing_ref).unwrap(), None);
+        assert_eq!(copy_values_from_object(&state, &catalog, hand_ref).unwrap(), None);
+
+        let mut bf_values = copy_values_from_object(&state, &catalog, bf_ref)
+            .unwrap()
+            .expect("battlefield object should produce CopyValues");
+        assert_eq!(bf_values.name.as_deref(), Some("Legendary Bear Fixture"));
+        assert_eq!(bf_values.mana_value, Some(0));
+        assert_eq!(bf_values.card_types.as_deref(), Some(&[CardType::Creature][..]));
+        assert_eq!(bf_values.subtypes.as_deref(), Some(&["Bear".to_owned()][..]));
+        assert_eq!(
+            bf_values.supertypes.as_deref(),
+            Some(&["Legendary".to_owned(), "Snow".to_owned()][..])
+        );
+        assert_eq!(bf_values.colors.as_deref(), Some(&[ManaColor::Green][..]));
+        assert_eq!(bf_values.power, Some(Some(3)));
+        assert_eq!(bf_values.toughness, Some(Some(2)));
+        assert_eq!(bf_values.keywords.as_deref(), Some(&[Keyword::Vigilance][..]));
+
+        bf_values.apply_nonlegendary();
+        assert_eq!(bf_values.supertypes.as_deref(), Some(&["Snow".to_owned()][..]));
+
+        let gy_values = copy_values_from_object(&state, &catalog, gy_ref)
+            .unwrap()
+            .expect("graveyard object should produce CopyValues");
+        assert_eq!(gy_values.name.as_deref(), Some("Legendary Bear Fixture"));
+        assert_eq!(gy_values.supertypes.as_deref(), Some(&["Legendary".to_owned(), "Snow".to_owned()][..]));
+
+        // Phased-out permanents return Ok(None).
+        state.object_mut(bf_ref).unwrap().phased_out = true;
+        assert_eq!(copy_values_from_object(&state, &catalog, bf_ref).unwrap(), None);
     }
 }

@@ -448,6 +448,8 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
         commander_legal: true,
     };
     let commander = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: COMMANDER.into(),
         name: "Isamaru, Hound of Konda".into(),
         card_types: vec![CardType::Creature],
@@ -481,6 +483,8 @@ fn admission_catalogs() -> (crate::game::Catalog, crate::game::Catalog) {
         saga_final_chapter: None,
     };
     let plains = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: PLAINS.into(),
         name: "Plains".into(),
         card_types: vec![CardType::Land],
@@ -1471,6 +1475,8 @@ fn v6_test_catalog() -> crate::game::Catalog {
 
     let source = fixture_card_provenance();
     let creature = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: CREATURE_ID.into(),
         name: "State Test Creature".into(),
         card_types: vec![CardType::Creature],
@@ -1500,6 +1506,8 @@ fn v6_test_catalog() -> crate::game::Catalog {
         saga_final_chapter: None,
     };
     let land = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: LAND_ID.into(),
         name: "State Test Land".into(),
         card_types: vec![CardType::Land],
@@ -1528,6 +1536,8 @@ fn v6_test_catalog() -> crate::game::Catalog {
         saga_final_chapter: None,
     };
     let spell = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: SPELL_ID.into(),
         name: "State Test Instant".into(),
         card_types: vec![CardType::Instant],

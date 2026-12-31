@@ -171,7 +171,11 @@ pub(super) fn private_selection(
                 PrivateOperand::Hand(HandSelection::Discard { .. }) => {
                     -draw_card_value(row, hand_lands, board_lands, false)
                 }
-                PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped)
+                PrivateOperand::Hand(
+                    HandSelection::PutLand
+                    | HandSelection::PutLandTapped
+                    | HandSelection::PutCard { .. },
+                )
                 | PrivateOperand::Library(LibrarySelection::SearchLand { .. }) => {
                     if land {
                         12 - board_lands_named(row).min(10) as i32
@@ -193,6 +197,10 @@ pub(super) fn private_selection(
                         | LibrarySelection::TopToHand { .. }
                         | LibrarySelection::TopToHandAndRest { .. }
                         | LibrarySelection::TopFilteredToHandAndRest { .. }
+                        | LibrarySelection::TopAllMatchingToHandAndRest { .. }
+                        | LibrarySelection::TopOptionalSlotsToHandAndRest { .. }
+                        | LibrarySelection::TopToHandAndTop { .. }
+                        | LibrarySelection::TopOptionalGraveyard { .. }
                         | LibrarySelection::SearchLibrary { .. },
                 ) => draw_card_value(row, hand_lands, board_lands, false),
                 PrivateOperand::Hand(
@@ -216,13 +224,21 @@ pub(super) fn private_selection(
         }
         PrivateOperand::Library(LibrarySelection::TopToHand { .. })
         | PrivateOperand::Library(LibrarySelection::TopToHandAndRest { .. })
-        | PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest { .. }) => {
+        | PrivateOperand::Library(LibrarySelection::TopFilteredToHandAndRest { .. })
+        | PrivateOperand::Library(LibrarySelection::TopAllMatchingToHandAndRest { .. })
+        | PrivateOperand::Library(LibrarySelection::TopOptionalSlotsToHandAndRest { .. })
+        | PrivateOperand::Library(LibrarySelection::TopToHandAndTop { .. })
+        | PrivateOperand::Library(LibrarySelection::TopOptionalGraveyard { .. }) => {
             usize::from(slot.min)
         }
         PrivateOperand::Hand(HandSelection::Discard { .. })
         | PrivateOperand::Hand(HandSelection::DiscardAll)
         | PrivateOperand::Hand(HandSelection::PutCardToLibraryTop { .. }) => usize::from(slot.min),
-        PrivateOperand::Hand(HandSelection::PutLand | HandSelection::PutLandTapped) => {
+        PrivateOperand::Hand(
+            HandSelection::PutLand
+            | HandSelection::PutLandTapped
+            | HandSelection::PutCard { .. },
+        ) => {
             ranked.len().min(1)
         }
         PrivateOperand::Library(LibrarySelection::SearchLand { search }) => {

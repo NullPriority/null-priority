@@ -20,12 +20,14 @@ pub enum LibraryPosition {
     Bottom,
     /// 1-based ordinal from the top; values `>= 2` map to `len.saturating_sub(n - 1)`.
     FromTop(usize),
+    /// Insert into the library, then shuffle the owner's library.
+    Shuffle,
 }
 
 impl LibraryPosition {
     pub fn validate(self) -> Result<(), &'static str> {
         match self {
-            Self::Top | Self::Bottom => Ok(()),
+            Self::Top | Self::Bottom | Self::Shuffle => Ok(()),
             Self::FromTop(n) if n >= 2 => Ok(()),
             Self::FromTop(_) => Err("library ordinal position must be >= 2"),
         }
@@ -34,7 +36,7 @@ impl LibraryPosition {
     /// Exact parity with Python `ZoneTransitionModel.library_index`.
     pub fn insertion_index(self, library_len: usize) -> usize {
         match self {
-            Self::Top => library_len,
+            Self::Top | Self::Shuffle => library_len,
             Self::Bottom => 0,
             Self::FromTop(n) => library_len.saturating_sub(n.saturating_sub(1)),
         }
@@ -444,6 +446,8 @@ impl State {
             synthetic_token_form: None,
             phased_out: false,
             goad_designations: Vec::new(),
+            merged_cards: Vec::new(),
+            mutation_count: 0,
             suspected: false,
             permanent_statuses: Default::default(),
             world_supertype_timestamp: None,
@@ -466,6 +470,8 @@ impl State {
             registered_copy: None,
             attachments: Default::default(),
             has_left_battlefield: false,
+            prepared: false,
+            prototyped: false,
             legacy_identity: None,
         };
         let reference = card.reference();
@@ -1453,6 +1459,7 @@ impl State {
         self.validate_play_permissions()?;
         self.validate_exile_links(catalog)?;
         self.validate_player_counters()?;
+        self.validate_emblems()?;
         match (self.rules_profile().edition(), self.spell_name_ledger()) {
             (super::RulesEdition::Established | super::RulesEdition::VerifiedStockV3, None) => {}
             (super::RulesEdition::StateAuthority, Some(ledger)) if ledger.has_cast_history() => {
@@ -1879,6 +1886,7 @@ mod tests {
     fn library_position_insertion_index_and_validation() {
         assert_eq!(LibraryPosition::Top.validate(), Ok(()));
         assert_eq!(LibraryPosition::Bottom.validate(), Ok(()));
+        assert_eq!(LibraryPosition::Shuffle.validate(), Ok(()));
         assert_eq!(LibraryPosition::FromTop(2).validate(), Ok(()));
         assert_eq!(LibraryPosition::FromTop(4).validate(), Ok(()));
         assert!(LibraryPosition::FromTop(0).validate().is_err());
@@ -1886,6 +1894,7 @@ mod tests {
 
         // Matches Python ZoneTransitionModel.library_index (bottom=0, top=len).
         assert_eq!(LibraryPosition::Top.insertion_index(3), 3);
+        assert_eq!(LibraryPosition::Shuffle.insertion_index(3), 3);
         assert_eq!(LibraryPosition::FromTop(2).insertion_index(3), 2);
         assert_eq!(LibraryPosition::FromTop(3).insertion_index(3), 1);
         assert_eq!(LibraryPosition::FromTop(4).insertion_index(3), 0);
@@ -1895,6 +1904,7 @@ mod tests {
         assert_eq!(LibraryPosition::FromTop(4).insertion_index(1), 0);
 
         assert_eq!(LibraryPosition::Top.insertion_index(0), 0);
+        assert_eq!(LibraryPosition::Shuffle.insertion_index(0), 0);
         assert_eq!(LibraryPosition::Bottom.insertion_index(0), 0);
         assert_eq!(LibraryPosition::FromTop(2).insertion_index(0), 0);
     }

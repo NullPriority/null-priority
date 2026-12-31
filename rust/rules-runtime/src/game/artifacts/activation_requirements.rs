@@ -1,6 +1,6 @@
 //! Closed activation prerequisites and authenticated counter payment data.
 
-use super::quantity::PublicCondition;
+use super::quantity::{PublicCondition, QueryQuantity};
 use super::{CounterKind, ManaCost};
 use crate::game::events::EventId;
 use crate::game::state::ObjectRef;
@@ -24,6 +24,56 @@ pub struct ActivationRequirements {
     pub attachment: Option<AttachmentActivation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mana_self_damage: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class_level_equals: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_mana_adjustment: Option<ActivationManaAdjustment>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ManaAdjustmentDirection {
+    Reduce,
+    Increase,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ActivationManaScaling {
+    PublicCondition { condition: PublicCondition },
+    QueryQuantity { quantity: QueryQuantity },
+    SourceCounter { counter: CounterKind },
+    DistinctBasicLandTypes,
+    DistinctPublicNames,
+    MaxCreaturePower,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActivationManaAdjustment {
+    pub direction: ManaAdjustmentDirection,
+    pub mana: ManaCost,
+    pub scaling: ActivationManaScaling,
+}
+
+impl ActivationManaAdjustment {
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.mana.generic == 0 && self.mana.colored == [0; 6] {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Activation mana adjustment must modify at least one mana",
+            ));
+        }
+        match &self.scaling {
+            ActivationManaScaling::PublicCondition { condition } => condition.validate()?,
+            ActivationManaScaling::QueryQuantity { quantity } => quantity.validate()?,
+            ActivationManaScaling::SourceCounter { .. }
+            | ActivationManaScaling::DistinctBasicLandTypes
+            | ActivationManaScaling::DistinctPublicNames
+            | ActivationManaScaling::MaxCreaturePower => {}
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -38,6 +88,7 @@ pub enum ActivationUseLimit {
     YourUpkeepOnly,
     ExhaustOnce,
     OncePerObject,
+    PowerUpOnce,
 }
 
 /// Maximum damage admitted for `mana_self_damage`, matching runtime i32 bounds.
@@ -47,7 +98,7 @@ const MAX_MANA_SELF_DAMAGE: u32 = i32::MAX as u32;
 pub type ActivationLimit = ActivationUseLimit;
 
 impl ActivationUseLimit {
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::OncePerTurn,
         Self::TwicePerTurn,
         Self::YourTurnOnly,
@@ -57,6 +108,7 @@ impl ActivationUseLimit {
         Self::YourUpkeepOnly,
         Self::ExhaustOnce,
         Self::OncePerObject,
+        Self::PowerUpOnce,
     ];
 
     pub const fn max_per_turn(self) -> Option<u32> {
@@ -69,7 +121,8 @@ impl ActivationUseLimit {
             | Self::YourTurnBeforeAttackers
             | Self::YourUpkeepOnly
             | Self::ExhaustOnce
-            | Self::OncePerObject => None,
+            | Self::OncePerObject
+            | Self::PowerUpOnce => None,
         }
     }
 
@@ -106,7 +159,7 @@ impl ActivationUseLimit {
         )
     }
 
-    /// Note: for `ExhaustOnce` and `OncePerObject`, `uses_this_turn` alone does
+    /// Note: for `ExhaustOnce`, `OncePerObject`, and `PowerUpOnce`, `uses_this_turn` alone does
     /// not reflect `Card::PACKED_EXHAUST_USED` (per-object exhaust persists across
     /// turns). Callers must also gate via `state.activation_exhausted`.
     pub const fn permits(
@@ -117,7 +170,9 @@ impl ActivationUseLimit {
         sorcery_timing: bool,
     ) -> bool {
         match self {
-            Self::OncePerTurn | Self::ExhaustOnce | Self::OncePerObject => uses_this_turn == 0,
+            Self::OncePerTurn | Self::ExhaustOnce | Self::OncePerObject | Self::PowerUpOnce => {
+                uses_this_turn == 0
+            }
             Self::TwicePerTurn => uses_this_turn < 2,
             Self::YourTurnOnly => your_turn,
             Self::CombatOnly => in_combat,
@@ -142,6 +197,7 @@ impl ActivationUseLimit {
             Self::YourUpkeepOnly => "your_upkeep_only",
             Self::ExhaustOnce => "exhaust_once",
             Self::OncePerObject => "once_per_object",
+            Self::PowerUpOnce => "power_up_once",
         }
     }
 }
@@ -175,11 +231,17 @@ pub struct PaidActivationPrice {
     pub life_payment: Option<EventId>,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct SourceCounterCost {
     pub counter: CounterKind,
     pub amount: u32,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub any_kind: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -202,6 +264,8 @@ impl ActivationRequirements {
             || !self.price_options.is_empty()
             || self.attachment.is_some()
             || self.mana_self_damage.is_some()
+            || self.class_level_equals.is_some()
+            || self.local_mana_adjustment.is_some()
             || self
                 .condition
                 .as_ref()
@@ -256,6 +320,8 @@ impl ActivationRequirements {
             && !self.has_limits()
             && self.price_options.is_empty()
             && self.attachment.is_none()
+            && self.class_level_equals.is_none()
+            && self.local_mana_adjustment.is_none()
     }
 
     pub fn validate_source_counter(&self) -> Result<(), Error> {
@@ -371,6 +437,15 @@ impl ActivationRequirements {
         self.validate_limits()?;
         self.validate_price_options()?;
         self.validate_attachment()?;
+        if self.class_level_equals == Some(0) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Class level requirement must be positive",
+            ));
+        }
+        if let Some(adjustment) = &self.local_mana_adjustment {
+            adjustment.validate()?;
+        }
         // Catalog also validates the shared PublicCondition ingredients and
         // admits only the observed condition or source-cost profiles.
         Ok(())
@@ -414,6 +489,12 @@ mod tests {
                 None,
                 false,
                 "once_per_object",
+            ),
+            (
+                ActivationUseLimit::PowerUpOnce,
+                None,
+                false,
+                "power_up_once",
             ),
         ] {
             assert_eq!(limit.max_per_turn(), expected_cap);
@@ -532,10 +613,32 @@ mod tests {
             source_counter: Some(SourceCounterCost {
                 counter: CounterKind::Charge,
                 amount: 0,
+                any_kind: false,
             }),
             ..ActivationRequirements::default()
         };
         assert!(bad_counter.validate().is_err());
+
+        let legacy_counter: SourceCounterCost =
+            serde_json::from_str(r#"{"counter":"charge","amount":1}"#)
+                .expect("legacy source counter deserialize");
+        assert!(!legacy_counter.any_kind);
+        assert_eq!(
+            serde_json::to_string(&legacy_counter).expect("serialize fixed source counter"),
+            r#"{"counter":"charge","amount":1}"#
+        );
+
+        let any_kind_counter = SourceCounterCost {
+            counter: CounterKind::Charge,
+            amount: 1,
+            any_kind: true,
+        };
+        let encoded_any =
+            serde_json::to_string(&any_kind_counter).expect("serialize any_kind source counter");
+        let decoded_any: SourceCounterCost =
+            serde_json::from_str(&encoded_any).expect("deserialize any_kind source counter");
+        assert_eq!(decoded_any, any_kind_counter);
+        assert!(decoded_any.any_kind);
 
         let bad_damage = ActivationRequirements {
             mana_self_damage: Some(0),
@@ -602,5 +705,60 @@ mod tests {
             ..ActivationRequirements::default()
         };
         assert!(reconf_price.validate().is_err());
+    }
+
+    #[test]
+    fn local_mana_adjustment_round_trips_and_validates() {
+        let valid = ActivationRequirements {
+            local_mana_adjustment: Some(ActivationManaAdjustment {
+                direction: ManaAdjustmentDirection::Reduce,
+                mana: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                scaling: ActivationManaScaling::SourceCounter {
+                    counter: CounterKind::Charge,
+                },
+            }),
+            ..ActivationRequirements::default()
+        };
+        assert!(valid.validate().is_ok());
+        assert!(valid.requires_v6());
+        assert!(!valid.is_empty());
+        assert!(!valid.has_only_mana_self_damage());
+        let encoded = serde_json::to_string(&valid).expect("serialize adjustment");
+        let decoded: ActivationRequirements =
+            serde_json::from_str(&encoded).expect("deserialize adjustment");
+        assert_eq!(decoded, valid);
+
+        for scaling in [
+            ActivationManaScaling::DistinctBasicLandTypes,
+            ActivationManaScaling::DistinctPublicNames,
+            ActivationManaScaling::MaxCreaturePower,
+        ] {
+            let req = ActivationRequirements {
+                local_mana_adjustment: Some(ActivationManaAdjustment {
+                    direction: ManaAdjustmentDirection::Increase,
+                    mana: ManaCost {
+                        generic: 2,
+                        colored: [0; 6],
+                    },
+                    scaling,
+                }),
+                ..ActivationRequirements::default()
+            };
+            assert!(req.validate().is_ok());
+            assert!(req.requires_v6());
+        }
+
+        let zero = ActivationRequirements {
+            local_mana_adjustment: Some(ActivationManaAdjustment {
+                direction: ManaAdjustmentDirection::Reduce,
+                mana: zero_mana(),
+                scaling: ActivationManaScaling::DistinctBasicLandTypes,
+            }),
+            ..ActivationRequirements::default()
+        };
+        assert!(zero.validate().is_err());
     }
 }

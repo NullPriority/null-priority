@@ -56,6 +56,8 @@ pub enum ZoneScope {
     Controller,
     Opponent,
     AllPlayers,
+    TargetPlayer,
+    EachPlayer,
 }
 
 impl ZoneScope {
@@ -63,7 +65,8 @@ impl ZoneScope {
         match self {
             Self::Controller => subject_seat.0 == controller.0,
             Self::Opponent => subject_seat.0 != controller.0,
-            Self::AllPlayers => true,
+            Self::AllPlayers | Self::EachPlayer => true,
+            Self::TargetPlayer => false,
         }
     }
 }
@@ -135,19 +138,56 @@ impl ColorSet {
 }
 
 /// Bounded per-turn history metric evaluated relative to the context controller.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TurnMetric {
     OpponentsAttacked,
     SpellsCast { scope: ZoneScope },
+    CreatureSpellsCast { scope: ZoneScope },
     NoncreatureSpellsCast { scope: ZoneScope },
     InstantOrSorcerySpellsCast { scope: ZoneScope },
     CardsDrawn { scope: ZoneScope },
     LifeGained { scope: ZoneScope },
     LifeLost { scope: ZoneScope },
+    CreaturesDied { scope: ZoneScope },
+    PermanentsLeft {
+        scope: ZoneScope,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exclude_lands: bool,
+    },
+    PermanentsEntered {
+        scope: ZoneScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_type: Option<CardType>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exclude_lands: bool,
+    },
+    CardsArrivedGraveyard {
+        scope: ZoneScope,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        from_battlefield_only: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exclude_battlefield_origin: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        types_all: Vec<CardType>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        types_any: Vec<CardType>,
+    },
+    CreaturesAttacked { scope: ZoneScope },
+    SpellsWarped { scope: ZoneScope },
+    CardsDiscarded { scope: ZoneScope },
+    CardsLeftGraveyard { scope: ZoneScope },
+    PermanentsSacrificed {
+        scope: ZoneScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        card_type: Option<CardType>,
+    },
+    ControlsGreatestPowerCreature,
+    CommittedCrime { scope: ZoneScope },
+    CompletedDungeon { scope: ZoneScope },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum QueryDomain {
     Battlefield,
@@ -162,11 +202,15 @@ pub enum QueryDomain {
     BasicLandTypes { scope: ZoneScope },
     TurnHistory(TurnMetric),
     SourceCounter { counter: CounterKind },
+    SourceTotalCounters,
     ControllerExperienceCounters,
+    ControllerSpeed,
+    OpponentCount,
+    PartySize,
 }
 
 impl QueryDomain {
-    pub const fn expected_zone(self) -> Option<Zone> {
+    pub const fn expected_zone(&self) -> Option<Zone> {
         match self {
             Self::Battlefield
             | Self::AttachedToSource
@@ -179,11 +223,15 @@ impl QueryDomain {
             Self::Library { .. } => Some(Zone::Library),
             Self::TurnHistory(_)
             | Self::SourceCounter { .. }
-            | Self::ControllerExperienceCounters => None,
+            | Self::SourceTotalCounters
+            | Self::ControllerExperienceCounters
+            | Self::ControllerSpeed
+            | Self::OpponentCount
+            | Self::PartySize => None,
         }
     }
 
-    pub const fn requires_v6(self) -> bool {
+    pub const fn requires_v6(&self) -> bool {
         !matches!(
             self,
             Self::Battlefield | Self::AttachedToSource | Self::ControllerHandCount
@@ -203,6 +251,7 @@ pub enum QueryReduction {
     DistinctSubtypes,
     DistinctColors,
     MaximumManaValue,
+    SumManaValue,
 }
 
 impl QueryReduction {
@@ -233,7 +282,7 @@ pub struct QueryQuantity {
 }
 
 /// True for counter kinds admitted only under schema-v6 (Slice 5D and keyword/shield counters).
-pub(crate) fn counter_requires_v6(counter: CounterKind) -> bool {
+pub fn counter_requires_v6(counter: CounterKind) -> bool {
     !matches!(
         counter,
         CounterKind::PlusOnePlusOne | CounterKind::MinusOneMinusOne | CounterKind::Page
@@ -241,7 +290,7 @@ pub(crate) fn counter_requires_v6(counter: CounterKind) -> bool {
 }
 
 /// True when `predicate` restricts strictly to creatures (via `types_all` or exact `types_any`).
-pub(crate) fn is_creature_predicate(predicate: &ObjectPredicate) -> bool {
+pub fn is_creature_predicate(predicate: &ObjectPredicate) -> bool {
     predicate.types_all.contains(&CardType::Creature)
         || predicate.types_any.as_slice() == [CardType::Creature]
 }
@@ -266,7 +315,17 @@ impl QueryQuantity {
     }
 
     pub fn validate(&self) -> Result<(), Error> {
-        if let QueryDomain::TurnHistory(_) = self.domain {
+        if let QueryDomain::TurnHistory(metric) = &self.domain {
+            if let TurnMetric::CardsArrivedGraveyard {
+                from_battlefield_only: true,
+                exclude_battlefield_origin: true,
+                ..
+            } = metric
+            {
+                return Err(unsupported(
+                    "cards arrived graveyard cannot both require and exclude battlefield origin",
+                ));
+            }
             return if self.reduction == QueryReduction::Count
                 && self.predicate == ObjectPredicate::default()
             {
@@ -278,8 +337,10 @@ impl QueryQuantity {
             };
         }
         if matches!(
-            self.domain,
-            QueryDomain::SourceCounter { .. } | QueryDomain::ControllerExperienceCounters
+            &self.domain,
+            QueryDomain::SourceCounter { .. }
+                | QueryDomain::SourceTotalCounters
+                | QueryDomain::ControllerExperienceCounters
         ) {
             return if self.reduction == QueryReduction::Count
                 && self.predicate == ObjectPredicate::default()
@@ -291,11 +352,25 @@ impl QueryQuantity {
                 ))
             };
         }
+        if matches!(
+            &self.domain,
+            QueryDomain::ControllerSpeed | QueryDomain::OpponentCount | QueryDomain::PartySize
+        ) {
+            return if self.reduction == QueryReduction::Count
+                && self.predicate == ObjectPredicate::default()
+            {
+                Ok(())
+            } else {
+                Err(unsupported(
+                    "player scalar quantity domain requires a plain count and empty predicate",
+                ))
+            };
+        }
 
         self.predicate.validate()?;
-        match self.domain {
+        match &self.domain {
             QueryDomain::ControllerDevotion(color) => {
-                if color != ManaColor::Colorless
+                if *color != ManaColor::Colorless
                     && self.is_unfiltered_zone_count(Zone::Battlefield)
                 {
                     Ok(())
@@ -406,7 +481,11 @@ impl QueryQuantity {
             }
             QueryDomain::TurnHistory(_)
             | QueryDomain::SourceCounter { .. }
-            | QueryDomain::ControllerExperienceCounters => unreachable!("handled above"),
+            | QueryDomain::SourceTotalCounters
+            | QueryDomain::ControllerExperienceCounters
+            | QueryDomain::ControllerSpeed
+            | QueryDomain::OpponentCount
+            | QueryDomain::PartySize => unreachable!("handled above"),
         }
     }
 
@@ -429,6 +508,7 @@ impl QueryQuantity {
                     | QueryReduction::DistinctSubtypes
                     | QueryReduction::DistinctColors
                     | QueryReduction::MaximumManaValue
+                    | QueryReduction::SumManaValue
             )
             || self.predicate.requires_v6()
     }
@@ -476,7 +556,13 @@ pub enum BoundAmountRef {
         slot: CostSlotId,
     },
     AnnouncedX,
+    SourceEntryX,
     CommittedCastManaValue,
+    CommittedEventAmount,
+    TargetCharacteristic {
+        slot: u8,
+        characteristic: PaidObjectCharacteristic,
+    },
 }
 
 /// Rounding direction for integer division in `AmountArithmetic` (CR 107.1a).
@@ -626,6 +712,10 @@ pub enum AmountExpr {
         expr: Box<AmountExpr>,
         arithmetic: AmountArithmetic,
     },
+    FractionOfSubject {
+        divisor: u32,
+        rounding: RoundingMode,
+    },
 }
 
 impl AmountExpr {
@@ -634,7 +724,10 @@ impl AmountExpr {
             Self::PublicQuery { quantity, .. } => quantity.requires_v4(),
             Self::Captured(BoundAmountRef::PriorZoneTargetStat { .. }) => true,
             Self::Adjusted { expr, .. } => expr.requires_v4(),
-            Self::Fixed(_) | Self::SourceStat { .. } | Self::Captured(_) => false,
+            Self::Fixed(_)
+            | Self::SourceStat { .. }
+            | Self::Captured(_)
+            | Self::FractionOfSubject { .. } => false,
         }
     }
 
@@ -642,7 +735,10 @@ impl AmountExpr {
         match self {
             Self::PublicQuery { quantity, .. } => quantity.requires_v5(),
             Self::Adjusted { expr, .. } => expr.requires_v5(),
-            Self::Fixed(_) | Self::SourceStat { .. } | Self::Captured(_) => false,
+            Self::Fixed(_)
+            | Self::SourceStat { .. }
+            | Self::Captured(_)
+            | Self::FractionOfSubject { .. } => false,
         }
     }
 
@@ -650,12 +746,15 @@ impl AmountExpr {
         match self {
             Self::Captured(
                 BoundAmountRef::PaidAddonCount { .. }
+                | BoundAmountRef::CommittedEventAmount
+                | BoundAmountRef::SourceEntryX
                 | BoundAmountRef::PaidObject {
                     characteristic: PaidObjectCharacteristic::ManaValue,
                     ..
                 },
             )
-            | Self::Adjusted { .. } => true,
+            | Self::Adjusted { .. }
+            | Self::FractionOfSubject { .. } => true,
             Self::PublicQuery { quantity, .. } => quantity.requires_v6(),
             Self::Fixed(_) | Self::SourceStat { .. } | Self::Captured(_) => false,
         }
@@ -687,6 +786,21 @@ impl AmountExpr {
                 arithmetic.validate()?;
                 expr.validate_depth(depth + 1)?;
             }
+            Self::FractionOfSubject { divisor, .. } => match *divisor {
+                0 => {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "fraction of subject divisor cannot be zero",
+                    ));
+                }
+                1 => {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "fraction of subject divisor of 1 is redundant",
+                    ));
+                }
+                _ => {}
+            },
             Self::Fixed(_) | Self::SourceStat { .. } | Self::Captured(_) => {}
         }
         Ok(())
@@ -698,7 +812,8 @@ impl AmountExpr {
     }
 
     /// Recursively evaluate `Fixed` and `Adjusted` nodes while delegating
-    /// runtime-dependent leaf operands (`SourceStat`, `PublicQuery`, `Captured`).
+    /// runtime-dependent leaf operands (`SourceStat`, `PublicQuery`, `Captured`,
+    /// `FractionOfSubject`).
     pub fn eval<F>(&self, resolve_leaf: &mut F) -> Result<i32, Error>
     where
         F: FnMut(&Self) -> Result<i32, Error>,
@@ -709,9 +824,10 @@ impl AmountExpr {
                 let inner = expr.eval(resolve_leaf)?;
                 arithmetic.apply(inner)
             }
-            Self::SourceStat { .. } | Self::PublicQuery { .. } | Self::Captured(_) => {
-                resolve_leaf(self)
-            }
+            Self::SourceStat { .. }
+            | Self::PublicQuery { .. }
+            | Self::Captured(_)
+            | Self::FractionOfSubject { .. } => resolve_leaf(self),
         }
     }
 }
@@ -723,10 +839,51 @@ pub enum ConditionSubject {
     Recipient,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CastOriginFilter {
+    Graveyard,
+    Exile,
+    Nonhand,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HandCountComparison {
+    AtLeast,
+    AtMost,
+    Equal,
+}
+
+/// Predicate over spells cast during the immediately preceding turn.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PreviousTurnSpellMode {
+    NoSpells,
+    OnePlayerTwoOrMore,
+}
+
+/// Ordering comparison for numeric creature characteristic checks.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NumericComparison {
+    AtLeast,
+    AtMost,
+}
+
+/// Reduction applied to creature power/toughness aggregates in `PublicCondition`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PowerAggregateReduction {
+    Sum,
+    DistinctCount,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PublicCondition {
     ControllerCreatedTokenThisTurn,
+    ControllerAttackedThisTurn,
     ObjectMatches {
         subject: ConditionSubject,
         predicate: ObjectPredicate,
@@ -754,6 +911,7 @@ pub enum PublicCondition {
         minimum: u32,
     },
     ControllerHasCitysBlessing,
+    ControllerMaxSpeed,
     SourceEnteredThisTurn,
     ControllerIsMonarch,
     ControllerLifeAtLeast {
@@ -771,6 +929,55 @@ pub enum PublicCondition {
     Any {
         conditions: Vec<PublicCondition>,
     },
+    UpkeepParticipantHandCount {
+        comparison: HandCountComparison,
+        threshold: i32,
+    },
+    ControllerControlsDistinctCreaturePowersAtLeast {
+        minimum: u32,
+    },
+    ManaSpentAtLeast {
+        mana_type: crate::game::artifacts::ManaColor,
+        minimum: u32,
+    },
+    CastDuringOwnMainPhase,
+    CastFromOrigin {
+        origin: CastOriginFilter,
+    },
+    PaidSacrificeCharacteristic {
+        subject: String,
+        r#trait: String,
+        #[serde(default)]
+        suspected: bool,
+    },
+    DeclaredCastCost {
+        cost_kind: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instance_id: Option<String>,
+    },
+    AbilityResolutionOrdinal {
+        ordinal: u32,
+    },
+    PreviousTurnSpellCondition {
+        mode: PreviousTurnSpellMode,
+    },
+    ControllerCreatureNumericExists {
+        characteristic: EffectiveStat,
+        comparison: NumericComparison,
+        value: i32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exclude_source: bool,
+    },
+    PublicPowerAggregateAtLeast {
+        characteristic: EffectiveStat,
+        reduction: PowerAggregateReduction,
+        minimum: i32,
+    },
+    SourceAttackedThisTurn,
+    PermanentColorIsMostCommon {
+        color: ManaColor,
+    },
+    ControllerMoreLifeThanOpponent,
 }
 
 impl PublicCondition {
@@ -787,12 +994,28 @@ impl PublicCondition {
             | Self::OtherTurn
             | Self::OpponentPoisonAtLeast { .. }
             | Self::ControllerHasCitysBlessing
+            | Self::ControllerMaxSpeed
             | Self::SourceEnteredThisTurn
             | Self::ControllerIsMonarch
             | Self::ControllerLifeAtLeast { .. }
             | Self::ControllerLifeAtMost { .. }
             | Self::OpponentLifeAtMost { .. }
-            | Self::SourceTotalCountersAtLeast { .. } => true,
+            | Self::ControllerAttackedThisTurn
+            | Self::SourceTotalCountersAtLeast { .. }
+            | Self::UpkeepParticipantHandCount { .. }
+            | Self::ControllerControlsDistinctCreaturePowersAtLeast { .. }
+            | Self::ManaSpentAtLeast { .. }
+            | Self::CastDuringOwnMainPhase
+            | Self::CastFromOrigin { .. }
+            | Self::PaidSacrificeCharacteristic { .. }
+            | Self::DeclaredCastCost { .. }
+            | Self::AbilityResolutionOrdinal { .. }
+            | Self::PreviousTurnSpellCondition { .. }
+            | Self::ControllerCreatureNumericExists { .. }
+            | Self::PublicPowerAggregateAtLeast { .. }
+            | Self::SourceAttackedThisTurn
+            | Self::PermanentColorIsMostCommon { .. }
+            | Self::ControllerMoreLifeThanOpponent => true,
         }
     }
 
@@ -807,16 +1030,32 @@ impl PublicCondition {
                 conditions.iter().any(Self::requires_v4)
             }
             Self::ControllerCreatedTokenThisTurn
+            | Self::ControllerAttackedThisTurn
             | Self::ControllerTurn
             | Self::OtherTurn
             | Self::OpponentPoisonAtLeast { .. }
             | Self::ControllerHasCitysBlessing
+            | Self::ControllerMaxSpeed
             | Self::SourceEnteredThisTurn
             | Self::ControllerIsMonarch
             | Self::ControllerLifeAtLeast { .. }
             | Self::ControllerLifeAtMost { .. }
             | Self::OpponentLifeAtMost { .. }
-            | Self::SourceTotalCountersAtLeast { .. } => false,
+            | Self::SourceTotalCountersAtLeast { .. }
+            | Self::UpkeepParticipantHandCount { .. }
+            | Self::ControllerControlsDistinctCreaturePowersAtLeast { .. }
+            | Self::ManaSpentAtLeast { .. }
+            | Self::CastDuringOwnMainPhase
+            | Self::CastFromOrigin { .. }
+            | Self::PaidSacrificeCharacteristic { .. }
+            | Self::DeclaredCastCost { .. }
+            | Self::AbilityResolutionOrdinal { .. }
+            | Self::PreviousTurnSpellCondition { .. }
+            | Self::ControllerCreatureNumericExists { .. }
+            | Self::PublicPowerAggregateAtLeast { .. }
+            | Self::SourceAttackedThisTurn
+            | Self::PermanentColorIsMostCommon { .. }
+            | Self::ControllerMoreLifeThanOpponent => false,
         }
     }
 
@@ -832,16 +1071,32 @@ impl PublicCondition {
                 conditions.iter().any(Self::requires_v5)
             }
             Self::ControllerControlsOwnCommander
+            | Self::ControllerAttackedThisTurn
             | Self::ControllerTurn
             | Self::OtherTurn
             | Self::OpponentPoisonAtLeast { .. }
             | Self::ControllerHasCitysBlessing
+            | Self::ControllerMaxSpeed
             | Self::SourceEnteredThisTurn
             | Self::ControllerIsMonarch
             | Self::ControllerLifeAtLeast { .. }
             | Self::ControllerLifeAtMost { .. }
             | Self::OpponentLifeAtMost { .. }
-            | Self::SourceTotalCountersAtLeast { .. } => false,
+            | Self::SourceTotalCountersAtLeast { .. }
+            | Self::UpkeepParticipantHandCount { .. }
+            | Self::ControllerControlsDistinctCreaturePowersAtLeast { .. }
+            | Self::ManaSpentAtLeast { .. }
+            | Self::CastDuringOwnMainPhase
+            | Self::CastFromOrigin { .. }
+            | Self::PaidSacrificeCharacteristic { .. }
+            | Self::DeclaredCastCost { .. }
+            | Self::AbilityResolutionOrdinal { .. }
+            | Self::PreviousTurnSpellCondition { .. }
+            | Self::ControllerCreatureNumericExists { .. }
+            | Self::PublicPowerAggregateAtLeast { .. }
+            | Self::SourceAttackedThisTurn
+            | Self::PermanentColorIsMostCommon { .. }
+            | Self::ControllerMoreLifeThanOpponent => false,
         }
     }
 
@@ -885,6 +1140,36 @@ impl PublicCondition {
             Self::OpponentPoisonAtLeast { minimum: 0 } => {
                 return Err(unsupported("opponent poison threshold must be positive"));
             }
+            Self::ManaSpentAtLeast { minimum: 0, .. } => {
+                return Err(unsupported("mana spent threshold must be positive"));
+            }
+            Self::ControllerControlsDistinctCreaturePowersAtLeast { minimum: 0 } => {
+                return Err(unsupported("distinct power threshold must be positive"));
+            }
+            Self::PaidSacrificeCharacteristic { subject, .. } if subject.is_empty() => {
+                return Err(unsupported("paid sacrifice subject cannot be empty"));
+            }
+            Self::DeclaredCastCost { cost_kind, .. } if cost_kind.is_empty() => {
+                return Err(unsupported("declared cast cost kind cannot be empty"));
+            }
+            Self::AbilityResolutionOrdinal { ordinal: 0 } => {
+                return Err(unsupported("ability resolution ordinal must be positive"));
+            }
+            Self::ControllerCreatureNumericExists { value, .. } if *value < 0 => {
+                return Err(unsupported(
+                    "controller creature numeric threshold must be non-negative",
+                ));
+            }
+            Self::PublicPowerAggregateAtLeast { minimum, .. } if *minimum <= 0 => {
+                return Err(unsupported("power aggregate threshold must be positive"));
+            }
+            Self::PermanentColorIsMostCommon {
+                color: ManaColor::Colorless,
+            } => {
+                return Err(unsupported(
+                    "most common color condition requires an actual color",
+                ));
+            }
             Self::All { conditions } | Self::Any { conditions } => {
                 if conditions.is_empty() {
                     return Err(unsupported("compound public condition cannot be empty"));
@@ -902,15 +1187,31 @@ impl PublicCondition {
             | Self::SourceTotalCountersAtLeast { .. }
             | Self::ControllerControlsOwnCommander
             | Self::ControllerCreatedTokenThisTurn
+            | Self::ControllerAttackedThisTurn
             | Self::ControllerTurn
             | Self::OtherTurn
             | Self::OpponentPoisonAtLeast { .. }
             | Self::ControllerHasCitysBlessing
+            | Self::ControllerMaxSpeed
             | Self::SourceEnteredThisTurn
             | Self::ControllerIsMonarch
             | Self::ControllerLifeAtLeast { .. }
             | Self::ControllerLifeAtMost { .. }
-            | Self::OpponentLifeAtMost { .. } => {}
+            | Self::OpponentLifeAtMost { .. }
+            | Self::UpkeepParticipantHandCount { .. }
+            | Self::ControllerControlsDistinctCreaturePowersAtLeast { .. }
+            | Self::ManaSpentAtLeast { .. }
+            | Self::CastDuringOwnMainPhase
+            | Self::CastFromOrigin { .. }
+            | Self::PaidSacrificeCharacteristic { .. }
+            | Self::DeclaredCastCost { .. }
+            | Self::AbilityResolutionOrdinal { .. }
+            | Self::PreviousTurnSpellCondition { .. }
+            | Self::ControllerCreatureNumericExists { .. }
+            | Self::PublicPowerAggregateAtLeast { .. }
+            | Self::SourceAttackedThisTurn
+            | Self::PermanentColorIsMostCommon { .. }
+            | Self::ControllerMoreLifeThanOpponent => {}
         }
         Ok(())
     }
@@ -1394,7 +1695,7 @@ mod tests {
             },
         ];
         for quantity in allowed_quantities {
-            let domain = quantity.domain;
+            let domain = quantity.domain.clone();
             let stat = DefinedStat {
                 characteristic: EffectiveStat::Power,
                 quantity,
@@ -1440,7 +1741,7 @@ mod tests {
             },
         ];
         for quantity in rejected_quantities {
-            let domain = quantity.domain;
+            let domain = quantity.domain.clone();
             let stat = DefinedStat {
                 characteristic: EffectiveStat::Power,
                 quantity,
@@ -1508,6 +1809,39 @@ mod tests {
             reduction: QueryReduction::Count,
         };
         assert!(bad_experience_pred.validate().is_err());
+
+        let source_total_counters = QueryQuantity {
+            domain: QueryDomain::SourceTotalCounters,
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        assert_eq!(source_total_counters.domain.expected_zone(), None);
+        assert!(source_total_counters.domain.requires_v6());
+        assert!(source_total_counters.validate_stable().is_ok());
+        assert!(!source_total_counters.requires_v4());
+        assert!(!source_total_counters.requires_v5());
+        assert!(source_total_counters.requires_v6());
+        let json = serde_json::to_string(&source_total_counters).unwrap();
+        assert!(json.contains("\"source_total_counters\""));
+        let roundtrip: QueryQuantity = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, source_total_counters);
+
+        let bad_source_total_pred = QueryQuantity {
+            domain: QueryDomain::SourceTotalCounters,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::Count,
+        };
+        assert!(bad_source_total_pred.validate().is_err());
+
+        let bad_source_total_reduction = QueryQuantity {
+            domain: QueryDomain::SourceTotalCounters,
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::DistinctTypes,
+        };
+        assert!(bad_source_total_reduction.validate().is_err());
 
         let paid_power = AmountExpr::Captured(BoundAmountRef::PaidObject {
             slot: CostSlotId(0),
@@ -1748,6 +2082,41 @@ mod tests {
             TurnMetric::InstantOrSorcerySpellsCast {
                 scope: ZoneScope::AllPlayers,
             },
+            TurnMetric::CreaturesDied {
+                scope: ZoneScope::AllPlayers,
+            },
+            TurnMetric::PermanentsLeft {
+                scope: ZoneScope::Controller,
+                exclude_lands: true,
+            },
+            TurnMetric::PermanentsLeft {
+                scope: ZoneScope::Opponent,
+                exclude_lands: false,
+            },
+            TurnMetric::PermanentsEntered {
+                scope: ZoneScope::Controller,
+                card_type: None,
+                exclude_lands: true,
+            },
+            TurnMetric::PermanentsEntered {
+                scope: ZoneScope::AllPlayers,
+                card_type: Some(CardType::Creature),
+                exclude_lands: false,
+            },
+            TurnMetric::CardsArrivedGraveyard {
+                scope: ZoneScope::Controller,
+                from_battlefield_only: false,
+                exclude_battlefield_origin: false,
+                types_all: Vec::new(),
+                types_any: Vec::new(),
+            },
+            TurnMetric::CardsArrivedGraveyard {
+                scope: ZoneScope::AllPlayers,
+                from_battlefield_only: true,
+                exclude_battlefield_origin: false,
+                types_all: Vec::new(),
+                types_any: Vec::new(),
+            },
         ] {
             let quantity = QueryQuantity {
                 domain: QueryDomain::TurnHistory(metric),
@@ -1772,6 +2141,64 @@ mod tests {
                 cond
             );
         }
+
+        // ControllerAttackedThisTurn (Raid) validation, v6 gating, and serde roundtrip.
+        let attacked = PublicCondition::ControllerAttackedThisTurn;
+        assert!(attacked.validate_stable().is_ok());
+        assert!(!attacked.requires_v4());
+        assert!(!attacked.requires_v5());
+        assert!(attacked.requires_v6());
+        let json = serde_json::to_string(&attacked).unwrap();
+        assert_eq!(json, "{\"kind\":\"controller_attacked_this_turn\"}");
+        assert_eq!(
+            serde_json::from_str::<PublicCondition>(&json).unwrap(),
+            attacked
+        );
+
+        // Defaulted optional bool/card_type fields deserialize cleanly when omitted.
+        let left_default: TurnMetric =
+            serde_json::from_str("{\"permanents_left\":{\"scope\":\"controller\"}}").unwrap();
+        assert_eq!(
+            left_default,
+            TurnMetric::PermanentsLeft {
+                scope: ZoneScope::Controller,
+                exclude_lands: false,
+            }
+        );
+        let entered_default: TurnMetric =
+            serde_json::from_str("{\"permanents_entered\":{\"scope\":\"controller\"}}").unwrap();
+        assert_eq!(
+            entered_default,
+            TurnMetric::PermanentsEntered {
+                scope: ZoneScope::Controller,
+                card_type: None,
+                exclude_lands: false,
+            }
+        );
+        let gy_default: TurnMetric =
+            serde_json::from_str("{\"cards_arrived_graveyard\":{\"scope\":\"all_players\"}}")
+                .unwrap();
+        assert_eq!(
+            gy_default,
+            TurnMetric::CardsArrivedGraveyard {
+                scope: ZoneScope::AllPlayers,
+                from_battlefield_only: false,
+                exclude_battlefield_origin: false,
+                types_all: Vec::new(),
+                types_any: Vec::new(),
+            }
+        );
+        assert!(
+            QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::CreaturesDied {
+                    scope: ZoneScope::AllPlayers,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::DistinctTypes,
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]
@@ -1885,5 +2312,465 @@ mod tests {
             .is_err()
         );
         assert!(QueryReduction::MaximumManaValue.eval_stats([1, 2]).is_err());
+    }
+
+    #[test]
+    fn wave6m2_turn_metrics_and_ability_resolution_ordinal_validate_roundtrip_and_gate() {
+        for metric in [
+            TurnMetric::CreaturesAttacked {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::SpellsWarped {
+                scope: ZoneScope::Controller,
+            },
+            TurnMetric::CardsDiscarded {
+                scope: ZoneScope::Opponent,
+            },
+            TurnMetric::CardsLeftGraveyard {
+                scope: ZoneScope::AllPlayers,
+            },
+            TurnMetric::PermanentsSacrificed {
+                scope: ZoneScope::Controller,
+                card_type: None,
+            },
+            TurnMetric::PermanentsSacrificed {
+                scope: ZoneScope::AllPlayers,
+                card_type: Some(CardType::Artifact),
+            },
+        ] {
+            let quantity = QueryQuantity {
+                domain: QueryDomain::TurnHistory(metric),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            assert!(quantity.validate_stable().is_ok());
+            assert!(!quantity.requires_v4());
+            assert!(!quantity.requires_v5());
+            assert!(quantity.requires_v6());
+            let json = serde_json::to_string(&quantity).unwrap();
+            let roundtrip: QueryQuantity = serde_json::from_str(&json).unwrap();
+            assert_eq!(roundtrip, quantity);
+        }
+
+        let sac_no_type_json = serde_json::to_string(&TurnMetric::PermanentsSacrificed {
+            scope: ZoneScope::Controller,
+            card_type: None,
+        })
+        .unwrap();
+        assert_eq!(
+            sac_no_type_json,
+            "{\"permanents_sacrificed\":{\"scope\":\"controller\"}}"
+        );
+        assert_eq!(
+            serde_json::from_str::<TurnMetric>(&sac_no_type_json).unwrap(),
+            TurnMetric::PermanentsSacrificed {
+                scope: ZoneScope::Controller,
+                card_type: None,
+            }
+        );
+
+        let ordinal = PublicCondition::AbilityResolutionOrdinal { ordinal: 2 };
+        assert!(ordinal.validate_stable().is_ok());
+        assert!(!ordinal.requires_v4());
+        assert!(!ordinal.requires_v5());
+        assert!(ordinal.requires_v6());
+        let json = serde_json::to_string(&ordinal).unwrap();
+        assert_eq!(
+            json,
+            "{\"kind\":\"ability_resolution_ordinal\",\"ordinal\":2}"
+        );
+        assert_eq!(
+            serde_json::from_str::<PublicCondition>(&json).unwrap(),
+            ordinal
+        );
+        assert!(
+            PublicCondition::AbilityResolutionOrdinal { ordinal: 0 }
+                .validate_stable()
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn wave4_previous_turn_spell_condition_and_typed_graveyard_arrival_roundtrip() {
+        for (mode, expected_mode_json) in [
+            (PreviousTurnSpellMode::NoSpells, "no_spells"),
+            (
+                PreviousTurnSpellMode::OnePlayerTwoOrMore,
+                "one_player_two_or_more",
+            ),
+        ] {
+            let cond = PublicCondition::PreviousTurnSpellCondition { mode };
+            assert!(cond.validate_stable().is_ok());
+            assert!(!cond.requires_v4());
+            assert!(!cond.requires_v5());
+            assert!(cond.requires_v6());
+            let json = serde_json::to_string(&cond).unwrap();
+            assert_eq!(
+                json,
+                format!(
+                    "{{\"kind\":\"previous_turn_spell_condition\",\"mode\":\"{expected_mode_json}\"}}"
+                )
+            );
+            assert_eq!(
+                serde_json::from_str::<PublicCondition>(&json).unwrap(),
+                cond
+            );
+        }
+
+        let typed_gy = TurnMetric::CardsArrivedGraveyard {
+            scope: ZoneScope::Controller,
+            from_battlefield_only: false,
+            exclude_battlefield_origin: true,
+            types_all: vec![CardType::Artifact],
+            types_any: vec![CardType::Instant, CardType::Sorcery],
+        };
+        let qty = QueryQuantity {
+            domain: QueryDomain::TurnHistory(typed_gy.clone()),
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        assert!(qty.validate_stable().is_ok());
+        assert!(qty.requires_v6());
+        let json = serde_json::to_string(&typed_gy).unwrap();
+        assert_eq!(
+            serde_json::from_str::<TurnMetric>(&json).unwrap(),
+            typed_gy
+        );
+
+        let contradictory = QueryQuantity {
+            domain: QueryDomain::TurnHistory(TurnMetric::CardsArrivedGraveyard {
+                scope: ZoneScope::AllPlayers,
+                from_battlefield_only: true,
+                exclude_battlefield_origin: true,
+                types_all: Vec::new(),
+                types_any: Vec::new(),
+            }),
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        assert!(contradictory.validate_stable().is_err());
+
+        let warped_json = serde_json::to_string(&TurnMetric::SpellsWarped {
+            scope: ZoneScope::Controller,
+        })
+        .unwrap();
+        assert_eq!(warped_json, "{\"spells_warped\":{\"scope\":\"controller\"}}");
+        assert_eq!(
+            serde_json::from_str::<TurnMetric>(&warped_json).unwrap(),
+            TurnMetric::SpellsWarped {
+                scope: ZoneScope::Controller,
+            }
+        );
+    }
+
+    #[test]
+    fn wave4_tier1_quantity_variants_validate_roundtrip_and_gate() {
+        for (domain, expected_json) in [
+            (QueryDomain::ControllerSpeed, "\"controller_speed\""),
+            (QueryDomain::OpponentCount, "\"opponent_count\""),
+            (QueryDomain::PartySize, "\"party_size\""),
+        ] {
+            assert_eq!(domain.expected_zone(), None);
+            assert!(domain.requires_v6());
+            let qty = QueryQuantity {
+                domain: domain.clone(),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            assert!(qty.validate_stable().is_ok());
+            assert!(!qty.requires_v4());
+            assert!(!qty.requires_v5());
+            assert!(qty.requires_v6());
+            assert!(!qty.needs_completed_stats());
+            let json = serde_json::to_string(&qty).unwrap();
+            assert!(json.contains(expected_json), "missing {expected_json} in {json}");
+            assert_eq!(serde_json::from_str::<QueryQuantity>(&json).unwrap(), qty);
+
+            assert!(
+                QueryQuantity {
+                    domain: domain.clone(),
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                    reduction: QueryReduction::Count,
+                }
+                .validate()
+                .is_err()
+            );
+            assert!(
+                QueryQuantity {
+                    domain,
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::SumManaValue,
+                }
+                .validate()
+                .is_err()
+            );
+        }
+
+        let sum_mv = QueryQuantity {
+            domain: QueryDomain::Battlefield,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+            reduction: QueryReduction::SumManaValue,
+        };
+        assert!(sum_mv.validate_stable().is_ok());
+        assert!(!sum_mv.needs_completed_stats());
+        assert!(!sum_mv.requires_v4());
+        assert!(!sum_mv.requires_v5());
+        assert!(sum_mv.requires_v6());
+        let sum_mv_json = serde_json::to_string(&sum_mv).unwrap();
+        assert!(sum_mv_json.contains("\"reduction\":\"sum_mana_value\""));
+        assert_eq!(
+            serde_json::from_str::<QueryQuantity>(&sum_mv_json).unwrap(),
+            sum_mv
+        );
+        assert!(QueryReduction::SumManaValue.eval_stats([1, 2]).is_err());
+
+        let entry_x = AmountExpr::Captured(BoundAmountRef::SourceEntryX);
+        assert!(entry_x.validate().is_ok());
+        assert!(!entry_x.requires_v4());
+        assert!(!entry_x.requires_v5());
+        assert!(entry_x.requires_v6());
+        let entry_x_json = serde_json::to_string(&entry_x).unwrap();
+        assert!(entry_x_json.contains("\"source_entry_x\""));
+        assert_eq!(
+            serde_json::from_str::<AmountExpr>(&entry_x_json).unwrap(),
+            entry_x
+        );
+
+        let half_subject = AmountExpr::FractionOfSubject {
+            divisor: 2,
+            rounding: RoundingMode::Up,
+        };
+        assert!(half_subject.validate().is_ok());
+        assert!(!half_subject.requires_v4());
+        assert!(!half_subject.requires_v5());
+        assert!(half_subject.requires_v6());
+        let half_json = serde_json::to_string(&half_subject).unwrap();
+        assert!(half_json.contains("\"fraction_of_subject\""));
+        assert_eq!(
+            serde_json::from_str::<AmountExpr>(&half_json).unwrap(),
+            half_subject
+        );
+        assert_eq!(
+            half_subject
+                .eval(&mut |expr| {
+                    assert_eq!(expr, &half_subject);
+                    Ok(3)
+                })
+                .unwrap(),
+            3
+        );
+        assert!(
+            AmountExpr::FractionOfSubject {
+                divisor: 0,
+                rounding: RoundingMode::Down,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            AmountExpr::FractionOfSubject {
+                divisor: 1,
+                rounding: RoundingMode::Up,
+            }
+            .validate()
+            .is_err()
+        );
+
+        let max_speed = PublicCondition::ControllerMaxSpeed;
+        assert!(max_speed.validate_stable().is_ok());
+        assert!(!max_speed.requires_v4());
+        assert!(!max_speed.requires_v5());
+        assert!(max_speed.requires_v6());
+        let max_speed_json = serde_json::to_string(&max_speed).unwrap();
+        assert_eq!(max_speed_json, "{\"kind\":\"controller_max_speed\"}");
+        assert_eq!(
+            serde_json::from_str::<PublicCondition>(&max_speed_json).unwrap(),
+            max_speed
+        );
+
+        for (scope, expected_scope_json) in [
+            (ZoneScope::TargetPlayer, "\"target_player\""),
+            (ZoneScope::EachPlayer, "\"each_player\""),
+        ] {
+            assert_eq!(serde_json::to_string(&scope).unwrap(), expected_scope_json);
+            assert_eq!(
+                serde_json::from_str::<ZoneScope>(expected_scope_json).unwrap(),
+                scope
+            );
+        }
+        assert!(ZoneScope::EachPlayer.matches(SeatId(0), SeatId(0)));
+        assert!(ZoneScope::EachPlayer.matches(SeatId(0), SeatId(2)));
+        assert!(!ZoneScope::TargetPlayer.matches(SeatId(0), SeatId(0)));
+        assert!(!ZoneScope::TargetPlayer.matches(SeatId(0), SeatId(1)));
+
+        let creature_cast = TurnMetric::CreatureSpellsCast {
+            scope: ZoneScope::Controller,
+        };
+        let creature_cast_qty = QueryQuantity {
+            domain: QueryDomain::TurnHistory(creature_cast.clone()),
+            predicate: ObjectPredicate::default(),
+            reduction: QueryReduction::Count,
+        };
+        assert!(creature_cast_qty.validate_stable().is_ok());
+        assert!(creature_cast_qty.requires_v6());
+        let creature_cast_json = serde_json::to_string(&creature_cast).unwrap();
+        assert_eq!(
+            creature_cast_json,
+            "{\"creature_spells_cast\":{\"scope\":\"controller\"}}"
+        );
+        assert_eq!(
+            serde_json::from_str::<TurnMetric>(&creature_cast_json).unwrap(),
+            creature_cast
+        );
+        let creature_cast_target = TurnMetric::CreatureSpellsCast {
+            scope: ZoneScope::TargetPlayer,
+        };
+        assert_eq!(
+            serde_json::to_string(&creature_cast_target).unwrap(),
+            "{\"creature_spells_cast\":{\"scope\":\"target_player\"}}"
+        );
+    }
+
+    #[test]
+    fn wave5a_public_conditions_and_turn_metrics_validate_roundtrip_and_gate() {
+        let numeric_exists_default = PublicCondition::ControllerCreatureNumericExists {
+            characteristic: EffectiveStat::Power,
+            comparison: NumericComparison::AtLeast,
+            value: 4,
+            exclude_source: false,
+        };
+        assert!(numeric_exists_default.validate_stable().is_ok());
+        assert!(!numeric_exists_default.requires_v4());
+        assert!(!numeric_exists_default.requires_v5());
+        assert!(numeric_exists_default.requires_v6());
+        let json = serde_json::to_string(&numeric_exists_default).unwrap();
+        assert!(!json.contains("exclude_source"));
+        assert_eq!(
+            serde_json::from_str::<PublicCondition>(&json).unwrap(),
+            numeric_exists_default
+        );
+        let numeric_exists_deser: PublicCondition = serde_json::from_str(
+            "{\"kind\":\"controller_creature_numeric_exists\",\"characteristic\":\"toughness\",\"comparison\":\"at_most\",\"value\":0}",
+        )
+        .unwrap();
+        assert_eq!(
+            numeric_exists_deser,
+            PublicCondition::ControllerCreatureNumericExists {
+                characteristic: EffectiveStat::Toughness,
+                comparison: NumericComparison::AtMost,
+                value: 0,
+                exclude_source: false,
+            }
+        );
+        assert!(
+            PublicCondition::ControllerCreatureNumericExists {
+                characteristic: EffectiveStat::Power,
+                comparison: NumericComparison::AtLeast,
+                value: -1,
+                exclude_source: false,
+            }
+            .validate_stable()
+            .is_err()
+        );
+
+        let agg = PublicCondition::PublicPowerAggregateAtLeast {
+            characteristic: EffectiveStat::Power,
+            reduction: PowerAggregateReduction::Sum,
+            minimum: 8,
+        };
+        assert!(agg.validate_stable().is_ok());
+        assert!(!agg.requires_v4());
+        assert!(!agg.requires_v5());
+        assert!(agg.requires_v6());
+        let json = serde_json::to_string(&agg).unwrap();
+        assert_eq!(
+            serde_json::from_str::<PublicCondition>(&json).unwrap(),
+            agg
+        );
+        assert!(
+            PublicCondition::PublicPowerAggregateAtLeast {
+                characteristic: EffectiveStat::Power,
+                reduction: PowerAggregateReduction::DistinctCount,
+                minimum: 0,
+            }
+            .validate_stable()
+            .is_err()
+        );
+
+        for (cond, expected_json) in [
+            (
+                PublicCondition::SourceAttackedThisTurn,
+                "{\"kind\":\"source_attacked_this_turn\"}",
+            ),
+            (
+                PublicCondition::PermanentColorIsMostCommon {
+                    color: ManaColor::Green,
+                },
+                "{\"kind\":\"permanent_color_is_most_common\",\"color\":\"green\"}",
+            ),
+            (
+                PublicCondition::ControllerMoreLifeThanOpponent,
+                "{\"kind\":\"controller_more_life_than_opponent\"}",
+            ),
+        ] {
+            assert!(cond.validate_stable().is_ok());
+            assert!(!cond.requires_v4());
+            assert!(!cond.requires_v5());
+            assert!(cond.requires_v6());
+            let json = serde_json::to_string(&cond).unwrap();
+            assert_eq!(json, expected_json);
+            assert_eq!(
+                serde_json::from_str::<PublicCondition>(&json).unwrap(),
+                cond
+            );
+        }
+        assert!(
+            PublicCondition::PermanentColorIsMostCommon {
+                color: ManaColor::Colorless,
+            }
+            .validate_stable()
+            .is_err()
+        );
+
+        for (metric, expected_json) in [
+            (
+                TurnMetric::ControlsGreatestPowerCreature,
+                "\"controls_greatest_power_creature\"",
+            ),
+            (
+                TurnMetric::CommittedCrime {
+                    scope: ZoneScope::Controller,
+                },
+                "{\"committed_crime\":{\"scope\":\"controller\"}}",
+            ),
+            (
+                TurnMetric::CompletedDungeon {
+                    scope: ZoneScope::Controller,
+                },
+                "{\"completed_dungeon\":{\"scope\":\"controller\"}}",
+            ),
+        ] {
+            let qty = QueryQuantity {
+                domain: QueryDomain::TurnHistory(metric.clone()),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            assert!(qty.validate_stable().is_ok());
+            assert!(!qty.requires_v4());
+            assert!(!qty.requires_v5());
+            assert!(qty.requires_v6());
+            let metric_json = serde_json::to_string(&metric).unwrap();
+            assert_eq!(metric_json, expected_json);
+            assert_eq!(
+                serde_json::from_str::<TurnMetric>(&metric_json).unwrap(),
+                metric
+            );
+        }
     }
 }

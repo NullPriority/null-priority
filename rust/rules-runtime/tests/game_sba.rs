@@ -726,6 +726,8 @@ mod v6_sba_witnesses {
         keywords: Vec<Keyword>,
     ) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Creature],
@@ -734,7 +736,6 @@ mod v6_sba_witnesses {
             snow: false,
             world: false,
             token: false,
-            saga_final_chapter: None,
             subtypes: Vec::new(),
             power: Some(power),
             toughness: Some(toughness),
@@ -754,6 +755,8 @@ mod v6_sba_witnesses {
 
     fn world_def(id: &str, name: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Enchantment],
@@ -781,6 +784,8 @@ mod v6_sba_witnesses {
 
     fn planeswalker_def(id: &str, name: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Planeswalker],
@@ -789,7 +794,6 @@ mod v6_sba_witnesses {
             snow: false,
             world: false,
             token: false,
-            saga_final_chapter: None,
             subtypes: Vec::new(),
             power: None,
             toughness: None,
@@ -827,6 +831,8 @@ mod v6_sba_witnesses {
 
     fn battle_def(id: &str, name: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Battle],
@@ -900,6 +906,8 @@ mod v6_sba_witnesses {
 
     fn saga_def(id: &str, name: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Enchantment],
@@ -973,6 +981,8 @@ mod v6_sba_witnesses {
 
     fn equipment_def(id: &str, name: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Artifact],
@@ -1012,6 +1022,9 @@ mod v6_sba_witnesses {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Stack,
                             spend_restriction: None,

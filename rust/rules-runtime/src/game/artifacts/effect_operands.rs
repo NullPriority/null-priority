@@ -7,7 +7,7 @@
 use super::instruction::Operation;
 use super::quantity::AmountExpr;
 use super::recipient::{CompanionGain, DestructionBatch, RecipientRef, RegenerationPolicy};
-use crate::game::combat::creature_damage::CreatureDamageMode;
+use crate::game::combat::creature_damage::{CreatureDamageMode, PowerDamageParticipant};
 use crate::game::wire::{Error, ErrorCode};
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -57,8 +57,8 @@ pub enum CanonicalEffect {
         recipient: RecipientRef,
     },
     CreaturePowerDamage {
-        source: u8,
-        recipient: u8,
+        source: PowerDamageParticipant,
+        recipient: PowerDamageParticipant,
         mode: CreatureDamageMode,
     },
     Life(LifeOperand),
@@ -67,6 +67,13 @@ pub enum CanonicalEffect {
 }
 
 pub fn normalize(operation: Operation) -> Result<CanonicalEffect, Error> {
+    normalize_with_controller_damage_authority(operation, true)
+}
+
+pub(crate) fn normalize_with_controller_damage_authority(
+    operation: Operation,
+    self_tap_controller_damage: bool,
+) -> Result<CanonicalEffect, Error> {
     let invalid = |message| Error::new(ErrorCode::InvalidArtifact, message);
     Ok(match operation {
         Operation::AllocatedDamage { allocation } => {
@@ -86,7 +93,15 @@ pub fn normalize(operation: Operation) -> Result<CanonicalEffect, Error> {
         Operation::DamageTo { amount, recipient } => {
             let authority = match recipient {
                 RecipientRef::DeclaredAttack => DamageAuthority::DeclaredAttack,
-                RecipientRef::Controller => DamageAuthority::TappedSourceController,
+                RecipientRef::Controller => {
+                    if self_tap_controller_damage {
+                        DamageAuthority::TappedSourceController
+                    } else {
+                        DamageAuthority::FixedSetSource
+                    }
+                }
+                RecipientRef::ContextPlayer => DamageAuthority::FixedSetSource,
+                RecipientRef::TargetController { .. } => DamageAuthority::TargetedSource,
                 _ => return Err(invalid("damage source lost its authorized recipient")),
             };
             CanonicalEffect::Damage(DamageOperand {
@@ -112,8 +127,8 @@ pub fn normalize(operation: Operation) -> Result<CanonicalEffect, Error> {
             recipient,
             mode,
         } => CanonicalEffect::CreaturePowerDamage {
-            source,
-            recipient,
+            source: PowerDamageParticipant::Target(source),
+            recipient: PowerDamageParticipant::Target(recipient),
             mode,
         },
         Operation::Draw { amount } => CanonicalEffect::Draw {
@@ -165,7 +180,8 @@ pub fn normalize(operation: Operation) -> Result<CanonicalEffect, Error> {
         | Operation::MadnessCastChoice { .. }
         | Operation::ChooseOption { .. }
         | Operation::DrawAmount { .. }
-        | Operation::DrawEachPlayerAmount { .. } => {
+        | Operation::DrawEachPlayerAmount { .. }
+        | Operation::InspectHandAndAct { .. } => {
             operation.validate()?;
             CanonicalEffect::Other
         }
@@ -282,5 +298,55 @@ mod tests {
             entry_counter: None,
         })
         .is_err());
+    }
+
+    #[test]
+    fn normalize_controller_damage_preserves_self_tap_and_relaxes_non_tap_authority() {
+        let op = Operation::DamageTo {
+            amount: 2,
+            recipient: RecipientRef::Controller,
+        };
+        let expected_tap = CanonicalEffect::Damage(DamageOperand {
+            amount: Magnitude::Fixed(2),
+            recipients: vec![RecipientRef::Controller],
+            source: DamageAuthority::TappedSourceController,
+        });
+        let expected_general = CanonicalEffect::Damage(DamageOperand {
+            amount: Magnitude::Fixed(2),
+            recipients: vec![RecipientRef::Controller],
+            source: DamageAuthority::FixedSetSource,
+        });
+        assert_eq!(normalize(op.clone()).unwrap(), expected_tap);
+        assert_eq!(
+            normalize_with_controller_damage_authority(op.clone(), true).unwrap(),
+            expected_tap
+        );
+        assert_eq!(
+            normalize_with_controller_damage_authority(op, false).unwrap(),
+            expected_general
+        );
+    }
+
+    #[test]
+    fn normalize_creature_power_damage_wraps_slots_as_target_participants() {
+        for (source, recipient, mode) in [
+            (0u8, 0u8, CreatureDamageMode::OneSided),
+            (0u8, 1u8, CreatureDamageMode::Fight),
+            (1u8, 0u8, CreatureDamageMode::TrampleExcess),
+        ] {
+            let op = Operation::CreaturePowerDamage {
+                source,
+                recipient,
+                mode,
+            };
+            assert_eq!(
+                normalize(op).unwrap(),
+                CanonicalEffect::CreaturePowerDamage {
+                    source: PowerDamageParticipant::Target(source),
+                    recipient: PowerDamageParticipant::Target(recipient),
+                    mode,
+                }
+            );
+        }
     }
 }

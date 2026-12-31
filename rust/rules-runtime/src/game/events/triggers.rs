@@ -1,5 +1,5 @@
 use super::{DamageSource, EventError, EventId, EventKind, TriggerContext, emit_caused, tail};
-use crate::game::artifacts::{AbilityId, AbilityKind, CardId, Catalog};
+use crate::game::artifacts::{AbilityId, AbilityKind, CardId, Catalog, Operation};
 use crate::game::scheduler::apnap_order;
 pub use crate::game::effects::delayed::{
     DelayClock, DelayRepetition, DelayedRegistration, DelayedTriggerId, DelayedTriggerRef,
@@ -37,6 +37,10 @@ pub struct Trigger {
     pub source_damage: Option<DamageSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub discovery: Option<EventId>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reflexive_body: Vec<Operation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reflexive_paid_x: Option<u32>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
@@ -92,6 +96,39 @@ impl TriggerState {
         self.enqueue_inner(spec, cause, context, source_damage, Some(discovery))
     }
 
+    pub(super) fn enqueue_reflexive(
+        &mut self,
+        spec: TriggerSpec,
+        cause: EventId,
+        context: TriggerContext,
+        reflexive_body: Vec<Operation>,
+        reflexive_paid_x: Option<u32>,
+    ) -> Result<Trigger, EventError> {
+        self.reserve_ids(1)?;
+        self.last_trigger += 1;
+        let trigger = Trigger {
+            id: TriggerId(self.last_trigger),
+            source: spec.source,
+            controller: spec.controller,
+            card: spec.card,
+            ability: spec.ability,
+            cause,
+            context,
+            source_damage: None,
+            discovery: None,
+            reflexive_body,
+            reflexive_paid_x,
+        };
+        match self.pending.back_mut() {
+            Some(batch) if !batch.started => batch.triggers.push(trigger.clone()),
+            _ => self.pending.push_back(TriggerBatch {
+                started: false,
+                triggers: vec![trigger.clone()],
+            }),
+        }
+        Ok(trigger)
+    }
+
     pub(super) fn reserve_ids(&self, count: usize) -> Result<(), EventError> {
         self.last_trigger
             .checked_add(
@@ -126,6 +163,8 @@ impl TriggerState {
             context,
             source_damage,
             discovery,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
         match self.pending.back_mut() {
             Some(batch) if !batch.started => batch.triggers.push(trigger.clone()),
@@ -378,6 +417,23 @@ fn schedule_delay(
     state.events.triggers.last_delay = id.0;
     state.events.triggers.delayed.push(row);
     Ok(id)
+}
+
+pub fn enqueue_reflexive_trigger(
+    state: &mut State,
+    spec: TriggerSpec,
+    cause: EventId,
+    context: TriggerContext,
+    reflexive_body: Vec<crate::game::artifacts::instruction::Operation>,
+    reflexive_paid_x: Option<u32>,
+) -> Result<Trigger, EventError> {
+    state.events.triggers.enqueue_reflexive(
+        spec,
+        cause,
+        context,
+        reflexive_body,
+        reflexive_paid_x,
+    )
 }
 
 pub fn advance_delays(state: &mut State, clock: DelayClock) -> Result<(), EventError> {

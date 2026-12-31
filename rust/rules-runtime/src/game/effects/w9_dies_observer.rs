@@ -29,8 +29,10 @@
 //!   `types: [creature]` (e.g. `Kheru Bloodsucker`).
 //! - **K5d** (`2` / `0` solo): `owner != $source.controller` (e.g. `Grim Feast`).
 //!
-//! Out of scope here (requires a turn-scoped damage ledger cleared in cleanup):
-//! - **K2** (`16` / `10` solo): `source_dealt_damage_to_dead_incarnation_this_turn`.
+//! Partially prepped here (helper + filter field ready; requires a turn-scoped damage ledger cleared in cleanup):
+//! - **K2** (`16` / `10` solo): `source_dealt_damage_to_dead_incarnation_this_turn`
+//!   via `DiesObserverFilter::source_dealt_damage_this_turn` and
+//!   `DiesObserverFilter::matches_damage_history`.
 //!
 //! ## Wiring Notes (not yet connected — standalone blitz module)
 //!
@@ -71,10 +73,10 @@
 //!     `owner != $source.controller`, `token == false`, and `toughness >= N` onto
 //!     `DiesObserverFilter { owner, non_token_only, toughness, controller, .. }`.
 
-use crate::game::artifacts::{CardType, CounterKind};
+use crate::game::artifacts::{CardType, CounterKind, Keyword};
 use crate::game::events::departures::DepartureReceipt;
 use crate::game::events::subscriptions::Observer;
-use crate::game::layers::CharacteristicFacts;
+use crate::game::layers::{CharacteristicFacts, keyword_from_label};
 use crate::game::state::Zone;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -105,6 +107,8 @@ pub enum DiesOwnerRelation {
     Any,
     /// K5a: `receipt.before.owner == observer.owner` (e.g. `Grim Harvest`).
     SourceOwner,
+    /// `receipt.before.owner != observer.owner`.
+    NotSourceOwner,
     /// K5b: `receipt.before.owner == observer.controller` (e.g. `Field of Souls`).
     SourceController,
     /// K5d: `receipt.before.owner != observer.controller` (e.g. `Grim Feast`).
@@ -117,6 +121,7 @@ impl DiesOwnerRelation {
         match self {
             Self::Any => true,
             Self::SourceOwner => subject_owner == observer.owner,
+            Self::NotSourceOwner => subject_owner != observer.owner,
             Self::SourceController => subject_owner == observer.controller,
             Self::NotSourceController => subject_owner != observer.controller,
         }
@@ -180,24 +185,54 @@ pub struct DiesObserverFilter {
     pub owner: DiesOwnerRelation,
     pub non_token_only: bool,
     pub subtypes_any: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords_any: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub excluded_keywords_any: Vec<String>,
     pub toughness: Option<ToughnessBound>,
     pub required_counter: Option<CounterKind>,
+    /// K2: the dying creature incarnation was dealt damage by `observer.source` this turn
+    /// (e.g. `Sengir Vampire`). Checked via [`Self::matches_damage_history`] against
+    /// the turn-scoped `(source, recipient)` damage-pair ledger once wired.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub source_dealt_damage_this_turn: bool,
 }
 
 impl DiesObserverFilter {
+    /// K2: returns true when `source_dealt_damage_this_turn` is false, or when the
+    /// turn-scoped damage-pair ledger records `(source, dead)` with exact incarnations.
+    ///
+    /// Designed for `occurrences.rs` to wire in alongside `matches_dies_observer` once
+    /// `state.rs` tracks the cleanup-cleared `(source, recipient)` damage ledger.
+    pub fn matches_damage_history(
+        &self,
+        pairs: &[(crate::game::state::ObjectRef, crate::game::state::ObjectRef)],
+        source: crate::game::state::ObjectRef,
+        dead: crate::game::state::ObjectRef,
+    ) -> bool {
+        if !self.source_dealt_damage_this_turn {
+            return true;
+        }
+        pairs.contains(&(source, dead))
+    }
+
     /// Validates a `DiesObserverFilter` before promotion into `artifacts/trigger.rs`.
     ///
     /// Rejects unfiltered defaults, invalid `subtypes_any` entries (empty, whitespace,
-    /// or non-lowercase), and `required_counter` values without a canonical key in
-    /// [`counter_kind_key`].
+    /// or non-lowercase), invalid `keywords_any` / `excluded_keywords_any` entries
+    /// (empty, leading/trailing whitespace, or non-lowercase), and `required_counter`
+    /// values without a canonical key in [`counter_kind_key`].
     pub fn validate(&self) -> Result<(), &'static str> {
         let has_narrowing = self.subject != DiesSubjectFilter::Any
             || self.controller != DiesControllerRelation::Any
             || self.owner != DiesOwnerRelation::Any
             || self.non_token_only
             || !self.subtypes_any.is_empty()
+            || !self.keywords_any.is_empty()
+            || !self.excluded_keywords_any.is_empty()
             || self.toughness.is_some()
-            || self.required_counter.is_some();
+            || self.required_counter.is_some()
+            || self.source_dealt_damage_this_turn;
         if !has_narrowing {
             return Err("DiesObserverFilter requires at least one narrowing predicate");
         }
@@ -209,6 +244,17 @@ impl DiesObserverFilter {
             {
                 return Err(
                     "DiesObserverFilter subtypes_any entries must be non-empty lowercase tokens without whitespace",
+                );
+            }
+        }
+        for keyword in self.keywords_any.iter().chain(&self.excluded_keywords_any) {
+            if keyword.is_empty()
+                || keyword.trim() != keyword
+                || keyword.chars().any(char::is_uppercase)
+                || keyword.to_lowercase() != *keyword
+            {
+                return Err(
+                    "DiesObserverFilter keyword entries must be trimmed non-empty lowercase tokens",
                 );
             }
         }
@@ -230,8 +276,11 @@ impl Default for DiesObserverFilter {
             owner: DiesOwnerRelation::Any,
             non_token_only: false,
             subtypes_any: Vec::new(),
+            keywords_any: Vec::new(),
+            excluded_keywords_any: Vec::new(),
             toughness: None,
             required_counter: None,
+            source_dealt_damage_this_turn: false,
         }
     }
 }
@@ -288,6 +337,38 @@ fn matches_subtypes_any(facts: &CharacteristicFacts, required: &[String]) -> boo
             .iter()
             .any(|actual| actual.eq_ignore_ascii_case(wanted))
     })
+}
+
+fn resolve_keyword(raw: &str) -> Option<Keyword> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    keyword_from_label(trimmed).or_else(|| {
+        trimmed
+            .contains('_')
+            .then(|| keyword_from_label(&trimmed.replace('_', " ")))
+            .flatten()
+    })
+}
+
+/// Returns true when `facts.keywords` (printed + granted effective keywords) contains
+/// at least one resolvable entry in `required`. Unknown keywords fail closed.
+fn matches_keywords_any(facts: &CharacteristicFacts, required: &[String]) -> bool {
+    if required.is_empty() {
+        return true;
+    }
+    required
+        .iter()
+        .any(|wanted| resolve_keyword(wanted).is_some_and(|keyword| facts.has_keyword(keyword)))
+}
+
+/// Returns true when every entry in `excluded` resolves to a known keyword and none
+/// of them appear in `facts.keywords`. Unknown keywords fail closed.
+fn matches_excluded_keywords_any(facts: &CharacteristicFacts, excluded: &[String]) -> bool {
+    excluded
+        .iter()
+        .all(|wanted| resolve_keyword(wanted).is_some_and(|keyword| !facts.has_keyword(keyword)))
 }
 
 fn is_creature_death(receipt: &DepartureReceipt, require_creature: bool) -> bool {
@@ -384,6 +465,20 @@ pub fn matches_dies_observer(
         && !receipt
             .effective()
             .is_some_and(|facts| matches_subtypes_any(facts, &filter.subtypes_any))
+    {
+        return false;
+    }
+    if !filter.keywords_any.is_empty()
+        && !receipt
+            .effective()
+            .is_some_and(|facts| matches_keywords_any(facts, &filter.keywords_any))
+    {
+        return false;
+    }
+    if !filter.excluded_keywords_any.is_empty()
+        && !receipt
+            .effective()
+            .is_some_and(|facts| matches_excluded_keywords_any(facts, &filter.excluded_keywords_any))
     {
         return false;
     }
@@ -1196,5 +1291,162 @@ mod tests {
             &k3a_nontoken,
             None
         ));
+    }
+
+    #[test]
+    fn not_source_owner_and_keyword_filters_fail_closed() {
+        let obs = observer(obj(10, 1), 1, 1);
+
+        let receipt_with_keywords = |subject: ObjectRef, owner: u16, keywords: &[&str]| {
+            let arrival = ObjectRef {
+                id: subject.id,
+                incarnation: subject.incarnation + 1,
+            };
+            serde_json::from_value::<DepartureReceipt>(json!({
+                "before": {
+                    "object": subject,
+                    "origin": "battlefield",
+                    "definition": "test-card",
+                    "owner": owner,
+                    "controller": 1,
+                    "physical": 100,
+                    "commander": null
+                },
+                "event": 42,
+                "destination": "graveyard",
+                "arrival": arrival,
+                "cause": { "kind": "move" },
+                "facts": {
+                    "effective": {
+                        "reference": subject,
+                        "zone": "battlefield",
+                        "controller": 1,
+                        "name": "Test Zombie",
+                        "types": ["creature"],
+                        "subtypes": ["zombie"],
+                        "legendary": false,
+                        "colors": [],
+                        "power": 2,
+                        "toughness": 2,
+                        "keywords": keywords
+                    },
+                    "attachments": null
+                }
+            }))
+            .expect("valid DepartureReceipt fixture")
+        };
+
+        let decayed_zombie = receipt_with_keywords(obj(20, 1), 1, &["decayed"]);
+        let plain_zombie = receipt_with_keywords(obj(21, 1), 2, &["first_strike"]);
+
+        // NotSourceOwner
+        let not_owner = DiesObserverFilter {
+            owner: DiesOwnerRelation::NotSourceOwner,
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(not_owner.validate(), Ok(()));
+        assert!(!matches_dies_observer(&decayed_zombie, obs, &not_owner, None));
+        assert!(matches_dies_observer(&plain_zombie, obs, &not_owner, None));
+
+        // keywords_any (exact + snake_case + unknown fails closed)
+        let decayed_only = DiesObserverFilter {
+            keywords_any: vec!["decayed".to_string()],
+            ..DiesObserverFilter::default()
+        };
+        let first_strike_only = DiesObserverFilter {
+            keywords_any: vec!["first_strike".to_string()],
+            ..DiesObserverFilter::default()
+        };
+        let unknown_any = DiesObserverFilter {
+            keywords_any: vec!["not_a_real_keyword".to_string()],
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(decayed_only.validate(), Ok(()));
+        assert!(matches_dies_observer(&decayed_zombie, obs, &decayed_only, None));
+        assert!(!matches_dies_observer(&plain_zombie, obs, &decayed_only, None));
+        assert!(matches_dies_observer(
+            &plain_zombie,
+            obs,
+            &first_strike_only,
+            None
+        ));
+        assert!(!matches_dies_observer(
+            &decayed_zombie,
+            obs,
+            &unknown_any,
+            None
+        ));
+
+        // excluded_keywords_any (e.g. Wilhelt, the Rotcleaver non-decayed Zombie)
+        let wilhelt = DiesObserverFilter {
+            controller: DiesControllerRelation::SourceController,
+            subtypes_any: vec!["zombie".to_string()],
+            excluded_keywords_any: vec!["decayed".to_string()],
+            ..DiesObserverFilter::default()
+        };
+        let unknown_excluded = DiesObserverFilter {
+            excluded_keywords_any: vec!["not_a_real_keyword".to_string()],
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(wilhelt.validate(), Ok(()));
+        assert!(!matches_dies_observer(&decayed_zombie, obs, &wilhelt, None));
+        assert!(matches_dies_observer(&plain_zombie, obs, &wilhelt, None));
+        assert!(!matches_dies_observer(
+            &plain_zombie,
+            obs,
+            &unknown_excluded,
+            None
+        ));
+
+        // Validation rejects uppercase/empty/padded keyword entries; serde omits empty vecs.
+        for bad in ["", " decayed", "Decayed", "first Strike"] {
+            let f = DiesObserverFilter {
+                keywords_any: vec![bad.to_string()],
+                ..DiesObserverFilter::default()
+            };
+            assert!(f.validate().is_err(), "expected invalid keyword: {bad:?}");
+        }
+        let encoded = serde_json::to_value(&not_owner).expect("serialize");
+        assert!(encoded.get("keywords_any").is_none());
+        assert!(encoded.get("excluded_keywords_any").is_none());
+        let round_trip: DiesObserverFilter =
+            serde_json::from_value(serde_json::to_value(&wilhelt).expect("serialize"))
+                .expect("deserialize");
+        assert_eq!(round_trip, wilhelt);
+    }
+
+    #[test]
+    fn k2_source_dealt_damage_this_turn_helper_and_serde() {
+        let source = obj(10, 2);
+        let dead = obj(20, 3);
+        let other = obj(30, 1);
+
+        let default_filter = DiesObserverFilter::default();
+        assert!(!default_filter.source_dealt_damage_this_turn);
+        assert!(default_filter.matches_damage_history(&[], source, dead));
+
+        let k2 = DiesObserverFilter {
+            source_dealt_damage_this_turn: true,
+            ..DiesObserverFilter::default()
+        };
+        assert_eq!(k2.validate(), Ok(()));
+
+        let pairs = [(source, dead)];
+        assert!(k2.matches_damage_history(&pairs, source, dead));
+        assert!(!k2.matches_damage_history(&[], source, dead));
+        assert!(!k2.matches_damage_history(&pairs, other, dead));
+        assert!(!k2.matches_damage_history(&pairs, source, other));
+        // Exact incarnation matching for both source and dead object.
+        assert!(!k2.matches_damage_history(&pairs, obj(10, 1), dead));
+        assert!(!k2.matches_damage_history(&pairs, source, obj(20, 2)));
+        // Direction matters: (dead, source) must not match (source, dead).
+        assert!(!k2.matches_damage_history(&pairs, dead, source));
+
+        let default_encoded = serde_json::to_value(&default_filter).expect("serialize");
+        assert!(default_encoded.get("source_dealt_damage_this_turn").is_none());
+        let round_trip: DiesObserverFilter =
+            serde_json::from_value(serde_json::to_value(&k2).expect("serialize"))
+                .expect("deserialize");
+        assert_eq!(round_trip, k2);
     }
 }

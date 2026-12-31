@@ -11,6 +11,13 @@ use super::quantity::AmountExpr;
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RelativePowerScope {
+    Greater,
+    LessThanControlled,
+}
+
 /// Replaces the initial instruction-local recipient enum. Its original unit
 /// variant keeps the same wire form when it moves to this shared module.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -30,6 +37,12 @@ pub enum RecipientRef {
     HandOfTarget { slot: u8 },
     SharedTargetSet { group: u16 },
     Battlefield { predicate: ObjectPredicate },
+    BattlefieldRelativePower {
+        slot: u8,
+        scope: RelativePowerScope,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
 }
 
 impl RecipientRef {
@@ -38,7 +51,8 @@ impl RecipientRef {
             Self::AnnouncedTarget { slot }
             | Self::TargetController { slot }
             | Self::TargetOwner { slot }
-            | Self::HandOfTarget { slot } => Some(usize::from(*slot)),
+            | Self::HandOfTarget { slot }
+            | Self::BattlefieldRelativePower { slot, .. } => Some(usize::from(*slot)),
             _ => None,
         }
     }
@@ -70,7 +84,9 @@ impl RecipientRef {
     pub fn is_closed_destruction_target(&self) -> bool {
         matches!(
             self,
-            Self::AnnouncedTarget { .. } | Self::Battlefield { .. }
+            Self::AnnouncedTarget { .. }
+                | Self::Battlefield { .. }
+                | Self::BattlefieldRelativePower { .. }
         )
     }
 
@@ -110,12 +126,21 @@ impl RecipientRef {
                 | Self::TargetControllers { .. }
                 | Self::HandOfTarget { .. }
                 | Self::SharedTargetSet { .. }
+                | Self::BattlefieldRelativePower { .. }
                 | Self::ContextPlayer
         )
     }
 
     pub fn validate(&self) -> Result<(), Error> {
         if let Some(predicate) = self.predicate() {
+            validate_predicate_in_zone(predicate, None)
+                .map_err(|message| Error::new(ErrorCode::InvalidArtifact, message))?;
+        }
+        if let Self::BattlefieldRelativePower {
+            predicate: Some(predicate),
+            ..
+        } = self
+        {
             validate_predicate_in_zone(predicate, None)
                 .map_err(|message| Error::new(ErrorCode::InvalidArtifact, message))?;
         }
@@ -226,7 +251,7 @@ pub struct OptionalControlled {
 impl OptionalControlled {
     pub fn has_closed_body(&self) -> bool {
         use super::instruction::{
-            LinkedExileSubject, LinkedReturnDestination, StackCopySource,
+            CopySpecOrigin, LinkedExileSubject, LinkedReturnDestination, StackCopySource,
         };
         use super::library::{LibraryInstruction, MillPlayer};
         use super::private_selection::{ApnapAction, HandSelection};
@@ -290,17 +315,58 @@ impl OptionalControlled {
             || self.actor == RecipientRef::Controller
                 && matches!(
                     self.body.as_slice(),
+                    [Operation::Library {
+                        instruction: LibraryInstruction::MillAmount {
+                            player: MillPlayer::Controller | MillPlayer::Target { slot: 0 },
+                            ..
+                        }
+                    }]
+                )
+            || self.actor == RecipientRef::Controller
+                && matches!(
+                    self.body.as_slice(),
                     [Operation::ReturnToHand { target: 0 }]
                         | [Operation::ReturnSourceToHand]
+                        | [Operation::MoveSourceToOwnerZone {
+                            destination: crate::game::state::Zone::Hand,
+                            position: None,
+                        }]
+                        | [Operation::ReanimateSourceUntapped]
+                        | [Operation::AttachSourceToEntry]
+                        | [Operation::AttachEntryToTarget { target: 0 }]
+                        | [Operation::SwitchPowerToughness {
+                            target: None,
+                            predicate: None,
+                        }]
+                        | [Operation::RequireBlockingThisCombat { blocker: 0, .. }]
+                        | [Operation::Exile { target: 0 }]
                         | [Operation::Reanimate { .. }]
+                        | [Operation::ReanimateWithFollowup { .. }]
+                        | [Operation::MoveEventCardToOwnerZone { .. }]
+                        | [Operation::ExileDiscardedCardForPlay { .. }]
+                        | [Operation::Transform { .. }]
                         | [Operation::UntapSource]
                         | [Operation::UntapTarget { target: 0 }]
                         | [Operation::TapTarget { target: 0 }]
+                        | [Operation::Goad { target: 0, .. }]
                         | [Operation::ModifyTarget { target: 0, .. }]
+                        | [Operation::ModifyTargetDynamic { target: 0, .. }]
+                        | [Operation::ModifySourceCharacteristics { .. }]
+                        | [Operation::ModifySelectionCharacteristics { .. }]
+                        | [Operation::ModifyTargetCharacteristics { target: 0, .. }]
+                        | [Operation::ModifySourceAttachment { .. }]
+                        | [Operation::InspectHandAndAct { .. }]
                         | [Operation::MoveToOwnerLibrary { target: 0, .. }]
                         | [Operation::GainControl { target: 0, .. }]
                         | [Operation::DamageAmount { target: 0, .. }]
+                        | [Operation::CreaturePowerDamageBy {
+                            source: crate::game::artifacts::instruction::PowerDamageParticipantRef::Source,
+                            recipient: crate::game::artifacts::instruction::PowerDamageParticipantRef::Target { slot: 0 },
+                            ..
+                        }]
                         | [Operation::DrawAmount { .. }]
+                        | [Operation::CounterStackTarget { target: 0, .. }]
+                        | [Operation::CounterUnlessPaid { target: 0, .. }]
                         | [Operation::CopyStackItem {
                             source: StackCopySource::EventSpellCopySource
                                 | StackCopySource::Target { slot: 0 },
@@ -370,6 +436,51 @@ impl OptionalControlled {
                             && recipient
                                 .as_ref()
                                 .is_none_or(|value| *value == RecipientRef::Controller)
+                    }
+                    [Operation::CreateTokenAmount {
+                        amount, recipient, ..
+                    }] => {
+                        !matches!(amount, AmountExpr::Fixed(value) if *value <= 0)
+                            && recipient
+                                .as_ref()
+                                .is_none_or(|value| *value == RecipientRef::Controller)
+                    }
+                    [Operation::CreateTokenCopy {
+                        target: 0,
+                        origin: CopySpecOrigin::Source,
+                        amount,
+                        recipient,
+                        copy_exception,
+                        ..
+                    }] => {
+                        !matches!(amount, AmountExpr::Fixed(value) if *value <= 0)
+                            && recipient
+                                .as_ref()
+                                .is_none_or(|value| *value == RecipientRef::Controller)
+                            && copy_exception
+                                .as_ref()
+                                .is_none_or(|exception| exception.validate().is_ok())
+                    }
+                    [Operation::Sequence { body }] => {
+                        !body.is_empty()
+                            && body.iter().enumerate().all(|(index, child)| {
+                                let Some(slot) = (match child {
+                                    Operation::TapTarget { target }
+                                    | Operation::UntapTarget { target } => Some(*target),
+                                    _ => None,
+                                }) else {
+                                    return false;
+                                };
+                                usize::from(slot) < body.len()
+                                    && !body[..index].iter().any(|prev| {
+                                        matches!(
+                                            prev,
+                                            Operation::TapTarget { target }
+                                                | Operation::UntapTarget { target }
+                                                if *target == slot
+                                        )
+                                    })
+                            })
                     }
                     [Operation::AddMana { recipient, .. }] => recipient
                         .as_ref()
@@ -770,9 +881,12 @@ mod tests {
             vec![Operation::ModifyTarget {
                 target: 0,
                 modifier: Modifier {
+                    granted_abilities: Vec::new(),
                     power: 2,
                     toughness: 0,
                     keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
                 condition: None,
             }],
@@ -956,14 +1070,20 @@ mod tests {
             amount: 1,
         };
         let valid_modifier = Modifier {
+            granted_abilities: Vec::new(),
             power: 1,
             toughness: 0,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         };
         let invalid_modifier = Modifier {
+            granted_abilities: Vec::new(),
             power: 0,
             toughness: 0,
             keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         };
 
         let accepted_v6 = [
@@ -981,6 +1101,7 @@ mod tests {
             vec![Operation::OfferOptionalPayment {
                 payer: RecipientRef::Controller,
                 cost: discard_one.clone(),
+                mandatory: false,
                 then_body: vec![Operation::Draw { amount: 1 }],
                 else_body: Vec::new(),
             }],
@@ -1103,12 +1224,14 @@ mod tests {
             vec![Operation::OfferOptionalPayment {
                 payer: RecipientRef::Opponents,
                 cost: discard_one.clone(),
+                mandatory: false,
                 then_body: vec![Operation::Draw { amount: 1 }],
                 else_body: Vec::new(),
             }],
             vec![Operation::OfferOptionalPayment {
                 payer: RecipientRef::Controller,
                 cost: discard_one,
+                mandatory: false,
                 then_body: Vec::new(),
                 else_body: Vec::new(),
             }],
@@ -1215,6 +1338,180 @@ mod tests {
                     instruction: HandSelection::Discard { count: 1 },
                 },
             ],
+        };
+        assert!(!wrong_actor.has_closed_body());
+    }
+
+    #[test]
+    fn optional_controlled_has_closed_body_covers_exile_source_copy_and_tap_sequence() {
+        use crate::game::artifacts::instruction::{CopySpecOrigin, TokenCopyException};
+
+        let make_copy = |target, origin, amount, recipient, copy_exception| {
+            Operation::CreateTokenCopy {
+                target,
+                amount,
+                recipient,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+                origin,
+                copy_exception,
+                temporary_keywords: Vec::new(),
+                keyword_duration: None,
+            }
+        };
+
+        let accepted = [
+            vec![Operation::Exile { target: 0 }],
+            vec![make_copy(
+                0,
+                CopySpecOrigin::Source,
+                AmountExpr::Fixed(1),
+                None,
+                None,
+            )],
+            vec![make_copy(
+                0,
+                CopySpecOrigin::Source,
+                AmountExpr::Fixed(2),
+                Some(RecipientRef::Controller),
+                Some(TokenCopyException {
+                    name: Some("Phytohydra Copy".into()),
+                    ..TokenCopyException::default()
+                }),
+            )],
+            vec![Operation::Sequence {
+                body: vec![Operation::TapTarget { target: 0 }],
+            }],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::TapTarget { target: 0 },
+                    Operation::TapTarget { target: 1 },
+                ],
+            }],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::UntapTarget { target: 0 },
+                    Operation::UntapTarget { target: 1 },
+                ],
+            }],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::TapTarget { target: 0 },
+                    Operation::UntapTarget { target: 1 },
+                ],
+            }],
+        ];
+        for body in accepted {
+            let opt = OptionalControlled {
+                actor: RecipientRef::Controller,
+                body,
+            };
+            assert!(opt.has_closed_body(), "expected closed body: {:?}", opt.body);
+            assert!(
+                !opt.has_legacy_closed_body(),
+                "new body must not enter legacy v4"
+            );
+            let op = Operation::OptionalControlled { optional: opt };
+            assert!(op.requires_v5(), "new body must require v5+: {op:?}");
+        }
+
+        let source_copy_op = Operation::OptionalControlled {
+            optional: OptionalControlled {
+                actor: RecipientRef::Controller,
+                body: vec![make_copy(
+                    0,
+                    CopySpecOrigin::Source,
+                    AmountExpr::Fixed(1),
+                    None,
+                    None,
+                )],
+            },
+        };
+        assert!(source_copy_op.requires_v6());
+
+        let rejected = [
+            vec![Operation::Exile { target: 1 }],
+            vec![
+                Operation::Exile { target: 0 },
+                Operation::Draw { amount: 1 },
+            ],
+            vec![make_copy(
+                1,
+                CopySpecOrigin::Source,
+                AmountExpr::Fixed(1),
+                None,
+                None,
+            )],
+            vec![make_copy(
+                0,
+                CopySpecOrigin::Target,
+                AmountExpr::Fixed(1),
+                None,
+                None,
+            )],
+            vec![make_copy(
+                0,
+                CopySpecOrigin::Source,
+                AmountExpr::Fixed(0),
+                None,
+                None,
+            )],
+            vec![make_copy(
+                0,
+                CopySpecOrigin::Source,
+                AmountExpr::Fixed(1),
+                Some(RecipientRef::Opponents),
+                None,
+            )],
+            vec![make_copy(
+                0,
+                CopySpecOrigin::Source,
+                AmountExpr::Fixed(1),
+                None,
+                Some(TokenCopyException {
+                    name: Some("   ".into()),
+                    ..TokenCopyException::default()
+                }),
+            )],
+            vec![Operation::Sequence { body: Vec::new() }],
+            vec![Operation::Sequence {
+                body: vec![Operation::TapTarget { target: 1 }],
+            }],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::TapTarget { target: 0 },
+                    Operation::TapTarget { target: 0 },
+                ],
+            }],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::TapTarget { target: 0 },
+                    Operation::UntapTarget { target: 2 },
+                ],
+            }],
+            vec![Operation::Sequence {
+                body: vec![
+                    Operation::TapTarget { target: 0 },
+                    Operation::Draw { amount: 1 },
+                ],
+            }],
+        ];
+        for body in rejected {
+            let opt = OptionalControlled {
+                actor: RecipientRef::Controller,
+                body,
+            };
+            assert!(
+                !opt.has_closed_body(),
+                "expected rejected body: {:?}",
+                opt.body
+            );
+        }
+
+        let wrong_actor = OptionalControlled {
+            actor: RecipientRef::Opponents,
+            body: vec![Operation::Exile { target: 0 }],
         };
         assert!(!wrong_actor.has_closed_body());
     }

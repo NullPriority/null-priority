@@ -1,3 +1,4 @@
+use super::action_targets::is_false;
 use super::{CounterKind, ObjectPredicate};
 use serde::{Deserialize, Serialize};
 
@@ -26,6 +27,8 @@ pub enum TriggerEvent {
     /// Closed v6 filtered `damage.dealt` trigger descriptor (D1–D4).
     DamageDealtFiltered {
         filter: super::DamageDealtFilter,
+        #[serde(default, skip_serializing_if = "is_false")]
+        batch: bool,
     },
     /// Closed v6 filtered `creature.dies` observer trigger descriptor (K1/K3/K4/K5).
     DiesObserverFiltered {
@@ -42,8 +45,14 @@ pub enum TriggerEvent {
         targets_source: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         spell_number: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        spell_number_min: Option<u32>,
         #[serde(default)]
         off_turn: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        caster_not_active_player: bool,
+        #[serde(default, skip_serializing_if = "is_false")]
+        own_turn: bool,
     },
     DamageDealtToSelf {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -106,6 +115,12 @@ pub enum TriggerEvent {
         predicate: Option<ObjectPredicate>,
         #[serde(default)]
         last_only: bool,
+    },
+    /// CR 702.140: Whenever this creature mutates.
+    SelfMutated,
+    /// CR 716.2a: When this Class becomes level `level` (2 or 3).
+    SelfClassLevelChanged {
+        level: u8,
     },
 }
 
@@ -218,7 +233,9 @@ impl TriggerEvent {
             | Self::SelfCardDiscarded
             | Self::SagaChapter { .. }
             | Self::DelayedBoundary
-            | Self::CounterRemoved { .. } => true,
+            | Self::CounterRemoved { .. }
+            | Self::SelfMutated
+            | Self::SelfClassLevelChanged { .. } => true,
             Self::SelfEnteredBattlefield
             | Self::SelfAttacked
             | Self::DamageDealt { .. }
@@ -261,30 +278,57 @@ impl TriggerEvent {
         match self {
             Self::Subscription(subscription) => subscription.validate().is_ok(),
             Self::Subscriptions(subscriptions) => {
-                use crate::game::events::{Cardinality, Timing, ZoneTiming};
+                use crate::game::events::{Cardinality, SubjectRelation, Timing, ZoneTiming};
                 let mut seen = std::collections::BTreeSet::new();
                 subscriptions.len() >= 2
                     && subscriptions.iter().all(|subscription| {
-                        let stage = match subscription.timing {
+                        let stage = match &subscription.timing {
                             Timing::Zone {
                                 transition: ZoneTiming::Enter,
+                                subject,
                                 ..
-                            } => 0,
+                            }
+                            | Timing::ZoneFiltered {
+                                transition: ZoneTiming::Enter,
+                                subject,
+                                ..
+                            } => {
+                                let rel = match subject {
+                                    SubjectRelation::Source => 0u8,
+                                    SubjectRelation::Other => 1u8,
+                                    _ => 2u8,
+                                };
+                                (0u8, rel)
+                            }
                             Timing::Zone {
                                 transition:
                                     ZoneTiming::Leave
                                     | ZoneTiming::Dies
                                     | ZoneTiming::PutIntoGraveyard,
                                 ..
-                            } => 1,
-                            Timing::Attack { .. } => 2,
-                            Timing::Block { .. } => 3,
+                            }
+                            | Timing::ZoneFiltered {
+                                transition:
+                                    ZoneTiming::Leave
+                                    | ZoneTiming::Dies
+                                    | ZoneTiming::PutIntoGraveyard,
+                                ..
+                            } => (1, 0),
+                            Timing::Attack { .. } => (2, 0),
+                            Timing::Block { .. } => (3, 0),
+                            Timing::TurnedFaceUp { .. } => (4, 0),
+                            Timing::SelfCombatDamage { .. } => (5, 0),
+                            Timing::Sacrificed { .. } => (6, 0),
+                            Timing::RoomFullyUnlocked { .. } => (7, 0),
+                            Timing::BecameTarget { .. } => (8, 0),
+                            Timing::SpellCast { .. } => (9, 0),
+                            Timing::Life { .. } => (10, 0),
+                            Timing::Step { .. } => (11, 0),
+                            Timing::Draw { .. } => (12, 0),
                             _ => return false,
                         };
                         subscription.cardinality == Cardinality::EachMember
-                            && subscription.limit.is_none()
                             && subscription.validate().is_ok()
-                            && (subscription.intervening.is_none() || !subscription.requires_v6())
                             && seen.insert(stage)
                     })
             }
@@ -310,7 +354,9 @@ impl TriggerEvent {
                 minimum.is_none_or(|amount| amount > 0)
             }
             Self::SagaChapter { chapter } => *chapter > 0,
-            Self::DamageDealtFiltered { filter } => filter.validate().is_ok(),
+            Self::SelfMutated => true,
+            Self::SelfClassLevelChanged { level } => matches!(level, 2 | 3),
+            Self::DamageDealtFiltered { filter, .. } => filter.validate().is_ok(),
             Self::DiesObserverFiltered { source, filter } => {
                 use crate::game::effects::w9_dies_observer::DiesSubjectFilter;
                 use crate::game::events::SourceRoster;
@@ -325,12 +371,20 @@ impl TriggerEvent {
                 caster,
                 targets_source,
                 spell_number,
+                spell_number_min,
                 off_turn,
+                caster_not_active_player,
+                own_turn,
             } => {
                 spell_number.is_none_or(|n| n >= 1)
+                    && spell_number_min.is_none_or(|n| n >= 1)
+                    && !(*off_turn && *own_turn)
                     && (*targets_source
                         || spell_number.is_some()
+                        || spell_number_min.is_some()
                         || *off_turn
+                        || *caster_not_active_player
+                        || *own_turn
                         || *caster != PlayerRelation::Any)
             }
             _ => true,
@@ -556,12 +610,28 @@ mod tests {
                 source_predicate: None,
                 recipient: DamageRecipientFilter::Player,
             },
+            batch: false,
         };
         assert!(valid.requires_v6());
         assert!(valid.is_closed());
         let json = serde_json::to_string(&valid).unwrap();
         let roundtrip: TriggerEvent = serde_json::from_str(&json).unwrap();
         assert_eq!(roundtrip, valid);
+
+        let valid_batch = TriggerEvent::DamageDealtFiltered {
+            filter: DamageDealtFilter {
+                combat_only: Some(true),
+                source_relation: DamageSourceRelation::ControlledBySourceController,
+                source_predicate: None,
+                recipient: DamageRecipientFilter::Player,
+            },
+            batch: true,
+        };
+        assert!(valid_batch.requires_v6());
+        assert!(valid_batch.is_closed());
+        let batch_json = serde_json::to_string(&valid_batch).unwrap();
+        let batch_roundtrip: TriggerEvent = serde_json::from_str(&batch_json).unwrap();
+        assert_eq!(batch_roundtrip, valid_batch);
 
         let invalid = TriggerEvent::DamageDealtFiltered {
             filter: DamageDealtFilter {
@@ -573,6 +643,7 @@ mod tests {
                 },
                 ..DamageDealtFilter::default()
             },
+            batch: false,
         };
         assert!(invalid.requires_v6());
         assert!(!invalid.is_closed());
@@ -697,7 +768,10 @@ mod tests {
             caster: PlayerRelation::Controller,
             targets_source: true,
             spell_number: None,
+            spell_number_min: None,
             off_turn: false,
+            caster_not_active_player: false,
+            own_turn: false,
         };
         assert!(heroic.requires_v6());
         assert!(heroic.is_closed());
@@ -709,7 +783,10 @@ mod tests {
             caster: PlayerRelation::Opponent,
             targets_source: false,
             spell_number: Some(1),
+            spell_number_min: None,
             off_turn: true,
+            caster_not_active_player: false,
+            own_turn: false,
         };
         assert!(alela.requires_v6());
         assert!(alela.is_closed());
@@ -725,31 +802,146 @@ mod tests {
                 caster: PlayerRelation::Any,
                 targets_source: false,
                 spell_number: Some(2),
+                spell_number_min: None,
                 off_turn: false,
+                caster_not_active_player: false,
+                own_turn: false,
             }
         );
         assert!(defaulted.requires_v6());
         assert!(defaulted.is_closed());
 
-        // Zero spell_number is invalid.
+        // New fields roundtrip and skip defaults when false / None.
+        let glademuse = TriggerEvent::SpellCastObserved {
+            caster: PlayerRelation::Any,
+            targets_source: false,
+            spell_number: None,
+            spell_number_min: Some(2),
+            off_turn: false,
+            caster_not_active_player: true,
+            own_turn: true,
+        };
+        assert!(glademuse.requires_v6());
+        assert!(glademuse.is_closed());
+        let json = serde_json::to_string(&glademuse).unwrap();
+        assert_eq!(
+            serde_json::from_str::<TriggerEvent>(&json).unwrap(),
+            glademuse
+        );
+
+        // Zero spell_number or spell_number_min is invalid.
         let zero = TriggerEvent::SpellCastObserved {
             caster: PlayerRelation::Any,
             targets_source: false,
             spell_number: Some(0),
+            spell_number_min: None,
             off_turn: false,
+            caster_not_active_player: false,
+            own_turn: false,
         };
         assert!(zero.requires_v6());
         assert!(!zero.is_closed());
+
+        let zero_min = TriggerEvent::SpellCastObserved {
+            caster: PlayerRelation::Any,
+            targets_source: false,
+            spell_number: None,
+            spell_number_min: Some(0),
+            off_turn: false,
+            caster_not_active_player: false,
+            own_turn: false,
+        };
+        assert!(zero_min.requires_v6());
+        assert!(!zero_min.is_closed());
+
+        // Contradictory off_turn && own_turn fails validation.
+        let contradictory = TriggerEvent::SpellCastObserved {
+            caster: PlayerRelation::Any,
+            targets_source: false,
+            spell_number: None,
+            spell_number_min: None,
+            off_turn: true,
+            caster_not_active_player: false,
+            own_turn: true,
+        };
+        assert!(contradictory.requires_v6());
+        assert!(!contradictory.is_closed());
 
         // Empty/unfiltered default descriptor fails validation.
         let empty = TriggerEvent::SpellCastObserved {
             caster: PlayerRelation::Any,
             targets_source: false,
             spell_number: None,
+            spell_number_min: None,
             off_turn: false,
+            caster_not_active_player: false,
+            own_turn: false,
         };
         assert!(empty.requires_v6());
         assert!(!empty.is_closed());
+    }
+
+    #[test]
+    fn subscriptions_is_closed_matches_runtime_dispatch() {
+        use crate::game::events::{
+            Cardinality, SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing,
+            UsageLimit, ZoneTiming,
+        };
+        use crate::game::scheduler::Step;
+
+        let enter_self = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::Enter,
+                subject: SubjectRelation::Source,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+                token: None,
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: Some(UsageLimit::OncePerTurnLiveIncarnation),
+            intervening: None,
+        };
+        let life = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Life {
+                recipient: PlayerRelation::Controller,
+                direction: LifeDirection::Gain,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(TriggerEvent::Subscriptions(vec![enter_self.clone(), life]).is_closed());
+
+        let step = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Step {
+                step: Step::Upkeep,
+                player: StepPlayer::Controller(PlayerRelation::Controller),
+                only_first_postcombat_main: false,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(TriggerEvent::Subscriptions(vec![enter_self.clone(), step]).is_closed());
+
+        let draw = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Draw {
+                player: PlayerRelation::Controller,
+                ordinal: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(TriggerEvent::Subscriptions(vec![enter_self, draw]).is_closed());
     }
 
     #[test]

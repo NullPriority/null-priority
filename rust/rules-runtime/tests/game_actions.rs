@@ -3715,6 +3715,8 @@ mod v6_actions_tests {
 
     fn base_card(id: String, name: &str, card_types: Vec<CardType>) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id,
             name: name.into(),
             card_types,
@@ -3787,6 +3789,9 @@ mod v6_actions_tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0])),
                     spend_restriction: None,
@@ -4212,6 +4217,7 @@ mod v6_actions_tests {
                 "Evoke Witness",
                 CastPermission::Evoke {
                     mana: mana(0, Some((ManaColor::Red, 1))),
+                    extended_mana: None,
                 },
             ),
             (
@@ -4338,6 +4344,9 @@ mod v6_actions_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -4345,6 +4354,7 @@ mod v6_actions_tests {
                             source_counter: Some(SourceCounterCost {
                                 counter: CounterKind::Loyalty,
                                 amount: 1,
+                                any_kind: false,
                             }),
                             ..ActivationRequirements::default()
                         },
@@ -4377,6 +4387,9 @@ mod v6_actions_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: Some(3),
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -4386,9 +4399,12 @@ mod v6_actions_tests {
                 targets: Vec::new(),
                 instructions: vec![Operation::ModifySource {
                     modifier: Modifier {
+                        granted_abilities: Vec::new(),
                         power: 0,
                         toughness: 0,
                         keywords: vec![_np_rules_native::game::artifacts::Keyword::Haste],
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
                     },
                 }],
                 costs: None,
@@ -4506,6 +4522,9 @@ mod v6_actions_tests {
                             life_payment: 2,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -4533,6 +4552,9 @@ mod v6_actions_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -4880,7 +4902,10 @@ mod v6_actions_tests {
             colored: [0, 0, 0, 1, 0, 0],
         };
         let hand_routes = [
-            CastPermission::Evoke { mana: one_u },
+            CastPermission::Evoke {
+                mana: one_u,
+                extended_mana: None,
+            },
             CastPermission::Bestow { mana: one_u },
             CastPermission::Warp { mana: one_r },
         ];
@@ -4897,7 +4922,13 @@ mod v6_actions_tests {
             );
         }
         assert!(CastPermission::Warp { mana: one_r }.is_exile_on_resolution_or_leave());
-        assert!(!CastPermission::Evoke { mana: one_u }.is_exile_on_resolution_or_leave());
+        assert!(
+            !CastPermission::Evoke {
+                mana: one_u,
+                extended_mana: None,
+            }
+            .is_exile_on_resolution_or_leave()
+        );
 
         let exile_routes = [
             CastPermission::Madness { mana: one_r },
@@ -4947,6 +4978,7 @@ mod v6_actions_tests {
                         addons: Vec::new(),
                         payment_modifiers: vec![modifier],
                         extended_mana: None,
+                        ..Default::default()
                     }),
                     modes: Vec::new(),
                     mode_count: None,
@@ -5212,6 +5244,9 @@ mod v6_actions_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,
@@ -5569,6 +5604,9 @@ mod v6_actions_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Stack,
                         spend_restriction: None,

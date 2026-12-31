@@ -1,0 +1,558 @@
+//! Phase out, tap/untap, prohibit-next-untap, regenerate, combat restrictions, and attachments.
+
+use serde_json::{Map, Value};
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::{EventObjectRef, Operation};
+use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::state::Zone;
+use super::super::combat_restrictions;
+use super::super::context::{LoweringContext, LoweringResult, as_u16, err, exact_keys, str_field};
+use super::super::predicates::lower_object_predicate_ext;
+use super::super::targets::is_permanent_target_list;
+
+use super::helpers::*;
+
+pub(super) fn lower_phase_out_permanent_with_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match super::super::w9_exact_copy_phase_ops::lower_phase_out_permanent(ctx, map, targets, derivatives)
+    {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::super::w7_inst_exile_phase::lower_phase_out_permanent_v6(ctx, map, targets, derivatives)
+                .map_err(|_| existing_err)
+        }
+    }
+}
+
+pub(super) fn lower_prohibit_next_untap_with_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match super::super::w9_copy_clone_phase::lower_prohibit_next_untap(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::super::w7_inst_combat_tap::lower_prohibit_next_untap_player_scope(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+pub(super) fn parse_regeneration(map: &Map<String, Value>) -> LoweringResult<RegenerationPolicy> {
+    match map.get("regeneration_prohibited") {
+        None => Ok(RegenerationPolicy::Allowed),
+        Some(v) if v.as_bool() == Some(true) => Ok(RegenerationPolicy::Prohibited),
+        Some(_) => Err(err("regeneration_prohibited must be `true` when present")),
+    }
+}
+
+pub(super) fn lower_tap(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version >= 6
+        && super::super::w8_source_attachment::is_source_attachment_card(map)
+        && !map.contains_key("tap_enchanted_unattach_equipment")
+    {
+        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        );
+    }
+    match lower_tap_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::super::w7_inst_combat_tap::lower_tap_ext(ctx, map, targets, derivatives)
+                .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_tap_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "card"])?;
+    if ctx.schema_version >= 6 && targets.is_empty() {
+        let source = match str_field(map, "card") {
+            Some("$event.damaged_permanent") => Some(EventObjectRef::DamagedPermanent),
+            Some("$event.block_counterpart") => Some(EventObjectRef::BlockCounterpart),
+            Some("$event.damage_dealer_permanent") => Some(EventObjectRef::DamageDealer),
+            Some("$event.entry_object") => Some(EventObjectRef::EntryObject),
+            _ => None,
+        };
+        if let Some(source) = source {
+            let op = Operation::TapEventObject { source };
+            op.validate().map_err(|e| err(e.to_string()))?;
+            return Ok(op);
+        }
+    }
+    if str_field(map, "card") != Some("$target.0") || targets.len() != 1 {
+        return Err(err("tap requires `$target.0` and exactly one target"));
+    }
+    if ctx.schema_version >= 6 {
+        require_resolving_source(ctx, true, true)?;
+        if !is_permanent_target_list(targets) {
+            return Err(err("tap requires a battlefield permanent target"));
+        }
+        return Ok(Operation::TapTarget { target: 0 });
+    }
+    if ctx.schema_version < 4
+        || !is_event_zone(ctx, "permanent.enter.self", "battlefield")
+        || !has_all_caps(
+            ctx,
+            &["permanent.tap.effect", "target.revalidate_resolution"],
+        )
+    {
+        return Err(err(
+            "tap requires a V4+ self-entry trigger targeting one creature",
+        ));
+    }
+    Ok(Operation::TapTarget { target: 0 })
+}
+
+pub(super) fn lower_untap(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("untap requires schema version 6+"));
+    }
+    if super::super::w8_source_attachment::is_source_attachment_card(map) {
+        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        );
+    }
+    require_exact_keys(map, &["op", "card"])?;
+    let card = req_str(map, "card")?;
+    // Untap source (e.g. Thermo-Alchemist trigger).
+    if (card == "$source.zone_object" || card == "$source") && targets.is_empty() {
+        let ab = require_ability(ctx)?;
+        if ab.active_zone != "battlefield" || ab.event == "resolve" {
+            return Err(err(
+                "untap_source requires a battlefield non-resolve ability",
+            ));
+        }
+        return Ok(Operation::UntapSource);
+    }
+    // Untap target permanent (mirrors TapTarget for schema_version >= 6).
+    if card == "$target.0" && targets.len() == 1 {
+        require_resolving_source(ctx, true, true)?;
+        return Ok(Operation::UntapTarget { target: 0 });
+    }
+    Err(err("untap lacks an admitted source or target binding"))
+}
+
+pub(super) fn lower_regenerate(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if super::super::w8_source_attachment::is_source_attachment_card(map) {
+        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        );
+    }
+    require_exact_keys(map, &["op", "card"])?;
+    let card = req_str(map, "card")?;
+    // Self-regeneration (e.g. Thrun).
+    if ctx.schema_version >= 6
+        && card == "$source.zone_object"
+        && targets.is_empty()
+        && is_event_zone(ctx, "activate", "battlefield")
+        && ctx.has_capability("permanent.regeneration.self_activation")
+    {
+        return Ok(Operation::RegenerateSource);
+    }
+    if ctx.schema_version >= 5
+        && card == "$target.0"
+        && targets == [TargetRequirement::Creature]
+        && is_event_zone(ctx, "activate", "battlefield")
+        && ctx.has_capability("permanent.regeneration.fixed_effect")
+    {
+        return Ok(Operation::Regenerate { target: 0 });
+    }
+    if ctx.schema_version >= 6
+        && let Some(ab) = ctx.current_ability
+        && let Ok(spec) = super::super::w8_inst_destroy_regen::parse_regenerate_spec(
+            map,
+            ctx.schema_version,
+            &ab.event,
+            &ab.active_zone,
+            targets,
+            ctx.has_capability(super::super::w8_inst_destroy_regen::CAP_REGEN_SELF),
+            ctx.has_capability(super::super::w8_inst_destroy_regen::CAP_REGEN_FIXED),
+        )
+    {
+        return super::super::w8_inst_destroy_regen::lower_admitted_regenerate(&spec, targets);
+    }
+    Err(err(
+        "regenerate requires an exact activated source or target creature",
+    ))
+}
+
+pub(super) fn lower_declaration_restriction(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 5 {
+        return Err(err(
+            "declaration restriction grant requires schema version 5+",
+        ));
+    }
+    if super::super::w8_source_attachment::is_source_attachment_card(map) {
+        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        );
+    }
+    if exact_keys(map, &["op", "restriction", "set"]) {
+        if ctx.schema_version < 6 {
+            return Err(err(
+                "set declaration restriction grant requires schema version 6+",
+            ));
+        }
+        let restriction = combat_restrictions::lower_declaration_restriction(
+            &map["restriction"],
+            ctx.schema_version,
+        )?;
+        let predicate = lower_object_predicate_ext(
+            &map["set"],
+            None,
+            None,
+            None,
+            ctx.schema_version,
+            true,
+            true,
+            true,
+        )?;
+        if predicate.zones != [Zone::Battlefield] {
+            return Err(err(
+                "set declaration restriction requires battlefield-only `set` predicate",
+            ));
+        }
+        let op = Operation::GrantSetDeclarationRestriction {
+            predicate,
+            restriction,
+        };
+        op.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(op);
+    }
+    require_exact_keys(map, &["op", "card", "restriction"])?;
+    let card = req_str(map, "card")?;
+    let restriction = combat_restrictions::lower_declaration_restriction(
+        &map["restriction"],
+        ctx.schema_version,
+    )?;
+    if matches!(card, "$source.zone_object" | "$source")
+        && targets.is_empty()
+        && ctx.schema_version >= 6
+    {
+        return Ok(Operation::GrantSelfDeclarationRestriction { restriction });
+    }
+    if card == "$target.0" && is_permanent_target_list(targets) {
+        let is_string_restriction = map["restriction"].is_string();
+        let cap_ok = if is_string_restriction {
+            ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
+        } else {
+            ctx.has_capability("combat.declaration.temporary_blocker_predicate")
+        };
+        if !cap_ok {
+            return Err(err(
+                "declaration restriction grant lacks its required capability",
+            ));
+        }
+        return Ok(Operation::GrantDeclarationRestriction {
+            target: 0,
+            restriction,
+        });
+    }
+    Err(err(
+        "declaration restriction requires `$target.0` battlefield permanent or V6 `$source`/`$source.zone_object`",
+    ))
+}
+
+pub(super) fn lower_controlled_attachment_set(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6
+        || targets.len() != 1
+        || !ctx.has_capability("attachment.action.controlled_set_to_target")
+    {
+        return Err(err(
+            "controlled_attachment_set lacks V6, target, or capability",
+        ));
+    }
+    require_exact_keys(map, &["op", "schema_version", "target"])?;
+    if as_u16(&map["schema_version"]) != Some(1) || str_field(map, "target") != Some("$target.0") {
+        return Err(err(
+            "controlled_attachment_set requires version 1 and `$target.0`",
+        ));
+    }
+    Ok(Operation::ControlledAttachmentSet { target: 0 })
+}
+
+pub(super) fn lower_attach_source(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if map.contains_key("targeted_equipment_version") {
+        return Err(err(
+            "targeted entry attachment requires a dedicated Operation variant",
+        ));
+    }
+    if map.contains_key("entry_attachment_version") {
+        if ctx.schema_version < 6 {
+            return Err(err("entry_attachment_version requires schema V6"));
+        }
+        use super::super::w8_source_attachment::{
+            parse_entry_attachment_instruction, EntryAttachmentSpec,
+        };
+        let op = match parse_entry_attachment_instruction(map)? {
+            EntryAttachmentSpec::SourceEquipmentToEntry
+            | EntryAttachmentSpec::SourceAuraToEntry => {
+                if !targets.is_empty() {
+                    return Err(err(
+                        "entry attachment to event object requires no targets",
+                    ));
+                }
+                Operation::AttachSourceToEntry
+            }
+            EntryAttachmentSpec::EntryEquipmentToTarget { target } => {
+                if usize::from(target) >= targets.len() {
+                    return Err(err(
+                        "entry attachment target index is out of bounds",
+                    ));
+                }
+                Operation::AttachEntryToTarget { target }
+            }
+        };
+        op.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(op);
+    }
+    require_exact_keys(map, &["op", "source", "target", "attachment_kind"])?;
+    if targets.len() != 1
+        || str_field(map, "source") != Some("$source.zone_object")
+        || str_field(map, "target") != Some("$target.0")
+        || str_field(map, "attachment_kind") != Some("equipment")
+        || !ctx.has_capability("attachment.action.fixed_source")
+    {
+        return Err(err(
+            "attach requires fixed `$source.zone_object` equipment and `$target.0`",
+        ));
+    }
+    Ok(Operation::AttachSource { target: 0 })
+}
+
+pub(super) fn lower_unattach(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 || !targets.is_empty() {
+        return Err(err("unattach requires V6 and no targets"));
+    }
+    let ab = require_ability(ctx)?;
+    if ab.active_zone != "battlefield" || ab.event == "resolve" {
+        return Err(err("unattach requires a battlefield non-resolve ability"));
+    }
+    require_exact_keys(map, &["op", "source"])?;
+    if str_field(map, "source") != Some("$source.zone_object") {
+        return Err(err("unattach requires `$source.zone_object`"));
+    }
+    Ok(Operation::UnattachSource)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::instruction::SourceAttachmentRelation;
+    use serde_json::json;
+
+    fn parse_obj(value: Value) -> Map<String, Value> {
+        value.as_object().expect("json object").clone()
+    }
+
+    fn make_ability(event: &str, active_zone: &str) -> AbilityIR {
+        serde_json::from_value(json!({
+            "ability_id": "ab1",
+            "key": "test:ab1",
+            "event": event,
+            "active_zone": active_zone,
+            "coverage": [],
+            "capability_dependencies": [],
+            "effects": []
+        }))
+        .expect("minimal AbilityIR")
+    }
+
+    fn make_record_and_program() -> (CardRecord, CardProgram) {
+        let record: CardRecord = serde_json::from_value(json!({
+            "oracle_id": "00000000-0000-0000-0000-000000000000",
+            "name": "Synthetic Permanent State Card",
+            "faces": []
+        }))
+        .expect("minimal CardRecord");
+        let program: CardProgram = serde_json::from_value(json!({
+            "faces": [{
+                "face_id": "front",
+                "name": "Synthetic Permanent State Card",
+                "type_line": "Enchantment — Aura"
+            }],
+            "abilities": []
+        }))
+        .expect("minimal CardProgram");
+        (record, program)
+    }
+
+    #[test]
+    fn lower_tap_routes_v6_source_attachment_and_gates_unattach_and_v5() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("permanent.enter.self", "battlefield");
+        let mut ctx_v6 = LoweringContext::new(&record, &program, 6);
+        ctx_v6.current_ability = Some(&ab);
+
+        // Enchanted object (e.g. Waterknot / Hold for Questioning).
+        let enchanted = parse_obj(json!({
+            "op": "tap",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "enchanted_object",
+                "required_card_type": "creature",
+                "schema_version": 1
+            }
+        }));
+        let mut derivs = Vec::new();
+        assert_eq!(
+            lower_tap(&ctx_v6, &enchanted, &[], &mut derivs).unwrap(),
+            Operation::TapSourceAttachment {
+                relation: SourceAttachmentRelation::EnchantedObject,
+                unattach_equipment: false,
+            }
+        );
+
+        // Equipped object (e.g. Sword of the Paruns).
+        let equipped = parse_obj(json!({
+            "op": "tap",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "equipped_object",
+                "required_card_type": "creature",
+                "schema_version": 2
+            }
+        }));
+        assert_eq!(
+            lower_tap(&ctx_v6, &equipped, &[], &mut derivs).unwrap(),
+            Operation::TapSourceAttachment {
+                relation: SourceAttachmentRelation::EquippedObject,
+                unattach_equipment: false,
+            }
+        );
+
+        // Unattach rider (e.g. Tamiyo's Compleation) stays fail-closed because runtime returns UnsupportedCapability.
+        let unattach_rider = parse_obj(json!({
+            "op": "tap",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "enchanted_object",
+                "required_card_type": "permanent",
+                "schema_version": 1
+            },
+            "tap_enchanted_unattach_equipment": 1
+        }));
+        assert!(lower_tap(&ctx_v6, &unattach_rider, &[], &mut derivs).is_err());
+
+        // Non-empty targets stay rejected.
+        assert!(lower_tap(&ctx_v6, &enchanted, &[TargetRequirement::Creature], &mut derivs).is_err());
+
+        // Pre-v6 schema stays rejected.
+        let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
+        ctx_v5.current_ability = Some(&ab);
+        assert!(lower_tap(&ctx_v5, &enchanted, &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn lower_attach_source_routes_entry_attachment_versions_and_bounds() {
+        let (record, program) = make_record_and_program();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let mut derivs = Vec::new();
+
+        let v1 = parse_obj(json!({
+            "op": "attach",
+            "entry_attachment_version": 1,
+            "attachment_kind": "equipment",
+            "source": "$source.zone_object",
+            "target": "$event.entry_object"
+        }));
+        let v2 = parse_obj(json!({
+            "op": "attach",
+            "entry_attachment_version": 2,
+            "attachment_kind": "equipment",
+            "source": "$event.entry_object",
+            "target": "$target.0"
+        }));
+        let v3 = parse_obj(json!({
+            "op": "attach",
+            "entry_attachment_version": 3,
+            "attachment_kind": "aura",
+            "source": "$source.zone_object",
+            "target": "$event.entry_object"
+        }));
+
+        assert_eq!(
+            lower_attach_source(&ctx_v6, &v1, &[], &mut derivs).unwrap(),
+            Operation::AttachSourceToEntry
+        );
+        assert_eq!(
+            lower_attach_source(&ctx_v6, &v3, &[], &mut derivs).unwrap(),
+            Operation::AttachSourceToEntry
+        );
+        assert_eq!(
+            lower_attach_source(&ctx_v6, &v2, &[TargetRequirement::Creature], &mut derivs).unwrap(),
+            Operation::AttachEntryToTarget { target: 0 }
+        );
+
+        // Target bounds and schema V6 gate.
+        assert!(lower_attach_source(&ctx_v6, &v1, &[TargetRequirement::Creature], &mut derivs).is_err());
+        assert!(lower_attach_source(&ctx_v6, &v3, &[TargetRequirement::Creature], &mut derivs).is_err());
+        assert!(lower_attach_source(&ctx_v6, &v2, &[], &mut derivs).is_err());
+        assert!(lower_attach_source(&ctx_v5, &v1, &[], &mut derivs).is_err());
+        assert!(lower_attach_source(&ctx_v5, &v2, &[TargetRequirement::Creature], &mut derivs).is_err());
+    }
+}

@@ -1,12 +1,8 @@
-#[cfg(feature = "python")]
-use pyo3::exceptions::PyValueError;
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
 use std::collections::BTreeSet;
 
-type Declaration = (String, String, String);
+pub type Declaration = (String, String, String);
 
-fn count_opponents(
+pub fn count_opponents(
     controller: &str,
     declarations: Vec<Declaration>,
 ) -> Result<usize, &'static str> {
@@ -29,17 +25,6 @@ fn count_opponents(
         }
     }
     Ok(players.len())
-}
-
-#[cfg(feature = "python")]
-#[pyfunction]
-fn opponents_attacked(controller: &str, declarations: Vec<Declaration>) -> PyResult<usize> {
-    count_opponents(controller, declarations).map_err(PyValueError::new_err)
-}
-
-#[cfg(feature = "python")]
-pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(opponents_attacked, module)?)
 }
 
 #[cfg(test)]

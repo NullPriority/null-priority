@@ -43,10 +43,7 @@ pub(crate) use resolution_payment::{
 };
 pub use rules::{ActionRuleModes, AnnouncementTiming, CastSourcePlacement, LegendarySorceryRule};
 pub use targets::{TargetContext, target_index, target_is_legal};
-pub(crate) use targets::{
-    WardCost, WardTriggerCandidate, announced_targets, count_legal_targets, trigger_target_slots,
-    ward_trigger_candidates,
-};
+pub(crate) use targets::{announced_targets, count_legal_targets, trigger_target_slots};
 
 use super::artifacts::activation_requirements::{PaidActivationPrice, PriceOptionId};
 use super::artifacts::cast_permissions::{CastMethod, CastPermission};
@@ -71,7 +68,7 @@ use super::wire::{
     Action, ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Offer, OfferId, Selection,
     Target,
 };
-use cast_costs::{cast_quotes, offered_quote};
+use cast_costs::{cast_quotes, cast_quotes_with_targets, offered_quote};
 use payment::{PaymentWindow, Price};
 use resources::SpendScope;
 use std::collections::BTreeSet;
@@ -1074,6 +1071,19 @@ fn cast(
         terms.addon.as_slice(),
         selection,
     )?;
+    let quote = if targets.is_empty() {
+        quote
+    } else {
+        let route = quote.path.offered_route();
+        cast_quotes_with_targets(
+            state, catalog, player, context, card, definition, &targets,
+        )?
+        .into_iter()
+        .find(|candidate| {
+            candidate.ability.id == ability && candidate.path.offered_route() == route
+        })
+        .ok_or_else(|| reject("The selected spell cannot be cast in this window"))?
+    };
     let fuel = funding::discover(state, catalog, player)?;
     let mut declaration = object_payment::declare(
         &CharacteristicRead::new(state, catalog),
@@ -1364,6 +1374,7 @@ fn cast(
         }
     };
     let kicker_paid = catalog.schema_version() >= 5 && declaration.kicker_paid;
+    let warped = quote.path.method == CastMethod::Warp;
     let (announced_x, addons) = if catalog.schema_version() >= 6 {
         (declaration.announced_x, declaration.addons.clone())
     } else {
@@ -1408,6 +1419,7 @@ fn cast(
             spent_sources,
             facts: None,
             kicker_paid,
+            warped,
             announced_x,
             addons,
             default_destination,
@@ -1836,8 +1848,11 @@ mod announced_x_life_tests {
             addons: Vec::new(),
             payment_modifiers: Vec::new(),
             extended_mana: None,
+            ..Default::default()
         };
         let card_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: card_id.into(),
             name: "Toxic Deluge Fixture".into(),
             card_types: vec![CardType::Sorcery],
@@ -1938,6 +1953,7 @@ mod announced_x_life_tests {
             addons: Vec::new(),
             payment_modifiers: Vec::new(),
             extended_mana: None,
+            ..Default::default()
         };
         assert_eq!(spell_cost_blocker(&announced_only).unwrap(), None);
 
@@ -2081,6 +2097,8 @@ mod intrinsic_mana_offer_tests {
         let wastes_id = "00000000-0000-0000-0000-000000000201";
         let stormtide_id = "00000000-0000-0000-0000-000000000202";
         let wastes_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: wastes_id.into(),
             name: "Wastes Fixture".into(),
             card_types: vec![CardType::Land],
@@ -2114,6 +2132,9 @@ mod intrinsic_mana_offer_tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
                         spend_restriction: None,
@@ -2154,6 +2175,7 @@ mod intrinsic_mana_offer_tests {
                     format!("{stormtide_id}:static:front:n1"),
                 AbilityKind::QualifiedContinuous {
                     modifier: QualifiedContinuousModifier {
+                        control_change: None,
                         base: ContinuousModifier {
                             recipients: RecipientBinding::Battlefield {
                                 predicate: ObjectPredicate {
@@ -2163,9 +2185,12 @@ mod intrinsic_mana_offer_tests {
                                 },
                             },
                             modifier: Modifier {
+                                granted_abilities: Vec::new(),
                                 power: 0,
                                 toughness: 0,
                                 keywords: Vec::new(),
+                                remove_keywords: Vec::new(),
+                                protection: Vec::new(),
                             },
                         },
                         condition: None,
@@ -2183,6 +2208,7 @@ mod intrinsic_mana_offer_tests {
                         granted_abilities: Vec::new(),
                         all_creature_types: false,
                         leveler_bands: None,
+                        station_symbols: None,
                     },
                 },
                 Vec::new(),
@@ -2190,6 +2216,8 @@ mod intrinsic_mana_offer_tests {
             )],
             source: prov(),
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
         let catalog = fixture_catalog_v6(vec![wastes_def, stormtide_def]).expect("v6 catalog");
         let mut state = State::from_fixture(
@@ -2279,6 +2307,8 @@ mod flashback_life_payment_tests {
     fn flashback_card(id: &str, life_payment: u32, cost: Option<CostSpec>) -> CardDefinition {
         let pin = "4".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: "Deep Analysis Fixture".into(),
             card_types: vec![CardType::Sorcery],
@@ -2413,6 +2443,7 @@ mod flashback_life_payment_tests {
             addons: Vec::new(),
             payment_modifiers: Vec::new(),
             extended_mana: None,
+            ..Default::default()
         };
         assert!(expected_flashback_life_total(&v6_catalog, Some(&x_spec), &decl, 3).is_err());
         let x_decl = CostDeclaration {

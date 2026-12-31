@@ -1,0 +1,813 @@
+//! Protection, granted-ability fragment, opponent keyword prohibition, and `EquipGrant` lowering.
+
+use serde_json::{Map, Value};
+
+use super::super::context::{
+    LoweringContext, LoweringError, LoweringResult, exact_i32, exact_str, exact_u32, exact_u64,
+    is_version_one, keyword_from_name, mana_color_from_symbol,
+};
+use super::super::input::AbilityIR;
+use super::super::predicates::parse_card_type;
+use super::super::quantities::lower_public_condition_ext;
+
+use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword};
+use _np_rules_native::game::artifacts::continuous::{
+    AttachedFormChange, EquipGrant, GrantedAbility, RecipientBinding,
+};
+use _np_rules_native::game::artifacts::object_predicate::{
+    ControllerRelation, ManaValueFilter, ObjectPredicate,
+};
+use _np_rules_native::game::artifacts::protection::{
+    ProtectionColorCount, ProtectionPredicate, ProtectionQuality, ProtectionSupertype,
+};
+use _np_rules_native::game::state::Zone;
+
+use super::{
+    CAP_OPPONENT_KEYWORD_PROHIBITION, EVENT_EVALUATE, HANDLER_OPPONENT_KEYWORD_PROHIBITION,
+};
+use super::common::{
+    ContinuousQualifiers, build_envelope, empty_modifier, has_exact_keys, parse_fragment,
+    parse_non_colorless_color, require_capabilities, require_handler,
+};
+use super::query::{lower_conditional_receiver, lower_fixed_query_target};
+use super::attachment::is_empty_array;
+
+fn parse_protection_subtype_list(raw: &Value, label: &str) -> LoweringResult<Vec<String>> {
+    let items = raw
+        .as_array()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be an array")))?;
+    let mut out = Vec::with_capacity(items.len());
+    for item in items {
+        let name = exact_str(item, label)?;
+        if name.is_empty()
+            || name != name.trim()
+            || !name.is_ascii()
+            || name
+                .bytes()
+                .any(|b| b.is_ascii_uppercase() || b.is_ascii_control())
+        {
+            return Err(LoweringError::native(format!(
+                "invalid protection subtype {name:?} in {label}"
+            )));
+        }
+        let owned = name.to_owned();
+        if out.contains(&owned) {
+            return Err(LoweringError::native(format!(
+                "duplicate protection subtype {name:?} in {label}"
+            )));
+        }
+        out.push(owned);
+    }
+    Ok(out)
+}
+
+
+fn lower_protection_predicate(pred: &Map<String, Value>) -> LoweringResult<ProtectionQuality> {
+    const BASE_KEYS: &[&str] = &[
+        "color_count",
+        "excluded_subtypes",
+        "minimum_mana_value",
+        "subtypes_all",
+        "supertypes_all",
+        "types_all",
+    ];
+    let has_base = BASE_KEYS.iter().all(|key| pred.contains_key(*key));
+    let has_valid_len =
+        pred.len() == 6 || (pred.len() == 7 && pred.contains_key("maximum_mana_value"));
+    if !has_base || !has_valid_len {
+        return Err(LoweringError::native(
+            "protection source_predicate has unexpected or missing fields",
+        ));
+    }
+
+    let raw_types = pred["types_all"]
+        .as_array()
+        .ok_or_else(|| LoweringError::native("protection.types_all must be an array"))?;
+    let mut types_all = Vec::with_capacity(raw_types.len());
+    for item in raw_types {
+        let card_type = parse_card_type(exact_str(item, "protection.types_all[]")?)?;
+        if types_all.contains(&card_type) {
+            return Err(LoweringError::native(
+                "duplicate card type in protection.types_all",
+            ));
+        }
+        types_all.push(card_type);
+    }
+
+    let subtypes_all =
+        parse_protection_subtype_list(&pred["subtypes_all"], "protection.subtypes_all")?;
+    let excluded_subtypes =
+        parse_protection_subtype_list(&pred["excluded_subtypes"], "protection.excluded_subtypes")?;
+    if subtypes_all
+        .iter()
+        .any(|subtype| excluded_subtypes.contains(subtype))
+    {
+        return Err(LoweringError::native(
+            "protection predicate subtypes_all and excluded_subtypes conflict",
+        ));
+    }
+
+    let raw_supertypes = pred["supertypes_all"]
+        .as_array()
+        .ok_or_else(|| LoweringError::native("protection.supertypes_all must be an array"))?;
+    let mut supertypes_all = Vec::with_capacity(raw_supertypes.len());
+    for item in raw_supertypes {
+        let supertype = match exact_str(item, "protection.supertypes_all[]")? {
+            "basic" => ProtectionSupertype::Basic,
+            "legendary" => ProtectionSupertype::Legendary,
+            "ongoing" => ProtectionSupertype::Ongoing,
+            "snow" => ProtectionSupertype::Snow,
+            "world" => ProtectionSupertype::World,
+            other => {
+                return Err(LoweringError::native(format!(
+                    "unsupported protection supertype {other:?}"
+                )));
+            }
+        };
+        if supertypes_all.contains(&supertype) {
+            return Err(LoweringError::native(
+                "duplicate supertype in protection.supertypes_all",
+            ));
+        }
+        supertypes_all.push(supertype);
+    }
+
+    let raw_color_count = pred["color_count"].as_str();
+    let minimum_mana_value = if pred["minimum_mana_value"].is_null() {
+        None
+    } else {
+        Some(exact_u32(
+            &pred["minimum_mana_value"],
+            "protection.minimum_mana_value",
+        )?)
+    };
+    let maximum_mana_value = pred
+        .get("maximum_mana_value")
+        .filter(|v| !v.is_null())
+        .map(|v| exact_u32(v, "protection.maximum_mana_value"))
+        .transpose()?;
+    if minimum_mana_value.is_some() && maximum_mana_value.is_some() {
+        return Err(LoweringError::native(
+            "protection predicate cannot set both minimum_mana_value and maximum_mana_value",
+        ));
+    }
+    if !pred["color_count"].is_null() && raw_color_count.is_none() {
+        return Err(LoweringError::native(
+            "protection.color_count must be a string or null",
+        ));
+    }
+
+    let base_empty = types_all.is_empty()
+        && subtypes_all.is_empty()
+        && excluded_subtypes.is_empty()
+        && supertypes_all.is_empty()
+        && maximum_mana_value.is_none();
+    if base_empty && minimum_mana_value.is_none() {
+        match raw_color_count {
+            Some("multicolored") => return Ok(ProtectionQuality::Multicolored),
+            Some("monocolored") => return Ok(ProtectionQuality::Monocolored),
+            Some("all_colors") => return Ok(ProtectionQuality::AllColors),
+            _ => {}
+        }
+    }
+    if base_empty && raw_color_count.is_none() {
+        if let Some(minimum) = minimum_mana_value {
+            return Ok(ProtectionQuality::ManaValue(ManaValueFilter::AtLeast(
+                minimum,
+            )));
+        }
+    }
+
+    let color_count = match raw_color_count {
+        None => None,
+        Some("colorless") => Some(ProtectionColorCount::Colorless),
+        Some("colored") => Some(ProtectionColorCount::Colored),
+        Some("monocolored") => Some(ProtectionColorCount::Monocolored),
+        Some("multicolored") => Some(ProtectionColorCount::Multicolored),
+        Some(other) => {
+            return Err(LoweringError::native(format!(
+                "unsupported protection color_count {other:?}"
+            )));
+        }
+    };
+
+    if types_all.is_empty()
+        && subtypes_all.is_empty()
+        && excluded_subtypes.is_empty()
+        && supertypes_all.is_empty()
+        && color_count.is_none()
+        && minimum_mana_value.is_none()
+        && maximum_mana_value.is_none()
+    {
+        return Err(LoweringError::native(
+            "protection predicate must carry at least one constraint",
+        ));
+    }
+
+    let predicate = ProtectionPredicate {
+        types_all,
+        subtypes_all,
+        excluded_subtypes,
+        supertypes_all,
+        color_count,
+        minimum_mana_value,
+        maximum_mana_value,
+    };
+    predicate
+        .validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(ProtectionQuality::Predicate(Box::new(predicate)))
+}
+
+
+pub(super) fn lower_protection_quality(fragment: &Value) -> LoweringResult<ProtectionQuality> {
+    let value = parse_fragment(
+        fragment,
+        "protection",
+        "unsupported continuous granted ability fragment",
+    )?
+    .as_object()
+    .ok_or_else(|| LoweringError::native("protection fragment value must be an object"))?;
+
+    if value.len() == 3
+        && value.contains_key("quality")
+        && value.contains_key("quality_kind")
+        && value.contains_key("schema_version")
+    {
+        let version = exact_u64(&value["schema_version"], "protection.schema_version")?;
+        let quality_kind = exact_str(&value["quality_kind"], "quality_kind")?;
+        if version == 1 && quality_kind == "card_type" {
+            return match exact_str(&value["quality"], "protection card_type quality")? {
+                "creature" => Ok(ProtectionQuality::Creature),
+                "artifact" => Ok(ProtectionQuality::Artifact),
+                "enchantment" => Ok(ProtectionQuality::Enchantment),
+                "instant" => Ok(ProtectionQuality::Instant),
+                "sorcery" => Ok(ProtectionQuality::Sorcery),
+                "planeswalker" => Ok(ProtectionQuality::Planeswalker),
+                "land" => Ok(ProtectionQuality::Land),
+                other => Err(LoweringError::native(format!(
+                    "protection card_type {other:?} is outside ProtectionQuality"
+                ))),
+            };
+        }
+        if version == 1 && quality_kind == "color" {
+            let raw_color = exact_str(&value["quality"], "protection color quality")?;
+            let color = parse_non_colorless_color(raw_color, "protection color")?;
+            return Ok(ProtectionQuality::Color(color));
+        }
+        if matches!(version, 1 | 4) && quality_kind == "player" {
+            return Ok(ProtectionQuality::Player);
+        }
+        if version == 1 && quality_kind == "all_colors" {
+            return Ok(ProtectionQuality::AllColors);
+        }
+        if version == 1 && quality_kind == "everything" && value["quality"].is_null() {
+            return Ok(ProtectionQuality::Everything);
+        }
+    }
+
+    if value.len() == 4
+        && value.contains_key("quality")
+        && value.contains_key("quality_kind")
+        && value.contains_key("schema_version")
+        && value.contains_key("source_predicate")
+        && value["quality"].is_null()
+        && value["quality_kind"].as_str() == Some("predicate")
+        && value["schema_version"].as_u64() == Some(2)
+    {
+        let pred = value["source_predicate"].as_object().ok_or_else(|| {
+            LoweringError::native("protection source_predicate must be an object")
+        })?;
+        return lower_protection_predicate(pred);
+    }
+
+    Err(LoweringError::native(
+        "protection quality is outside the fixed native source predicates",
+    ))
+}
+
+
+pub(super) fn lower_granted_ability_fragment(fragment: &Value) -> LoweringResult<GrantedAbility> {
+    let map = has_exact_keys(
+        fragment,
+        &["kind", "value"],
+        "unsupported continuous granted ability fragment",
+    )?;
+    let kind = exact_str(&map["kind"], "fragment.kind")?;
+    let val = &map["value"];
+    match kind {
+        "toxic" => {
+            let obj = has_exact_keys(val, &["schema_version", "value"], "toxic fragment")?;
+            if !is_version_one(&obj["schema_version"]) {
+                return Err(LoweringError::native("unsupported toxic fragment version"));
+            }
+            let value = exact_u32(&obj["value"], "toxic.value")?;
+            let ability = GrantedAbility::Toxic { value };
+            ability
+                .validate()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            Ok(ability)
+        }
+        "ward" => {
+            let obj = val
+                .as_object()
+                .ok_or_else(|| LoweringError::native("ward fragment value must be an object"))?;
+            let version = exact_u64(
+                obj.get("schema_version").unwrap_or(&Value::Null),
+                "ward.schema_version",
+            )?;
+            let ability = match version {
+                1 => {
+                    let obj = has_exact_keys(
+                        val,
+                        &["schema_version", "generic_cost"],
+                        "ward v1 fragment",
+                    )?;
+                    let mana_cost = exact_u32(&obj["generic_cost"], "ward.generic_cost")?;
+                    GrantedAbility::WardGeneric { mana_cost }
+                }
+                2 => {
+                    let obj = has_exact_keys(
+                        val,
+                        &[
+                            "schema_version",
+                            "generic_cost",
+                            "life_payment",
+                            "discard_cards",
+                        ],
+                        "ward v2 fragment",
+                    )?;
+                    if !obj["generic_cost"].is_null()
+                        || exact_u64(&obj["discard_cards"], "ward.discard_cards")? != 0
+                    {
+                        return Err(LoweringError::native("unsupported ward v2 payment shape"));
+                    }
+                    let life = exact_u32(&obj["life_payment"], "ward.life_payment")?;
+                    GrantedAbility::WardLife { life }
+                }
+                3 => {
+                    let obj = has_exact_keys(
+                        val,
+                        &["schema_version", "sacrifice_scope"],
+                        "ward v3 fragment",
+                    )?;
+                    if exact_str(&obj["sacrifice_scope"], "ward.sacrifice_scope")? != "permanent" {
+                        return Err(LoweringError::native("unsupported ward v3 sacrifice scope"));
+                    }
+                    GrantedAbility::WardSacrificePermanent
+                }
+                _ => {
+                    return Err(LoweringError::native(format!(
+                        "unsupported ward fragment version {version}"
+                    )));
+                }
+            };
+            ability
+                .validate()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            Ok(ability)
+        }
+        "activated_mana" | "mana_ability" => {
+            let obj = val
+                .as_object()
+                .ok_or_else(|| LoweringError::native("granted mana fragment must be an object"))?;
+            let raw_colors = obj
+                .get("colors")
+                .and_then(Value::as_array)
+                .ok_or_else(|| LoweringError::native("granted mana fragment requires colors"))?;
+            let mut colors = Vec::with_capacity(raw_colors.len());
+            for raw in raw_colors {
+                let sym = exact_str(raw, "mana.colors[]")?;
+                let color = mana_color_from_symbol(sym).ok_or_else(|| {
+                    LoweringError::native(format!("unsupported granted mana color {sym:?}"))
+                })?;
+                if !colors.contains(&color) {
+                    colors.push(color);
+                }
+            }
+            let ability = GrantedAbility::ActivatedManaTap { colors };
+            ability
+                .validate()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            Ok(ability)
+        }
+        "keyword" | "granted_keyword" => {
+            let name = match val {
+                Value::String(s) => s.as_str(),
+                Value::Object(obj) => exact_str(
+                    obj.get("keyword").unwrap_or(&Value::Null),
+                    "granted_keyword.keyword",
+                )?,
+                _ => {
+                    return Err(LoweringError::native(
+                        "granted keyword fragment must be a string or object",
+                    ));
+                }
+            };
+            let kw = keyword_from_name(name).ok_or_else(|| {
+                LoweringError::native(format!("unsupported granted keyword {name:?}"))
+            })?;
+            Ok(GrantedAbility::Keyword(kw))
+        }
+        "flash" => Ok(GrantedAbility::Flash),
+        "combat_keyword_trigger" => {
+            let obj = has_exact_keys(
+                val,
+                &["schema_version", "kind", "amount"],
+                "combat_keyword_trigger fragment",
+            )?;
+            if !is_version_one(&obj["schema_version"]) {
+                return Err(LoweringError::native(
+                    "unsupported combat_keyword_trigger fragment version",
+                ));
+            }
+            if exact_u64(&obj["amount"], "combat_keyword_trigger.amount")? != 1 {
+                return Err(LoweringError::native(
+                    "combat_keyword_trigger amount other than 1 is unsupported",
+                ));
+            }
+            let kw = match exact_str(&obj["kind"], "combat_keyword_trigger.kind")? {
+                "exalted" => Keyword::Exalted,
+                "melee" => Keyword::Melee,
+                "flanking" => Keyword::Flanking,
+                "training" => Keyword::Training,
+                "dethrone" => Keyword::Dethrone,
+                "battle_cry" => Keyword::BattleCry,
+                "decayed" => Keyword::Decayed,
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "unsupported combat_keyword_trigger kind {other:?}"
+                    )));
+                }
+            };
+            Ok(GrantedAbility::Keyword(kw))
+        }
+        "spell_cast_keyword_trigger" => {
+            let obj = has_exact_keys(
+                val,
+                &["schema_version", "kind", "amount"],
+                "spell_cast_keyword_trigger fragment",
+            )?;
+            if !is_version_one(&obj["schema_version"]) {
+                return Err(LoweringError::native(
+                    "unsupported spell_cast_keyword_trigger fragment version",
+                ));
+            }
+            if exact_u64(&obj["amount"], "spell_cast_keyword_trigger.amount")? != 1 {
+                return Err(LoweringError::native(
+                    "spell_cast_keyword_trigger amount other than 1 is unsupported",
+                ));
+            }
+            match exact_str(&obj["kind"], "spell_cast_keyword_trigger.kind")? {
+                "prowess" => Ok(GrantedAbility::Keyword(Keyword::Prowess)),
+                "cascade" => Ok(GrantedAbility::Keyword(Keyword::Cascade)),
+                "storm" => Ok(GrantedAbility::Keyword(Keyword::Storm)),
+                other => Err(LoweringError::native(format!(
+                    "unsupported spell_cast_keyword_trigger kind {other:?}"
+                ))),
+            }
+        }
+        "tap_activated" | "granted_activated" => {
+            super::super::bestow_granted::lower_granted_activated_fragment(val)
+        }
+        "granted_triggered" => super::super::bestow_granted::lower_granted_triggered_fragment(val),
+        other => Err(LoweringError::native(format!(
+            "unsupported continuous granted ability fragment kind {other:?}"
+        ))),
+    }
+}
+
+
+pub(super) fn lower_opponent_keyword_prohibition(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "opponent keyword prohibition requires schema-v6",
+        ));
+    }
+    let map = require_handler(
+        handler,
+        HANDLER_OPPONENT_KEYWORD_PROHIBITION,
+        1,
+        EVENT_EVALUATE,
+        &["handler_id", "schema_version", "event", "keyword"],
+    )?;
+    require_capabilities(ability, &[CAP_OPPONENT_KEYWORD_PROHIBITION])?;
+    let kw_name = exact_str(&map["keyword"], "keyword")?;
+    let keyword = keyword_from_name(kw_name).ok_or_else(|| {
+        LoweringError::native(format!(
+            "unsupported prohibited opponent keyword {kw_name:?}"
+        ))
+    })?;
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller: ControllerRelation::Opponent,
+        types_all: vec![CardType::Creature],
+        ..ObjectPredicate::default()
+    };
+    build_envelope(
+        ctx,
+        RecipientBinding::Battlefield { predicate },
+        empty_modifier(),
+        ContinuousQualifiers {
+            form_changes: vec![AttachedFormChange::RemoveKeywords {
+                keywords: vec![keyword],
+            }],
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
+
+pub(super) fn is_target_shape(target: &Value, expected_kind: &str, expected_types: &[&str]) -> bool {
+    target.as_object().is_some_and(|map| {
+        map.len() == 5
+            && map.get("exclude_source").and_then(Value::as_bool) == Some(false)
+            && map.get("kind").and_then(Value::as_str) == Some(expected_kind)
+            && map.get("predicate").is_some_and(Value::is_null)
+            && map.get("target_controller").is_some_and(Value::is_null)
+            && map
+                .get("types_all")
+                .and_then(Value::as_array)
+                .is_some_and(|vals| {
+                    vals.len() == expected_types.len()
+                        && vals
+                            .iter()
+                            .zip(expected_types.iter())
+                            .all(|(v, exp)| v.as_str() == Some(*exp))
+                })
+    })
+}
+
+
+const EQUIP_ZERO_EFFECT_TEXT: &str =
+    "Attach this Equipment to target creature you control. Activate only as a sorcery.";
+
+
+fn extract_equip_zero_fragment_key(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw_fragments: &Value,
+) -> Option<String> {
+    let fragments = raw_fragments.as_array()?;
+    if fragments.len() != 1 {
+        return None;
+    }
+    let frag = fragments[0].as_object()?;
+    if frag.len() != 2 || frag.get("kind").and_then(Value::as_str) != Some("granted_activated") {
+        return None;
+    }
+    let value = frag.get("value")?.as_object()?;
+    const KEYS: &[&str] = &[
+        "ability_id",
+        "cost_text",
+        "effect_text",
+        "fixed_mana_outputs",
+        "mana",
+        "mana_ability",
+        "schema_version",
+        "semantic_key",
+        "sorcery_speed",
+        "tap_source",
+    ];
+    if value.len() != KEYS.len() || !KEYS.iter().all(|key| value.contains_key(*key)) {
+        return None;
+    }
+    if !is_version_one(&value["schema_version"])
+        || value["cost_text"].as_str() != Some("{0}")
+        || value["effect_text"].as_str() != Some(EQUIP_ZERO_EFFECT_TEXT)
+        || !is_empty_array(&value["fixed_mana_outputs"])
+        || value["mana"].as_object().is_none_or(|m| !m.is_empty())
+        || value["mana_ability"].as_bool() != Some(false)
+        || value["sorcery_speed"].as_bool() != Some(true)
+        || value["tap_source"].as_bool() != Some(false)
+    {
+        return None;
+    }
+    let ability_id = value["ability_id"].as_str()?;
+    let semantic_key = value["semantic_key"].as_str()?;
+    if ability_id.is_empty()
+        || semantic_key == ability.key
+        || !semantic_key.ends_with(&format!(":{ability_id}"))
+        || !semantic_key
+            .strip_prefix(ctx.record.oracle_id.as_str())
+            .is_some_and(|suffix| {
+                suffix.starts_with(':') && suffix.len() > 1 && !suffix.contains(char::is_control)
+            })
+    {
+        return None;
+    }
+    Some(semantic_key.to_string())
+}
+
+
+pub(super) fn try_lower_equip_grant(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    target: &Value,
+    mod_map: &Map<String, Value>,
+    condition_raw: &Value,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ctx.schema_version < 6 {
+        return Ok(None);
+    }
+    let Some(abilities) = mod_map.get("add_abilities").and_then(Value::as_array) else {
+        return Ok(None);
+    };
+    let grant_ability_id = if abilities.len() == 1
+        && abilities[0]
+            .as_str()
+            .is_some_and(|s| s.eq_ignore_ascii_case("equip {0}"))
+        && mod_map
+            .get("add_ability_fragments")
+            .is_none_or(is_empty_array)
+    {
+        format!("{}:equip_zero", ability.key)
+    } else if abilities.is_empty() {
+        let Some(key) = mod_map
+            .get("add_ability_fragments")
+            .and_then(|v| extract_equip_zero_fragment_key(ctx, ability, v))
+        else {
+            return Ok(None);
+        };
+        key
+    } else {
+        return Ok(None);
+    };
+    if exact_i32(&mod_map["power"], "modifier.power")? != 0
+        || exact_i32(&mod_map["toughness"], "modifier.toughness")? != 0
+    {
+        return Ok(None);
+    }
+    let query = lower_fixed_query_target(target, Some("source_controller"), Some(false))?;
+    let (recipients, _) = lower_conditional_receiver(
+        &query["predicate"],
+        ControllerRelation::ContextController,
+        false,
+        ctx.schema_version,
+        false,
+    )?;
+    let condition = lower_public_condition_ext(condition_raw, ctx.schema_version, false)?;
+    let grant = EquipGrant {
+        recipients,
+        condition,
+        ability: grant_ability_id,
+    };
+    grant
+        .validate(ctx.schema_version)
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(Some(AbilityKind::EquipGrant { grant }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    #[test]
+    fn combat_keyword_trigger_lowers_decayed_and_rejects_unmodeled_kinds() {
+        let decayed = json!({
+            "kind": "combat_keyword_trigger",
+            "value": { "schema_version": 1, "kind": "decayed", "amount": 1 }
+        });
+        let got = lower_granted_ability_fragment(&decayed).expect("decayed lowers");
+        assert_eq!(got, GrantedAbility::Keyword(Keyword::Decayed));
+        assert!(got.requires_v6());
+        assert!(Keyword::Decayed.requires_v6());
+        assert!(got.validate().is_ok());
+
+        for unsupported in ["mentor", "bushido", "rampage"] {
+            let frag = json!({
+                "kind": "combat_keyword_trigger",
+                "value": { "schema_version": 1, "kind": unsupported, "amount": 1 }
+            });
+            assert!(
+                lower_granted_ability_fragment(&frag).is_err(),
+                "{unsupported} must stay fail-closed"
+            );
+        }
+
+        let bad_amount = json!({
+            "kind": "combat_keyword_trigger",
+            "value": { "schema_version": 1, "kind": "decayed", "amount": 2 }
+        });
+        assert!(lower_granted_ability_fragment(&bad_amount).is_err());
+    }
+
+    #[test]
+    fn spell_cast_keyword_trigger_lowers_prowess_cascade_storm() {
+        for (name, expected) in [
+            ("prowess", Keyword::Prowess),
+            ("cascade", Keyword::Cascade),
+            ("storm", Keyword::Storm),
+        ] {
+            let frag = json!({
+                "kind": "spell_cast_keyword_trigger",
+                "value": { "schema_version": 1, "kind": name, "amount": 1 }
+            });
+            let got = lower_granted_ability_fragment(&frag).expect("spell-cast keyword lowers");
+            assert_eq!(got, GrantedAbility::Keyword(expected));
+            assert!(got.requires_v6());
+            assert!(expected.requires_v6());
+            assert!(got.validate().is_ok());
+        }
+
+        for unsupported in ["commander_cast_copy", "commander_cast_copy_new_targets"] {
+            let frag = json!({
+                "kind": "spell_cast_keyword_trigger",
+                "value": { "schema_version": 1, "kind": unsupported, "amount": 1 }
+            });
+            assert!(
+                lower_granted_ability_fragment(&frag).is_err(),
+                "{unsupported} must stay fail-closed"
+            );
+        }
+
+        let bad_amount = json!({
+            "kind": "spell_cast_keyword_trigger",
+            "value": { "schema_version": 1, "kind": "cascade", "amount": 2 }
+        });
+        assert!(lower_granted_ability_fragment(&bad_amount).is_err());
+    }
+
+    #[test]
+    fn protection_v3_aura_exemption_stays_fail_closed_and_v2_predicate_lowers() {
+        let prot_v3 = json!({
+            "kind": "protection",
+            "value": {
+                "exempt_aura_incarnation": "$source",
+                "quality": "G",
+                "quality_kind": "color",
+                "schema_version": 3
+            }
+        });
+        assert!(lower_protection_quality(&prot_v3).is_err());
+
+        let prot_v2_max_mv = json!({
+            "kind": "protection",
+            "value": {
+                "quality": null,
+                "quality_kind": "predicate",
+                "schema_version": 2,
+                "source_predicate": {
+                    "color_count": null,
+                    "excluded_subtypes": [],
+                    "maximum_mana_value": 3,
+                    "minimum_mana_value": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "types_all": []
+                }
+            }
+        });
+        let got = lower_protection_quality(&prot_v2_max_mv).expect("max mv predicate lowers");
+        assert!(got.requires_v6());
+        assert!(got.validate().is_ok());
+    }
+
+    #[test]
+    fn opponent_keyword_prohibition_is_schema_v6_gated() {
+        let record = CardRecord {
+            oracle_id: "test-opp-kw".into(),
+            name: "Test Opp Kw".into(),
+            type_line: "Enchantment".into(),
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: "test-opp-kw".into(),
+            faces: vec![FaceIR {
+                face_id: "front".into(),
+                name: "Test Opp Kw".into(),
+                type_line: "Enchantment".into(),
+                ..Default::default()
+            }],
+            abilities: Vec::new(),
+            ..Default::default()
+        };
+        let handler = json!({
+            "handler_id": HANDLER_OPPONENT_KEYWORD_PROHIBITION,
+            "schema_version": 1,
+            "event": EVENT_EVALUATE,
+            "keyword": "trample"
+        });
+        let ability = AbilityIR {
+            key: "test-opp-kw:static:front:n1".into(),
+            ability_id: "static:front:n1".into(),
+            face_id: Some("front".into()),
+            event: EVENT_EVALUATE.into(),
+            capability_dependencies: vec![CAP_OPPONENT_KEYWORD_PROHIBITION.into()],
+            handlers: vec![handler.clone()],
+            ..Default::default()
+        };
+
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        assert!(lower_opponent_keyword_prohibition(&ctx_v5, &ability, &handler).is_err());
+
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        assert!(lower_opponent_keyword_prohibition(&ctx_v6, &ability, &handler).is_ok());
+    }
+}

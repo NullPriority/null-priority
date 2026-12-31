@@ -81,7 +81,7 @@ jobs:
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.90"
+          toolchain: "1.101.0"
       - id: source
         name: Pin exact source commit
         env:
@@ -119,7 +119,7 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             ${{ runner.temp }}/python-target
-          key: ${{ runner.os }}-cargo-python-${{ hashFiles('rust/**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-python-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-python-
       - id: native_publish
@@ -217,7 +217,7 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             ${{ runner.temp }}/native-game-target
-          key: ${{ runner.os }}-cargo-native-game-${{ hashFiles('rust/**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-native-game-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-native-game-
       - name: Verify native gameplay with the pinned card catalog
@@ -1031,7 +1031,7 @@ jobs:
       - name: Install pinned Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: "1.90"
+          toolchain: "1.101.0"
       - name: Cache native-game Cargo target and registry
         uses: actions/cache@v4
         with:
@@ -1040,16 +1040,16 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             ${{ runner.temp }}/native-game-target
-          key: ${{ runner.os }}-cargo-native-game-${{ hashFiles('rust/**/Cargo.lock') }}
+          key: ${{ runner.os }}-cargo-native-game-${{ hashFiles('Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-cargo-native-game-
       - name: Run rules-runtime native-game tests
         run: >-
-          cargo test --manifest-path rust/rules-runtime/Cargo.toml
+          cargo test -p np-rules-native
           --locked --no-default-features --features native-game
           --no-fail-fast --lib --bin np_native --tests
       - name: Run game-api native-game tests
         run: >-
-          cargo test --manifest-path rust/game-api/Cargo.toml
+          cargo test -p null-priority-game-api
           --locked --features native-game
           --no-fail-fast --lib --tests

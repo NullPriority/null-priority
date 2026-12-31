@@ -952,6 +952,8 @@ fn differential_helpers_verify_hash_choices_events_and_all_seat_privacy() {
     let mut red_bundle = [0u32; 6];
     red_bundle[ManaColor::Red.index()] = 1;
     let mountain_def = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: MOUNTAIN.into(),
         name: "Mountain".into(),
         card_types: vec![CardType::Land],
@@ -985,6 +987,9 @@ fn differential_helpers_verify_hash_choices_events_and_all_seat_privacy() {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle(red_bundle)),
                     spend_restriction: None,
@@ -1004,6 +1009,8 @@ fn differential_helpers_verify_hash_choices_events_and_all_seat_privacy() {
     let mut green_colored = [0u16; 6];
     green_colored[ManaColor::Green.index()] = 1;
     let bear_def = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: GRIZZLY_BEARS.into(),
         name: "Grizzly Bears".into(),
         card_types: vec![CardType::Creature],
@@ -1241,6 +1248,8 @@ fn synthetic_catalog() -> Arc<Catalog> {
     let mut red_bundle = [0u32; 6];
     red_bundle[ManaColor::Red.index()] = 1;
     let mountain_def = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: MOUNTAIN.into(),
         name: "Mountain".into(),
         card_types: vec![CardType::Land],
@@ -1274,6 +1283,9 @@ fn synthetic_catalog() -> Arc<Catalog> {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle(red_bundle)),
                     spend_restriction: None,
@@ -1293,6 +1305,8 @@ fn synthetic_catalog() -> Arc<Catalog> {
     let mut green_colored = [0u16; 6];
     green_colored[ManaColor::Green.index()] = 1;
     let bear_def = CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: GRIZZLY_BEARS.into(),
         name: "Grizzly Bears".into(),
         card_types: vec![CardType::Creature],

@@ -150,6 +150,7 @@ fn modifier(
             combat: None,
             application_group: None,
             source: None,
+            scope_filter: None,
         },
     )
     .unwrap()
@@ -997,9 +998,12 @@ fn kavu_damage_uses_actual_departure_lifelink_and_live_additive_replacement() {
         &catalog,
         kavu,
         Modifier {
+            granted_abilities: Vec::new(),
             power: 0,
             toughness: 0,
             keywords: vec![Keyword::Lifelink],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
         },
     )
     .unwrap();
@@ -1972,6 +1976,8 @@ mod v6_event_witnesses {
         let mut abilities = vec![spell_ability(id, Vec::new(), Vec::new())];
         abilities.extend(extra_abilities);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Creature],
@@ -1998,6 +2004,8 @@ mod v6_event_witnesses {
         let mut bundle = [0u32; 6];
         bundle[color.index()] = 1;
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Land],
@@ -2031,6 +2039,9 @@ mod v6_event_witnesses {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(
                             _np_rules_native::game::artifacts::ManaOutput::FixedBundle(bundle),
@@ -2053,6 +2064,8 @@ mod v6_event_witnesses {
 
     fn equipment_def(id: &str, name: &str) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Artifact],
@@ -2061,6 +2074,7 @@ mod v6_event_witnesses {
             snow: false,
             world: false,
             token: false,
+            saga_final_chapter: None,
             subtypes: vec!["equipment".into()],
             power: None,
             toughness: None,
@@ -2091,6 +2105,9 @@ mod v6_event_witnesses {
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
+                                energy_payment: 0,
+                                selected_cost: None,
+                                station: None,
                             },
                             result: ActivationResult::Stack,
                             spend_restriction: None,
@@ -2224,6 +2241,12 @@ mod v6_event_witnesses {
                             types_all: vec![CardType::Instant],
                             ..ObjectPredicate::default()
                         },
+                        matches_source_chosen_color: false,
+                        creature_target_controlled_by_source: false,
+                        increment_paid_mana_exceeds_source_size: false,
+                        zero_mana_spent: false,
+                        no_colored_mana_spent: false,
+                        paid_with_treasure_mana: false,
                     },
                     cardinality: Cardinality::EachMember,
                     limit: None,
@@ -2233,6 +2256,8 @@ mod v6_event_witnesses {
             )],
         );
         let instant = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: INSTANT_SPELL.into(),
             name: "Red Spark".into(),
             card_types: vec![CardType::Instant],
@@ -2372,6 +2397,7 @@ mod v6_event_witnesses {
                     timing: Timing::Step {
                         step: Step::Upkeep,
                         player: StepPlayer::Controller(PlayerRelation::Controller),
+                        only_first_postcombat_main: false,
                     },
                     cardinality: Cardinality::EachMember,
                     limit: None,
@@ -2916,6 +2942,7 @@ mod v6_event_witnesses {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();
@@ -2929,6 +2956,7 @@ mod v6_event_witnesses {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();
@@ -2945,6 +2973,7 @@ mod v6_event_witnesses {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();
@@ -3087,6 +3116,8 @@ mod v6_event_witnesses {
         use _np_rules_native::game::attachments::{self, AuraEntry, AuraEntryProgress};
 
         let aura_def = |id: &str, name: &str, enchant: AuraEnchant| CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Enchantment],
@@ -3302,6 +3333,7 @@ mod v6_event_witnesses {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();
@@ -3385,6 +3417,7 @@ mod v6_event_witnesses {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();
@@ -3398,6 +3431,7 @@ mod v6_event_witnesses {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();
@@ -3411,6 +3445,7 @@ mod v6_event_witnesses {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();
@@ -3424,6 +3459,7 @@ mod v6_event_witnesses {
                 combat: None,
                 application_group: None,
                 source: None,
+                scope_filter: None,
             },
         )
         .unwrap();

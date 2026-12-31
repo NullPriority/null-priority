@@ -1,4 +1,16 @@
-//! Benchmark-only Python boundary around the same resident Rust command.
+//! Benchmark-only Python boundary around the resident Rust command (`null-priority-pyo3-poc`).
+//!
+//! - **Owns**: The `_priority_handoff_poc` PyO3 `cdylib` microbenchmark harness measuring
+//!   GIL-detached resident command handoff overhead.
+//! - **Consumers**: Local/benchmark scripts only; never shipped in production runtime paths.
+//! - **Permitted dependencies**: `null-priority-game-api`, `pyo3` (`extension-module`),
+//!   `serde`, `serde_json`, and `tempfile`.
+//! - **Public entry points**: `_priority_handoff_poc` Python module (`ResidentHandoffs`, `probe`).
+//! - **Invariants**: Benchmark-only surface; reuses `examples/support/priority_fixture.rs`
+//!   verbatim without altering authoritative game semantics.
+//! - **Exact focused tests**: `cargo check -p null-priority-pyo3-poc`.
+//! - **Compatibility contracts**: Rust 2024 edition targeting MSRV 1.101; `cdylib` named
+//!   `_priority_handoff_poc` (non-production benchmark artifact).
 
 #[path = "../../examples/support/priority_fixture.rs"]
 mod priority_fixture;

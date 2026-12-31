@@ -485,6 +485,8 @@ mod tests {
     ) -> CardDefinition {
         let pin = "2".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -642,6 +644,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
         let counter_entry = StackEntry {
             id: StackId(2),
@@ -671,6 +675,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         };
         state.scheduler.stack.push(target_entry);
         state.scheduler.stack.push(counter_entry.clone());

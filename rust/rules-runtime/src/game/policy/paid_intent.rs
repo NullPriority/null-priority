@@ -818,7 +818,7 @@ impl<Query: FnMut(&PaymentQuoteRequest) -> Result<PaymentQuote, Error>> QuoteWal
         let allocated = |group| {
             effects.iter().find_map(|effect| match effect {
                 Operation::AllocatedDamage { allocation }
-                    if allocation_group(allocation) == group =>
+                    if allocation_group(allocation) == Some(group) =>
                 {
                     Some(allocation)
                 }
@@ -1253,14 +1253,15 @@ fn declaration_slot_with_mode(
 
 fn allocation_group(
     allocation: &super::super::artifacts::allocated_damage::AllocatedDamage,
-) -> super::super::artifacts::action_targets::TargetGroupId {
+) -> Option<super::super::artifacts::action_targets::TargetGroupId> {
     use super::super::artifacts::allocated_damage::AllocatedDamage;
 
     match allocation {
         AllocatedDamage::Split { group, .. }
         | AllocatedDamage::SplitAmount { group, .. }
         | AllocatedDamage::MultiKickerEach { group, .. }
-        | AllocatedDamage::EachTarget { group, .. } => *group,
+        | AllocatedDamage::EachTarget { group, .. } => Some(*group),
+        AllocatedDamage::FixedTargetRoles { .. } => None,
     }
 }
 

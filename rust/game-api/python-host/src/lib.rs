@@ -1,4 +1,18 @@
-//! Python transport boundary for the experimental resident Rust match.
+//! Python transport boundary for the experimental resident Rust match (`null-priority-python-host`).
+//!
+//! - **Owns**: The `_null_priority_resident` PyO3 `cdylib` adapter wrapping resident
+//!   `null-priority-game-api` matches, lobby prep, and HTTP/error status mapping.
+//! - **Consumers**: Python `server/` host integration for experimental resident matches.
+//! - **Permitted dependencies**: `null-priority-game-api`, `pyo3` (`extension-module`), and
+//!   `serde_json`.
+//! - **Public entry points**: `_null_priority_resident` Python extension module and its
+//!   resident match `#[pyclass]` handle.
+//! - **Invariants**: Zero rules logic in the adapter; membership changes fail closed (403);
+//!   closed/poisoned/unavailable matches fail closed (503).
+//! - **Exact focused tests**: `cargo check -p null-priority-python-host` and resident host tests
+//!   in `tests/`.
+//! - **Compatibility contracts**: Rust 2024 edition targeting MSRV 1.101; `cdylib` named
+//!   `_null_priority_resident` (Python 3.12).
 
 mod prepared_lobby;
 mod quiet_rules;

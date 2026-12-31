@@ -29,6 +29,8 @@ fn card(id: &str, name: &str, kind: CardType, color: ManaColor) -> CardDefinitio
     let mut colored = [0; 6];
     colored[color.index()] = 1;
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: id.into(),
         name: name.into(),
         card_types: vec![kind],
@@ -564,6 +566,9 @@ fn mana_activation(source: &str, output: ManaOutput) -> AbilityDefinition {
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
         },
         ActivationResult::Mana(output),
         Vec::new(),
@@ -606,6 +611,9 @@ fn action_cards() -> Vec<CardDefinition> {
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
         },
         ActivationResult::Stack,
         vec![Operation::Draw { amount: 1 }],
@@ -632,6 +640,9 @@ fn action_cards() -> Vec<CardDefinition> {
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
+            energy_payment: 0,
+            selected_cost: None,
+            station: None,
         },
         ActivationResult::Stack,
         vec![Operation::Draw { amount: 2 }],
@@ -975,6 +986,7 @@ fn qualifying_prospective_creature_gets_generic_reduction_and_keeps_colored_cost
                 quantity: None,
                 applies_to_self: false,
                 condition: None,
+                target_condition: None,
             },
         },
         targets: vec![],
@@ -1107,9 +1119,12 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
                     predicate: creature.clone(),
                 },
                 modifier: Modifier {
+                    granted_abilities: Vec::new(),
                     power: 2,
                     toughness: 0,
                     keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             },
         },
@@ -1136,6 +1151,9 @@ fn equip_uses_sorcery_timing_explicit_controlled_target_and_shared_attachment() 
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
                 },
                 result: ActivationResult::Stack,
             },
@@ -1527,6 +1545,9 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
                     life_payment: 0,
                     loyalty_delta: Some(1),
                     crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
                 },
                 result: ActivationResult::Stack,
                 spend_restriction: None,
@@ -1534,6 +1555,7 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
                     source_counter: Some(SourceCounterCost {
                         counter: CounterKind::Loyalty,
                         amount: 1,
+                        any_kind: false,
                     }),
                     ..Default::default()
                 },
@@ -1560,6 +1582,9 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
                     life_payment: 0,
                     loyalty_delta: Some(-2),
                     crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
                 },
                 result: ActivationResult::Stack,
                 spend_restriction: None,
@@ -1567,6 +1592,7 @@ fn loyalty_abilities_enforce_cr_606_3_once_per_turn_and_sorcery_timing() {
                     source_counter: Some(SourceCounterCost {
                         counter: CounterKind::Loyalty,
                         amount: 2,
+                        any_kind: false,
                     }),
                     ..Default::default()
                 },
@@ -1729,6 +1755,9 @@ fn activation_life_payment_and_mana_self_damage_validation() {
         life_payment: 2,
         loyalty_delta: None,
         crew_power: None,
+        energy_payment: 0,
+        selected_cost: None,
+        station: None,
     };
     assert!(life_cost.has_non_mana_payment());
     assert!(life_cost.requires_v6());

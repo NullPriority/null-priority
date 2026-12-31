@@ -66,7 +66,68 @@ impl State {
             | CounterKind::Slumber
             | CounterKind::Coin
             | CounterKind::Bounty
-            | CounterKind::Slime => true,
+            | CounterKind::Slime
+            | CounterKind::Divinity
+            | CounterKind::PlusTwoPlusTwo
+            | CounterKind::Corpse
+            | CounterKind::PlusOnePlusZero
+            | CounterKind::Fire
+            | CounterKind::Strife
+            | CounterKind::Feather
+            | CounterKind::Ki
+            | CounterKind::Book
+            | CounterKind::PlusZeroPlusOne
+            | CounterKind::MinusZeroMinusOne
+            | CounterKind::Hoofprint
+            | CounterKind::Suspect
+            | CounterKind::Unity
+            | CounterKind::Petal
+            | CounterKind::Burden
+            | CounterKind::Rev
+            | CounterKind::Acorn
+            | CounterKind::Incubation
+            | CounterKind::Vitality
+            | CounterKind::Foreshadow
+            | CounterKind::Carrion
+            | CounterKind::Stash
+            | CounterKind::Blessing
+            | CounterKind::Crystal
+            | CounterKind::Pressure
+            | CounterKind::Gold
+            | CounterKind::Devotion
+            | CounterKind::Fuse
+            | CounterKind::Palliation
+            | CounterKind::Gem
+            | CounterKind::Feeding
+            | CounterKind::Scream
+            | CounterKind::Study
+            | CounterKind::Enlightened
+            | CounterKind::MinusTwoMinusTwo
+            | CounterKind::Supply
+            | CounterKind::Story
+            | CounterKind::Blight
+            | CounterKind::Point
+            | CounterKind::Revival
+            | CounterKind::Loot
+            | CounterKind::Fellowship
+            | CounterKind::Plague
+            | CounterKind::Tower
+            | CounterKind::Soot
+            | CounterKind::Landmark
+            | CounterKind::Descent
+            | CounterKind::Ribbon
+            | CounterKind::Night
+            | CounterKind::Invitation
+            | CounterKind::PlusOnePlusTwo
+            | CounterKind::Chorus
+            | CounterKind::Muster
+            | CounterKind::Shadow
+            | CounterKind::Knowledge
+            | CounterKind::Rally
+            | CounterKind::Exalted
+            | CounterKind::Hone
+            | CounterKind::MinusZeroMinusTwo
+            | CounterKind::Decayed => true,
             CounterKind::Shield => {
                 self.rules_profile().edition() == super::RulesEdition::StateAuthority
             }

@@ -1,0 +1,536 @@
+//! Lower closed event subscriptions and triggered ability headers directly into
+//! `_np_rules_native::game::artifacts::*` and `_np_rules_native::game::events::*`.
+//!
+//! Consolidates the four Python trigger modules (`triggers.py`,
+//! `combat_trigger_extensions.py`, `entry_trigger_extensions.py`, and
+//! `tap_subscriptions.py`) into one table-driven Rust module with strict JSON
+//! typing (never conflating `1`/`0` with `true`/`false`) and fail-closed errors
+//! for malformed or unported envelopes.
+
+mod common;
+mod intervening;
+mod predicates;
+mod spell_cast;
+mod tap_mana;
+mod entry_and_zone;
+mod combat;
+mod events;
+mod steps_and_draw;
+
+use _np_rules_native::game::artifacts::{AbilityKind, CardType, DamageSourceRelation, Keyword};
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use _np_rules_native::game::artifacts::trigger::{SoulbondRole, TriggerEvent};
+use _np_rules_native::game::state::Zone;
+use serde_json::Value;
+use super::context::{LoweringContext, LoweringError, LoweringResult};
+use super::input::AbilityIR;
+
+use self::combat::{lower_combat_trigger_extension, lower_legacy_life_or_damage};
+use self::common::{condition_opt, conjuncts, controller_conjuncts, eligible_shell, has_modal_body, is_atom, is_self_spell_cast_envelope, json_exact_eq, non_null_opt, source_object_clause};
+use self::entry_and_zone::{lower_entry_trigger_extension, lower_permanent_graveyard_self, lower_self_card_discarded, lower_self_enter_tapped_subscription, lower_soulbond_timing, lower_zone_subscription, w8_permanent_enter_is_lossless};
+use self::events::{lower_v5_timing, lower_v6_event_subscription};
+use self::predicates::{PredicateAccumulator, PredicateFields, lower_attack_predicate, lower_bare_attack_predicate, lower_spell_cast_predicate};
+use self::spell_cast::{exact_keyword_spell_cast_handler, lower_keyword_spell_cast_trigger, lower_self_spell_cast, lower_spell_cast_observed};
+use self::steps_and_draw::lower_step_or_draw_subscription;
+use self::tap_mana::{check_untap_on_spell_cast, lower_mana_tap_production, lower_tap_subscription};
+
+const COVERAGE_FRAGMENT: &str = "current_ability_fragment_required";
+
+const COVERAGE_GRANTED: &str = "granted_triggered_ability";
+
+const COVERAGE_BATCH: &str = "one_or_more_event_batch";
+
+const COVERAGE_INTERVENING: &str = "intervening_condition";
+
+const COVERAGE_MULTI_EVENT: &str = "fixed_multi_event_subscription";
+
+const COVERAGE_ENTRANT_ABSENCE: &str = "fixed-entrant-name-absence";
+
+const COVERAGE_PUBLIC_STATE_INTERVENING: &str = "fixed_public_state_intervening_condition";
+
+/// Lower a trusted trigger (or tap/mana-rider subscription) envelope into an
+/// `AbilityKind`, returning `Ok(None)` when the ability does not match any
+/// recognized trigger shape and `Err(_)` for fail-closed malformed envelopes.
+pub fn lower_trigger(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    let schema_version = ctx.schema_version;
+
+    // Explicit fail-closed diagnostics for trigger events without a dedicated
+    // Timing / TriggerEvent variant in the native runtime.
+    if ability.event == "permanent.graveyard.self" {
+        return lower_permanent_graveyard_self(schema_version, ability).map(Some);
+    }
+    if let Some(chapter_raw) = ability.event.strip_prefix("saga.chapter.") {
+        let type_line = ctx
+            .face
+            .map(|face| face.type_line.as_str())
+            .filter(|line| !line.trim().is_empty())
+            .unwrap_or(ctx.record.type_line.as_str());
+        let (_, types, subtypes) = crate::lowering::input::parse_type_line(type_line);
+        let is_saga =
+            types.iter().any(|ty| ty == "enchantment") && subtypes.iter().any(|sub| sub == "saga");
+        return super::saga::lower_saga_chapter(schema_version, chapter_raw, ability, is_saga)
+            .map(Some);
+    }
+    if matches!(
+        ability.event.as_str(),
+        "permanent.exiled" | "permanent.exiled.self"
+    ) {
+        return Err(LoweringError::native(format!(
+            "{} trigger requires a ZoneTiming::Exiled destination variant on Timing::Zone",
+            ability.event
+        )));
+    }
+    if ability.event == "card.cycled.self"
+        && schema_version >= 6
+        && ability.active_zone == "hand"
+        && ability.event_condition.is_none()
+        && ability.trigger_limit.is_none()
+    {
+        let sub = _np_rules_native::game::events::Subscription {
+            source: _np_rules_native::game::events::SourceRoster::Graveyard,
+            timing: _np_rules_native::game::events::Timing::Cycled,
+            cardinality: _np_rules_native::game::events::Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        let event = TriggerEvent::Subscription(sub);
+        if event.is_closed() {
+            return Ok(Some(AbilityKind::Triggered { event }));
+        }
+    }
+    if matches!(ability.event.as_str(), "card.cycled" | "card.cycled.self") {
+        return Err(LoweringError::native(format!(
+            "{} trigger requires a dedicated cycling trigger event (separate from Timing::Discard to avoid double-triggering)",
+            ability.event
+        )));
+    }
+    if ability.event == "card.discarded.self" {
+        return lower_self_card_discarded(schema_version, ability).map(Some);
+    }
+    if ability.event == "card.discarded.batch" {
+        return Err(LoweringError::native(
+            "card.discarded.batch requires OneOrMore discard batch support on Timing::Discard",
+        ));
+    }
+    if ability.event == "object.became_target" {
+        return super::w8_trig_zone_target::lower_became_target_hook(schema_version, ability);
+    }
+    if ability.event == "object.enter_graveyard" {
+        return super::w8_trig_zone_target::lower_enter_graveyard_hook(schema_version, ability);
+    }
+    if ability.event == "spell.cast.self" || is_self_spell_cast_envelope(ability) {
+        return lower_self_spell_cast(schema_version, ability).map(Some);
+    }
+    if let Some(kind) = lower_keyword_spell_cast_trigger(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
+
+    // tap_subscriptions.py (V4+): committed tap/untap, V6 mana.tap.production,
+    // and V6 fail-closed untap-self-on-spell-cast hook.
+    if let Some(kind) = lower_tap_subscription(schema_version, ability) {
+        return Ok(Some(kind));
+    }
+    if let Some(kind) = lower_mana_tap_production(schema_version, ability)? {
+        return Ok(Some(kind));
+    }
+    check_untap_on_spell_cast(schema_version, ability)?;
+
+    // triggers.py shell check (do not require current_ability_fragment_required
+    // globally; specialized paths such as tap/mana/soulbond/entry extensions
+    // enforce their own exact coverage tags).
+    let extended = schema_version >= 3;
+    let allow_modal = has_modal_body(ability, schema_version);
+    if !eligible_shell(
+        ability,
+        &["battlefield", "graveyard"],
+        !allow_modal,
+        true,
+        true,
+        true,
+        true,
+        false,
+    ) {
+        return Ok(None);
+    }
+
+    // V6 entry / soulbond / widened event subscriptions.
+    if schema_version >= 6 {
+        if let Some(kind) = lower_soulbond_timing(ability)? {
+            return Ok(Some(kind));
+        }
+        if let Some(kind) = lower_entry_trigger_extension(schema_version, ability)? {
+            return Ok(Some(kind));
+        }
+        if let Some(kind) = lower_v6_event_subscription(schema_version, ability)? {
+            return Ok(Some(kind));
+        }
+    }
+
+    // V5+ combat extensions and V5 fixed timing envelopes.
+    if schema_version >= 5 {
+        if let Some(kind) = lower_combat_trigger_extension(schema_version, ability)? {
+            return Ok(Some(kind));
+        }
+        let type_line = ctx
+            .face
+            .map(|face| face.type_line.as_str())
+            .filter(|line| !line.trim().is_empty())
+            .unwrap_or(ctx.record.type_line.as_str());
+        let (_, types, subtypes) = crate::lowering::input::parse_type_line(type_line);
+        let is_equipment = types.iter().any(|ty| ty == "artifact")
+            && subtypes.iter().any(|sub| sub == "equipment");
+        if let Some(kind) = lower_v5_timing(schema_version, is_equipment, ability)? {
+            return Ok(Some(kind));
+        }
+    }
+
+    // V3+ zone, step, draw, life-change, and generic damage subscriptions.
+    if extended {
+        if let Some(kind) = lower_zone_subscription(schema_version, ability)? {
+            return Ok(Some(kind));
+        }
+        if let Some(kind) = lower_step_or_draw_subscription(ctx, ability)? {
+            return Ok(Some(kind));
+        }
+        if let Some(kind) = lower_legacy_life_or_damage(ability)? {
+            return Ok(Some(kind));
+        }
+    }
+
+    // V6 filtered damage.dealt / damage.received fallback after exact legacy / V5 / V6 combat timings.
+    if schema_version >= 6
+        && !ability.has_coverage(COVERAGE_INTERVENING)
+        && eligible_shell(
+            ability,
+            &["battlefield"],
+            !allow_modal,
+            true,
+            true,
+            true,
+            true,
+            false,
+        )
+    {
+        if matches!(ability.event.as_str(), "damage.dealt" | "damage.dealt.self")
+            && let Ok(Some((mut filter, batch))) =
+                super::w9_damage_filter::lower_damage_dealt_filter_allowing_batch(ctx, ability)
+        {
+            let source_ok = if ability.event == "damage.dealt.self" {
+                match filter.source_relation {
+                    DamageSourceRelation::Any => {
+                        filter.source_relation = DamageSourceRelation::Source;
+                        true
+                    }
+                    DamageSourceRelation::Source => true,
+                    _ => false,
+                }
+            } else {
+                true
+            };
+            if source_ok {
+                let event = TriggerEvent::DamageDealtFiltered { filter, batch };
+                if event.is_closed() {
+                    return Ok(Some(AbilityKind::Triggered { event }));
+                }
+            }
+        }
+        if ability.event == "damage.received"
+            && !ability.has_coverage(COVERAGE_BATCH)
+            && let Ok(Some(filter)) =
+                super::w9_damage_filter::lower_damage_received_filter(ctx, ability)
+        {
+            let event = TriggerEvent::DamageDealtFiltered {
+                filter,
+                batch: false,
+            };
+            if event.is_closed() {
+                return Ok(Some(AbilityKind::Triggered { event }));
+            }
+        }
+        if ability.event == "combat.damage.received"
+            && !ability.has_coverage(COVERAGE_BATCH)
+            && let Some(condition) = condition_opt(ability)
+            && let Ok(mut filter) = super::w9_damage_filter::lower_damage_dealt_condition(condition)
+            && filter.combat_only != Some(false)
+        {
+            filter.combat_only = Some(true);
+            let event = TriggerEvent::DamageDealtFiltered {
+                filter,
+                batch: false,
+            };
+            if event.is_closed() {
+                return Ok(Some(AbilityKind::Triggered { event }));
+            }
+        }
+    }
+
+    // V6 self-entry tapped/untapped fallback (e.g. Mystic Sanctuary cycle and modal lands).
+    if schema_version >= 6
+        && let Some(kind) = lower_self_enter_tapped_subscription(schema_version, ability)?
+    {
+        return Ok(Some(kind));
+    }
+
+    // V6 filtered creature.dies observer fallback after exact V3 / V5 / V6 matchers.
+    if schema_version >= 6
+        && ability.event == "creature.dies"
+        && !ability.has_coverage(COVERAGE_BATCH)
+        && !ability.has_coverage(COVERAGE_INTERVENING)
+        && let Ok(Some(lowered)) = super::w9_dies_trigger::lower_dies_observer(ability)
+    {
+        let event = TriggerEvent::DiesObserverFiltered {
+            source: lowered.source,
+            filter: lowered.filter,
+        };
+        if event.is_closed() {
+            return Ok(Some(AbilityKind::Triggered { event }));
+        }
+    }
+
+    // Wave 8 Batch 2C/3 lossless fallbacks (schema v6+):
+    // - `w8_trig_zone_target::lower_permanent_enter`: emit `Ready` events only so
+    //   existing `is_none()` unit tests (`bad_leave_dest`, `bad_int_tapped`) stay green.
+    //   Require `w8_permanent_enter_is_lossless` and `event.is_closed()` because
+    //   `w8_trig_zone_target::lower_permanent_enter` can otherwise emit unclosed
+    //   `TriggerEvent::Subscriptions`, conflate `controller == $source.owner` with
+    //   `owner`, overwrite multiple `mana_value` bounds, or drop `types` on
+    //   `creature.attacks` multi-event branches.
+    // - `w8_trig_dies_combat::lower_w8_trig_dies_combat`: emit lossless `TriggerEvent`
+    //   only; `classify_missing_trigger` stays unforced to preserve `is_none()` tests
+    //   (`bad_dies_tapped`, `bad_leave_dest`).
+    // - `w8_trig_enter_cast` returns typed `EnterSelfTriggerSpec` / `SpellCastTriggerSpec`
+    //   pending new `Timing` / `TriggerEvent` variants, so it is intentionally not lowered
+    //   to `AbilityKind` here.
+    if schema_version >= 6 {
+        if ability.event == "permanent.enter"
+            && condition_opt(ability).is_some_and(|c| w8_permanent_enter_is_lossless(ability, c))
+            && let Ok(Some(super::w8_trig_zone_target::PermanentEnterOutcome::Ready(event))) =
+                super::w8_trig_zone_target::lower_permanent_enter(schema_version, ability)
+            && event.is_closed()
+        {
+            return Ok(Some(AbilityKind::Triggered { event }));
+        }
+        if let Some(event) =
+            super::w8_trig_dies_combat::lower_w8_trig_dies_combat(schema_version, ability)?
+        {
+            return Ok(Some(AbilityKind::Triggered { event }));
+        }
+    }
+
+    // Legacy / base triggered event shapes.
+    if let Some(kind) = lower_legacy_trigger(schema_version, extended, allow_modal, ability)? {
+        return Ok(Some(kind));
+    }
+
+    // V6 filtered spell.cast observer fallback after every existing spell.cast matcher.
+    lower_spell_cast_observed(schema_version, ability)
+}
+
+/// Return `Some(false)` for `SoulbondOwnEntry`, `Some(true)` for
+/// `SoulbondOtherEntry`, or `None` when `kind` is not a Soulbond entry trigger.
+pub fn soulbond_role(kind: &AbilityKind) -> Option<bool> {
+    let AbilityKind::Triggered { event } = kind else {
+        return None;
+    };
+    event.soulbond_role().map(|role| match role {
+        SoulbondRole::OwnEntry => false,
+        SoulbondRole::OtherEntry => true,
+    })
+}
+
+/// Validate exact v6 stack-zone `storm` / `cascade` keyword trigger envelopes
+/// for `lowering/mod.rs` to emit `AbilityOutcome::keyword_only(face_id, vec![kw], vec![])`
+/// without deduplicating repeated keyword instances (CR 702.40b / CR 702.85b).
+pub fn lower_stack_keyword_trigger(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<Keyword>> {
+    if ability.event != "spell.cast"
+        || ability.active_zone != "stack"
+        || ability.handlers.len() != 1
+    {
+        return Ok(None);
+    }
+    let Some(handler_id) = ability.handlers[0]
+        .get("handler_id")
+        .and_then(Value::as_str)
+    else {
+        return Ok(None);
+    };
+    let (keyword_kind, keyword) = match handler_id {
+        "ability.trigger.storm.v1" => ("storm", Keyword::Storm),
+        "ability.trigger.cascade.v1" => ("cascade", Keyword::Cascade),
+        _ => return Ok(None),
+    };
+    if schema_version < 6 {
+        return Err(LoweringError::native(format!(
+            "{keyword_kind} stack trigger envelope requires schema-v6"
+        )));
+    }
+    if !exact_keyword_spell_cast_handler(ability, handler_id, keyword_kind)
+        || !ability.effects.is_empty()
+        || condition_opt(ability).is_some()
+        || non_null_opt(&ability.cost_schema).is_some()
+        || non_null_opt(&ability.target_schema).is_some()
+        || non_null_opt(&ability.trigger_limit).is_some()
+        || ability.destination.is_some()
+        || ability.has_coverage(COVERAGE_BATCH)
+        || ability.has_coverage(COVERAGE_INTERVENING)
+    {
+        return Err(LoweringError::native(format!(
+            "malformed {keyword_kind} stack trigger envelope"
+        )));
+    }
+    Ok(Some(keyword))
+}
+
+pub(super) fn lower_legacy_trigger(
+    schema_version: u16,
+    extended: bool,
+    allow_modal: bool,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ability.active_zone != "battlefield"
+        || (non_null_opt(&ability.target_schema).is_some()
+            && !allow_modal
+            && !matches!(
+                ability.event.as_str(),
+                "permanent.enter.self"
+                    | "creature.attacks"
+                    | "creature.attacks.self"
+                    | "spell.cast"
+                    | "land.enter"
+            ))
+        || non_null_opt(&ability.trigger_limit).is_some()
+        || ability.has_coverage(COVERAGE_BATCH)
+        || ability.has_coverage(COVERAGE_INTERVENING)
+    {
+        return Ok(None);
+    }
+
+    let condition = condition_opt(ability);
+    if ability.event == "permanent.enter.self"
+        && (condition.is_none()
+            || condition.is_some_and(|c| json_exact_eq(c, &source_object_clause())))
+    {
+        return Ok(Some(AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        }));
+    }
+    if (ability.event == "creature.attacks"
+        && condition.is_some_and(|c| json_exact_eq(c, &source_object_clause())))
+        || (ability.event == "creature.attacks.self"
+            && (condition.is_none()
+                || condition.is_some_and(|c| json_exact_eq(c, &source_object_clause()))))
+    {
+        return Ok(Some(AbilityKind::Triggered {
+            event: TriggerEvent::SelfAttacked,
+        }));
+    }
+
+    if schema_version < 6
+        && ability.event == "creature.attacks"
+        && conjuncts(condition)
+            .iter()
+            .any(|c| is_atom(c, "attacker_count", "gte").is_some())
+    {
+        return Err(LoweringError::native(
+            "battalion attacker_count trigger requires a new events::Timing variant",
+        ));
+    }
+
+    match ability.event.as_str() {
+        "land.enter" => {
+            let clauses = conjuncts(condition);
+            if condition.is_some() && clauses.is_empty() {
+                return Ok(None);
+            }
+            let fields = PredicateFields {
+                controller_fields: &["controller"],
+                types: "types",
+                subtypes: "subtypes",
+                colors: "colors",
+                keywords: "keywords",
+                supertypes: "supertypes",
+                power: "power",
+                token: "token",
+                mana_value: None,
+                card_subject: false,
+                from_battlefield_noop: false,
+                zone_mode: None,
+            };
+            let mut acc = PredicateAccumulator::new(vec![Zone::Battlefield], None);
+            acc.predicate.types_all.push(CardType::Land);
+            for clause in clauses {
+                if !acc.apply_clause(clause, &fields, schema_version) {
+                    return Ok(None);
+                }
+            }
+            if acc.predicate.validate().is_err() {
+                return Ok(None);
+            }
+            Ok(Some(AbilityKind::Triggered {
+                event: TriggerEvent::EnteredBattlefield {
+                    predicate: acc.predicate,
+                },
+            }))
+        }
+        "spell.cast" => Ok(lower_spell_cast_predicate(schema_version, condition).map(
+            |predicate| AbilityKind::Triggered {
+                event: TriggerEvent::SpellCast { predicate },
+            },
+        )),
+        "creature.attacks" => {
+            if extended
+                && condition.is_none()
+                && ability.template_id() == Some("fixed-typed-effect-public-attack-trigger-v1")
+                && ability.has_coverage("fixed-typed-event-effect-trigger")
+                && ability.has_coverage("trigger-event-normalized-public-action")
+            {
+                return Ok(Some(AbilityKind::Triggered {
+                    event: TriggerEvent::Attacked {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                }));
+            }
+            let Some(clauses) = controller_conjuncts(condition) else {
+                // Allow opponent / any controller with qualified attacker characteristics.
+                let all_clauses = conjuncts(condition);
+                return Ok(lower_attack_predicate(&all_clauses, schema_version)
+                    .or_else(|| lower_bare_attack_predicate(&all_clauses, schema_version))
+                    .map(|predicate| AbilityKind::Triggered {
+                        event: TriggerEvent::Attacked { predicate },
+                    }));
+            };
+            if extended && clauses.is_empty() {
+                return Ok(Some(AbilityKind::Triggered {
+                    event: TriggerEvent::Attacked {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Creature],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                }));
+            }
+            let all_clauses = conjuncts(condition);
+            Ok(lower_attack_predicate(&all_clauses, schema_version)
+                .or_else(|| lower_bare_attack_predicate(&all_clauses, schema_version))
+                .map(|predicate| AbilityKind::Triggered {
+                    event: TriggerEvent::Attacked { predicate },
+                }))
+        }
+        _ => Ok(None),
+    }
+}
+
+#[cfg(test)]
+mod tests;

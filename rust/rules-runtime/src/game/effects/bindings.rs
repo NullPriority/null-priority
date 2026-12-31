@@ -3,6 +3,7 @@
 use super::{effect_error, invalid_state};
 use crate::game::actions::{self, TargetContext};
 use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroupId};
+use crate::game::artifacts::instruction::EventCounterBinding;
 use crate::game::artifacts::{Catalog, RecipientRef};
 use crate::game::combat::AttackRecipient;
 use crate::game::events::{
@@ -401,7 +402,8 @@ pub(super) fn bound_player_set(
         RecipientRef::ContextPlayer => Ok(vec![context_player(state, entry)?]),
         RecipientRef::HandOfTarget { .. }
         | RecipientRef::SharedTargetSet { .. }
-        | RecipientRef::Battlefield { .. } => Err(invalid_state(
+        | RecipientRef::Battlefield { .. }
+        | RecipientRef::BattlefieldRelativePower { .. } => Err(invalid_state(
             "recipient binding does not denote a player set",
         )),
     }
@@ -463,6 +465,9 @@ pub(super) fn resolve_recipient(
                 .map(ResolvedRecipient::Object)
                 .collect())
         }
+        RecipientRef::BattlefieldRelativePower { .. } => Err(invalid_state(
+            "battlefield relative-power recipient binding is not supported in resolve_recipient",
+        )),
     }
 }
 
@@ -589,6 +594,49 @@ pub(super) fn live_battlefield_source(state: &State, entry: &StackEntry) -> Opti
             .object(*source)
             .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
     })
+}
+
+pub(super) fn event_counter_object(
+    state: &State,
+    entry: &StackEntry,
+    binding: EventCounterBinding,
+) -> Option<ObjectRef> {
+    let raw = match binding {
+        EventCounterBinding::EntryObject => match &entry.trigger_context {
+            TriggerContext::Entry { permanent } => Some(*permanent),
+            TriggerContext::SubscribedZone { subject, .. } => Some(*subject),
+            _ => None,
+        },
+        EventCounterBinding::CounterObject => match &entry.trigger_context {
+            TriggerContext::Attack { attacker, .. } => Some(*attacker),
+            TriggerContext::Damage { event } => match &events::event_at(state, *event)?.kind {
+                EventKind::Damage { source, .. } => source.object,
+                _ => None,
+            },
+            TriggerContext::Tap { event } => match &events::event_at(state, *event)?.kind {
+                EventKind::TapChanged { before, .. } => Some(before.reference),
+                _ => None,
+            },
+            TriggerContext::CounterPlaced { subject, .. }
+            | TriggerContext::CounterRemoved { subject, .. } => Some(*subject),
+            TriggerContext::AttachmentChanged { attachment, .. } => Some(*attachment),
+            _ => None,
+        },
+        EventCounterBinding::DamageRecipientObject => match &entry.trigger_context {
+            TriggerContext::Damage { event } => match &events::event_at(state, *event)?.kind {
+                EventKind::Damage {
+                    target: DamageTarget::Object(obj),
+                    ..
+                } => Some(*obj),
+                _ => None,
+            },
+            _ => None,
+        },
+    }?;
+    state
+        .object(raw)
+        .is_ok_and(|c| c.zone == Zone::Battlefield && !c.phased_out)
+        .then_some(raw)
 }
 
 pub(super) fn validate_tapped_controller_source(entry: &StackEntry) -> Result<(), Error> {
@@ -827,6 +875,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 
@@ -1215,6 +1265,8 @@ mod tests {
                 commander_legal: true,
             },
             saga_final_chapter: None,
+            layout: Default::default(),
+            secondary_face: None,
         };
         let catalog = fixture_catalog_v6_with_tokens(
             vec![

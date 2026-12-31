@@ -1,2 +1,4 @@
-include rust/rules-runtime/Cargo.toml rust/rules-runtime/Cargo.lock
+include Cargo.toml Cargo.lock rust-toolchain.toml clippy.toml
+include rust/rules-runtime/Cargo.toml rust/python/Cargo.toml rust/lowering/Cargo.toml rust/game-api/Cargo.toml rust/browser-runtime/Cargo.toml rust/game-api/bench-pyo3/Cargo.toml rust/game-api/python-host/Cargo.toml xtask/Cargo.toml
 recursive-include rust/rules-runtime/src *.rs
+recursive-include rust/python/src *.rs

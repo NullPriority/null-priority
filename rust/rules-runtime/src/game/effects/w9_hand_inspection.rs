@@ -1,14 +1,37 @@
 //! Reusable, hidden-info-safe hand inspection primitives.
 //!
-//! Provides composable building blocks for cards that reveal an opponent's
-//! hand, choose a card matching a filter (Thoughtseize, Duress, Tidehollow
-//! Sculler, etc.), and optionally exile the chosen card linked to the source
-//! permanent via `state::exile_links` (CR 610.3).
+//! Provides composable building blocks for cards that reveal or look at a
+//! player's hand (`Reveal`, `Look`, `RevealSelectedThree`), choose cards
+//! matching an [`ObjectPredicate`] via [`ObjectPredicate::matches`] under
+//! current layers, and execute `Observe`, `Discard`, `DiscardAll`, untethered
+//! `Exile` (with optional owner play-tax hook), or linked ETB exile via
+//! `state::exile_links` (CR 610.3).
 //!
 //! All viewer and reply entrypoints enforce strict `ErrorCode::ForeignPilot`
-//! checks before exposing any card identity or mutating `State`. All zone
-//! movements flow through the ordinary `events::prepare_zone_with_options` /
-//! `events::commit_zone_change_with_demands` pipeline.
+//! checks before exposing any card identity, eligible count, or mutating
+//! `State`. All zone movements flow through the ordinary
+//! `events::prepare_zone_with_options` / `events::commit_zone_change_with_demands`
+//! pipeline and `events::publish_effect_discard`.
+//!
+//! ## Hub wiring notes (unowned files)
+//! - `artifacts/instruction.rs` (§3A): once `HandVisibility`,
+//!   `HandInspectionAction`, `HandInspectionTarget`, `HandChooser`, and
+//!   `Operation::InspectHandAndAct` land there, replace the matching local
+//!   definitions in this module with `use crate::game::artifacts::instruction::{...}`.
+//! - `events.rs` (§3E): once `EventKind::HandRevealed` / `EventKind::HandLooked`
+//!   land, emit them at the marked disclosure hook sites from [`HandDisclosure`].
+//! - `state/library.rs` (§3E.4): once `hand_knowledge` lands, persist
+//!   [`HandKnowledgeEntry`] into `State` at the marked `Look` hook site.
+//! - `state/play_permissions.rs` + `events/library_disclosure.rs` (§3D):
+//!   once `PermittedPlayPrice::PrintedPlusGenericTax` lands and
+//!   `publish_face_up_exile_with_duration` accepts `Zone::Hand` origins with
+//!   grantee `target_owner`, consume [`PendingExilePlayGrant`] at the marked
+//!   exile hook site.
+//! - `effects.rs` (§3G): wire [`HandInspectionRequest`] and
+//!   [`HandInspectionMove`] into `PendingInstruction`, `owned_path`, `slot`,
+//!   `held_zone_choice`, `actor`, `authorized_hand_inspection_prompt`,
+//!   `execute_instruction`, `validate_pending`, and `resume_pending` by
+//!   adapting [`HandInspectionProgress`] into `EffectProgress`.
 
 #![allow(dead_code)]
 
@@ -16,24 +39,181 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
-use super::effect_error;
-use crate::game::artifacts::{CardType, Catalog};
+use super::{bindings, effect_error, invalid_state};
+use crate::game::artifacts::instruction_path::InstructionPath;
+use crate::game::artifacts::object_predicate::{
+    ObjectPredicate, ObjectStateFacts, PredicateMatchContext, PredicateSubject,
+};
+use crate::game::artifacts::{CardType, Catalog, ManaCost};
+use crate::game::combat::{self, CombatEvent};
 use crate::game::events::{
-    self, DepartureDemand, EventId, ZoneArrival, ZoneContinuation, ZoneOptions, ZoneProgress,
-    ZoneProposal,
+    self, DepartureDemand, EventId, EventKind, ExileFace, TriggerContext, ZoneArrival,
+    ZoneContinuation, ZoneOptions, ZoneProgress, ZoneProposal, ZoneSelection,
 };
 use crate::game::layers;
 use crate::game::scheduler::StackEntry;
-use crate::game::state::{ExileLinkLifetime, ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::state::{
+    ExileLinkLifetime, ObjectKind, ObjectRef, SeatId, StackId, State, Zone,
+};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Selection, Target};
 
-/// Wire choice slot ID for selecting a card from an inspected opponent hand.
+/// Wire choice slot ID for selecting a card from an inspected hand.
 pub(crate) const HAND_INSPECTION_SLOT: &str = "hand_inspection_card";
+
+/// Wire choice slot ID for `RevealSelectedThree` Stage 1 (target picks up to 3
+/// unique cards from own hand to reveal publicly).
+pub(crate) const HAND_REVEAL_SELECT_SLOT: &str = "hand_reveal_selection";
+
+/// Hand visibility mode for unified hand inspection (§3A).
+pub use crate::game::artifacts::instruction::{
+    HandChooser, HandInspectionAction, HandInspectionTarget, HandVisibility,
+};
+
+/// Stage of a held [`HandInspectionRequest`].
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum HandInspectionStage {
+    /// `RevealSelectedThree` Stage 1: `target_owner` selects
+    /// `min = max = min(3, hand.len())` unique cards from own hand to reveal.
+    TargetSelectsReveal,
+    /// Single-stage or `RevealSelectedThree` Stage 2: `controller` selects one
+    /// matching card from the revealed hand or revealed subset.
+    ChooseFromRevealed,
+}
+
+/// Pending public disclosure payload mirroring §3E `EventKind::HandRevealed` /
+/// `EventKind::HandLooked`. Emit into `events` once §3E lands.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub(crate) enum HandDisclosure {
+    /// Public reveal containing only the disclosed cards (`Reveal` full hand or
+    /// `RevealSelectedThree` Stage 1's `<= 3` chosen cards — never unrevealed cards).
+    HandRevealed {
+        owner: SeatId,
+        contents: Vec<ExileFace>,
+    },
+    /// Public metadata-only notice for `Look` (never carries card IDs or definitions).
+    HandLooked {
+        viewer: SeatId,
+        owner: SeatId,
+        count: usize,
+    },
+}
+
+/// Private `Look` snapshot record matching §3E.4 `hand_knowledge`.
+///
+/// Enforces `ErrorCode::ForeignPilot` on any seat other than `viewer` or `owner`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HandKnowledgeEntry {
+    pub(crate) viewer: SeatId,
+    pub(crate) owner: SeatId,
+    pub(crate) issued_revision: u64,
+    cards: Vec<RevealedHandCard>,
+}
+
+impl HandKnowledgeEntry {
+    pub(crate) fn new(
+        state: &State,
+        revealed: &RevealedHand,
+    ) -> Result<Self, Error> {
+        let cards = revealed.cards_for_viewer(revealed.authorized_viewer)?.to_vec();
+        Ok(Self {
+            viewer: revealed.authorized_viewer,
+            owner: revealed.target_owner,
+            issued_revision: state.revision(),
+            cards,
+        })
+    }
+
+    pub(crate) fn object_refs(&self) -> Vec<ObjectRef> {
+        self.cards.iter().map(|card| card.object).collect()
+    }
+
+    pub(crate) fn cards_for_viewer(&self, viewer: SeatId) -> Result<&[RevealedHandCard], Error> {
+        if viewer != self.viewer && viewer != self.owner {
+            return Err(foreign_pilot_error_for_slot(
+                "private hand knowledge belongs to another pilot",
+                HAND_INSPECTION_SLOT,
+                None,
+                Some(self.viewer),
+            ));
+        }
+        Ok(&self.cards)
+    }
+}
+
+/// Deferred untethered exile play-permission grant for sub-shape #4
+/// (`optional_owner_play_tax`, e.g. Elite Spellbinder).
+///
+/// Hook point (§3D): once `PermittedPlayPrice::PrintedPlusGenericTax` lands and
+/// `events::publish_face_up_exile_with_duration` accepts `Zone::Hand` origins
+/// granted to `target_owner`, publish `PlayPermissionDuration::WhileExiled`
+/// using this record.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct PendingExilePlayGrant {
+    pub(crate) grantee: SeatId,
+    pub(crate) object: ObjectRef,
+    pub(crate) arrival: ZoneArrival,
+    pub(crate) additional_generic_tax: u16,
+    pub(crate) cause: Option<EventId>,
+}
+
+/// Public/spectator-safe metadata for a held [`HandInspectionRequest`].
+///
+/// `revealed_subset` is `Some(...)` **only** when `revealed.public` is `true`
+/// (never leaks private `Look` hands or `RevealSelectedThree` Stage 1 cards,
+/// and never exposes eligible lists or eligible counts).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct HandInspectionPublicMetadata {
+    pub(crate) controller: SeatId,
+    pub(crate) actor: SeatId,
+    pub(crate) target_owner: SeatId,
+    pub(crate) visibility: HandVisibility,
+    pub(crate) stage: HandInspectionStage,
+    pub(crate) hand_count: usize,
+    pub(crate) subset_only: bool,
+    pub(crate) revealed_subset: Option<Vec<RevealedHandCard>>,
+}
+
+/// Authorized projection of a held [`HandInspectionRequest`] for `self.actor`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct AuthorizedHandInspectionPrompt {
+    pub(crate) viewer: SeatId,
+    pub(crate) target_owner: SeatId,
+    pub(crate) visibility: HandVisibility,
+    pub(crate) stage: HandInspectionStage,
+    pub(crate) subset_only: bool,
+    pub(crate) cards: Vec<RevealedHandCard>,
+    pub(crate) slot: ChoiceSlot,
+}
+
+/// Outcome of a unified hand inspection step before hub wiring into
+/// `effects::PendingInstruction` / `effects::EffectProgress` (§3G).
+#[derive(Clone, Debug)]
+pub(crate) enum HandInspectionProgress {
+    Complete {
+        applied: bool,
+        disclosure: Option<HandDisclosure>,
+        private_knowledge: Option<HandKnowledgeEntry>,
+        exile_grant: Option<PendingExilePlayGrant>,
+    },
+    PendingRequest {
+        request: HandInspectionRequest,
+        disclosure: Option<HandDisclosure>,
+        private_knowledge: Option<HandKnowledgeEntry>,
+    },
+    PendingMove {
+        request: HandInspectionMove,
+        disclosure: Option<HandDisclosure>,
+        private_knowledge: Option<HandKnowledgeEntry>,
+    },
+}
 
 /// Closed filter predicate for selecting cards from a revealed hand.
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
-pub(crate) enum HandCardFilter {
+pub enum HandCardFilter {
     /// Any card in hand (no type restriction).
     #[default]
     Any,
@@ -93,6 +273,8 @@ pub(crate) struct RevealedHand {
     pub(crate) target_owner: SeatId,
     pub(crate) authorized_viewer: SeatId,
     pub(crate) public: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) subset_only: bool,
     pub(crate) source: Option<ObjectRef>,
     cards: Vec<RevealedHandCard>,
 }
@@ -132,6 +314,17 @@ impl RevealedHand {
     pub(crate) fn is_empty(&self) -> bool {
         self.cards.is_empty()
     }
+
+    /// Build public `ExileFace` disclosure entries for `EventKind::HandRevealed`.
+    pub(crate) fn exile_faces(&self) -> Vec<ExileFace> {
+        self.cards
+            .iter()
+            .map(|card| ExileFace {
+                object: card.object,
+                definition: card.definition.clone(),
+            })
+            .collect()
+    }
 }
 
 /// Reveal `target_owner`'s current hand to `viewer` (or publicly if `public`).
@@ -167,6 +360,54 @@ pub(crate) fn reveal_hand(
         target_owner,
         authorized_viewer: viewer,
         public,
+        subset_only: false,
+        source,
+        cards,
+    })
+}
+
+/// Reveal only `chosen` unique live cards from `target_owner`'s hand as a
+/// public subset snapshot (`public: true, subset_only: true`).
+///
+/// Unrevealed cards are never captured or stored in the returned snapshot.
+pub(crate) fn reveal_hand_subset(
+    state: &State,
+    viewer: SeatId,
+    target_owner: SeatId,
+    source: Option<ObjectRef>,
+    chosen: &[ObjectRef],
+) -> Result<RevealedHand, Error> {
+    state
+        .require_live_seat(viewer, "hand reveal viewer is out of the game")
+        .map_err(|error| Error::new(ErrorCode::IllegalAction, error.to_string()))?;
+    let current_hand: BTreeSet<ObjectRef> = state
+        .hand_objects(target_owner)
+        .map_err(|error| Error::new(ErrorCode::IllegalAction, error.to_string()))?
+        .into_iter()
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut cards = Vec::with_capacity(chosen.len());
+    for &object in chosen {
+        if !seen.insert(object) || !current_hand.contains(&object) {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "revealed hand subset must contain unique live cards from target's hand",
+            ));
+        }
+        let card = state
+            .object(object)
+            .map_err(|error| Error::new(ErrorCode::InvalidState, error.to_string()))?;
+        cards.push(RevealedHandCard {
+            object,
+            definition: card.definition.clone(),
+            owner: card.owner,
+        });
+    }
+    Ok(RevealedHand {
+        target_owner,
+        authorized_viewer: viewer,
+        public: true,
+        subset_only: true,
         source,
         cards,
     })
@@ -182,6 +423,8 @@ pub(crate) struct HandInspectionOffer {
     pub(crate) target_owner: SeatId,
     pub(crate) filter: HandCardFilter,
     pub(crate) optional: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) subset_only: bool,
     pub(crate) revealed: RevealedHand,
     eligible: Vec<ObjectRef>,
 }
@@ -221,20 +464,16 @@ impl HandInspectionOffer {
         })
     }
 
-    /// Re-verify that the revealed hand snapshot and eligible objects are still
-    /// live in `target_owner`'s hand before accepting a resumed reply.
+    /// Re-verify that the revealed hand snapshot (or subset when `subset_only`
+    /// is `true`) and eligible objects are still live in `target_owner`'s hand
+    /// before accepting a resumed reply.
     pub(crate) fn validate_live(&self, state: &State, catalog: &Catalog) -> Result<(), Error> {
         let current_hand = state
             .hand_objects(self.target_owner)
             .map_err(|error| Error::new(ErrorCode::InvalidState, error.to_string()))?;
         let revealed_objects: Vec<ObjectRef> =
             self.revealed.cards.iter().map(|card| card.object).collect();
-        if current_hand != revealed_objects {
-            return Err(Error::new(
-                ErrorCode::StaleDecision,
-                "inspected opponent hand changed before choice resolution",
-            ));
-        }
+        validate_live_hand_objects(&current_hand, &revealed_objects, self.subset_only)?;
         for &object in &self.eligible {
             if !self.filter.matches(state, catalog, object)? {
                 return Err(Error::new(
@@ -345,9 +584,1094 @@ pub(crate) fn choose_from_opponent_hand(
         target_owner,
         filter,
         optional,
+        subset_only: false,
         revealed,
         eligible,
     })
+}
+
+/// Evaluate `predicate` directly via [`ObjectPredicate::matches`] over a live
+/// hand card using [`layers::current_characteristics`].
+pub(crate) fn predicate_matches_hand_card(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: Option<ObjectRef>,
+    target_owner: SeatId,
+    predicate: &ObjectPredicate,
+    object: ObjectRef,
+) -> Result<bool, Error> {
+    let Some(facts) = layers::current_characteristics(state, catalog, object)? else {
+        return Ok(false);
+    };
+    let card = state
+        .object(object)
+        .map_err(|error| Error::new(ErrorCode::InvalidState, error.to_string()))?;
+    let mut supertypes = Vec::new();
+    if facts.legendary {
+        supertypes.push("Legendary".into());
+    }
+    if facts.basic {
+        supertypes.push("Basic".into());
+    }
+    if facts.snow {
+        supertypes.push("Snow".into());
+    }
+    if facts.world {
+        supertypes.push("World".into());
+    }
+    let subject = PredicateSubject {
+        reference: facts.reference,
+        zone: facts.zone,
+        controller: card.controller,
+        owner: Some(card.owner),
+        types: &facts.types,
+        is_kindred: facts.types.contains(&CardType::Kindred),
+        subtypes: &facts.subtypes,
+        supertypes: &supertypes,
+        colors: &facts.colors,
+        keywords: &facts.keywords,
+        legendary: facts.legendary,
+        commander: Some(card.commander.is_some()),
+        token: Some(card.kind == ObjectKind::Token),
+        tapped: Some(card.tapped),
+        phased_out: Some(card.phased_out),
+        known_to_actor: Some(true),
+        power: facts.power,
+        mana_value: facts.mana_value,
+        state: ObjectStateFacts::default(),
+    };
+    let context = PredicateMatchContext {
+        controller: actor,
+        source,
+        source_owner: source.and_then(|s| state.object(s).ok().map(|c| c.owner)),
+        target_player: Some(target_owner),
+    };
+    Ok(predicate.matches(&subject, context))
+}
+
+/// Validate the §3A shape invariants for a unified hand inspection operation.
+pub(crate) fn validate_operation_shape(
+    target: HandInspectionTarget,
+    visibility: HandVisibility,
+    chooser: HandChooser,
+    action: HandInspectionAction,
+    predicate: Option<&ObjectPredicate>,
+    optional_owner_play_tax: Option<ManaCost>,
+) -> Result<(), Error> {
+    if predicate.is_some() != (action != HandInspectionAction::Observe) {
+        return Err(invalid_state(
+            "hand inspection predicate must be present iff action != observe",
+        ));
+    }
+    if let Some(pred) = predicate {
+        if pred.zones != [Zone::Hand] {
+            return Err(invalid_state(
+                "hand inspection predicate must restrict zones to [Zone::Hand]",
+            ));
+        }
+        pred.validate()?;
+    }
+    if let Some(cost) = optional_owner_play_tax
+        && (visibility != HandVisibility::Look
+            || action != HandInspectionAction::Exile
+            || cost.colored != [0; 6]
+            || cost.generic == 0)
+    {
+        return Err(invalid_state(
+            "optional_owner_play_tax requires look + exile with a positive generic-only cost",
+        ));
+    }
+    let two_stage = chooser == HandChooser::TargetSelectsRevealThenControllerChooses;
+    if two_stage != (visibility == HandVisibility::RevealSelectedThree) {
+        return Err(invalid_state(
+            "TargetSelectsRevealThenControllerChooses must pair with RevealSelectedThree",
+        ));
+    }
+    if two_stage
+        && (action != HandInspectionAction::Discard
+            || !matches!(target, HandInspectionTarget::TargetSlot { .. }))
+    {
+        return Err(invalid_state(
+            "RevealSelectedThree requires discard action and TargetSlot target",
+        ));
+    }
+    if action == HandInspectionAction::DiscardAll && visibility != HandVisibility::Reveal {
+        return Err(invalid_state(
+            "DiscardAll requires Reveal visibility",
+        ));
+    }
+    if target == HandInspectionTarget::DefendingPlayer
+        && (visibility != HandVisibility::Look
+            || action != HandInspectionAction::Observe
+            || predicate.is_some())
+    {
+        return Err(invalid_state(
+            "DefendingPlayer target requires Look + Observe with no predicate",
+        ));
+    }
+    Ok(())
+}
+
+/// Resolve all three [`HandInspectionTarget`] variants, failing closed if the
+/// bound target or defending player is missing or departed.
+pub(crate) fn resolve_target(
+    state: &State,
+    entry: &StackEntry,
+    target: HandInspectionTarget,
+) -> Result<Option<SeatId>, Error> {
+    match target {
+        HandInspectionTarget::TargetSlot { slot } => {
+            let Some(bound) = bindings::current_bound_target(state, entry, usize::from(slot))?
+            else {
+                return Ok(None);
+            };
+            let Target::Player { seat } = bound else {
+                return Err(invalid_state(
+                    "hand inspection target slot must bind a player target",
+                ));
+            };
+            Ok(state.player(seat).is_ok_and(|player| player.in_game).then_some(seat))
+        }
+        HandInspectionTarget::TargetGroupClause { group, slot } => {
+            let targets = bindings::bound_target_group(entry, group)?;
+            let bound = *targets.get(usize::from(slot)).ok_or_else(|| {
+                invalid_state("missing bound player target in hand inspection target group")
+            })?;
+            let Target::Player { seat } = bound else {
+                return Err(invalid_state(
+                    "hand inspection target group clause must bind a player target",
+                ));
+            };
+            Ok(state.player(seat).is_ok_and(|player| player.in_game).then_some(seat))
+        }
+        HandInspectionTarget::DefendingPlayer => {
+            let seat = match &entry.trigger_context {
+                TriggerContext::Attack { recipient, .. } => Some(recipient.defending_player()),
+                TriggerContext::BlockPair { event, pair } => {
+                    match events::event_at(state, *event).map(|row| &row.kind) {
+                        Some(EventKind::Combat(CombatEvent::BlockingPairs {
+                            declaration,
+                            pairs,
+                        })) => pairs
+                            .get(*pair as usize)
+                            .and_then(|row| {
+                                combat::attack_recipient_for_declaration(
+                                    state,
+                                    *declaration,
+                                    row.attacker,
+                                )
+                                .ok()
+                                .flatten()
+                            })
+                            .map(|recipient| recipient.defending_player()),
+                        _ => None,
+                    }
+                }
+                _ => None,
+            };
+            Ok(seat.filter(|&s| state.player(s).is_ok_and(|player| player.in_game)))
+        }
+    }
+}
+
+/// Unified held decision request for single-stage and `RevealSelectedThree`
+/// hand inspection (§3F), using [`ObjectPredicate`] instead of
+/// [`HandCardFilter`].
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HandInspectionRequest {
+    stack: StackId,
+    path: InstructionPath,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    source: Option<ObjectRef>,
+    controller: SeatId,
+    actor: SeatId,
+    target_owner: SeatId,
+    visibility: HandVisibility,
+    action: HandInspectionAction,
+    stage: HandInspectionStage,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    predicate: Option<ObjectPredicate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    optional_owner_play_tax: Option<u16>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    subset_only: bool,
+    revealed: RevealedHand,
+    eligible: Vec<ObjectRef>,
+}
+
+impl HandInspectionRequest {
+    pub(crate) fn actor(&self) -> SeatId {
+        self.actor
+    }
+
+    pub(crate) fn controller(&self) -> SeatId {
+        self.controller
+    }
+
+    pub(crate) fn target_owner(&self) -> SeatId {
+        self.target_owner
+    }
+
+    pub(crate) fn path(&self) -> &InstructionPath {
+        &self.path
+    }
+
+    pub(crate) fn stage(&self) -> HandInspectionStage {
+        self.stage
+    }
+
+    pub(crate) fn subset_only(&self) -> bool {
+        self.subset_only
+    }
+
+    pub(crate) fn expected_slot(&self) -> &'static str {
+        match self.stage {
+            HandInspectionStage::TargetSelectsReveal => HAND_REVEAL_SELECT_SLOT,
+            HandInspectionStage::ChooseFromRevealed => HAND_INSPECTION_SLOT,
+        }
+    }
+
+    /// Return the underlying [`RevealedHand`] only if `viewer` is authorized to
+    /// read it (enforces `ErrorCode::ForeignPilot` before exposing identities).
+    pub(crate) fn revealed_for_viewer(&self, viewer: SeatId) -> Result<&RevealedHand, Error> {
+        let _ = self.revealed.cards_for_viewer(viewer)?;
+        Ok(&self.revealed)
+    }
+
+    /// Return eligible candidate `ObjectRef`s exclusively for `self.actor`.
+    /// Rejects every other seat with `ErrorCode::ForeignPilot`.
+    pub(crate) fn eligible_for_viewer(&self, viewer: SeatId) -> Result<&[ObjectRef], Error> {
+        if viewer != self.actor {
+            return Err(foreign_pilot_error_for_slot(
+                "hand inspection offer belongs to another pilot",
+                self.expected_slot(),
+                self.source,
+                Some(self.actor),
+            ));
+        }
+        Ok(&self.eligible)
+    }
+
+    /// Public/spectator-safe metadata without private card identities, eligible
+    /// lists, or eligible counts.
+    pub(crate) fn public_metadata(&self) -> HandInspectionPublicMetadata {
+        let revealed_subset = if self.revealed.public {
+            Some(self.revealed.cards.clone())
+        } else {
+            None
+        };
+        HandInspectionPublicMetadata {
+            controller: self.controller,
+            actor: self.actor,
+            target_owner: self.target_owner,
+            visibility: self.visibility,
+            stage: self.stage,
+            hand_count: self.revealed.len(),
+            subset_only: self.subset_only,
+            revealed_subset,
+        }
+    }
+
+    /// Build the closed-domain `ChoiceSlot` strictly for `viewer`.
+    /// Enforces `ErrorCode::ForeignPilot` before inspecting counts or options.
+    pub(crate) fn slot_for_viewer(&self, viewer: SeatId) -> Result<ChoiceSlot, Error> {
+        let eligible = self.eligible_for_viewer(viewer)?;
+        let (min, max) = match self.stage {
+            HandInspectionStage::TargetSelectsReveal => {
+                let count = u16::try_from(eligible.len().min(3)).unwrap_or(3);
+                (count, count)
+            }
+            HandInspectionStage::ChooseFromRevealed => {
+                let count = u16::from(!eligible.is_empty());
+                (count, count)
+            }
+        };
+        Ok(ChoiceSlot {
+            id: self.expected_slot().into(),
+            min,
+            max,
+            options: eligible
+                .iter()
+                .copied()
+                .map(|object| ChoiceValue::Target {
+                    target: Target::Object { object },
+                })
+                .collect(),
+        })
+    }
+
+    /// Hub helper matching `DiscardHandsMove::slot` / `ChooseOptionRequest::slot`.
+    pub(crate) fn slot(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+    ) -> Result<ChoiceSlot, Error> {
+        self.validate(state, catalog, entry)?;
+        self.slot_for_viewer(self.actor)
+    }
+
+    /// Authorized prompt projection for `effects.rs`'s
+    /// `authorized_hand_inspection_prompt` hook.
+    pub(crate) fn authorized_prompt(
+        &self,
+        viewer: SeatId,
+    ) -> Result<AuthorizedHandInspectionPrompt, Error> {
+        if viewer != self.actor {
+            return Err(foreign_pilot_error_for_slot(
+                "hand inspection prompt belongs to another pilot",
+                self.expected_slot(),
+                self.source,
+                Some(self.actor),
+            ));
+        }
+        let cards = self.revealed.cards_for_viewer(viewer)?.to_vec();
+        let slot = self.slot_for_viewer(viewer)?;
+        Ok(AuthorizedHandInspectionPrompt {
+            viewer,
+            target_owner: self.target_owner,
+            visibility: self.visibility,
+            stage: self.stage,
+            subset_only: self.subset_only,
+            cards,
+            slot,
+        })
+    }
+
+    /// Re-verify live hand membership (exact equality for full-hand offers;
+    /// unique subset membership when `subset_only == true`) and re-check
+    /// [`ObjectPredicate::matches`] for Stage 2 / single-stage eligible cards.
+    pub(crate) fn validate_live(&self, state: &State, catalog: &Catalog) -> Result<(), Error> {
+        let current_hand = state
+            .hand_objects(self.target_owner)
+            .map_err(|error| Error::new(ErrorCode::InvalidState, error.to_string()))?;
+        let revealed_objects: Vec<ObjectRef> =
+            self.revealed.cards.iter().map(|card| card.object).collect();
+        validate_live_hand_objects(&current_hand, &revealed_objects, self.subset_only)?;
+        if self.stage == HandInspectionStage::ChooseFromRevealed
+            && let Some(predicate) = self.predicate.as_ref()
+        {
+            for &object in &self.eligible {
+                if !predicate_matches_hand_card(
+                    state,
+                    catalog,
+                    self.controller,
+                    self.source,
+                    self.target_owner,
+                    predicate,
+                    object,
+                )? {
+                    return Err(Error::new(
+                        ErrorCode::StaleDecision,
+                        "eligible card no longer satisfies hand inspection predicate",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Validate this held request against `state`, `catalog`, and `entry`.
+    ///
+    /// Hook point (§3G): once `Operation::InspectHandAndAct` lands in
+    /// `instruction.rs`, verify `path::operation_at(catalog, entry, &self.path)?`
+    /// matches `Operation::InspectHandAndAct { .. }`.
+    pub(crate) fn validate(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+    ) -> Result<(), Error> {
+        if !entry.targets_checked
+            || entry.id != self.stack
+            || entry.object.controller != self.controller
+        {
+            return Err(invalid_state(
+                "held hand inspection request no longer matches its active stack entry",
+            ));
+        }
+        self.validate_live(state, catalog)
+    }
+
+    /// Validate `actor` and `selection` and advance this request.
+    ///
+    /// Enforces `ErrorCode::ForeignPilot` first (before checking live state,
+    /// slot shape, counts, or candidate membership).
+    pub(crate) fn resume_step(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        actor: SeatId,
+        selection: &Selection,
+    ) -> Result<HandInspectionProgress, Error> {
+        let slot_id = self.expected_slot();
+        if actor != self.actor {
+            return Err(foreign_pilot_error_for_slot(
+                "hand inspection reply belongs to another pilot",
+                slot_id,
+                self.source,
+                Some(self.actor),
+            ));
+        }
+        self.validate(state, catalog, entry)?;
+        let values = match selection.choices.as_slice() {
+            [choice] if choice.slot == slot_id => choice.values.as_slice(),
+            _ => {
+                return Err(slot_error_for_slot(
+                    "selection does not match the offered hand inspection slot",
+                    slot_id,
+                    self.source,
+                    Some(self.actor),
+                ));
+            }
+        };
+        let allowed: BTreeSet<ObjectRef> = self.eligible.iter().copied().collect();
+        match self.stage {
+            HandInspectionStage::TargetSelectsReveal => {
+                let expected = self.eligible.len().min(3);
+                if values.len() != expected {
+                    return Err(slot_error_for_slot(
+                        "target must select min(3, hand.len()) unique cards to reveal",
+                        slot_id,
+                        self.source,
+                        Some(self.actor),
+                    ));
+                }
+                let mut seen = BTreeSet::new();
+                let mut chosen = Vec::with_capacity(expected);
+                for value in values {
+                    let ChoiceValue::Target {
+                        target: Target::Object { object },
+                    } = value
+                    else {
+                        return Err(slot_error_for_slot(
+                            "expected object targets from target's hand",
+                            slot_id,
+                            self.source,
+                            Some(self.actor),
+                        ));
+                    };
+                    if !seen.insert(*object) || !allowed.contains(object) {
+                        return Err(slot_error_for_slot(
+                            "selected reveal cards must be unique cards in target's hand",
+                            slot_id,
+                            self.source,
+                            Some(self.actor),
+                        ));
+                    }
+                    chosen.push(*object);
+                }
+                // Build Stage 2 snapshot strictly from the chosen subset.
+                // Unrevealed cards are dropped here and never stored in Stage 2.
+                let subset = reveal_hand_subset(
+                    state,
+                    self.controller,
+                    self.target_owner,
+                    self.source,
+                    &chosen,
+                )?;
+                let disclosure = HandDisclosure::HandRevealed {
+                    owner: self.target_owner,
+                    contents: subset.exile_faces(),
+                };
+                // Hook point (§3E): emit EventKind::HandRevealed { owner, contents }.
+                let mut eligible = Vec::new();
+                if let Some(predicate) = self.predicate.as_ref() {
+                    for card in subset.cards_for_viewer(self.controller)? {
+                        if predicate_matches_hand_card(
+                            state,
+                            catalog,
+                            self.controller,
+                            self.source,
+                            self.target_owner,
+                            predicate,
+                            card.object,
+                        )? {
+                            eligible.push(card.object);
+                        }
+                    }
+                }
+                if eligible.is_empty() {
+                    return Ok(HandInspectionProgress::Complete {
+                        applied: true,
+                        disclosure: Some(disclosure),
+                        private_knowledge: None,
+                        exile_grant: None,
+                    });
+                }
+                Ok(HandInspectionProgress::PendingRequest {
+                    request: HandInspectionRequest {
+                        stack: self.stack,
+                        path: self.path,
+                        source: self.source,
+                        controller: self.controller,
+                        actor: self.controller,
+                        target_owner: self.target_owner,
+                        visibility: self.visibility,
+                        action: self.action,
+                        stage: HandInspectionStage::ChooseFromRevealed,
+                        predicate: self.predicate,
+                        optional_owner_play_tax: self.optional_owner_play_tax,
+                        subset_only: true,
+                        revealed: subset,
+                        eligible,
+                    },
+                    disclosure: Some(disclosure),
+                    private_knowledge: None,
+                })
+            }
+            HandInspectionStage::ChooseFromRevealed => {
+                if values.is_empty() {
+                    if self.eligible.is_empty() {
+                        return Ok(HandInspectionProgress::Complete {
+                            applied: true,
+                            disclosure: None,
+                            private_knowledge: None,
+                            exile_grant: None,
+                        });
+                    }
+                    return Err(slot_error_for_slot(
+                        "hand inspection requires choosing one eligible card",
+                        slot_id,
+                        self.source,
+                        Some(self.actor),
+                    ));
+                }
+                let [ChoiceValue::Target {
+                    target: Target::Object { object },
+                }] = values
+                else {
+                    return Err(slot_error_for_slot(
+                        "expected exactly one object target from the revealed hand",
+                        slot_id,
+                        self.source,
+                        Some(self.actor),
+                    ));
+                };
+                if !allowed.contains(object) {
+                    return Err(slot_error_for_slot(
+                        "selected card was not an eligible choice in the revealed hand",
+                        slot_id,
+                        self.source,
+                        Some(self.actor),
+                    ));
+                }
+                begin_hand_move(
+                    state,
+                    catalog,
+                    entry,
+                    self.path,
+                    self.controller,
+                    self.target_owner,
+                    self.action,
+                    self.optional_owner_play_tax,
+                    vec![*object],
+                    None,
+                    None,
+                )
+            }
+        }
+    }
+}
+
+/// Held zone-change continuation for a hand `Discard`, `DiscardAll`, or
+/// untethered `Exile` awaiting a replacement choice (§3F).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct HandInspectionMove {
+    stack: StackId,
+    path: InstructionPath,
+    controller: SeatId,
+    target_owner: SeatId,
+    action: HandInspectionAction,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    optional_owner_play_tax: Option<u16>,
+    objects: Vec<ObjectRef>,
+    continuation: ZoneContinuation,
+}
+
+impl HandInspectionMove {
+    pub(crate) fn actor(&self) -> SeatId {
+        self.continuation.choice().actor
+    }
+
+    pub(crate) fn path(&self) -> &InstructionPath {
+        &self.path
+    }
+
+    pub(crate) fn choice(&self) -> &events::ZoneChoice {
+        self.continuation.choice()
+    }
+
+    /// Hook point (§3G): once `Operation::InspectHandAndAct` lands in
+    /// `instruction.rs`, verify `path::operation_at(catalog, entry, &self.path)?`.
+    pub(crate) fn validate(
+        &self,
+        state: &State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+    ) -> Result<(), Error> {
+        if !entry.targets_checked
+            || entry.id != self.stack
+            || entry.object.controller != self.controller
+        {
+            return Err(invalid_state(
+                "held hand inspection move no longer matches its active stack entry",
+            ));
+        }
+        if self.objects.is_empty() || self.action == HandInspectionAction::Observe {
+            return Err(invalid_state(
+                "held hand inspection move has invalid action or empty objects",
+            ));
+        }
+        let (proposals, options, _) =
+            build_hand_move_batch(state, entry, self.controller, self.action, &self.objects)?;
+        if proposals != self.continuation.proposals() || &options != self.continuation.options() {
+            return Err(invalid_state(
+                "held hand inspection move changed its checked proposals or options",
+            ));
+        }
+        events::validate_zone_continuation(state, catalog, &self.continuation)
+            .map_err(|error| effect_error(entry, error))
+    }
+
+    pub(crate) fn resume_step(
+        self,
+        state: &mut State,
+        catalog: &Catalog,
+        entry: &StackEntry,
+        selected: ZoneSelection,
+    ) -> Result<HandInspectionProgress, Error> {
+        let progress = events::resume_zone_change(state, catalog, self.continuation, selected)
+            .map_err(|error| effect_error(entry, error))?;
+        finish_hand_move_commit(
+            state,
+            catalog,
+            entry,
+            self.path,
+            self.controller,
+            self.target_owner,
+            self.action,
+            self.optional_owner_play_tax,
+            self.objects,
+            progress,
+            None,
+            None,
+        )
+    }
+}
+
+/// Unified `choose_from_hand` offer constructor using [`ObjectPredicate`] and
+/// allowing self-targeting (`actor == target_owner`).
+pub(crate) fn choose_from_hand(
+    state: &State,
+    catalog: &Catalog,
+    stack: StackId,
+    path: InstructionPath,
+    source: Option<ObjectRef>,
+    actor: SeatId,
+    target_owner: SeatId,
+    visibility: HandVisibility,
+    action: HandInspectionAction,
+    predicate: Option<ObjectPredicate>,
+    optional_owner_play_tax: Option<u16>,
+    revealed: RevealedHand,
+) -> Result<HandInspectionRequest, Error> {
+    if actor == target_owner {
+        state
+            .require_live_seat(actor, "hand inspection actor is out of the game")
+            .map_err(|error| Error::new(ErrorCode::IllegalAction, error.to_string()))?;
+    }
+    let subset_only = revealed.subset_only;
+    if subset_only && !revealed.public {
+        return Err(invalid_state(
+            "subset_only hand reveal must be public",
+        ));
+    }
+    let mut eligible = Vec::new();
+    if let Some(pred) = predicate.as_ref() {
+        for card in revealed.cards_for_viewer(actor)? {
+            if predicate_matches_hand_card(
+                state,
+                catalog,
+                actor,
+                source,
+                target_owner,
+                pred,
+                card.object,
+            )? {
+                eligible.push(card.object);
+            }
+        }
+    }
+    Ok(HandInspectionRequest {
+        stack,
+        path,
+        source,
+        controller: actor,
+        actor,
+        target_owner,
+        visibility,
+        action,
+        stage: HandInspectionStage::ChooseFromRevealed,
+        predicate,
+        optional_owner_play_tax,
+        subset_only,
+        revealed,
+        eligible,
+    })
+}
+
+/// Unified entrypoint for `Operation::InspectHandAndAct` (§3F).
+///
+/// Allows self-targeting (`actor == target_owner`) for `TargetRequirement::Player`.
+/// Handles all 10 sub-shapes across `Reveal`, `Look`, `RevealSelectedThree` and
+/// `Observe`, `Discard`, `DiscardAll`, and untethered `Exile` (with optional
+/// generic owner play tax).
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn begin(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: InstructionPath,
+    target: HandInspectionTarget,
+    visibility: HandVisibility,
+    chooser: HandChooser,
+    action: HandInspectionAction,
+    predicate: Option<&ObjectPredicate>,
+    optional_owner_play_tax: Option<ManaCost>,
+) -> Result<HandInspectionProgress, Error> {
+    if !entry.targets_checked {
+        return Err(invalid_state(
+            "hand inspection has not passed resolution preflight",
+        ));
+    }
+    validate_operation_shape(
+        target,
+        visibility,
+        chooser,
+        action,
+        predicate,
+        optional_owner_play_tax,
+    )?;
+    let Some(target_owner) = resolve_target(state, entry, target)? else {
+        return Ok(HandInspectionProgress::Complete {
+            applied: false,
+            disclosure: None,
+            private_knowledge: None,
+            exile_grant: None,
+        });
+    };
+    let controller = entry.object.controller;
+    let source = entry.object.source;
+    let tax_generic = optional_owner_play_tax.map(|cost| cost.generic);
+
+    match visibility {
+        HandVisibility::RevealSelectedThree => {
+            // Stage 1: private view owned strictly by target_owner.
+            let target_hand = reveal_hand(state, target_owner, target_owner, source, false)?;
+            let eligible = target_hand.objects_for_viewer(target_owner)?;
+            if eligible.is_empty() {
+                let disclosure = HandDisclosure::HandRevealed {
+                    owner: target_owner,
+                    contents: vec![],
+                };
+                // Hook point (§3E): emit EventKind::HandRevealed { owner, contents: [] }.
+                return Ok(HandInspectionProgress::Complete {
+                    applied: true,
+                    disclosure: Some(disclosure),
+                    private_knowledge: None,
+                    exile_grant: None,
+                });
+            }
+            Ok(HandInspectionProgress::PendingRequest {
+                request: HandInspectionRequest {
+                    stack: entry.id,
+                    path,
+                    source,
+                    controller,
+                    actor: target_owner,
+                    target_owner,
+                    visibility,
+                    action,
+                    stage: HandInspectionStage::TargetSelectsReveal,
+                    predicate: predicate.cloned(),
+                    optional_owner_play_tax: None,
+                    subset_only: false,
+                    revealed: target_hand,
+                    eligible,
+                },
+                disclosure: None,
+                private_knowledge: None,
+            })
+        }
+        HandVisibility::Reveal | HandVisibility::Look => {
+            let public = visibility == HandVisibility::Reveal;
+            let revealed = reveal_hand(state, controller, target_owner, source, public)?;
+            let disclosure = if public {
+                // Hook point (§3E): emit EventKind::HandRevealed { owner, contents }.
+                HandDisclosure::HandRevealed {
+                    owner: target_owner,
+                    contents: revealed.exile_faces(),
+                }
+            } else {
+                // Hook point (§3E): emit EventKind::HandLooked { viewer, owner, count }.
+                HandDisclosure::HandLooked {
+                    viewer: controller,
+                    owner: target_owner,
+                    count: revealed.len(),
+                }
+            };
+            // Hook point (§3E.4): persist HandKnowledgeEntry in state.hand_knowledge when !public.
+            let private_knowledge = if public {
+                None
+            } else {
+                Some(HandKnowledgeEntry::new(state, &revealed)?)
+            };
+
+            if action == HandInspectionAction::Observe {
+                return Ok(HandInspectionProgress::Complete {
+                    applied: true,
+                    disclosure: Some(disclosure),
+                    private_knowledge,
+                    exile_grant: None,
+                });
+            }
+
+            let request = choose_from_hand(
+                state,
+                catalog,
+                entry.id,
+                path.clone(),
+                source,
+                controller,
+                target_owner,
+                visibility,
+                action,
+                predicate.cloned(),
+                tax_generic,
+                revealed,
+            )?;
+            if request.eligible.is_empty() {
+                return Ok(HandInspectionProgress::Complete {
+                    applied: true,
+                    disclosure: Some(disclosure),
+                    private_knowledge,
+                    exile_grant: None,
+                });
+            }
+            if action == HandInspectionAction::DiscardAll {
+                let objects = request.eligible;
+                return begin_hand_move(
+                    state,
+                    catalog,
+                    entry,
+                    path,
+                    controller,
+                    target_owner,
+                    action,
+                    None,
+                    objects,
+                    Some(disclosure),
+                    private_knowledge,
+                );
+            }
+            Ok(HandInspectionProgress::PendingRequest {
+                request,
+                disclosure: Some(disclosure),
+                private_knowledge,
+            })
+        }
+    }
+}
+
+fn validate_live_hand_objects(
+    current_hand: &[ObjectRef],
+    revealed_objects: &[ObjectRef],
+    subset_only: bool,
+) -> Result<(), Error> {
+    if subset_only {
+        let current_set: BTreeSet<ObjectRef> = current_hand.iter().copied().collect();
+        let mut seen = BTreeSet::new();
+        if !revealed_objects
+            .iter()
+            .all(|object| seen.insert(*object) && current_set.contains(object))
+        {
+            return Err(Error::new(
+                ErrorCode::StaleDecision,
+                "revealed hand subset changed before choice resolution",
+            ));
+        }
+    } else if current_hand != revealed_objects {
+        return Err(Error::new(
+            ErrorCode::StaleDecision,
+            "inspected hand changed before choice resolution",
+        ));
+    }
+    Ok(())
+}
+
+fn build_hand_move_batch(
+    state: &State,
+    entry: &StackEntry,
+    controller: SeatId,
+    action: HandInspectionAction,
+    objects: &[ObjectRef],
+) -> Result<(Vec<ZoneProposal>, ZoneOptions, BTreeMap<ObjectRef, DepartureDemand>), Error> {
+    let mut proposals = Vec::with_capacity(objects.len());
+    let mut demands = BTreeMap::new();
+    for &object in objects {
+        let proposal = match action {
+            HandInspectionAction::Discard | HandInspectionAction::DiscardAll => {
+                ZoneProposal::for_object(state, object, Zone::Graveyard, None)
+                    .map_err(|error| effect_error(entry, error))?
+                    .with_discard_actor(controller)
+                    .map_err(|error| effect_error(entry, error))?
+            }
+            HandInspectionAction::Exile => {
+                ZoneProposal::for_object(state, object, Zone::Exile, None)
+                    .map_err(|error| effect_error(entry, error))?
+            }
+            HandInspectionAction::Observe => {
+                return Err(invalid_state(
+                    "observe action cannot build a zone move batch",
+                ));
+            }
+        };
+        proposals.push(proposal);
+        demands.insert(object, DepartureDemand::default());
+    }
+    let options = ZoneOptions {
+        cause: super::cause(entry),
+        ..ZoneOptions::default()
+    };
+    Ok((proposals, options, demands))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn begin_hand_move(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: InstructionPath,
+    controller: SeatId,
+    target_owner: SeatId,
+    action: HandInspectionAction,
+    optional_owner_play_tax: Option<u16>,
+    objects: Vec<ObjectRef>,
+    disclosure: Option<HandDisclosure>,
+    private_knowledge: Option<HandKnowledgeEntry>,
+) -> Result<HandInspectionProgress, Error> {
+    let (proposals, options, _) =
+        build_hand_move_batch(state, entry, controller, action, &objects)?;
+    let progress = events::prepare_zone_with_options(state, catalog, proposals, options)
+        .map_err(|error| effect_error(entry, error))?;
+    finish_hand_move_commit(
+        state,
+        catalog,
+        entry,
+        path,
+        controller,
+        target_owner,
+        action,
+        optional_owner_play_tax,
+        objects,
+        progress,
+        disclosure,
+        private_knowledge,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_hand_move_commit(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: InstructionPath,
+    controller: SeatId,
+    target_owner: SeatId,
+    action: HandInspectionAction,
+    optional_owner_play_tax: Option<u16>,
+    objects: Vec<ObjectRef>,
+    progress: ZoneProgress,
+    disclosure: Option<HandDisclosure>,
+    private_knowledge: Option<HandKnowledgeEntry>,
+) -> Result<HandInspectionProgress, Error> {
+    let draft = match progress {
+        ZoneProgress::Complete(draft) => draft,
+        ZoneProgress::Awaiting(continuation) => {
+            return Ok(HandInspectionProgress::PendingMove {
+                request: HandInspectionMove {
+                    stack: entry.id,
+                    path,
+                    controller,
+                    target_owner,
+                    action,
+                    optional_owner_play_tax,
+                    objects,
+                    continuation,
+                },
+                disclosure,
+                private_knowledge,
+            });
+        }
+    };
+    let demands = objects
+        .iter()
+        .map(|&object| (object, DepartureDemand::default()))
+        .collect();
+    let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
+        .map_err(|error| effect_error(entry, error))?;
+    let cause = super::cause(entry);
+    match action {
+        HandInspectionAction::Discard | HandInspectionAction::DiscardAll => {
+            events::publish_effect_discard(
+                state,
+                catalog,
+                controller,
+                target_owner,
+                &arrivals,
+                cause,
+            )
+            .map_err(|error| effect_error(entry, error))?;
+            Ok(HandInspectionProgress::Complete {
+                applied: true,
+                disclosure,
+                private_knowledge,
+                exile_grant: None,
+            })
+        }
+        HandInspectionAction::Exile => {
+            let arrival = arrivals.into_iter().next().ok_or_else(|| {
+                Error::new(ErrorCode::InvalidState, "exile commit produced no arrival")
+            })?;
+            // Hook point (§3D): when `events::publish_face_up_exile_with_duration`
+            // accepts `Zone::Hand` origins with grantee `target_owner` and
+            // `PermittedPlayPrice::PrintedPlusGenericTax`, publish face-up exile
+            // with `PlayPermissionDuration::WhileExiled` here.
+            let exile_grant = optional_owner_play_tax.map(|additional_generic_tax| {
+                PendingExilePlayGrant {
+                    grantee: target_owner,
+                    object: arrival.object,
+                    arrival,
+                    additional_generic_tax,
+                    cause,
+                }
+            });
+            Ok(HandInspectionProgress::Complete {
+                applied: true,
+                disclosure,
+                private_knowledge,
+                exile_grant,
+            })
+        }
+        HandInspectionAction::Observe => Err(invalid_state(
+            "observe action cannot commit a zone move",
+        )),
+    }
 }
 
 /// Outcome of [`exile_hand_card_until_source_leaves`].
@@ -456,8 +1780,17 @@ fn foreign_pilot_error(
     source: Option<ObjectRef>,
     controller: Option<SeatId>,
 ) -> Error {
+    foreign_pilot_error_for_slot(detail, HAND_INSPECTION_SLOT, source, controller)
+}
+
+fn foreign_pilot_error_for_slot(
+    detail: &'static str,
+    slot: &str,
+    source: Option<ObjectRef>,
+    controller: Option<SeatId>,
+) -> Error {
     Error::new(ErrorCode::ForeignPilot, detail).with_context(ErrorContext {
-        slot: Some(HAND_INSPECTION_SLOT.into()),
+        slot: Some(slot.into()),
         source,
         ability: None,
         controller,
@@ -469,8 +1802,17 @@ fn slot_error(
     source: Option<ObjectRef>,
     controller: Option<SeatId>,
 ) -> Error {
+    slot_error_for_slot(detail, HAND_INSPECTION_SLOT, source, controller)
+}
+
+fn slot_error_for_slot(
+    detail: &'static str,
+    slot: &str,
+    source: Option<ObjectRef>,
+    controller: Option<SeatId>,
+) -> Error {
     Error::new(ErrorCode::InvalidSelection, detail).with_context(ErrorContext {
-        slot: Some(HAND_INSPECTION_SLOT.into()),
+        slot: Some(slot.into()),
         source,
         ability: None,
         controller,
@@ -537,6 +1879,9 @@ mod tests {
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
+                            energy_payment: 0,
+                            selected_cost: None,
+                            station: None,
                         },
                         result: ActivationResult::Mana(ManaOutput::FixedBundle([
                             0, 0, 1, 0, 0, 0,
@@ -567,6 +1912,8 @@ mod tests {
             }
         };
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -886,6 +2233,533 @@ mod tests {
                 .accept_selection(&state, &catalog, ALICE, &select_card(instant))
                 .unwrap(),
             Some(instant)
+        );
+    }
+
+    fn test_entry(card_id: &str, controller: SeatId, targets: Vec<Target>) -> StackEntry {
+        use crate::game::scheduler::{ProgramRef, StackKind, StackObject};
+        StackEntry {
+            id: StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller,
+                kind: StackKind::Spell,
+                source: None,
+                program: ProgramRef {
+                    card: card_id.into(),
+                    ability: Some(format!("{card_id}:spell")),
+                },
+                targets,
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        }
+    }
+
+    fn select_slot(slot: &str, objects: Vec<ObjectRef>) -> Selection {
+        Selection {
+            choices: vec![ChoiceInput {
+                slot: slot.into(),
+                values: objects
+                    .into_iter()
+                    .map(|object| ChoiceValue::Target {
+                        target: Target::Object { object },
+                    })
+                    .collect(),
+            }],
+        }
+    }
+
+    fn hand_predicate_any() -> ObjectPredicate {
+        ObjectPredicate {
+            zones: vec![Zone::Hand],
+            ..ObjectPredicate::default()
+        }
+    }
+
+    #[test]
+    fn self_target_peek_via_unified_begin_and_privacy_matrix() {
+        let (catalog, mut state) = fixture(
+            3,
+            vec![
+                fc(LAND_CARD, ALICE, Zone::Hand),
+                fc(INSTANT_CARD, ALICE, Zone::Hand),
+            ],
+        );
+        // Legacy opponent-only entrypoint stays backwards-compatible.
+        assert_eq!(
+            choose_from_opponent_hand(
+                &state,
+                &catalog,
+                None,
+                None,
+                ALICE,
+                ALICE,
+                HandCardFilter::Any,
+                false,
+                false,
+            )
+            .unwrap_err()
+            .code,
+            ErrorCode::IllegalAction
+        );
+
+        let entry = test_entry(INSTANT_CARD, ALICE, vec![Target::Player { seat: ALICE }]);
+        let path = InstructionPath::flat(0).unwrap();
+        let progress = begin(
+            &mut state,
+            &catalog,
+            &entry,
+            path,
+            HandInspectionTarget::TargetSlot { slot: 0 },
+            HandVisibility::Look,
+            HandChooser::Controller,
+            HandInspectionAction::Observe,
+            None,
+            None,
+        )
+        .unwrap();
+
+        let HandInspectionProgress::Complete {
+            applied,
+            disclosure: Some(HandDisclosure::HandLooked { viewer, owner, count }),
+            private_knowledge: Some(knowledge),
+            exile_grant,
+        } = progress
+        else {
+            panic!("expected Complete Look Observe outcome");
+        };
+        assert!(applied);
+        assert_eq!((viewer, owner, count), (ALICE, ALICE, 2));
+        assert!(exile_grant.is_none());
+        assert_eq!(knowledge.cards_for_viewer(ALICE).unwrap().len(), 2);
+        assert_eq!(
+            knowledge.cards_for_viewer(CAROL).unwrap_err().code,
+            ErrorCode::ForeignPilot
+        );
+    }
+
+    #[test]
+    fn object_predicate_matches_rich_hand_predicates() {
+        use crate::game::artifacts::ManaColor;
+        use crate::game::artifacts::object_predicate::ManaValueFilter;
+
+        let (catalog, state) = fixture(
+            2,
+            vec![
+                fc(LAND_CARD, BOB, Zone::Hand),
+                fc(CREATURE_CARD, BOB, Zone::Hand),
+                fc(INSTANT_CARD, BOB, Zone::Hand),
+            ],
+        );
+        let land = find_ref(&state, BOB, Zone::Hand, LAND_CARD);
+        let creature = find_ref(&state, BOB, Zone::Hand, CREATURE_CARD);
+        let instant = find_ref(&state, BOB, Zone::Hand, INSTANT_CARD);
+
+        let pred_types_all = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        assert!(!predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_types_all, land).unwrap());
+        assert!(predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_types_all, creature).unwrap());
+
+        let pred_colors_any = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            colors_any: vec![ManaColor::Black],
+            types_none: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        };
+        assert!(!predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_colors_any, land).unwrap());
+        assert!(!predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_colors_any, creature).unwrap());
+        assert!(predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_colors_any, instant).unwrap());
+
+        let pred_mv = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            mana_value: Some(ManaValueFilter::AtMost(1)),
+            ..ObjectPredicate::default()
+        };
+        assert!(predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_mv, land).unwrap());
+        assert!(!predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_mv, creature).unwrap());
+
+        let pred_subtype = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            subtypes_any: vec!["Swamp".into()],
+            ..ObjectPredicate::default()
+        };
+        assert!(predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_subtype, land).unwrap());
+        assert!(!predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_subtype, instant).unwrap());
+
+        let pred_supertype = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            supertypes_none: vec!["Basic".into()],
+            ..ObjectPredicate::default()
+        };
+        assert!(!predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_supertype, land).unwrap());
+        assert!(predicate_matches_hand_card(&state, &catalog, ALICE, None, BOB, &pred_supertype, creature).unwrap());
+    }
+
+    #[test]
+    fn reveal_selected_three_enforces_stage_privacy_subset_only_and_serde() {
+        let (catalog, mut state) = fixture(
+            3,
+            vec![
+                fc(LAND_CARD, BOB, Zone::Hand),
+                fc(CREATURE_CARD, BOB, Zone::Hand),
+                fc(INSTANT_CARD, BOB, Zone::Hand),
+                fc(LAND_CARD, BOB, Zone::Hand),
+                fc(CREATURE_CARD, BOB, Zone::Hand),
+            ],
+        );
+        let hand = state.hand_objects(BOB).unwrap();
+        assert_eq!(hand.len(), 5);
+        let picked = vec![hand[0], hand[1], hand[2]];
+        let unrevealed = hand[4];
+
+        let entry = test_entry(INSTANT_CARD, ALICE, vec![Target::Player { seat: BOB }]);
+        let path = InstructionPath::flat(0).unwrap();
+        let stage1 = begin(
+            &mut state,
+            &catalog,
+            &entry,
+            path,
+            HandInspectionTarget::TargetSlot { slot: 0 },
+            HandVisibility::RevealSelectedThree,
+            HandChooser::TargetSelectsRevealThenControllerChooses,
+            HandInspectionAction::Discard,
+            Some(&hand_predicate_any()),
+            None,
+        )
+        .unwrap();
+
+        let HandInspectionProgress::PendingRequest {
+            request: req1,
+            disclosure: None,
+            private_knowledge: None,
+        } = stage1
+        else {
+            panic!("expected Stage 1 PendingRequest");
+        };
+        assert_eq!(req1.actor(), BOB);
+        assert_eq!(req1.stage(), HandInspectionStage::TargetSelectsReveal);
+        let slot1 = req1.slot_for_viewer(BOB).unwrap();
+        assert_eq!(slot1.id, HAND_REVEAL_SELECT_SLOT);
+        assert_eq!((slot1.min, slot1.max), (3, 3));
+        assert!(req1.public_metadata().revealed_subset.is_none());
+        assert_eq!(req1.public_metadata().hand_count, 5);
+
+        // Neither controller nor third seat can read Stage 1 or reply.
+        for unauthorized in [ALICE, CAROL] {
+            assert_eq!(
+                req1.slot_for_viewer(unauthorized).unwrap_err().code,
+                ErrorCode::ForeignPilot
+            );
+            assert_eq!(
+                req1.revealed_for_viewer(unauthorized).unwrap_err().code,
+                ErrorCode::ForeignPilot
+            );
+            assert_eq!(
+                req1.authorized_prompt(unauthorized).unwrap_err().code,
+                ErrorCode::ForeignPilot
+            );
+            assert_eq!(
+                req1.clone()
+                    .resume_step(
+                        &mut state,
+                        &catalog,
+                        &entry,
+                        unauthorized,
+                        &select_slot(HAND_REVEAL_SELECT_SLOT, picked.clone()),
+                    )
+                    .unwrap_err()
+                    .code,
+                ErrorCode::ForeignPilot
+            );
+        }
+
+        // Duplicate or wrong-count Stage 1 reply rejected.
+        assert_eq!(
+            req1.clone()
+                .resume_step(
+                    &mut state,
+                    &catalog,
+                    &entry,
+                    BOB,
+                    &select_slot(HAND_REVEAL_SELECT_SLOT, vec![hand[0], hand[0], hand[1]]),
+                )
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(
+            req1.clone()
+                .resume_step(
+                    &mut state,
+                    &catalog,
+                    &entry,
+                    BOB,
+                    &select_slot(HAND_REVEAL_SELECT_SLOT, vec![hand[0], hand[1]]),
+                )
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidSelection
+        );
+
+        let stage2 = req1
+            .resume_step(
+                &mut state,
+                &catalog,
+                &entry,
+                BOB,
+                &select_slot(HAND_REVEAL_SELECT_SLOT, picked.clone()),
+            )
+            .unwrap();
+        let HandInspectionProgress::PendingRequest {
+            request: req2,
+            disclosure: Some(HandDisclosure::HandRevealed { owner, contents }),
+            ..
+        } = stage2
+        else {
+            panic!("expected Stage 2 PendingRequest");
+        };
+        assert_eq!(owner, BOB);
+        assert_eq!(contents.len(), 3);
+        assert_eq!(req2.actor(), ALICE);
+        assert!(req2.subset_only());
+        assert_eq!(req2.public_metadata().revealed_subset.unwrap().len(), 3);
+
+        // Unrevealed cards are physically absent from Stage 2 JSON round-trip.
+        let json = serde_json::to_string(&req2).unwrap();
+        let reopened: HandInspectionRequest = serde_json::from_str(&json).unwrap();
+        assert_eq!(reopened, req2);
+        assert!(
+            !reopened
+                .revealed_for_viewer(ALICE)
+                .unwrap()
+                .objects_for_viewer(ALICE)
+                .unwrap()
+                .contains(&unrevealed)
+        );
+        assert_eq!(
+            reopened
+                .clone()
+                .resume_step(
+                    &mut state,
+                    &catalog,
+                    &entry,
+                    CAROL,
+                    &select_slot(HAND_INSPECTION_SLOT, vec![picked[1]]),
+                )
+                .unwrap_err()
+                .code,
+            ErrorCode::ForeignPilot
+        );
+
+        // Moving an unrevealed card does NOT invalidate Stage 2 subset_only check.
+        let _moved_unrevealed = state.move_object(unrevealed, Zone::Graveyard, None).unwrap();
+        reopened.validate_live(&state, &catalog).unwrap();
+
+        let done = reopened
+            .resume_step(
+                &mut state,
+                &catalog,
+                &entry,
+                ALICE,
+                &select_slot(HAND_INSPECTION_SLOT, vec![picked[1]]),
+            )
+            .unwrap();
+        assert!(matches!(done, HandInspectionProgress::Complete { applied: true, .. }));
+        assert_eq!(state.objects_in(BOB, Zone::Graveyard).len(), 2);
+
+        // hand.len() == 2 sets Stage 1 min = max = 2.
+        let (catalog2, mut state2) = fixture(
+            2,
+            vec![
+                fc(LAND_CARD, BOB, Zone::Hand),
+                fc(INSTANT_CARD, BOB, Zone::Hand),
+            ],
+        );
+        let entry2 = test_entry(INSTANT_CARD, ALICE, vec![Target::Player { seat: BOB }]);
+        let s1 = begin(
+            &mut state2,
+            &catalog2,
+            &entry2,
+            InstructionPath::flat(0).unwrap(),
+            HandInspectionTarget::TargetSlot { slot: 0 },
+            HandVisibility::RevealSelectedThree,
+            HandChooser::TargetSelectsRevealThenControllerChooses,
+            HandInspectionAction::Discard,
+            Some(&hand_predicate_any()),
+            None,
+        )
+        .unwrap();
+        let HandInspectionProgress::PendingRequest { request: r1, .. } = s1 else {
+            panic!("expected Stage 1 PendingRequest for 2-card hand");
+        };
+        let slot = r1.slot_for_viewer(BOB).unwrap();
+        assert_eq!((slot.min, slot.max), (2, 2));
+    }
+
+    #[test]
+    fn empty_hand_discard_all_and_exile_play_tax() {
+        // Empty hand completes cleanly with count 0 disclosure.
+        let (catalog, mut state) = fixture(2, vec![]);
+        let entry = test_entry(INSTANT_CARD, ALICE, vec![Target::Player { seat: BOB }]);
+        let empty = begin(
+            &mut state,
+            &catalog,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            HandInspectionTarget::TargetSlot { slot: 0 },
+            HandVisibility::RevealSelectedThree,
+            HandChooser::TargetSelectsRevealThenControllerChooses,
+            HandInspectionAction::Discard,
+            Some(&hand_predicate_any()),
+            None,
+        )
+        .unwrap();
+        assert!(matches!(
+            empty,
+            HandInspectionProgress::Complete {
+                applied: true,
+                disclosure: Some(HandDisclosure::HandRevealed { owner: BOB, contents }),
+                ..
+            } if contents.is_empty()
+        ));
+
+        // DiscardAll moves all matching cards simultaneously and leaves non-matches.
+        let (catalog2, mut state2) = fixture(
+            2,
+            vec![
+                fc(LAND_CARD, BOB, Zone::Hand),
+                fc(CREATURE_CARD, BOB, Zone::Hand),
+                fc(INSTANT_CARD, BOB, Zone::Hand),
+            ],
+        );
+        let nonland = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            types_none: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        let all_done = begin(
+            &mut state2,
+            &catalog2,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            HandInspectionTarget::TargetSlot { slot: 0 },
+            HandVisibility::Reveal,
+            HandChooser::Controller,
+            HandInspectionAction::DiscardAll,
+            Some(&nonland),
+            None,
+        )
+        .unwrap();
+        assert!(matches!(all_done, HandInspectionProgress::Complete { applied: true, .. }));
+        assert_eq!(state2.hand_objects(BOB).unwrap().len(), 1);
+        assert_eq!(state2.objects_in(BOB, Zone::Graveyard).len(), 2);
+
+        // Look + Exile + {2} tax exiles untethered and emits PendingExilePlayGrant.
+        let (catalog3, mut state3) = fixture(
+            2,
+            vec![
+                fc(LAND_CARD, BOB, Zone::Hand),
+                fc(INSTANT_CARD, BOB, Zone::Hand),
+            ],
+        );
+        let instant = find_ref(&state3, BOB, Zone::Hand, INSTANT_CARD);
+        let tax = ManaCost {
+            generic: 2,
+            colored: [0; 6],
+        };
+        let exile_req = begin(
+            &mut state3,
+            &catalog3,
+            &entry,
+            InstructionPath::flat(0).unwrap(),
+            HandInspectionTarget::TargetSlot { slot: 0 },
+            HandVisibility::Look,
+            HandChooser::Controller,
+            HandInspectionAction::Exile,
+            Some(&nonland),
+            Some(tax),
+        )
+        .unwrap();
+        let HandInspectionProgress::PendingRequest {
+            request,
+            disclosure: Some(HandDisclosure::HandLooked { count: 2, .. }),
+            private_knowledge: Some(_),
+        } = exile_req
+        else {
+            panic!("expected Look Exile PendingRequest");
+        };
+        let exiled = request
+            .resume_step(
+                &mut state3,
+                &catalog3,
+                &entry,
+                ALICE,
+                &select_slot(HAND_INSPECTION_SLOT, vec![instant]),
+            )
+            .unwrap();
+        let HandInspectionProgress::Complete {
+            applied: true,
+            exile_grant: Some(grant),
+            ..
+        } = exiled
+        else {
+            panic!("expected untethered exile grant");
+        };
+        assert_eq!(grant.grantee, BOB);
+        assert_eq!(grant.additional_generic_tax, 2);
+        assert!(state3.all_exile_links().is_empty());
+        assert_eq!(state3.objects_in(BOB, Zone::Exile).len(), 1);
+    }
+
+    #[test]
+    fn offer_subset_only_validate_live_allows_unrevealed_changes() {
+        let (catalog, mut state) = fixture(
+            3,
+            vec![
+                fc(LAND_CARD, BOB, Zone::Hand),
+                fc(CREATURE_CARD, BOB, Zone::Hand),
+                fc(INSTANT_CARD, BOB, Zone::Hand),
+            ],
+        );
+        let land = find_ref(&state, BOB, Zone::Hand, LAND_CARD);
+        let instant = find_ref(&state, BOB, Zone::Hand, INSTANT_CARD);
+        let subset = reveal_hand_subset(&state, ALICE, BOB, None, &[instant]).unwrap();
+        let offer = HandInspectionOffer {
+            stack: None,
+            source: None,
+            actor: ALICE,
+            target_owner: BOB,
+            filter: HandCardFilter::Nonland,
+            optional: false,
+            subset_only: true,
+            revealed: subset,
+            eligible: vec![instant],
+        };
+        let _moved_land = state.move_object(land, Zone::Graveyard, None).unwrap();
+        offer.validate_live(&state, &catalog).unwrap();
+        let _moved_instant = state.move_object(instant, Zone::Graveyard, None).unwrap();
+        assert_eq!(
+            offer.validate_live(&state, &catalog).unwrap_err().code,
+            ErrorCode::StaleDecision
         );
     }
 }

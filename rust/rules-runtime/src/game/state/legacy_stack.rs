@@ -181,6 +181,8 @@ impl LegacyStackRegion {
                 triggered_modes: Vec::new(),
                 triggered_target_groups: Vec::new(),
                 trigger_declaration: None,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
             });
             previous = identity.ordinal.0;
             earlier_stack.insert(identity.ordinal);

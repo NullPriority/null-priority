@@ -1,0 +1,826 @@
+//! Anthem, public-query, recipient-quantity, shared-type/name, chosen-designation, and fixed-query grant lowering.
+
+use serde_json::{Map, Value};
+
+use super::super::context::{
+    LoweringContext, LoweringError, LoweringResult, exact_bool, exact_i32, exact_str, exact_u32,
+    exact_u64, is_version_one,
+};
+use super::super::input::AbilityIR;
+use super::super::predicates::normalize_counter_name;
+use super::super::quantities::lower_counter_kind;
+
+use _np_rules_native::game::artifacts::{AbilityKind, CardType};
+use _np_rules_native::game::artifacts::continuous::{
+    RecipientBinding, RecipientQuantityKind, RecipientQuantityModifier,
+};
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+use _np_rules_native::game::artifacts::quantity::{
+    QuantityModifier, QueryDomain, QueryQuantity, QueryReduction,
+};
+use _np_rules_native::game::state::Zone;
+
+use super::{
+    CAP_CHOSEN_DESIGNATION, CAP_COMMANDER_DESIGNATION, CAP_FIXED_ANTHEM, CAP_FIXED_QUERY_GRANT,
+    CAP_KEYWORD_GRANT, CAP_QUANTIFIED_ANTHEM, CAP_RECIPIENT_ANTHEM, CAP_SHARED_NAME_ANTHEM,
+    CAP_SHARED_TYPE_ANTHEM, EVENT_EVALUATE, HANDLER_ANTHEM, HANDLER_ANTHEM_V1,
+    HANDLER_CHOSEN_DESIGNATION, HANDLER_COMMANDER_KEYWORD_GRANT, HANDLER_DISJOINT_NEGATIVE_GRANT,
+    HANDLER_FIXED_QUERY_ABILITY_GRANT, HANDLER_FIXED_QUERY_CHAR_GRANT,
+    HANDLER_FIXED_QUERY_CHAR_PROTECTION_GRANT, HANDLER_FIXED_QUERY_PROTECTION_GRANT,
+    HANDLER_KEYWORD_GRANT, HANDLER_SHARED_CREATURE_TYPE_ANTHEM,
+};
+use super::common::{
+    ContinuousQualifiers, RecipientKind, bare_creature_predicate, build_envelope, build_modifier,
+    empty_modifier, has_exact_keys, is_attached_source, parse_controller,
+    parse_non_colorless_color, require_capabilities, require_handler,
+};
+use super::query::{
+    build_sum_quantity_group, lower_continuous_query, lower_fixed_query_modifier,
+    lower_fixed_query_modifier_with_decl, lower_receivers, try_lower_sum_quantity_terms,
+};
+use super::attachment::lower_attached_grants;
+use super::declarations::extract_declaration_restriction_fragments;
+
+pub(super) fn lower_anthem_v1(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    let map = require_handler(
+        handler,
+        HANDLER_ANTHEM_V1,
+        1,
+        EVENT_EVALUATE,
+        &[
+            "handler_id",
+            "schema_version",
+            "event",
+            "condition",
+            "modifier",
+        ],
+    )?;
+    require_capabilities(ability, &[CAP_FIXED_ANTHEM])?;
+    let cond = has_exact_keys(
+        &map["condition"],
+        &["target_controller", "target_subtypes_all"],
+        "unsupported fixed anthem v1 condition",
+    )?;
+    let controller = parse_controller(exact_str(
+        &cond["target_controller"],
+        "anthem.target_controller",
+    )?)?;
+    let raw_subtypes = cond["target_subtypes_all"]
+        .as_array()
+        .filter(|arr| !arr.is_empty())
+        .ok_or_else(|| LoweringError::native("anthem v1 requires non-empty target_subtypes_all"))?;
+    let mut subtypes_all = Vec::with_capacity(raw_subtypes.len());
+    for item in raw_subtypes {
+        let s = exact_str(item, "anthem.target_subtypes_all[]")?
+            .trim()
+            .to_lowercase();
+        if s.is_empty() {
+            return Err(LoweringError::native("anthem v1 subtype cannot be empty"));
+        }
+        if !subtypes_all.contains(&s) {
+            subtypes_all.push(s);
+        }
+    }
+    subtypes_all.sort();
+    let mod_map = has_exact_keys(
+        &map["modifier"],
+        &["power", "toughness"],
+        "unsupported fixed anthem v1 modifier",
+    )?;
+    let power = exact_i32(&mod_map["power"], "anthem.power")?;
+    let toughness = exact_i32(&mod_map["toughness"], "anthem.toughness")?;
+    let predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        controller,
+        types_all: vec![CardType::Creature],
+        subtypes_all,
+        ..ObjectPredicate::default()
+    };
+    let modifier = build_modifier(power, toughness, Vec::new(), &[], &[])?;
+    build_envelope(
+        ctx,
+        RecipientBinding::Battlefield { predicate },
+        modifier,
+        ContinuousQualifiers::default(),
+    )
+}
+
+
+pub(super) fn lower_anthem(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    condition: &Value,
+    modifier: &Value,
+    recipient_kind: RecipientKind,
+) -> LoweringResult<AbilityKind> {
+    let mod_map = has_exact_keys(
+        modifier,
+        &["power", "toughness"],
+        "unsupported fixed-query anthem descriptor",
+    )?;
+    let power = exact_i32(&mod_map["power"], "anthem.power")?;
+    let toughness = exact_i32(&mod_map["toughness"], "anthem.toughness")?;
+    lower_fixed_query_modifier(
+        ctx,
+        ability,
+        condition,
+        power,
+        toughness,
+        Vec::new(),
+        Vec::new(),
+        Vec::new(),
+        recipient_kind,
+        false,
+        None,
+    )
+}
+
+
+pub(super) fn lower_public_query_anthem(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    require_capabilities(ability, &[CAP_FIXED_ANTHEM, CAP_QUANTIFIED_ANTHEM])?;
+    let mod_val = &handler["modifier"];
+    let mod_map = has_exact_keys(
+        mod_val,
+        &["power", "toughness", "quantity", "exclude_recipient"],
+        "unsupported public-query anthem modifier",
+    )?;
+    let power_per = exact_i32(&mod_map["power"], "anthem.power")?;
+    let toughness_per = exact_i32(&mod_map["toughness"], "anthem.toughness")?;
+    let exclude_recipient = exact_bool(&mod_map["exclude_recipient"], "anthem.exclude_recipient")?;
+    let (recipients, guard) = lower_receivers(
+        ctx,
+        &handler["condition"],
+        RecipientKind::Battlefield,
+        true,
+        true,
+        true,
+    )?;
+    if let Some(terms) = try_lower_sum_quantity_terms(&mod_map["quantity"], ctx.schema_version)? {
+        return build_sum_quantity_group(
+            ctx,
+            recipients,
+            guard,
+            power_per,
+            toughness_per,
+            exclude_recipient,
+            Vec::new(),
+            terms,
+        );
+    }
+    let quantity = lower_continuous_query(&mod_map["quantity"], ctx.schema_version)?;
+    let scaled = QuantityModifier {
+        quantity,
+        power_per,
+        toughness_per,
+    };
+    build_envelope(
+        ctx,
+        recipients,
+        empty_modifier(),
+        ContinuousQualifiers {
+            condition: guard,
+            quantity: Some(scaled),
+            exclude_recipient_from_quantity: exclude_recipient,
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
+
+pub(super) fn lower_recipient_quantity_anthem(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    require_capabilities(ability, &[CAP_FIXED_ANTHEM, CAP_RECIPIENT_ANTHEM])?;
+    let mod_map = has_exact_keys(
+        &handler["modifier"],
+        &["schema_version", "quantity", "power", "toughness"],
+        "unsupported recipient-quantity anthem modifier",
+    )?;
+    if !is_version_one(&mod_map["schema_version"]) {
+        return Err(LoweringError::native(
+            "recipient-quantity anthem requires schema_version 1",
+        ));
+    }
+    let power_per = exact_i32(&mod_map["power"], "recipient_anthem.power")?;
+    let toughness_per = exact_i32(&mod_map["toughness"], "recipient_anthem.toughness")?;
+    let qty_val = &mod_map["quantity"];
+    let qty_obj = qty_val
+        .as_object()
+        .ok_or_else(|| LoweringError::native("recipient quantity must be an object"))?;
+    let kind_name = exact_str(
+        qty_obj.get("kind").unwrap_or(&Value::Null),
+        "recipient_quantity.kind",
+    )?;
+    let maximum = match qty_obj.get("maximum") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(exact_u32(v, "recipient_quantity.maximum")?),
+    };
+    let kind = match kind_name {
+        "colors" => RecipientQuantityKind::Colors,
+        "creature_types" => RecipientQuantityKind::CreatureTypes,
+        "counters" => {
+            let raw = exact_str(
+                qty_obj.get("counter").unwrap_or(&Value::Null),
+                "recipient_quantity.counter",
+            )?;
+            let counter = normalize_counter_name(raw)?;
+            RecipientQuantityKind::Counters { counter }
+        }
+        "mana_symbols" => {
+            let sym = exact_str(
+                qty_obj.get("mana_color").unwrap_or(&Value::Null),
+                "recipient_quantity.mana_color",
+            )?;
+            let color = parse_non_colorless_color(sym, "recipient_quantity.mana_color")?;
+            RecipientQuantityKind::ManaSymbols { color }
+        }
+        "shared_creature_types" => {
+            let rel = exact_str(
+                qty_obj.get("controller_relation").unwrap_or(&Value::Null),
+                "recipient_quantity.controller_relation",
+            )?;
+            RecipientQuantityKind::SharedCreatureTypes {
+                controller: parse_controller(rel)?,
+            }
+        }
+        "other_same_name_creatures" => {
+            let rel = exact_str(
+                qty_obj.get("controller_relation").unwrap_or(&Value::Null),
+                "recipient_quantity.controller_relation",
+            )?;
+            RecipientQuantityKind::OtherSameNameCreatures {
+                controller: parse_controller(rel)?,
+            }
+        }
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported recipient quantity kind {other:?}"
+            )));
+        }
+    };
+    let (recipients, guard) = lower_receivers(
+        ctx,
+        &handler["condition"],
+        RecipientKind::Battlefield,
+        true,
+        true,
+        false,
+    )?;
+    build_envelope(
+        ctx,
+        recipients,
+        empty_modifier(),
+        ContinuousQualifiers {
+            condition: guard,
+            recipient_quantity: Some(RecipientQuantityModifier {
+                kind,
+                maximum,
+                power_per,
+                toughness_per,
+            }),
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
+
+pub(super) fn lower_source_counter_anthem_v3(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "source-counter anthem v3 requires schema-v6",
+        ));
+    }
+    require_capabilities(ability, &[CAP_FIXED_ANTHEM])?;
+    let mod_map = has_exact_keys(
+        &handler["modifier"],
+        &["power", "source_counter", "toughness"],
+        "unsupported source-counter anthem v3 modifier",
+    )?;
+    let power_per = exact_i32(&mod_map["power"], "source_counter_anthem.power")?;
+    let toughness_per = exact_i32(&mod_map["toughness"], "source_counter_anthem.toughness")?;
+    let counter_name = exact_str(
+        &mod_map["source_counter"],
+        "source_counter_anthem.source_counter",
+    )?;
+    let counter = lower_counter_kind(counter_name, ctx.schema_version)?;
+    let (recipients, guard) = lower_receivers(
+        ctx,
+        &handler["condition"],
+        RecipientKind::Battlefield,
+        true,
+        true,
+        true,
+    )?;
+    let quantity = QueryQuantity {
+        domain: QueryDomain::SourceCounter { counter },
+        predicate: ObjectPredicate::default(),
+        reduction: QueryReduction::Count,
+    };
+    quantity
+        .validate_stable()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    build_envelope(
+        ctx,
+        recipients,
+        empty_modifier(),
+        ContinuousQualifiers {
+            condition: guard,
+            quantity: Some(QuantityModifier {
+                quantity,
+                power_per,
+                toughness_per,
+            }),
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
+
+pub(super) fn lower_shared_creature_name_anthem(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "shared-creature-name anthem requires schema-v6",
+        ));
+    }
+    require_capabilities(ability, &[CAP_SHARED_NAME_ANTHEM])?;
+    let mod_map = has_exact_keys(
+        &handler["modifier"],
+        &["power", "toughness"],
+        "unsupported shared-creature-name anthem modifier",
+    )?;
+    let power_per = exact_i32(&mod_map["power"], "shared_name_anthem.power")?;
+    let toughness_per = exact_i32(&mod_map["toughness"], "shared_name_anthem.toughness")?;
+    let (recipients, guard) = lower_receivers(
+        ctx,
+        &handler["condition"],
+        RecipientKind::Battlefield,
+        true,
+        true,
+        false,
+    )?;
+    build_envelope(
+        ctx,
+        recipients,
+        empty_modifier(),
+        ContinuousQualifiers {
+            condition: guard,
+            recipient_quantity: Some(RecipientQuantityModifier {
+                kind: RecipientQuantityKind::OtherSameNameCreatures {
+                    controller: ControllerRelation::ContextController,
+                },
+                maximum: None,
+                power_per,
+                toughness_per,
+            }),
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
+
+pub(super) fn lower_shared_creature_type_anthem(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "shared creature-type anthem requires schema-v6",
+        ));
+    }
+    let map = require_handler(
+        handler,
+        HANDLER_SHARED_CREATURE_TYPE_ANTHEM,
+        1,
+        EVENT_EVALUATE,
+        &[
+            "handler_id",
+            "schema_version",
+            "event",
+            "condition",
+            "modifier",
+            "relation",
+        ],
+    )?;
+    require_capabilities(ability, &[CAP_SHARED_TYPE_ANTHEM])?;
+    let mod_map = has_exact_keys(
+        &map["modifier"],
+        &["schema_version", "quantity", "power", "toughness"],
+        "unsupported shared creature-type anthem modifier",
+    )?;
+    if !is_version_one(&mod_map["schema_version"]) {
+        return Err(LoweringError::native(
+            "shared creature-type anthem modifier requires schema_version 1",
+        ));
+    }
+    let power_per = exact_i32(&mod_map["power"], "shared_type_anthem.power")?;
+    let toughness_per = exact_i32(&mod_map["toughness"], "shared_type_anthem.toughness")?;
+    let qty_map = has_exact_keys(
+        &mod_map["quantity"],
+        &[
+            "schema_version",
+            "kind",
+            "controller_relation",
+            "counter",
+            "mana_color",
+            "maximum",
+        ],
+        "unsupported shared creature-type quantity",
+    )?;
+    if exact_u64(
+        &qty_map["schema_version"],
+        "shared_type_anthem.quantity.schema_version",
+    )? != 2
+        || exact_str(&qty_map["kind"], "shared_type_anthem.quantity.kind")?
+            != "shared_creature_types"
+        || !qty_map["counter"].is_null()
+        || !qty_map["mana_color"].is_null()
+    {
+        return Err(LoweringError::native(
+            "unsupported shared creature-type quantity descriptor",
+        ));
+    }
+    let maximum = if qty_map["maximum"].is_null() {
+        None
+    } else {
+        Some(exact_u32(
+            &qty_map["maximum"],
+            "shared_type_anthem.quantity.maximum",
+        )?)
+    };
+    let controller = parse_controller(exact_str(
+        &qty_map["controller_relation"],
+        "shared_type_anthem.quantity.controller_relation",
+    )?)?;
+    let (recipients, guard) = match exact_str(&map["relation"], "shared_type_anthem.relation")? {
+        "none" => lower_receivers(
+            ctx,
+            &map["condition"],
+            RecipientKind::Battlefield,
+            true,
+            true,
+            false,
+        )?,
+        "source_attached_to_object" => {
+            if !is_attached_source(ctx)? {
+                return Err(LoweringError::native(
+                    "attached shared creature-type anthem requires an attachment source",
+                ));
+            }
+            (
+                RecipientBinding::AttachedObject {
+                    predicate: bare_creature_predicate(),
+                },
+                None,
+            )
+        }
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported shared creature-type anthem relation {other:?}"
+            )));
+        }
+    };
+    build_envelope(
+        ctx,
+        recipients,
+        empty_modifier(),
+        ContinuousQualifiers {
+            condition: guard,
+            recipient_quantity: Some(RecipientQuantityModifier {
+                kind: RecipientQuantityKind::SharedCreatureTypes { controller },
+                maximum,
+                power_per,
+                toughness_per,
+            }),
+            ..ContinuousQualifiers::default()
+        },
+    )
+}
+
+
+pub(super) fn lower_fixed_query_grant(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Map<String, Value>,
+    handler_id: &str,
+    recipient_kind: RecipientKind,
+) -> LoweringResult<AbilityKind> {
+    let modifier = &handler["modifier"];
+    let mod_obj = modifier
+        .as_object()
+        .ok_or_else(|| LoweringError::native("unsupported fixed-query grant modifier"))?;
+    let has_fragments = mod_obj.contains_key("add_ability_fragments");
+    let has_stats = mod_obj.contains_key("power") || mod_obj.contains_key("toughness");
+
+    if handler_id == HANDLER_FIXED_QUERY_PROTECTION_GRANT
+        || handler_id == HANDLER_FIXED_QUERY_CHAR_PROTECTION_GRANT
+    {
+        if ctx.schema_version < 4 {
+            return Err(LoweringError::native(
+                "unsupported fixed-query protection grant descriptor",
+            ));
+        }
+        let expected: &[&str] = if handler_id == HANDLER_FIXED_QUERY_PROTECTION_GRANT {
+            &["add_abilities", "add_ability_fragments"]
+        } else {
+            &[
+                "add_abilities",
+                "add_ability_fragments",
+                "power",
+                "toughness",
+            ]
+        };
+        let mod_map = has_exact_keys(
+            modifier,
+            expected,
+            "unsupported fixed-query protection grant descriptor",
+        )?;
+        require_capabilities(ability, &[CAP_KEYWORD_GRANT])?;
+        let (keywords, protection, granted_abilities) = lower_attached_grants(
+            &mod_map["add_abilities"],
+            &mod_map["add_ability_fragments"],
+            ctx.schema_version,
+        )?;
+        let power = if has_stats {
+            exact_i32(&mod_map["power"], "grant.power")?
+        } else {
+            0
+        };
+        let toughness = if has_stats {
+            exact_i32(&mod_map["toughness"], "grant.toughness")?
+        } else {
+            0
+        };
+        return lower_fixed_query_modifier(
+            ctx,
+            ability,
+            &handler["condition"],
+            power,
+            toughness,
+            keywords,
+            protection,
+            granted_abilities,
+            recipient_kind,
+            true,
+            None,
+        );
+    }
+
+    let keyword_only = handler_id == HANDLER_KEYWORD_GRANT
+        || handler_id == HANDLER_DISJOINT_NEGATIVE_GRANT
+        || handler_id == HANDLER_COMMANDER_KEYWORD_GRANT;
+    if handler_id == HANDLER_COMMANDER_KEYWORD_GRANT {
+        if ctx.schema_version < 6 {
+            return Err(LoweringError::native(
+                "commander keyword grant requires schema-v6",
+            ));
+        }
+        require_capabilities(ability, &[CAP_COMMANDER_DESIGNATION])?;
+        if handler["condition"]
+            .get("predicate")
+            .and_then(|p| p.get("commander"))
+            .and_then(Value::as_bool)
+            != Some(true)
+        {
+            return Err(LoweringError::native(
+                "commander keyword grant requires predicate.commander == true",
+            ));
+        }
+    }
+    let empty_arr = Value::Array(Vec::new());
+    let allowed: &[&str] = if keyword_only {
+        &["add_abilities", "add_ability_fragments"]
+    } else {
+        &[
+            "add_abilities",
+            "add_ability_fragments",
+            "power",
+            "toughness",
+        ]
+    };
+    if !mod_obj.keys().all(|k| allowed.contains(&k.as_str()))
+        || !mod_obj.contains_key("add_abilities")
+    {
+        return Err(LoweringError::native(
+            "unsupported fixed-query characteristic grant",
+        ));
+    }
+    if !keyword_only && (!mod_obj.contains_key("power") || !mod_obj.contains_key("toughness")) {
+        return Err(LoweringError::native(
+            "unsupported fixed-query characteristic grant",
+        ));
+    }
+    require_capabilities(ability, &[CAP_KEYWORD_GRANT])?;
+    let fragments_val = if has_fragments {
+        &mod_obj["add_ability_fragments"]
+    } else {
+        &empty_arr
+    };
+    let (declaration_rules, remaining_frags) =
+        extract_declaration_restriction_fragments(fragments_val, ctx.schema_version)?;
+    let (keywords, protection, granted_abilities) = lower_attached_grants(
+        &mod_obj["add_abilities"],
+        &remaining_frags,
+        ctx.schema_version,
+    )?;
+    let power = if keyword_only {
+        0
+    } else {
+        exact_i32(&mod_obj["power"], "grant.power")?
+    };
+    let toughness = if keyword_only {
+        0
+    } else {
+        exact_i32(&mod_obj["toughness"], "grant.toughness")?
+    };
+    lower_fixed_query_modifier_with_decl(
+        ctx,
+        ability,
+        &handler["condition"],
+        power,
+        toughness,
+        keywords,
+        protection,
+        granted_abilities,
+        declaration_rules,
+        recipient_kind,
+        true,
+        None,
+    )
+}
+
+
+pub(super) fn lower_fixed_query_granted_ability(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    let map = require_handler(
+        handler,
+        HANDLER_FIXED_QUERY_ABILITY_GRANT,
+        1,
+        EVENT_EVALUATE,
+        &[
+            "handler_id",
+            "schema_version",
+            "event",
+            "condition",
+            "modifier",
+        ],
+    )?;
+    require_capabilities(ability, &[CAP_FIXED_QUERY_GRANT])?;
+    let modifier = map["modifier"].as_object().ok_or_else(|| {
+        LoweringError::native("fixed-query ability grant carries unsupported modifier fields")
+    })?;
+    if !modifier
+        .keys()
+        .all(|k| k == "add_abilities" || k == "add_ability_fragments")
+    {
+        return Err(LoweringError::native(
+            "fixed-query ability grant carries unsupported modifier fields",
+        ));
+    }
+    let empty_arr = Value::Array(Vec::new());
+    let fragments_val = modifier.get("add_ability_fragments").unwrap_or(&empty_arr);
+    let add_abilities = modifier.get("add_abilities").unwrap_or(&empty_arr);
+    let (declaration_rules, remaining_frags) =
+        extract_declaration_restriction_fragments(fragments_val, ctx.schema_version)?;
+    let (keywords, protection, granted_abilities) =
+        lower_attached_grants(add_abilities, &remaining_frags, ctx.schema_version)?;
+    lower_fixed_query_modifier_with_decl(
+        ctx,
+        ability,
+        &map["condition"],
+        0,
+        0,
+        keywords,
+        protection,
+        granted_abilities,
+        declaration_rules,
+        RecipientKind::Battlefield,
+        true,
+        None,
+    )
+}
+
+
+pub(super) fn lower_chosen_anthem(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<AbilityKind> {
+    let map = require_handler(
+        handler,
+        HANDLER_CHOSEN_DESIGNATION,
+        1,
+        EVENT_EVALUATE,
+        &[
+            "handler_id",
+            "schema_version",
+            "event",
+            "designation",
+            "body",
+        ],
+    )?;
+    let designation = exact_str(&map["designation"], "designation")?;
+    if designation != "color" {
+        return Err(LoweringError::native(format!(
+            "unsupported chosen designation scope {designation:?}"
+        )));
+    }
+    require_capabilities(ability, &[CAP_CHOSEN_DESIGNATION])?;
+    let body = has_exact_keys(
+        &map["body"],
+        &[
+            "handler_id",
+            "schema_version",
+            "event",
+            "condition",
+            "modifier",
+        ],
+        "unsupported chosen-designation body envelope",
+    )?;
+    if exact_str(&body["event"], "body.event")? != EVENT_EVALUATE {
+        return Err(LoweringError::native(
+            "unsupported chosen-designation body event",
+        ));
+    }
+    let body_id = exact_str(&body["handler_id"], "body.handler_id")?;
+    let body_ver = exact_u64(&body["schema_version"], "body.schema_version")?;
+    match (body_id, body_ver) {
+        (HANDLER_ANTHEM, 2) => lower_anthem(
+            ctx,
+            ability,
+            &body["condition"],
+            &body["modifier"],
+            RecipientKind::BattlefieldOfChosenColor,
+        ),
+        (HANDLER_KEYWORD_GRANT, 1)
+        | (HANDLER_DISJOINT_NEGATIVE_GRANT, 1)
+        | (HANDLER_FIXED_QUERY_PROTECTION_GRANT, 2)
+        | (HANDLER_FIXED_QUERY_CHAR_GRANT, 1)
+        | (HANDLER_FIXED_QUERY_CHAR_PROTECTION_GRANT, 2) => lower_fixed_query_grant(
+            ctx,
+            ability,
+            body,
+            body_id,
+            RecipientKind::BattlefieldOfChosenColor,
+        ),
+        (HANDLER_FIXED_QUERY_ABILITY_GRANT, 1) => {
+            require_capabilities(ability, &[CAP_FIXED_QUERY_GRANT])?;
+            let modifier = body["modifier"].as_object().ok_or_else(|| {
+                LoweringError::native(
+                    "chosen fixed-query ability grant carries unsupported modifier fields",
+                )
+            })?;
+            if !modifier
+                .keys()
+                .all(|k| k == "add_abilities" || k == "add_ability_fragments")
+            {
+                return Err(LoweringError::native(
+                    "chosen fixed-query ability grant carries unsupported modifier fields",
+                ));
+            }
+            let empty_arr = Value::Array(Vec::new());
+            let (keywords, protection, granted_abilities) = lower_attached_grants(
+                modifier.get("add_abilities").unwrap_or(&empty_arr),
+                modifier.get("add_ability_fragments").unwrap_or(&empty_arr),
+                ctx.schema_version,
+            )?;
+            lower_fixed_query_modifier(
+                ctx,
+                ability,
+                &body["condition"],
+                0,
+                0,
+                keywords,
+                protection,
+                granted_abilities,
+                RecipientKind::BattlefieldOfChosenColor,
+                true,
+                None,
+            )
+        }
+        _ => Err(LoweringError::native(format!(
+            "unsupported chosen-designation body handler {body_id} v{body_ver}"
+        ))),
+    }
+}

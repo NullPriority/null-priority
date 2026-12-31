@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "description": "Null Priority Rust workspace final tier graph and dependency boundary policy",
+  "tiers": {
+    "np-rules-native": 0,
+    "xtask": 0,
+    "np-lowering": 1,
+    "null-priority-game-api": 1,
+    "np-browser-rules": 1,
+    "np-python": 1,
+    "null-priority-python-host": 2,
+    "null-priority-pyo3-poc": 2
+  },
+  "allowed_edges": {
+    "np-rules-native": [],
+    "xtask": [],
+    "np-lowering": [
+      "np-rules-native"
+    ],
+    "null-priority-game-api": [
+      "np-rules-native"
+    ],
+    "np-browser-rules": [
+      "np-rules-native"
+    ],
+    "np-python": [
+      "np-rules-native",
+      "np-lowering"
+    ],
+    "null-priority-python-host": [
+      "null-priority-game-api"
+    ],
+    "null-priority-pyo3-poc": [
+      "null-priority-game-api"
+    ]
+  },
+  "adapter_cdylib_crates": [
+    "np-python",
+    "np-browser-rules",
+    "null-priority-python-host",
+    "null-priority-pyo3-poc"
+  ],
+  "external_dep_allowlist": {
+    "pyo3": [
+      "np-python",
+      "null-priority-python-host",
+      "null-priority-pyo3-poc"
+    ]
+  },
+  "forbidden_edges": [
+    {
+      "from": "np-rules-native",
+      "to": "np-lowering",
+      "reason": "engine core (T0) must not depend on the lowering compiler (T1)"
+    },
+    {
+      "from": "np-rules-native",
+      "to": "null-priority-game-api",
+      "reason": "engine core (T0) must not depend on the server/game-api crate (T1)"
+    },
+    {
+      "from": "np-rules-native",
+      "to": "np-browser-rules",
+      "reason": "engine core (T0) must not depend on the browser adapter"
+    },
+    {
+      "from": "np-rules-native",
+      "to": "np-python",
+      "reason": "engine core (T0) must not depend on the Python adapter"
+    },
+    {
+      "from": "np-rules-native",
+      "to": "null-priority-python-host",
+      "reason": "engine core (T0) must not depend on the Python host adapter"
+    },
+    {
+      "from": "np-rules-native",
+      "to": "null-priority-pyo3-poc",
+      "reason": "engine core (T0) must not depend on the PyO3 benchmark adapter"
+    },
+    {
+      "from": "np-rules-native",
+      "to": "pyo3",
+      "reason": "engine core (T0) must never depend on PyO3"
+    },
+    {
+      "from": "np-lowering",
+      "to": "null-priority-game-api",
+      "reason": "lowering compiler (T1) must not depend on the server/game-api crate"
+    },
+    {
+      "from": "np-lowering",
+      "to": "pyo3",
+      "reason": "lowering compiler (T1) must never depend on PyO3"
+    },
+    {
+      "from": "null-priority-game-api",
+      "to": "pyo3",
+      "reason": "game-api crate (T1) must never depend on PyO3"
+    },
+    {
+      "from": "np-browser-rules",
+      "to": "pyo3",
+      "reason": "browser adapter must never depend on PyO3"
+    },
+    {
+      "from": "xtask",
+      "to": "pyo3",
+      "reason": "xtask tooling must never depend on PyO3"
+    }
+  ],
+  "require_workspace_lints": true
+}

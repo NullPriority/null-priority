@@ -422,6 +422,69 @@ fn plan_graveyard_copy(
     Ok(CopyPlan::GraveyardCopiedForm(form))
 }
 
+fn resolve_event_object_copy_source(
+    state: &State,
+    entry: &StackEntry,
+) -> Result<ObjectRef, Error> {
+    let raw = match entry.trigger_context {
+        events::TriggerContext::Entry { permanent } => permanent,
+        events::TriggerContext::SubscribedZone { subject, .. } => subject,
+        events::TriggerContext::Attack { attacker, .. } => attacker,
+        events::TriggerContext::CounterPlaced { subject, .. }
+        | events::TriggerContext::CounterRemoved { subject, .. } => subject,
+        events::TriggerContext::AttachmentChanged { attachment, .. } => attachment,
+        events::TriggerContext::Tap { event } => match events::event_at(state, event).map(|row| &row.kind) {
+            Some(events::EventKind::TapChanged { before, .. }) => before.reference,
+            _ => {
+                return Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "copy_spec origin=event_object tap trigger has no TapChanged event object",
+                ));
+            }
+        },
+        _ => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "copy_spec origin=event_object is not supported for this trigger context",
+            ));
+        }
+    };
+    let Ok(card) = state.object(raw) else {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "copy_spec origin=event_object requires a live phased-in battlefield permanent (departed LKI copy requires state support)",
+        ));
+    };
+    if card.zone != Zone::Battlefield || card.phased_out {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "copy_spec origin=event_object requires a live phased-in battlefield permanent (departed LKI copy requires state support)",
+        ));
+    }
+    Ok(raw)
+}
+
+fn resolve_source_attachment_copy_source(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<ObjectRef, Error> {
+    let Some(attachment_source) = entry.object.source else {
+        return Err(super::invalid_state(
+            "copy_spec origin=source_attachment requires a source object on the stack entry",
+        ));
+    };
+    let Some(host) =
+        super::w8_attached_ops::resolve_attached_permanent(state, catalog, attachment_source, &[], None)?
+    else {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "copy_spec origin=source_attachment requires a live phased-in battlefield host (detached/departed LKI copy requires state support)",
+        ));
+    };
+    Ok(host)
+}
+
 fn plan_token_copy(
     state: &State,
     catalog: &Catalog,
@@ -468,6 +531,10 @@ fn plan_token_copy(
             }
         }
         CopySpecOrigin::Target | CopySpecOrigin::GraveyardTarget => source,
+        CopySpecOrigin::EventObject => resolve_event_object_copy_source(state, entry)?,
+        CopySpecOrigin::SourceAttachment => {
+            resolve_source_attachment_copy_source(state, catalog, entry)?
+        }
     };
     let card = state
         .object(resolved_source)
@@ -499,7 +566,10 @@ fn plan_token_copy(
             };
             plan_graveyard_copy(state, catalog, entry, form)
         }
-        CopySpecOrigin::Target | CopySpecOrigin::Source => {
+        CopySpecOrigin::Target
+        | CopySpecOrigin::Source
+        | CopySpecOrigin::EventObject
+        | CopySpecOrigin::SourceAttachment => {
             if card.zone != Zone::Battlefield {
                 return Err(super::invalid_state(
                     "token copy target must be on the battlefield",
@@ -905,9 +975,12 @@ pub fn create_token_copy_extended(
                 catalog,
                 &created,
                 layers::Modifier {
+                    granted_abilities: Vec::new(),
                     power: 0,
                     toughness: 0,
                     keywords,
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
                 },
             )?;
         }
@@ -1088,6 +1161,157 @@ pub(super) fn amass(
     Ok(completed(true))
 }
 
+/// CR 702.116a (Myriad): when the source creature attacks, create a token copy
+/// of it tapped and attacking each defending opponent other than the player it
+/// is attacking, pinned for exile at end of combat (`TokenCleanup::ExileAtEndOfCombat`).
+///
+/// Mirrors `TokenCreationFlags::tapped_and_attacking().exile_at_end_of_turn()`
+/// (`tapped = true`, `attacking = true`, `cleanup = Some(TokenCleanup::ExileAtEndOfCombat)`).
+/// Because `artifacts::token_modes` (`TokenCreationFlags`) and
+/// `events::combat_observers` (`other_defending_players`) are currently private
+/// modules without parent re-exports, this helper computes the same opponent
+/// list from `combat::defending_players(state)`.
+///
+/// NOTE: Myriad's optional "you may" per-opponent choice requires a
+/// `PendingInstruction` seam in `effects.rs`; until wired, this creates a
+/// tapped-and-attacking token copy for each other defending opponent.
+pub(super) fn execute_choose_myriad_token_destinations(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+) -> Result<EffectProgress, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "myriad requires catalog schema v6 or newer",
+        ));
+    }
+    let Some(source) = entry.object.source else {
+        return Err(super::invalid_state("myriad requires source provenance"));
+    };
+    let Some(combat_epoch) = combat::beginning_combat_receipt(state) else {
+        return Err(super::invalid_state(
+            "myriad token creation requires an active combat",
+        ));
+    };
+    if !matches!(
+        scheduler::turn(state).step,
+        Step::BeginningCombat
+            | Step::DeclareAttackers
+            | Step::DeclareBlockers
+            | Step::CombatDamage
+            | Step::EndCombat
+    ) {
+        return Err(super::invalid_state(
+            "myriad token creation requires an active combat step",
+        ));
+    }
+    let events::TriggerContext::Attack { recipient, .. } = entry.trigger_context else {
+        return Err(super::invalid_state(
+            "myriad requires an attack trigger context",
+        ));
+    };
+    let actor = entry.object.controller;
+    let excluded_defender = recipient.defending_player();
+    let other_defenders: Vec<SeatId> = combat::defending_players(state)
+        .into_iter()
+        .filter(|&seat| seat != actor && seat != excluded_defender)
+        .filter(|&seat| state.player(seat).is_ok_and(|player| player.in_game))
+        .collect();
+    if other_defenders.is_empty() {
+        return Ok(completed(false));
+    }
+    let plan = if let Some(live) = super::bindings::live_battlefield_source(state, entry) {
+        plan_token_copy(state, catalog, entry, live, CopySpecOrigin::Source, None)?
+    } else {
+        let lki = state
+            .object_lki(source)
+            .map_err(|error| effect_error(entry, error))?;
+        if lki.face_down {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "myriad cannot copy a face-down departed source",
+            ));
+        }
+        if lki.synthetic_token_form.is_some() {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "myriad cannot copy a synthetic Army token",
+            ));
+        }
+        let Some(arrival) = events::departure(state, source).map(|receipt| receipt.arrival) else {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "myriad copying a departed source without a departure receipt requires State LKI token copy support",
+            ));
+        };
+        let is_admitted_card = state.object(arrival).is_ok_and(|card| {
+            matches!(card.zone, Zone::Graveyard | Zone::Exile)
+                && card.kind == ObjectKind::Card
+                && !card.face_down
+                && card.definition == lki.definition
+        }) && catalog
+            .card(&lki.definition)
+            .is_some_and(|def| !def.token && def.has_type(CardType::Creature));
+        if !is_admitted_card {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "myriad copying a departed source outside graveyard/exile requires State LKI token copy support",
+            ));
+        }
+        CopyPlan::GraveyardCopiedForm(CopiedTokenForm {
+            definition: lki.definition,
+            source: arrival,
+            additional_type: None,
+            exception: None,
+        })
+    };
+    let tapped = true;
+    let cleanup = Some(TokenCleanup::ExileAtEndOfCombat);
+    let mark_tapped = match &plan {
+        CopyPlan::BattlefieldPermanent { .. } => false,
+        CopyPlan::GraveyardCopiedForm(_) => tapped,
+    };
+    let mut created_any = false;
+    for defender in other_defenders {
+        let token = match &plan {
+            CopyPlan::BattlefieldPermanent {
+                source: permanent,
+                additional_type,
+                exception,
+            } => state
+                .create_token_copy_of_permanent_with_exception(
+                    catalog,
+                    actor,
+                    actor,
+                    *permanent,
+                    tapped,
+                    *additional_type,
+                    exception.clone(),
+                )
+                .map_err(|error| effect_error(entry, error))?,
+            CopyPlan::GraveyardCopiedForm(form) => state
+                .create_copied_token(catalog, actor, actor, form.clone())
+                .map_err(|error| effect_error(entry, error))?,
+        };
+        let created = finalize_created_tokens(
+            state,
+            catalog,
+            entry,
+            actor,
+            vec![token],
+            mark_tapped,
+            Some((combat_epoch, AttackRecipient::Player(defender))),
+            cleanup,
+            false,
+        )?;
+        if !created.is_empty() {
+            created_any = true;
+        }
+    }
+    Ok(completed(created_any))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1104,6 +1328,8 @@ mod tests {
     fn dummy_card(id: &str) -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: id.into(),
@@ -1388,6 +1614,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         }
     }
 

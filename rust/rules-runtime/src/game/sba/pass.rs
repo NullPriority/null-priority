@@ -498,10 +498,16 @@ fn inputs(
             }
         }
     }
-    // CR 122.1h: a permanent with a finality counter put into a graveyard from
-    // the battlefield is exiled instead.
+    // CR 122.1h / CR 702.84a: finality counters redirect battlefield->graveyard to exile;
+    // unearthed permanents redirect any non-exile departure to exile.
     for (object, destination) in destinations.iter_mut() {
         if *destination == Zone::Graveyard && state.has_finality_counter(*object) {
+            *destination = Zone::Exile;
+        } else if *destination != Zone::Exile
+            && state
+                .object(*object)
+                .is_ok_and(|card| card.permanent_statuses().unearthed)
+        {
             *destination = Zone::Exile;
         }
     }
@@ -800,6 +806,8 @@ mod tests {
 
     fn card_def(id: &str, name: &str, card_types: Vec<CardType>) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types,
@@ -1026,6 +1034,8 @@ mod tests {
             },
             instruction: 0,
             targets_checked: false,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
         });
 
         // Simultaneous multiplayer elimination: seat 1 at 21 commander damage,
@@ -1177,6 +1187,8 @@ mod tests {
                 },
                 instruction: 0,
                 targets_checked: false,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
             });
         };
 

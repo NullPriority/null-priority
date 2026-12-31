@@ -197,6 +197,7 @@ impl DelayedTriggerInput {
         match self.clock {
             DelayedTriggerClock::Native(
                 DelayClock::EndStep { turn }
+                | DelayClock::EndOfCombat { turn }
                 | DelayClock::Upkeep { turn, .. }
                 | DelayClock::AnyUpkeep { turn },
             ) => Some(turn),
@@ -556,6 +557,7 @@ fn read_delayed_trigger(
             }
             if let DelayedTriggerClock::Native(
                 DelayClock::EndStep { turn }
+                | DelayClock::EndOfCombat { turn }
                 | DelayClock::Upkeep { turn, .. }
                 | DelayClock::AnyUpkeep { turn },
             ) = clock

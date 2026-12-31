@@ -4,7 +4,7 @@ use super::facts::CharacteristicFacts;
 use super::forms::{EarlyFacts, early_facts};
 use super::modifiers::{StaticSources, current_values};
 use crate::game::artifacts::object_predicate::{
-    CombatStateFilter, CounterMinimumFilter, KindredTypeFilter, ManaValueFilter,
+    CombatStateFilter, CounterMinimumFilter, KindredTypeFilter, ManaValueFilter, ToughnessBound,
 };
 use crate::game::artifacts::{
     CardType, Catalog, ControllerRelation, Keyword, ManaColor, ObjectPredicate, PowerBound,
@@ -53,20 +53,24 @@ pub struct ExtendedObjectFilters<'a> {
     pub phased_out: Option<bool>,
     pub include_phased_out: bool,
     pub face_down: Option<bool>,
+    pub suspended: Option<bool>,
     pub mana_value: Option<ManaValueFilter>,
     pub power: Option<PowerBound>,
-    pub toughness: Option<PowerBound>,
+    pub toughness: Option<ToughnessBound>,
+    pub equal_power_toughness: bool,
     pub counter_absence: Option<&'a str>,
     pub counter_minimum: Option<&'a CounterMinimumFilter>,
     pub has_any_counter: Option<bool>,
     pub equipped: Option<bool>,
     pub enchanted: Option<bool>,
+    pub modified: Option<bool>,
     pub goaded: Option<bool>,
     pub entered_this_turn: Option<bool>,
     pub any_of: &'a [ObjectPredicate],
     pub exclude_source: bool,
     pub is_source: bool,
     pub exclude_attached_object: bool,
+    pub is_source_attached_object: Option<bool>,
 }
 
 impl<'a> ExtendedObjectFilters<'a> {
@@ -101,8 +105,11 @@ impl<'a> ExtendedObjectFilters<'a> {
             combat_state: query.combat_state,
             include_phased_out: query.include_phased_out,
             face_down: state_pred.and_then(|s| s.face_down),
+            suspended: state_pred.and_then(|s| s.suspended),
             mana_value: query.mana_value,
             power: query.power,
+            toughness: query.toughness,
+            equal_power_toughness: query.equal_power_toughness,
             counter_absence: query
                 .counter_absence
                 .as_deref()
@@ -111,12 +118,14 @@ impl<'a> ExtendedObjectFilters<'a> {
             has_any_counter: state_pred.and_then(|s| s.has_any_counter),
             equipped: state_pred.and_then(|s| s.equipped),
             enchanted: state_pred.and_then(|s| s.enchanted),
+            modified: state_pred.and_then(|s| s.modified),
             goaded: state_pred.and_then(|s| s.goaded),
             entered_this_turn: state_pred.and_then(|s| s.entered_this_turn),
             any_of: &query.any_of,
             exclude_source: query.exclude_source,
             is_source: query.is_source,
             exclude_attached_object: query.exclude_attached_object,
+            is_source_attached_object: query.is_source_attached_object,
             ..Self::default()
         }
     }
@@ -124,6 +133,7 @@ impl<'a> ExtendedObjectFilters<'a> {
     pub fn needs_completed_facts(&self) -> bool {
         self.power.is_some()
             || self.toughness.is_some()
+            || self.equal_power_toughness
             || !self.keywords_all.is_empty()
             || !self.keywords_none.is_empty()
             || self
@@ -132,10 +142,22 @@ impl<'a> ExtendedObjectFilters<'a> {
                 .any(|branch| Self::from_object_predicate(branch).needs_completed_facts())
     }
 
+    pub fn needs_source_power(&self) -> bool {
+        matches!(
+            self.power,
+            Some(PowerBound::GreaterThanSource | PowerBound::LessThanSource)
+        ) || self
+            .any_of
+            .iter()
+            .any(|branch| Self::from_object_predicate(branch).needs_source_power())
+    }
+
     pub fn needs_attachment_facts(&self) -> bool {
         self.equipped.is_some()
             || self.enchanted.is_some()
+            || self.modified.is_some()
             || self.exclude_attached_object
+            || self.is_source_attached_object.is_some()
             || self
                 .any_of
                 .iter()
@@ -180,6 +202,11 @@ impl<'a> ExtendedObjectFilters<'a> {
             return false;
         }
         if self.exclude_attached_object && facts.is_source_attached_object != Some(false) {
+            return false;
+        }
+        if let Some(expected) = self.is_source_attached_object
+            && facts.is_source_attached_object != Some(expected)
+        {
             return false;
         }
         if let Some(filter) = self.combat_state
@@ -258,10 +285,14 @@ impl<'a> ExtendedObjectFilters<'a> {
             || self
                 .face_down
                 .is_some_and(|req| Some(req) != facts.face_down)
+            || self
+                .suspended
+                .is_some_and(|req| Some(req) != facts.suspended)
             || self.equipped.is_some_and(|req| Some(req) != facts.equipped)
             || self
                 .enchanted
                 .is_some_and(|req| Some(req) != facts.enchanted)
+            || self.modified.is_some_and(|req| Some(req) != facts.modified)
             || self.goaded.is_some_and(|req| Some(req) != facts.goaded)
             || self
                 .entered_this_turn
@@ -303,9 +334,12 @@ impl<'a> ExtendedObjectFilters<'a> {
         power: Option<i32>,
         toughness: Option<i32>,
         keywords: &[Keyword],
+        source_power: Option<i32>,
     ) -> bool {
-        matches_stat_bound(power, None, 0, self.power)
-            && matches_stat_bound(None, toughness, 1, self.toughness)
+        matches_stat_bound(power, None, 0, self.power, source_power)
+            && matches_toughness_bound(toughness, self.toughness)
+            && (!self.equal_power_toughness
+                || matches!((power, toughness), (Some(p), Some(t)) if p == t))
             && self
                 .keywords_all
                 .iter()
@@ -338,9 +372,10 @@ impl<'a> ExtendedObjectFilters<'a> {
         keywords: &[Keyword],
         context: MatchContext,
         source_owner: Option<SeatId>,
+        source_power: Option<i32>,
     ) -> bool {
         self.matches_own_stable(facts, context, source_owner)
-            && self.matches_own_completed(power, toughness, keywords)
+            && self.matches_own_completed(power, toughness, keywords, source_power)
             && (self.any_of.is_empty()
                 || self.any_of.iter().any(|branch| {
                     Self::from_object_predicate(branch).matches_after_completed(
@@ -350,6 +385,7 @@ impl<'a> ExtendedObjectFilters<'a> {
                         keywords,
                         context,
                         source_owner,
+                        source_power,
                     )
                 }))
     }
@@ -361,6 +397,7 @@ impl<'a> ExtendedObjectFilters<'a> {
             facts.toughness,
             facts.keywords,
             context,
+            None,
             None,
         )
     }
@@ -397,8 +434,10 @@ pub(super) struct PredicateFacts<'a> {
     tapped: Option<bool>,
     phased_out: Option<bool>,
     face_down: Option<bool>,
+    suspended: Option<bool>,
     equipped: Option<bool>,
     enchanted: Option<bool>,
+    modified: Option<bool>,
     goaded: Option<bool>,
     entered_this_turn: Option<bool>,
     combat: Option<CombatFacts>,
@@ -431,8 +470,10 @@ impl<'a> PredicateFacts<'a> {
             tapped: Some(card.tapped),
             phased_out: Some(card.phased_out),
             face_down: Some(card.face_down),
+            suspended: None,
             equipped: None,
             enchanted: None,
+            modified: None,
             goaded: Some(!card.goad_designations().is_empty()),
             entered_this_turn: None,
             combat: None,
@@ -456,13 +497,21 @@ impl<'a> PredicateFacts<'a> {
         source: Option<ObjectRef>,
     ) -> Self {
         let mut facts = Self::before_modifiers(card, early);
+        facts.suspended = Some(state.has_live_suspended(card.owner, card.reference()));
         let turn = state.turn_sequence();
         facts.entered_this_turn =
             Some(card.zone == Zone::Battlefield && turn > 0 && card.entered_on == turn);
         if need_attachments {
-            let (equipped, enchanted) = attachment_flags(state, catalog, card);
+            let (equipped, enchanted, enchanted_by_controller_aura) =
+                attachment_flags(state, catalog, card);
             facts.equipped = Some(equipped);
             facts.enchanted = Some(enchanted);
+            facts.modified = Some(
+                card.zone == Zone::Battlefield
+                    && (equipped
+                        || enchanted_by_controller_aura
+                        || card.counters.values().any(|&count| count > 0)),
+            );
             facts.is_source_attached_object = source.and_then(|source_ref| {
                 let source_card = state.object(source_ref).ok()?;
                 if source_card.zone != Zone::Battlefield {
@@ -499,8 +548,10 @@ impl<'a> PredicateFacts<'a> {
             tapped: None,
             phased_out: None,
             face_down: None,
+            suspended: None,
             equipped: None,
             enchanted: None,
+            modified: None,
             goaded: None,
             entered_this_turn: None,
             combat: None,
@@ -532,14 +583,22 @@ impl<'a> PredicateFacts<'a> {
         subject.tapped = Some(card.tapped);
         subject.phased_out = Some(card.phased_out);
         subject.face_down = Some(card.face_down);
+        subject.suspended = Some(state.has_live_suspended(card.owner, card.reference()));
         subject.goaded = Some(!card.goad_designations().is_empty());
         subject.entered_this_turn =
             Some(card.zone == Zone::Battlefield && turn > 0 && card.entered_on == turn);
         subject.counters = Some(&card.counters);
         if need_attachments {
-            let (equipped, enchanted) = attachment_flags(state, catalog, card);
+            let (equipped, enchanted, enchanted_by_controller_aura) =
+                attachment_flags(state, catalog, card);
             subject.equipped = Some(equipped);
             subject.enchanted = Some(enchanted);
+            subject.modified = Some(
+                card.zone == Zone::Battlefield
+                    && (equipped
+                        || enchanted_by_controller_aura
+                        || card.counters.values().any(|&count| count > 0)),
+            );
             subject.is_source_attached_object = source.and_then(|source_ref| {
                 let source_card = state.object(source_ref).ok()?;
                 if source_card.zone != Zone::Battlefield {
@@ -611,11 +670,13 @@ impl<'a> PredicateFacts<'a> {
     }
 }
 
-/// Determine whether a permanent has live Equipment / Aura attachments.
+/// Determine whether a permanent has live Equipment / Aura attachments, and whether
+/// any attached Aura is controlled by the permanent's controller (CR 700.9).
 /// Inspects printed attachment definitions directly to avoid recursing back into `early_facts`.
-fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, bool) {
+fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, bool, bool) {
     let mut equipped = false;
     let mut enchanted = false;
+    let mut enchanted_by_controller_aura = false;
     for &att_ref in &card.attachments {
         let Ok(att_card) = state.object(att_ref) else {
             continue;
@@ -641,12 +702,15 @@ fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, boo
                 .any(|subtype| subtype.eq_ignore_ascii_case("aura"))
         {
             enchanted = true;
+            if att_card.controller == card.controller {
+                enchanted_by_controller_aura = true;
+            }
         }
-        if equipped && enchanted {
+        if equipped && enchanted && enchanted_by_controller_aura {
             break;
         }
     }
-    (equipped, enchanted)
+    (equipped, enchanted, enchanted_by_controller_aura)
 }
 
 fn combat_facts(state: &State, card: &Card, source: Option<ObjectRef>) -> CombatFacts {
@@ -824,11 +888,30 @@ fn matches_stat_bound(
     toughness: Option<i32>,
     field_kind: u8,
     bound: Option<PowerBound>,
+    source_power: Option<i32>,
 ) -> bool {
     bound.is_none_or(|bound| {
         let (at_least, threshold) = match bound {
             PowerBound::AtLeast(value) => (true, value),
             PowerBound::AtMost(value) => (false, value),
+            PowerBound::GreaterThanSource => {
+                let Some(source_power) = source_power else {
+                    return false;
+                };
+                let Some(actual) = (if field_kind == 0 { power } else { toughness }) else {
+                    return false;
+                };
+                return actual > source_power;
+            }
+            PowerBound::LessThanSource => {
+                let Some(source_power) = source_power else {
+                    return false;
+                };
+                let Some(actual) = (if field_kind == 0 { power } else { toughness }) else {
+                    return false;
+                };
+                return actual < source_power;
+            }
         };
         // The existing numeric query kernel uses field 0 for power and field 1 for toughness.
         crate::object_query::matches_numeric(
@@ -837,6 +920,10 @@ fn matches_stat_bound(
             (field_kind, at_least, i64::from(threshold)),
         )
     })
+}
+
+fn matches_toughness_bound(toughness: Option<i32>, bound: Option<ToughnessBound>) -> bool {
+    bound.is_none_or(|bound| toughness.is_some_and(|actual| bound.matches(actual)))
 }
 
 fn matches_source_axes_core(
@@ -929,6 +1016,11 @@ pub fn matches_with_state(
     query: &ObjectPredicate,
     context: MatchContext,
 ) -> bool {
+    if let Some(name) = query.literal_name.as_deref()
+        && catalog.card(&card.definition).map(|d| d.name.as_str()) != Some(name)
+    {
+        return false;
+    }
     let filter = ExtendedObjectFilters::from_object_predicate(query);
     let subject = PredicateFacts::from_characteristics_with_state(
         state,
@@ -968,6 +1060,9 @@ pub fn select_battlefield_extended(
     let need_completed = alternatives
         .iter()
         .any(ExtendedObjectFilters::needs_completed_facts);
+    let need_source_power = alternatives
+        .iter()
+        .any(ExtendedObjectFilters::needs_source_power);
     let need_attachments = alternatives
         .iter()
         .any(ExtendedObjectFilters::needs_attachment_facts);
@@ -986,6 +1081,18 @@ pub fn select_battlefield_extended(
     let sources = need_completed
         .then(|| StaticSources::collect(state, catalog))
         .transpose()?;
+    let source_power = match (need_source_power, context.source, &sources) {
+        (true, Some(source), Some(sources)) => state
+            .card(source.id)
+            .filter(|card| card.reference() == source)
+            .map(|card| {
+                let early = early_facts(state, catalog, card)?;
+                Ok::<Option<i32>, Error>(current_values(state, card, &early, sources)?.power)
+            })
+            .transpose()?
+            .flatten(),
+        _ => None,
+    };
     let mut result = Vec::new();
     for card in state
         .battlefield()
@@ -1027,6 +1134,7 @@ pub fn select_battlefield_extended(
                     &completed.keywords,
                     context,
                     source_owner,
+                    source_power,
                 )
         }) {
             result.push(card.reference());
@@ -1085,6 +1193,8 @@ mod tests {
     fn permanent_definition() -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: PERMANENT.into(),
             name: "Fixture Permanent".into(),
             card_types: vec![CardType::Creature],
@@ -1208,6 +1318,7 @@ mod tests {
         let colors = [ManaColor::Blue, ManaColor::Green, ManaColor::Colorless];
         let keywords = [Keyword::Flying, Keyword::Vigilance];
         let facts = PredicateFacts {
+            modified: None,
             reference,
             zone: Zone::Battlefield,
             controller: OPPONENT,
@@ -1224,6 +1335,7 @@ mod tests {
             tapped: Some(true),
             phased_out: Some(false),
             face_down: Some(false),
+            suspended: None,
             equipped: Some(true),
             enchanted: Some(false),
             goaded: Some(true),
@@ -1278,7 +1390,7 @@ mod tests {
             face_down: Some(false),
             mana_value: Some(ManaValueFilter::Equal(4)),
             power: Some(PowerBound::AtLeast(3)),
-            toughness: Some(PowerBound::AtMost(5)),
+            toughness: Some(ToughnessBound::AtMost(5)),
             counter_absence: Some("charge"),
             has_any_counter: Some(true),
             equipped: Some(true),
@@ -1323,6 +1435,8 @@ mod tests {
     ) -> CardDefinition {
         let pin = "2".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types,
@@ -2034,6 +2148,7 @@ mod tests {
         };
         let types = [CardType::Creature];
         let make_facts = |tapped: bool, combat: Option<CombatFacts>| PredicateFacts {
+            modified: None,
             reference,
             zone: Zone::Battlefield,
             controller: OPPONENT,
@@ -2050,6 +2165,7 @@ mod tests {
             tapped: Some(tapped),
             phased_out: Some(false),
             face_down: Some(false),
+            suspended: None,
             equipped: None,
             enchanted: None,
             goaded: Some(false),
@@ -2319,6 +2435,161 @@ mod tests {
     }
 
     #[test]
+    fn state_predicate_modified_follows_cr_700_9() {
+        use crate::game::artifacts::object_predicate::ObjectStatePredicate;
+
+        const CREATURE: &str = "20000000-0000-0000-0000-000000000040";
+        const EQUIPMENT: &str = "20000000-0000-0000-0000-000000000041";
+        const AURA: &str = "20000000-0000-0000-0000-000000000042";
+
+        let enchant = crate::game::artifacts::AuraEnchant {
+            ability: format!("{AURA}:static:front:n1"),
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            }),
+            player: None,
+        };
+        let mut aura_def = custom_permanent_def(
+            AURA,
+            "Test Aura",
+            vec![CardType::Enchantment],
+            vec!["aura"],
+            false,
+            false,
+            false,
+            false,
+            None,
+            None,
+        );
+        aura_def.abilities = vec![fixture_ability(
+            format!("{AURA}:spell"),
+            AbilityKind::Spell,
+            vec![enchant.target_requirement()],
+            Vec::new(),
+        )];
+        aura_def.aura_enchant = Some(enchant);
+
+        let catalog = fixture_catalog_v6(vec![
+            custom_permanent_def(
+                CREATURE,
+                "Test Creature",
+                vec![CardType::Creature],
+                vec!["human"],
+                false,
+                false,
+                false,
+                false,
+                Some(2),
+                Some(2),
+            ),
+            custom_permanent_def(
+                EQUIPMENT,
+                "Test Equipment",
+                vec![CardType::Artifact],
+                vec!["equipment"],
+                false,
+                false,
+                false,
+                false,
+                None,
+                None,
+            ),
+            aura_def,
+        ])
+        .unwrap();
+
+        let make = |def: &str, controller: SeatId| FixtureCard {
+            definition: def.into(),
+            owner: controller,
+            controller,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = build_fixture_state(
+            &catalog,
+            vec![
+                make(CREATURE, SEAT),
+                make(CREATURE, SEAT),
+                make(CREATURE, SEAT),
+                make(CREATURE, SEAT),
+                make(CREATURE, SEAT),
+                make(EQUIPMENT, OPPONENT),
+                make(AURA, SEAT),
+                make(AURA, OPPONENT),
+            ],
+        );
+        let seat_ids = state.objects_in(SEAT, Zone::Battlefield);
+        let opp_ids = state.objects_in(OPPONENT, Zone::Battlefield);
+        let plain = state.card(seat_ids[0]).unwrap().reference();
+        let with_counter = state.card(seat_ids[1]).unwrap().reference();
+        let equipped = state.card(seat_ids[2]).unwrap().reference();
+        let own_aura_host = state.card(seat_ids[3]).unwrap().reference();
+        let opp_aura_host = state.card(seat_ids[4]).unwrap().reference();
+        let own_aura = state.card(seat_ids[5]).unwrap().reference();
+        let opp_equipment = state.card(opp_ids[0]).unwrap().reference();
+        let opp_aura = state.card(opp_ids[1]).unwrap().reference();
+
+        state.add_counters(with_counter, "+1/+1", 1).unwrap();
+        state.object_mut(opp_equipment).unwrap().attached_to =
+            Some(AttachmentTarget::Object(equipped));
+        state.object_mut(equipped).unwrap().attachments.insert(opp_equipment);
+        state.object_mut(own_aura).unwrap().attached_to =
+            Some(AttachmentTarget::Object(own_aura_host));
+        state.object_mut(own_aura_host).unwrap().attachments.insert(own_aura);
+        state.object_mut(opp_aura).unwrap().attached_to =
+            Some(AttachmentTarget::Object(opp_aura_host));
+        state.object_mut(opp_aura_host).unwrap().attachments.insert(opp_aura);
+
+        let modified_query = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            state_predicate: Some(ObjectStatePredicate {
+                modified: Some(true),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        };
+        let unmodified_query = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            state_predicate: Some(ObjectStatePredicate {
+                modified: Some(false),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        };
+        let ctx = MatchContext {
+            controller: SEAT,
+            source: None,
+        };
+
+        let filter = ExtendedObjectFilters::from_object_predicate(&modified_query);
+        assert_eq!(filter.modified, Some(true));
+        assert!(filter.needs_attachment_facts());
+
+        let modified_selected = select_battlefield(&state, &catalog, &modified_query, ctx).unwrap();
+        assert_eq!(modified_selected, vec![with_counter, equipped, own_aura_host]);
+        let unmodified_selected =
+            select_battlefield(&state, &catalog, &unmodified_query, ctx).unwrap();
+        assert_eq!(unmodified_selected, vec![plain, opp_aura_host]);
+
+        assert!(!matches_source_facts(
+            Some(with_counter),
+            SEAT,
+            &[],
+            &modified_query,
+            ctx,
+        ));
+        let counter_chars = current_characteristics(&state, &catalog, with_counter)
+            .unwrap()
+            .unwrap();
+        assert!(!matches(&counter_chars, &modified_query, ctx));
+    }
+
+    #[test]
     fn is_source_matches_only_context_source_and_supports_ally_any_of() {
         const SELF_NON_ALLY: &str = "20000000-0000-0000-0000-000000000030";
         const OTHER_ALLY: &str = "20000000-0000-0000-0000-000000000031";
@@ -2450,5 +2721,133 @@ mod tests {
         assert!(matches(&ally_chars, &ally_any_of, ctx_with_source));
         assert!(!matches(&non_ally_chars, &ally_any_of, ctx_with_source));
         assert!(!matches(&self_chars, &ally_any_of, ctx_no_source));
+    }
+
+    #[test]
+    fn wave5a_power_source_bounds_toughness_equal_pt_and_suspended() {
+        // Source-relative PowerBound fails closed without source power.
+        assert!(!matches_stat_bound(
+            Some(5),
+            None,
+            0,
+            Some(PowerBound::GreaterThanSource),
+            None,
+        ));
+        assert!(!matches_stat_bound(
+            Some(1),
+            None,
+            0,
+            Some(PowerBound::LessThanSource),
+            None,
+        ));
+        assert!(matches_stat_bound(
+            Some(5),
+            None,
+            0,
+            Some(PowerBound::GreaterThanSource),
+            Some(4),
+        ));
+        assert!(!matches_stat_bound(
+            Some(4),
+            None,
+            0,
+            Some(PowerBound::GreaterThanSource),
+            Some(4),
+        ));
+        assert!(matches_stat_bound(
+            Some(3),
+            None,
+            0,
+            Some(PowerBound::LessThanSource),
+            Some(4),
+        ));
+        assert!(!matches_stat_bound(
+            Some(4),
+            None,
+            0,
+            Some(PowerBound::LessThanSource),
+            Some(4),
+        ));
+
+        // ToughnessBound helper.
+        assert!(matches_toughness_bound(
+            Some(4),
+            Some(ToughnessBound::AtLeast(4))
+        ));
+        assert!(!matches_toughness_bound(
+            Some(3),
+            Some(ToughnessBound::AtLeast(4))
+        ));
+        assert!(matches_toughness_bound(
+            Some(3),
+            Some(ToughnessBound::AtMost(3))
+        ));
+        assert!(!matches_toughness_bound(
+            Some(4),
+            Some(ToughnessBound::AtMost(3))
+        ));
+        assert!(!matches_toughness_bound(
+            None,
+            Some(ToughnessBound::AtMost(3))
+        ));
+
+        // equal_power_toughness & suspended in ExtendedObjectFilters.
+        let reference = ObjectRef {
+            id: crate::game::state::ObjectId(1),
+            incarnation: 1,
+        };
+        let base_facts = PredicateFacts {
+            reference,
+            zone: Zone::Battlefield,
+            controller: SEAT,
+            owner: Some(SEAT),
+            types: &[CardType::Creature],
+            subtypes: &[],
+            all_creature_types: false,
+            legendary: false,
+            snow: false,
+            world: false,
+            basic: Some(false),
+            commander: Some(false),
+            token: Some(false),
+            tapped: Some(false),
+            phased_out: Some(false),
+            face_down: Some(false),
+            suspended: Some(true),
+            equipped: None,
+            enchanted: None,
+            modified: None,
+            goaded: None,
+            entered_this_turn: None,
+            combat: None,
+            is_source_attached_object: None,
+            colors: &[],
+            mana_value: Some(2),
+            counters: None,
+            power: Some(3),
+            toughness: Some(3),
+            keywords: &[],
+        };
+        let ctx = MatchContext {
+            controller: SEAT,
+            source: None,
+        };
+        let eq_query = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            equal_power_toughness: true,
+            ..ObjectPredicate::default()
+        };
+        assert!(ExtendedObjectFilters::from_object_predicate(&eq_query).matches(&base_facts, ctx));
+
+        let susp_filter = ExtendedObjectFilters {
+            suspended: Some(true),
+            ..ExtendedObjectFilters::default()
+        };
+        assert!(susp_filter.matches(&base_facts, ctx));
+        let not_susp_filter = ExtendedObjectFilters {
+            suspended: Some(false),
+            ..ExtendedObjectFilters::default()
+        };
+        assert!(!not_susp_filter.matches(&base_facts, ctx));
     }
 }

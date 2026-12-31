@@ -213,6 +213,8 @@ mod tests {
     fn soulbond_catalog() -> Catalog {
         let pin = "4".repeat(64);
         fixture_catalog_v6(vec![CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: CREATURE_ID.into(),
             name: "Soulbond Fixture".into(),
             card_types: vec![CardType::Creature],

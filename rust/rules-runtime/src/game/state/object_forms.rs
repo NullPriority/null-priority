@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use crate::game::artifacts::instruction::TokenCopyException;
-use crate::game::artifacts::{CardDefinition, ManaColor, ManaCost};
+use crate::game::artifacts::{CardDefinition, CardLayout, ManaColor, ManaCost};
 use crate::game::events::{self, EventId, EventKind};
 use crate::game::layers::{
     CharacteristicRead, PermanentStatusChange, PermanentStatuses, PhaseReturn, PhaseStatusUpdate,
@@ -27,8 +27,9 @@ pub struct CopiedTokenForm {
     pub exception: Option<TokenCopyException>,
 }
 
-/// Non-copy runtime-created synthetic token forms (e.g. CR 701.44 Amass Army)
-/// that do not require a pre-registered `TokenDefinition` `CardId` in the catalog.
+/// Non-copy runtime-created synthetic token forms (e.g. CR 701.44 Amass Army,
+/// CR 701.50 Incubate Incubator/Phyrexian) that do not require a pre-registered
+/// `TokenDefinition` `CardId` in the catalog.
 ///
 /// The token occurrence's `Card::definition` reuses `source`'s real catalog
 /// `CardId` strictly as a provenance anchor (never a fake `CardId`). Layer
@@ -42,10 +43,16 @@ pub enum SyntheticTokenForm {
         source: ObjectRef,
         subtype: String,
     },
+    /// CR 701.50a / 111.10i: Double-faced Incubator / Phyrexian token.
+    /// Front face: colorless Incubator artifact with "{2}: Transform this token."
+    /// Back face: 0/0 colorless Phyrexian artifact creature with no abilities.
+    Incubator {
+        source: ObjectRef,
+    },
 }
 
 impl SyntheticTokenForm {
-    /// Fail-closed validation matching `Operation::Amass` subtype rules.
+    /// Fail-closed validation matching `Operation::Amass` / `Operation::Incubate` rules.
     pub fn validate(&self) -> Result<(), StateError> {
         match self {
             Self::Army { subtype, .. } => {
@@ -56,17 +63,26 @@ impl SyntheticTokenForm {
                 }
                 Ok(())
             }
+            Self::Incubator { .. } => Ok(()),
         }
     }
 
     pub const fn source(&self) -> ObjectRef {
         match self {
-            Self::Army { source, .. } => *source,
+            Self::Army { source, .. } | Self::Incubator { source } => *source,
         }
+    }
+
+    pub const fn is_double_faced(&self) -> bool {
+        matches!(self, Self::Incubator { .. })
     }
 
     /// CR 111.4: unnamed tokens take their subtype(s) followed by `" Token"`.
     pub fn name(&self) -> String {
+        self.face_name(FaceState::Front)
+    }
+
+    pub fn face_name(&self, face: FaceState) -> String {
         match self {
             Self::Army { subtype, .. } => {
                 if subtype.eq_ignore_ascii_case("army") {
@@ -75,17 +91,33 @@ impl SyntheticTokenForm {
                     format!("{subtype} Army Token")
                 }
             }
+            Self::Incubator { .. } => match face {
+                FaceState::Front => "Incubator Token".to_owned(),
+                FaceState::Back => "Phyrexian Token".to_owned(),
+            },
         }
     }
 
     pub const fn card_types(&self) -> &'static [CardType] {
+        self.face_card_types(FaceState::Front)
+    }
+
+    pub const fn face_card_types(&self, face: FaceState) -> &'static [CardType] {
         match self {
             Self::Army { .. } => &[CardType::Creature],
+            Self::Incubator { .. } => match face {
+                FaceState::Front => &[CardType::Artifact],
+                FaceState::Back => &[CardType::Artifact, CardType::Creature],
+            },
         }
     }
 
     /// Subtypes with case-insensitive deduplication when `subtype` is `"Army"`.
     pub fn subtypes(&self) -> Vec<String> {
+        self.face_subtypes(FaceState::Front)
+    }
+
+    pub fn face_subtypes(&self, face: FaceState) -> Vec<String> {
         match self {
             Self::Army { subtype, .. } => {
                 if subtype.eq_ignore_ascii_case("army") {
@@ -94,18 +126,33 @@ impl SyntheticTokenForm {
                     vec![subtype.clone(), "Army".to_owned()]
                 }
             }
+            Self::Incubator { .. } => match face {
+                FaceState::Front => vec!["Incubator".to_owned()],
+                FaceState::Back => vec!["Phyrexian".to_owned()],
+            },
         }
     }
 
     pub const fn colors(&self) -> &'static [ManaColor] {
         match self {
             Self::Army { .. } => &[ManaColor::Black],
+            Self::Incubator { .. } => &[],
         }
     }
 
     pub const fn base_power_toughness(&self) -> (i32, i32) {
         match self {
-            Self::Army { .. } => (0, 0),
+            Self::Army { .. } | Self::Incubator { .. } => (0, 0),
+        }
+    }
+
+    pub const fn face_base_power_toughness(&self, face: FaceState) -> Option<(i32, i32)> {
+        match self {
+            Self::Army { .. } => Some((0, 0)),
+            Self::Incubator { .. } => match face {
+                FaceState::Front => None,
+                FaceState::Back => Some((0, 0)),
+            },
         }
     }
 }
@@ -790,10 +837,27 @@ impl State {
                 "transforming double-faced objects require catalog schema v6 or newer",
             ));
         }
-        if card.zone != Zone::Battlefield
-            || card.face_down
-            || card.kind == ObjectKind::Copy
-        {
+        if card.face_down || card.kind == ObjectKind::Copy {
+            return Err(StateError::InvalidSnapshot(
+                "invalid transformed face state scope",
+            ));
+        }
+        if card.face_state == FaceState::Back && card.transformed_timestamp.is_none() {
+            let layout = catalog.card(&card.definition).map(|def| def.layout);
+            let allowed = match card.zone {
+                // CR 712.11: ModalDfc back face may enter/exist on battlefield without transform.
+                Zone::Battlefield => {
+                    layout.is_some_and(CardLayout::allows_non_transformed_back_on_battlefield)
+                }
+                // CR 712.11 / CR 715.3b: ModalDfc and Adventure back faces may exist on stack.
+                Zone::Stack => layout.is_some_and(CardLayout::allows_back_face_on_stack),
+                _ => false,
+            };
+            if allowed {
+                return Ok(());
+            }
+        }
+        if card.zone != Zone::Battlefield {
             return Err(StateError::InvalidSnapshot(
                 "invalid transformed face state scope",
             ));
@@ -945,6 +1009,48 @@ impl State {
             .cloned()
             .ok_or(StateError::InvalidMutation(
                 "synthetic Army token source is not a recognized object incarnation",
+            ))?;
+        if catalog.card(&definition).is_none() {
+            return Err(StateError::UnknownCard(definition));
+        }
+        let occurrence = self.insert_token(definition, owner, controller)?;
+        self.object_mut(occurrence)?.synthetic_token_form = Some(form);
+        Ok(occurrence)
+    }
+
+    /// Create a double-faced Incubator / Phyrexian token (CR 701.50a / 111.10i)
+    /// without requiring a pre-registered `TokenDefinition` `CardId` in the catalog.
+    ///
+    /// Reuses `source`'s real catalog `CardId` strictly as a provenance anchor.
+    /// Callers must never copy characteristics or abilities from the anchor
+    /// `Card::definition`. Entering `+1/+1` counters are applied by the caller.
+    pub(crate) fn create_synthetic_incubator_token(
+        &mut self,
+        catalog: &Catalog,
+        owner: SeatId,
+        controller: SeatId,
+        source: ObjectRef,
+    ) -> Result<ObjectRef, StateError> {
+        if catalog.schema_version() < 6 {
+            return Err(StateError::Unsupported(
+                "synthetic Incubator tokens require catalog schema v6 or newer",
+            ));
+        }
+        self.require_live_seat(
+            owner,
+            "synthetic Incubator token owner is no longer in the game",
+        )?;
+        self.require_live_seat(
+            controller,
+            "synthetic Incubator token controller is no longer in the game",
+        )?;
+        let form = SyntheticTokenForm::Incubator { source };
+        form.validate()?;
+        let definition = self
+            .provenance_definition(source)
+            .cloned()
+            .ok_or(StateError::InvalidMutation(
+                "synthetic Incubator token source is not a recognized object incarnation",
             ))?;
         if catalog.card(&definition).is_none() {
             return Err(StateError::UnknownCard(definition));
@@ -1525,7 +1631,8 @@ impl State {
             return false;
         }
         match form {
-            SyntheticTokenForm::Army { source, .. } => {
+            SyntheticTokenForm::Army { source, .. }
+            | SyntheticTokenForm::Incubator { source } => {
                 self.provenance_definition(*source) == Some(definition)
                     && catalog.card(definition).is_some()
             }
@@ -1630,6 +1737,8 @@ mod tests {
     fn creature_def(id: &str) -> CardDefinition {
         let pin = "0".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: "Test Creature".into(),
             card_types: vec![CardType::Creature],
@@ -1869,6 +1978,100 @@ mod tests {
         let form = state.synthetic_token_form(token).unwrap();
         assert_eq!(form.name(), "Orc Army Token");
         assert_eq!(form.subtypes(), vec!["Orc", "Army"]);
+        assert!(state.copied_token_form(token).is_none());
+        let token_card = state.object(token).unwrap();
+        assert_eq!(token_card.kind, ObjectKind::Token);
+        assert_eq!(token_card.zone, Zone::Battlefield);
+        assert_eq!(token_card.definition, sorcery_id);
+        assert!(state.valid_synthetic_token_form(&v6, &token_card.definition, form));
+        assert!(!state.valid_synthetic_token_form(&v5, &token_card.definition, form));
+        assert!(!state.valid_synthetic_token_form(&v6, &CardId::from(source_id), form));
+    }
+
+    #[test]
+    fn synthetic_incubator_token_form_validates_faces_serde_and_creates_with_anchor() {
+        let source_id = "10000000-0000-0000-0000-000000000007";
+        let sorcery_id = "10000000-0000-0000-0000-000000000008";
+        let source = creature_def(source_id);
+        let mut sorcery = creature_def(sorcery_id);
+        sorcery.name = "Test Incubate Sorcery".into();
+        sorcery.card_types = vec![CardType::Sorcery];
+        sorcery.subtypes.clear();
+        sorcery.power = None;
+        sorcery.toughness = None;
+        sorcery.abilities = vec![fixture_ability(
+            format!("{sorcery_id}:spell"),
+            AbilityKind::Spell,
+            Vec::new(),
+            vec![crate::game::artifacts::instruction::Operation::Draw { amount: 1 }],
+        )];
+        let v5 = fixture_catalog(vec![source.clone(), sorcery.clone()]).unwrap();
+        let v6 = fixture_catalog_v6(vec![source, sorcery]).unwrap();
+
+        let mut state = super::super::tests::match_state(1104, 2);
+        let alice = SeatId(0);
+        let perm = fresh_bf_card(&mut state, alice, source_id);
+        let spell_in_gy = state
+            .insert_card(
+                FixtureCard {
+                    definition: sorcery_id.into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Graveyard,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+
+        let incubator = SyntheticTokenForm::Incubator { source: perm };
+        assert!(incubator.is_double_faced());
+        assert_eq!(incubator.source(), perm);
+        assert_eq!(incubator.name(), "Incubator Token");
+        assert_eq!(incubator.face_name(FaceState::Front), "Incubator Token");
+        assert_eq!(incubator.face_name(FaceState::Back), "Phyrexian Token");
+        assert_eq!(incubator.card_types(), &[CardType::Artifact]);
+        assert_eq!(
+            incubator.face_card_types(FaceState::Front),
+            &[CardType::Artifact]
+        );
+        assert_eq!(
+            incubator.face_card_types(FaceState::Back),
+            &[CardType::Artifact, CardType::Creature]
+        );
+        assert_eq!(incubator.subtypes(), vec!["Incubator"]);
+        assert_eq!(
+            incubator.face_subtypes(FaceState::Front),
+            vec!["Incubator"]
+        );
+        assert_eq!(
+            incubator.face_subtypes(FaceState::Back),
+            vec!["Phyrexian"]
+        );
+        assert_eq!(incubator.colors(), &[]);
+        assert_eq!(incubator.face_base_power_toughness(FaceState::Front), None);
+        assert_eq!(
+            incubator.face_base_power_toughness(FaceState::Back),
+            Some((0, 0))
+        );
+        incubator.validate().unwrap();
+        let json = serde_json::to_string(&incubator).unwrap();
+        let round: SyntheticTokenForm = serde_json::from_str(&json).unwrap();
+        assert_eq!(round, incubator);
+
+        // Schema < 6 fails closed with Unsupported.
+        assert!(matches!(
+            state.create_synthetic_incubator_token(&v5, alice, alice, perm),
+            Err(StateError::Unsupported(_))
+        ));
+
+        // Works with a non-permanent spell source anchor.
+        let token = state
+            .create_synthetic_incubator_token(&v6, alice, alice, spell_in_gy)
+            .unwrap();
+        let form = state.synthetic_token_form(token).unwrap();
+        assert_eq!(form, &SyntheticTokenForm::Incubator { source: spell_in_gy });
         assert!(state.copied_token_form(token).is_none());
         let token_card = state.object(token).unwrap();
         assert_eq!(token_card.kind, ObjectKind::Token);

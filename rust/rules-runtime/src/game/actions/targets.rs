@@ -9,13 +9,16 @@ use crate::game::artifacts::protection::{
     ProtectionQuality, ProtectionSubject, eval_protection, matches_hexproof_quality,
 };
 use crate::game::artifacts::action_targets::StackAbilityKind;
+use crate::game::artifacts::object_predicate::DamageHistoryFilter;
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardType, Catalog, Keyword, ManaColor, ManaCost,
     ObjectPredicate, SeatRelation, TargetRequirement,
 };
 use crate::game::combat::mentor_eligible_target;
 use crate::game::combat::protection::{ProtectionSource, hexproof_from_blocks};
-use crate::game::events::{Trigger, TriggerContext};
+use crate::game::events::{
+    DamageTarget, EventKind, Trigger, TriggerContext, event_time, has_event_time, journal,
+};
 use crate::game::layers::{CharacteristicFacts, CharacteristicRead, MatchContext, matches};
 use crate::game::scheduler::{StackKind, stack};
 use crate::game::state::{
@@ -234,6 +237,7 @@ fn predicate_needs_live_fields(predicate: &ObjectPredicate) -> bool {
         || predicate.exclude_attached_object
         || predicate.token.is_some()
         || predicate.tapped.is_some()
+        || predicate.damage_history.is_some()
         || predicate.state_predicate.is_some()
         || predicate
             .supertypes_all
@@ -246,11 +250,13 @@ fn predicate_needs_live_fields(predicate: &ObjectPredicate) -> bool {
         || predicate.any_of.iter().any(predicate_needs_live_fields)
 }
 
-/// Determine whether a permanent has live Equipment / Aura attachments.
+/// Determine whether a permanent has live Equipment / Aura attachments and
+/// whether any attached Aura is controlled by the permanent's controller (CR 700.9).
 /// Mirrors `layers::predicates::attachment_flags` (private to that module).
-fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, bool) {
+fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, bool, bool) {
     let mut equipped = false;
     let mut enchanted = false;
+    let mut enchanted_by_controller_aura = false;
     for &att_ref in &card.attachments {
         let Ok(att_card) = state.object(att_ref) else {
             continue;
@@ -276,18 +282,62 @@ fn attachment_flags(state: &State, catalog: &Catalog, card: &Card) -> (bool, boo
                 .any(|subtype| subtype.eq_ignore_ascii_case("aura"))
         {
             enchanted = true;
+            if att_card.controller == card.controller {
+                enchanted_by_controller_aura = true;
+            }
         }
-        if equipped && enchanted {
+        if equipped && enchanted && enchanted_by_controller_aura {
             break;
         }
     }
-    (equipped, enchanted)
+    (equipped, enchanted, enchanted_by_controller_aura)
+}
+
+fn matches_damage_history(
+    state: &State,
+    target_ref: ObjectRef,
+    actor: SeatId,
+    filter: DamageHistoryFilter,
+) -> bool {
+    // Fail closed when the journal lacks event-time history to scope damage to this turn.
+    if !has_event_time(state) {
+        return false;
+    }
+    let turn_sequence = state.turn_sequence();
+    journal(state).iter().any(|row| {
+        let matches_kind = match filter {
+            DamageHistoryFilter::WasDealtDamage => matches!(
+                row.kind,
+                EventKind::Damage {
+                    target: DamageTarget::Object(recipient),
+                    dealt,
+                    ..
+                } if dealt > 0 && recipient == target_ref
+            ),
+            DamageHistoryFilter::DealtDamageToActor => matches!(
+                row.kind,
+                EventKind::Damage {
+                    source,
+                    target: DamageTarget::Player(seat),
+                    dealt,
+                    ..
+                } if dealt > 0 && source.object == Some(target_ref) && seat == actor
+            ),
+            DamageHistoryFilter::DealtDamage => matches!(
+                row.kind,
+                EventKind::Damage { source, dealt, .. }
+                    if dealt > 0 && source.object == Some(target_ref)
+            ),
+        };
+        matches_kind
+            && event_time(state, row.id).is_some_and(|ts| ts.turn_sequence == turn_sequence)
+    })
 }
 
 /// Evaluate `ObjectPredicate` against completed characteristics and live
 /// storage fields that `CharacteristicFacts` / `layers::matches` omit
 /// (`counter_absence`, `commander`, `owner`, `exclude_attached_object`, `token`,
-/// `tapped`, `state_predicate`, and the `basic` supertype).
+/// `tapped`, `damage_history`, `state_predicate`, and the `basic` supertype).
 fn matches_object_predicate(
     state: &State,
     catalog: &Catalog,
@@ -344,6 +394,11 @@ fn matches_object_predicate(
     {
         return false;
     }
+    if let Some(filter) = predicate.damage_history
+        && !matches_damage_history(state, card.reference(), context.controller, filter)
+    {
+        return false;
+    }
     if let Some(state_pred) = &predicate.state_predicate {
         if let Some(required) = state_pred.goaded
             && (!card.goad_designations().is_empty()) != required
@@ -377,14 +432,25 @@ fn matches_object_predicate(
         {
             return false;
         }
-        if state_pred.equipped.is_some() || state_pred.enchanted.is_some() {
-            let (equipped, enchanted) = attachment_flags(state, catalog, card);
+        if state_pred.equipped.is_some()
+            || state_pred.enchanted.is_some()
+            || state_pred.modified.is_some()
+        {
+            let (equipped, enchanted, enchanted_by_controller_aura) =
+                attachment_flags(state, catalog, card);
+            let modified = card.zone == Zone::Battlefield
+                && (equipped
+                    || enchanted_by_controller_aura
+                    || card.counters.values().any(|&count| count > 0));
             if state_pred
                 .equipped
                 .is_some_and(|required| equipped != required)
                 || state_pred
                     .enchanted
                     .is_some_and(|required| enchanted != required)
+                || state_pred
+                    .modified
+                    .is_some_and(|required| modified != required)
             {
                 return false;
             }
@@ -421,6 +487,7 @@ fn matches_object_predicate(
     normalized.exclude_attached_object = false;
     normalized.token = None;
     normalized.tapped = None;
+    normalized.damage_history = None;
     normalized.state_predicate = None;
     normalized
         .supertypes_all
@@ -954,9 +1021,10 @@ fn predicate_has_unsupported_stack_source_fields(predicate: &ObjectPredicate) ->
         || predicate.known_to_actor.is_some()
         || predicate.controlled_by_nonowner
         || predicate.is_source_attached_object.is_some()
-        || predicate.state_predicate.as_ref().is_some_and(|state_pred| {
-            state_pred.modified.is_some() || state_pred.monstrous.is_some()
-        })
+        || predicate
+            .state_predicate
+            .as_ref()
+            .is_some_and(|state_pred| state_pred.monstrous.is_some())
         || predicate
             .any_of
             .iter()
@@ -979,6 +1047,7 @@ fn matches_lki_stack_source_predicate(
         || predicate.exclude_attached_object
         || predicate.token.is_some()
         || predicate.tapped.is_some()
+        || predicate.damage_history.is_some()
         || predicate.state_predicate.is_some()
     {
         return false;
@@ -1625,6 +1694,7 @@ fn announced_in(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::scheduler::{ProgramRef, StackEntry, StackObject};
     use crate::game::artifacts::entry::IntrinsicCounterType;
     use crate::game::artifacts::object_predicate::ManaValueFilter;
     use crate::game::artifacts::{
@@ -1641,6 +1711,8 @@ mod tests {
     fn fixture_creature(id: &str, name: &str, generic: u16, keywords: Vec<Keyword>) -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![CardType::Creature],
@@ -1876,6 +1948,7 @@ mod tests {
             format!("{WARD_AUTHORED}:ward"),
             AbilityKind::QualifiedContinuous {
                 modifier: QualifiedContinuousModifier {
+                    control_change: None,
                     base: ContinuousModifier {
                         recipients: RecipientBinding::SourceObject {
                             predicate: ObjectPredicate {
@@ -1885,9 +1958,12 @@ mod tests {
                             },
                         },
                         modifier: Modifier {
+                            granted_abilities: Vec::new(),
                             power: 0,
                             toughness: 0,
                             keywords: Vec::new(),
+                            remove_keywords: Vec::new(),
+                            protection: Vec::new(),
                         },
                     },
                     condition: None,
@@ -1907,6 +1983,7 @@ mod tests {
                     ],
                     all_creature_types: false,
                     leveler_bands: None,
+                    station_symbols: None,
                 },
             },
             Vec::new(),
@@ -2442,6 +2519,7 @@ mod tests {
                 format!("{id}:pro"),
                 AbilityKind::QualifiedContinuous {
                     modifier: QualifiedContinuousModifier {
+                        control_change: None,
                         base: ContinuousModifier {
                             recipients: RecipientBinding::SourceObject {
                                 predicate: ObjectPredicate {
@@ -2451,9 +2529,12 @@ mod tests {
                                 },
                             },
                             modifier: Modifier {
+                                granted_abilities: Vec::new(),
                                 power: 0,
                                 toughness: 0,
                                 keywords: Vec::new(),
+                                remove_keywords: Vec::new(),
+                                protection: Vec::new(),
                             },
                         },
                         condition: None,
@@ -2469,6 +2550,7 @@ mod tests {
                         granted_abilities: Vec::new(),
                         all_creature_types: false,
                         leveler_bands: None,
+                        station_symbols: None,
                     },
                 },
                 Vec::new(),
@@ -3115,6 +3197,293 @@ mod tests {
     }
 
     #[test]
+    fn matches_object_predicate_evaluates_modified_follows_cr_700_9() {
+        use crate::game::artifacts::{AuraEnchant, ObjectStatePredicate};
+        use crate::game::state::AttachmentTarget;
+
+        const EQUIP_ID: &str = "30000000-0000-0000-0000-000000000062";
+        const AURA_ID: &str = "30000000-0000-0000-0000-000000000063";
+
+        let mut equipment = fixture_card_of_type(
+            EQUIP_ID,
+            "Opp Blade",
+            vec![CardType::Artifact],
+            1,
+            Vec::new(),
+            Vec::new(),
+        );
+        equipment.subtypes = vec!["equipment".into()];
+
+        let enchant = AuraEnchant {
+            ability: format!("{AURA_ID}:static:front:n1"),
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            player: None,
+        };
+        let mut aura = fixture_card_of_type(
+            AURA_ID,
+            "Charm",
+            vec![CardType::Enchantment],
+            1,
+            vec![ManaColor::White],
+            Vec::new(),
+        );
+        aura.subtypes = vec!["aura".into()];
+        aura.abilities = vec![fixture_ability(
+            format!("{AURA_ID}:spell"),
+            AbilityKind::Spell,
+            vec![enchant.target_requirement()],
+            Vec::new(),
+        )];
+        aura.aura_enchant = Some(enchant);
+
+        let catalog = fixture_catalog_v6(vec![
+            fixture_creature(CREATURE, "Bear", 1, Vec::new()),
+            equipment,
+            aura,
+        ])
+        .unwrap();
+        let make = |def: &str, controller: SeatId, zone: Zone| FixtureCard {
+            definition: def.into(),
+            owner: controller,
+            controller,
+            zone,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-modified-cr-700-9".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(CREATURE, SeatId(0), Zone::Battlefield),
+                    make(CREATURE, SeatId(0), Zone::Battlefield),
+                    make(CREATURE, SeatId(0), Zone::Battlefield),
+                    make(CREATURE, SeatId(0), Zone::Battlefield),
+                    make(CREATURE, SeatId(0), Zone::Battlefield),
+                    make(CREATURE, SeatId(0), Zone::Graveyard),
+                    make(AURA_ID, SeatId(0), Zone::Battlefield),
+                    make(EQUIP_ID, SeatId(1), Zone::Battlefield),
+                    make(AURA_ID, SeatId(1), Zone::Battlefield),
+                ],
+            },
+        )
+        .unwrap();
+        let seat0_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let seat1_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(1), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let seat0_gy: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Graveyard)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [plain, with_counter, equipped, own_aura_host, opp_aura_host, own_aura] =
+            seat0_bf.as_slice()
+        else {
+            panic!("expected six seat 0 battlefield permanents");
+        };
+        let [opp_equipment, opp_aura] = seat1_bf.as_slice() else {
+            panic!("expected two seat 1 battlefield permanents");
+        };
+        let [gy_with_counter] = seat0_gy.as_slice() else {
+            panic!("expected one seat 0 graveyard card");
+        };
+
+        state.add_counters(*with_counter, "+1/+1", 1).unwrap();
+        state
+            .object_mut(*gy_with_counter)
+            .unwrap()
+            .counters
+            .insert("+1/+1".into(), 1);
+        state.object_mut(*equipped).unwrap().attachments.insert(*opp_equipment);
+        state.object_mut(*opp_equipment).unwrap().attached_to =
+            Some(AttachmentTarget::Object(*equipped));
+        state.object_mut(*own_aura_host).unwrap().attachments.insert(*own_aura);
+        state.object_mut(*own_aura).unwrap().attached_to =
+            Some(AttachmentTarget::Object(*own_aura_host));
+        state.object_mut(*opp_aura_host).unwrap().attachments.insert(*opp_aura);
+        state.object_mut(*opp_aura).unwrap().attached_to =
+            Some(AttachmentTarget::Object(*opp_aura_host));
+
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: None,
+            source_stack: None,
+        };
+        let modified_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                state_predicate: Some(ObjectStatePredicate {
+                    modified: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        let unmodified_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                state_predicate: Some(ObjectStatePredicate {
+                    modified: Some(false),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+
+        assert!(!target_is_legal(&state, &catalog, ctx, &modified_req, &Target::Object { object: *plain }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &modified_req, &Target::Object { object: *with_counter }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &modified_req, &Target::Object { object: *equipped }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &modified_req, &Target::Object { object: *own_aura_host }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &modified_req, &Target::Object { object: *opp_aura_host }).unwrap());
+
+        assert!(target_is_legal(&state, &catalog, ctx, &unmodified_req, &Target::Object { object: *plain }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &unmodified_req, &Target::Object { object: *with_counter }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &unmodified_req, &Target::Object { object: *equipped }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &unmodified_req, &Target::Object { object: *own_aura_host }).unwrap());
+        assert!(target_is_legal(&state, &catalog, ctx, &unmodified_req, &Target::Object { object: *opp_aura_host }).unwrap());
+
+        // `any_of` branch carrying `state_predicate.modified` evaluates faithfully.
+        let any_of_modified = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                any_of: vec![ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    state_predicate: Some(ObjectStatePredicate {
+                        modified: Some(true),
+                        ..ObjectStatePredicate::default()
+                    }),
+                    ..ObjectPredicate::default()
+                }],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &any_of_modified, &Target::Object { object: *own_aura_host }).unwrap());
+        assert!(!target_is_legal(&state, &catalog, ctx, &any_of_modified, &Target::Object { object: *opp_aura_host }).unwrap());
+
+        // Non-battlefield objects with counters are not modified (CR 700.9).
+        let gy_modified_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                state_predicate: Some(ObjectStatePredicate {
+                    modified: Some(true),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(!target_is_legal(&state, &catalog, ctx, &gy_modified_req, &Target::Object { object: *gy_with_counter }).unwrap());
+        let gy_unmodified_req = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                state_predicate: Some(ObjectStatePredicate {
+                    modified: Some(false),
+                    ..ObjectStatePredicate::default()
+                }),
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(target_is_legal(&state, &catalog, ctx, &gy_unmodified_req, &Target::Object { object: *gy_with_counter }).unwrap());
+
+        // Live stack ability source predicates accept `state_predicate.modified` (still reject `monstrous`).
+        let push_ability = |state: &mut State, id: u64, source: ObjectRef| {
+            state.scheduler.stack.push(StackEntry {
+                id: StackId(id),
+                trigger_context: TriggerContext::None,
+                trigger_source_damage: None,
+                trigger_occurrence: None,
+                public_announcement: None,
+                paid_cost: None,
+                action_announcement: None,
+                note: None,
+                previous_effect_result: None,
+                triggered_modes: Vec::new(),
+                triggered_target_groups: Vec::new(),
+                trigger_declaration: None,
+                ward_payment: None,
+                counter_target_snapshot: None,
+                is_copy: false,
+                object: StackObject {
+                    controller: SeatId(0),
+                    kind: StackKind::ActivatedAbility,
+                    source: Some(source),
+                    program: ProgramRef {
+                        card: CREATURE.into(),
+                        ability: Some(format!("{CREATURE}:ability")),
+                    },
+                    targets: Vec::new(),
+                },
+                instruction: 0,
+                targets_checked: false,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
+            });
+        };
+        push_ability(&mut state, 1, *with_counter);
+        push_ability(&mut state, 2, *plain);
+        push_ability(&mut state, 3, *opp_aura_host);
+        let modified_source_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            state_predicate: Some(ObjectStatePredicate {
+                modified: Some(true),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        };
+        let modified_source_filter = StackAbilityFilter {
+            source_predicate: Some(&modified_source_pred),
+            ..StackAbilityFilter::default()
+        };
+        assert!(stack_ability_target_matches(&state, &catalog, ctx, StackId(1), &modified_source_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(2), &modified_source_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(3), &modified_source_filter).unwrap());
+
+        let monstrous_source_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            state_predicate: Some(ObjectStatePredicate {
+                monstrous: Some(true),
+                ..ObjectStatePredicate::default()
+            }),
+            ..ObjectPredicate::default()
+        };
+        let monstrous_source_filter = StackAbilityFilter {
+            source_predicate: Some(&monstrous_source_pred),
+            ..StackAbilityFilter::default()
+        };
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(1), &monstrous_source_filter).unwrap());
+
+        // Phased-out Equipment and face-down Aura stop counting toward `modified`.
+        state.object_mut(*opp_equipment).unwrap().phased_out = true;
+        assert!(!target_is_legal(&state, &catalog, ctx, &modified_req, &Target::Object { object: *equipped }).unwrap());
+        state.object_mut(*own_aura).unwrap().face_down = true;
+        assert!(!target_is_legal(&state, &catalog, ctx, &modified_req, &Target::Object { object: *own_aura_host }).unwrap());
+    }
+
+    #[test]
     fn matches_object_predicate_evaluates_commander_owner_and_exclude_attached_object() {
         use crate::game::artifacts::AuraEnchant;
 
@@ -3686,6 +4055,8 @@ mod tests {
                 },
                 instruction: 0,
                 targets_checked: false,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
             });
         };
 
@@ -3935,6 +4306,8 @@ mod tests {
                 },
                 instruction: 0,
                 targets_checked: false,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
             });
         };
 
@@ -4111,6 +4484,8 @@ mod tests {
                 },
                 instruction: 0,
                 targets_checked: false,
+                reflexive_body: Vec::new(),
+                reflexive_paid_x: None,
             });
         };
 

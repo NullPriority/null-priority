@@ -28,8 +28,7 @@ fn clause_spans(text: &str, allow_sentences: bool) -> Option<(&str, &str)> {
     Some((damage, gain))
 }
 
-#[cfg_attr(feature = "python", pyo3::pyfunction)]
-pub(crate) fn split_fixed_damage_life_clauses(
+pub fn split_fixed_damage_life_clauses(
     material: &str,
     outer: &str,
     allow_sentences: bool,

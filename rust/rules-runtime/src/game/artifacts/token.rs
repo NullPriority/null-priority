@@ -38,8 +38,11 @@ pub struct TokenDefinition {
 }
 
 /// Admission status for a declarative predefined token entry.
+///
+/// Exposed as `pub` for `np-lowering` token lowering against the single
+/// predefined token specification table without exposing `PREDEFINED_TOKENS`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) enum PredefinedTokenKind {
+pub enum PredefinedTokenKind {
     /// Mana-producing artifact token (`Treasure`, `Gold`).
     AnyColorMana,
     /// Two-color non-sacrificial mana-producing artifact token (`Heartwood`).
@@ -55,9 +58,9 @@ pub(crate) enum PredefinedTokenKind {
 }
 
 /// Single declarative source of truth for predefined tokens shared between
-/// `artifacts::token` validation and `lowering::tokens`.
+/// `artifacts::token` validation and `np-lowering`'s token lowering.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct PredefinedTokenSpec {
+pub struct PredefinedTokenSpec {
     pub profile: &'static str,
     pub subtype: &'static str,
     pub type_line: &'static str,
@@ -354,7 +357,11 @@ pub(crate) const PREDEFINED_TOKENS: &[PredefinedTokenSpec] = &[
     },
 ];
 
-pub(crate) fn predefined_token_by_profile(profile: &str) -> Option<&'static PredefinedTokenSpec> {
+/// Look up a predefined token specification by its `activated_ability_profile`.
+///
+/// Exposed as `pub` for `np-lowering` so lowering stays pinned to the exact
+/// runtime token definitions without duplicating the table.
+pub fn predefined_token_by_profile(profile: &str) -> Option<&'static PredefinedTokenSpec> {
     PREDEFINED_TOKENS
         .iter()
         .find(|spec| spec.profile == profile)
@@ -373,6 +380,99 @@ pub(crate) fn predefined_ability_token_by_subtype(
                     | PredefinedTokenKind::StackAbility
             )
     })
+}
+
+/// Build the canonical CR 701.50a / 111.10i Incubator transform activated ability
+/// (`"{2}: Transform this token."`) for an Incubator token with `token_id`.
+pub fn incubator_transform_ability(token_id: &str) -> AbilityDefinition {
+    AbilityDefinition {
+        id: format!("{token_id}:activated:0"),
+        kind: AbilityKind::Activated {
+            activation: super::activation::ActivationSpec {
+                access: ActivationAccess::BattlefieldController,
+                timing: ActivationTiming::Priority,
+                cost: super::activation::ActivationCost {
+                    mana: super::ManaCost {
+                        generic: 2,
+                        colored: [0; 6],
+                    },
+                    tap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    energy_payment: 0,
+                    selected_cost: None,
+                    station: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: Default::default(),
+            },
+        },
+        targets: Vec::new(),
+        instructions: vec![Operation::Transform { target: None }],
+        costs: None,
+        modes: Vec::new(),
+        mode_count: None,
+        target_groups: Vec::new(),
+    }
+}
+
+/// Build the canonical CR 701.50a / 111.10i Incubator front-face `TokenDefinition`
+/// (colorless Artifact — Incubator with `"{2}: Transform this token."`).
+pub fn incubator_front_token_definition(
+    id: CardId,
+    parent_card: CardId,
+    parent_ability: AbilityId,
+    instruction_path: Option<InstructionPath>,
+    definition_sha256: String,
+) -> TokenDefinition {
+    let transform = incubator_transform_ability(&id);
+    TokenDefinition {
+        id,
+        parent_card,
+        parent_ability,
+        instruction_path,
+        definition_sha256,
+        name: "Incubator Token".to_string(),
+        card_types: vec![CardType::Artifact],
+        legendary: false,
+        subtypes: vec!["incubator".to_string()],
+        colors: Vec::new(),
+        power: None,
+        toughness: None,
+        keywords: Vec::new(),
+        abilities: vec![transform],
+    }
+}
+
+/// Build the canonical CR 701.50a / 111.10i Phyrexian back-face `TokenDefinition`
+/// (0/0 colorless Artifact Creature — Phyrexian with no abilities).
+pub fn incubator_back_token_definition(
+    id: CardId,
+    parent_card: CardId,
+    parent_ability: AbilityId,
+    instruction_path: Option<InstructionPath>,
+    definition_sha256: String,
+) -> TokenDefinition {
+    TokenDefinition {
+        id,
+        parent_card,
+        parent_ability,
+        instruction_path,
+        definition_sha256,
+        name: "Phyrexian Token".to_string(),
+        card_types: vec![CardType::Artifact, CardType::Creature],
+        legendary: false,
+        subtypes: vec!["phyrexian".to_string()],
+        colors: Vec::new(),
+        power: Some(0),
+        toughness: Some(0),
+        keywords: Vec::new(),
+        abilities: Vec::new(),
+    }
 }
 
 impl TokenDefinition {
@@ -484,12 +584,15 @@ fn is_predefined_ability_header(
     };
     (card_types == [CardType::Artifact] || card_types == [CardType::Enchantment])
         && colors == expected_colors
-        && keywords.is_empty()
+        && unique(keywords)
         && power.is_none()
         && toughness.is_none()
 }
 
-pub(crate) fn blood_discard_cost() -> CostSpec {
+/// Return the canonical discard cost specification for predefined Blood tokens.
+///
+/// Exposed as `pub` for `np-lowering` to match `artifacts::token` validation exactly.
+pub fn blood_discard_cost() -> CostSpec {
     CostSpec {
         objects: vec![ObjectCost::Discard],
         x_units: 0,
@@ -497,6 +600,7 @@ pub(crate) fn blood_discard_cost() -> CostSpec {
         addons: Vec::new(),
         payment_modifiers: Vec::new(),
         extended_mana: None,
+        ..Default::default()
     }
 }
 
@@ -780,6 +884,9 @@ mod tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result,
                     spend_restriction: None,
@@ -830,6 +937,8 @@ mod tests {
         assert!(shard_def.validate_for_pack(6));
 
         let shard_card = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: shard_def.id.clone(),
             name: shard_def.name.clone(),
             card_types: shard_def.card_types.clone(),
@@ -1126,6 +1235,9 @@ mod tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::OneFrom(
                         ManaColorDomain::FixedColors(vec![ManaColor::Colorless]),
@@ -1250,6 +1362,9 @@ mod tests {
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
                     spend_restriction: Some(ManaSpendRestriction::NonartifactSpellProhibited),
@@ -1276,6 +1391,8 @@ mod tests {
         assert!(powerstone_def.validate_for_pack(6));
 
         let powerstone_card = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: powerstone_def.id.clone(),
             name: powerstone_def.name.clone(),
             card_types: powerstone_def.card_types.clone(),
@@ -1430,6 +1547,8 @@ mod tests {
                          toughness: Option<i32>,
                          abilities: Vec<AbilityDefinition>| {
             CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
                 id: "token:card:resolve:0:0".to_string(),
                 name: "Test Token".to_string(),
                 card_types,
@@ -1495,5 +1614,71 @@ mod tests {
         let mut with_ci = base_card(vec![CardType::Creature], false, Some(1), Some(1), Vec::new());
         with_ci.color_identity = vec![ManaColor::Black];
         assert!(!is_valid_token_card_for_pack(&with_ci, 6));
+    }
+
+    #[test]
+    fn incubator_front_and_back_builders_match_cr_701_50_and_serde_defaults() {
+        let front = incubator_front_token_definition(
+            "token:card:resolve:0:0".to_string(),
+            "card".to_string(),
+            "card:resolve:0".to_string(),
+            None,
+            String::new(),
+        );
+        assert_eq!(front.name, "Incubator Token");
+        assert_eq!(front.card_types, vec![CardType::Artifact]);
+        assert_eq!(front.subtypes, vec!["incubator"]);
+        assert!(front.colors.is_empty());
+        assert!(front.power.is_none());
+        assert!(front.toughness.is_none());
+        assert!(!front.legendary);
+        assert_eq!(front.abilities.len(), 1);
+        assert_eq!(front.abilities[0].id, "token:card:resolve:0:0:activated:0");
+        assert_eq!(
+            front.abilities[0].instructions,
+            vec![Operation::Transform { target: None }]
+        );
+        if let AbilityKind::Activated { activation } = &front.abilities[0].kind {
+            assert_eq!(activation.timing, ActivationTiming::Priority);
+            assert_eq!(activation.cost.mana.generic, 2);
+            assert_eq!(activation.cost.mana.colored, [0; 6]);
+            assert!(!activation.cost.tap_source);
+            assert!(!activation.cost.sacrifice_source);
+            assert_eq!(activation.result, ActivationResult::Stack);
+        } else {
+            panic!("expected activated transform ability");
+        }
+        // Serde defaults preserved (legendary, power, toughness, instruction_path omitted).
+        let front_json = serde_json::to_value(&front).expect("serialize incubator front");
+        assert!(front_json.get("legendary").is_none());
+        assert!(front_json.get("power").is_none());
+        assert!(front_json.get("toughness").is_none());
+        assert!(front_json.get("instruction_path").is_none());
+        let front_round: TokenDefinition =
+            serde_json::from_value(front_json).expect("deserialize incubator front");
+        assert_eq!(front_round, front);
+
+        // Front-face Incubator remains rejected by validate_for_pack while
+        // `two_transform_incubator_v1` is still gated as Blocked.
+        assert!(!front.validate_for_pack(6));
+
+        // Back-face Phyrexian (0/0 Artifact Creature — Phyrexian) validates cleanly in v5+.
+        let back = incubator_back_token_definition(
+            "token:card:resolve:0:0".to_string(),
+            "card".to_string(),
+            "card:resolve:0".to_string(),
+            None,
+            String::new(),
+        );
+        assert_eq!(back.name, "Phyrexian Token");
+        assert_eq!(back.card_types, vec![CardType::Artifact, CardType::Creature]);
+        assert_eq!(back.subtypes, vec!["phyrexian"]);
+        assert!(back.colors.is_empty());
+        assert_eq!(back.power, Some(0));
+        assert_eq!(back.toughness, Some(0));
+        assert!(back.abilities.is_empty());
+        assert!(!back.validate_for_pack(4));
+        assert!(back.validate_for_pack(5));
+        assert!(back.validate_for_pack(6));
     }
 }

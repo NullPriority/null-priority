@@ -1,0 +1,387 @@
+use super::{invalid_artifact, stack_activation};
+use crate::game::artifacts::{
+    AbilityDefinition, AbilityKind, ActivationResult, ActivationTiming, ChosenCreatureTypeResult,
+    CreatureTypeChoiceEffect, CreatureTypeTargetSet, Operation, RecipientRef, TargetRequirement,
+};
+use crate::game::artifacts::library::LibraryInstruction;
+use crate::game::wire::Error;
+use super::predicates::{
+    is_attack_occurrence_binding, is_permanent_target_requirement, is_resolving_kind,
+};
+
+pub(super) fn validate_mill_player(
+    ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
+    player: crate::game::artifacts::library::MillPlayer,
+    version: u16,
+) -> Result<(), Error> {
+    match player {
+        crate::game::artifacts::library::MillPlayer::Target { slot } => {
+            if slot != 0
+                || !matches!(
+                    targets.get(usize::from(slot)),
+                    Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+                )
+            {
+                return Err(invalid_artifact(
+                    "targeted mill requires a declared player target at slot 0",
+                ));
+            }
+        }
+        crate::game::artifacts::library::MillPlayer::TargetCurrentController { slot } => {
+            if version < 6
+                || slot != 0
+                || !targets.get(usize::from(slot)).is_some_and(|requirement| {
+                    is_permanent_target_requirement(requirement, version)
+                        || matches!(
+                            requirement,
+                            TargetRequirement::StackSpell { .. }
+                                | TargetRequirement::StackSpellOrAbility { .. }
+                                | TargetRequirement::StackAbility { .. }
+                        )
+                })
+            {
+                return Err(invalid_artifact(
+                    "target-controller mill requires a declared non-player target at slot 0",
+                ));
+            }
+        }
+        crate::game::artifacts::library::MillPlayer::EventRecipient => {
+            if version < 6 || !matches!(ability.kind, AbilityKind::Triggered { .. }) {
+                return Err(invalid_artifact(format!(
+                    "ability {} lacks a trigger context player binding for mill",
+                    ability.id
+                )));
+            }
+        }
+        crate::game::artifacts::library::MillPlayer::DefendingPlayer => {
+            if version < 6 || !is_attack_occurrence_binding(version, &ability.kind) {
+                return Err(invalid_artifact(format!(
+                    "ability {} lacks an attack occurrence binding for mill",
+                    ability.id
+                )));
+            }
+        }
+        crate::game::artifacts::library::MillPlayer::Controller
+        | crate::game::artifacts::library::MillPlayer::AllActive
+        | crate::game::artifacts::library::MillPlayer::Opponents => {}
+    }
+    Ok(())
+}
+
+pub(super) fn validate_ordered_leaf(
+    ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
+    operation: &Operation,
+    depth: usize,
+    has_siblings: bool,
+    version: u16,
+) -> Result<(), Error> {
+    match operation {
+        Operation::Library { instruction }
+            if (instruction.clone().is_closed()
+                && !matches!(
+                    instruction,
+                    LibraryInstruction::Mill { player, .. }
+                        if *player != crate::game::artifacts::library::MillPlayer::Controller
+                )
+                || (version >= 6
+                    && matches!(
+                        instruction,
+                        LibraryInstruction::Selection {
+                            selection:
+                                crate::game::artifacts::private_selection::LibrarySelection::TopToHandAndRest { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::TopFilteredToHandAndRest { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::TopAllMatchingToHandAndRest { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::TopOptionalSlotsToHandAndRest { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::TopToHandAndTop { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::TopOptionalGraveyard { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::OrderTop { count: 1.. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::SearchLand { .. }
+                                | crate::game::artifacts::private_selection::LibrarySelection::SearchLibrary { .. },
+                        }
+                        | LibraryInstruction::Mill { .. }
+                        | LibraryInstruction::MillAndFollowup { .. }
+                        | LibraryInstruction::MillAmount { .. }
+                        | LibraryInstruction::MillAmountAndFollowup { .. }
+                        | LibraryInstruction::ExileTopAndPermit {
+                            count: 1..,
+                            graveyard_free: false,
+                            ..
+                        }
+                    )))
+                && (matches!(ability.kind, AbilityKind::Spell)
+                    || stack_activation(&ability.kind)
+                    || version >= 5 && matches!(ability.kind, AbilityKind::Triggered { .. })) =>
+        {
+            instruction.clone().validate()?;
+            if matches!(instruction, LibraryInstruction::SearchBasicLand { .. })
+                && !targets.is_empty()
+                && !(version >= 6 && (depth > 0 || has_siblings))
+            {
+                return Err(invalid_artifact(
+                    "basic-land search cannot invent another target or player",
+                ));
+            }
+            if let LibraryInstruction::Mill { player, .. }
+            | LibraryInstruction::MillAndFollowup { player, .. }
+            | LibraryInstruction::MillAmount { player, .. }
+            | LibraryInstruction::MillAmountAndFollowup { player, .. } = instruction
+            {
+                validate_mill_player(ability, targets, *player, version)?;
+            }
+        }
+        Operation::Sequence { body } if !body.is_empty() => {}
+        Operation::Conditional {
+            condition: crate::game::artifacts::instruction_path::EffectCondition::PaidKicker,
+            then_body,
+            else_body,
+        } if matches!(ability.kind, AbilityKind::Spell)
+            && ability
+                .costs
+                .as_ref()
+                .is_some_and(|costs| costs.kicker.is_some())
+            && ((matches!(then_body.as_slice(), [Operation::Draw { amount }] if *amount > 0)
+                && else_body.is_empty())
+                || (version >= 6 && !then_body.is_empty())) => {}
+        Operation::Draw { amount } if depth > 0 && *amount > 0 => {}
+        Operation::DrawFor { amount, .. } if version >= 6 && depth > 0 && *amount > 0 => {}
+        Operation::GainLife { amount }
+            if version >= 6 && depth > 0 && *amount > 0 && i32::try_from(*amount).is_ok() => {}
+        Operation::CreateToken {
+            count, recipient, ..
+        } if version >= 6
+            && depth > 0
+            && *count > 0
+            && recipient.as_ref().is_none_or(|value| {
+                matches!(
+                    value,
+                    RecipientRef::Controller
+                        | RecipientRef::TargetController { .. }
+                        | RecipientRef::AnnouncedTarget { .. }
+                        | RecipientRef::AllPlayers
+                        | RecipientRef::Opponents
+                )
+            }) => {}
+        Operation::TapTarget { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::UntapTarget { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::ModifyTargetSubtypes { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::ModifyTargetCharacteristics { target, .. }
+            if version >= 6
+                && depth > 0
+                && usize::from(*target) < targets.len()
+                && is_resolving_kind(&ability.kind) => {}
+        Operation::GainControl { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::DestructionBatch { batch }
+            if version >= 6 && depth > 0 && batch.has_closed_recipients() => {}
+        Operation::Detain { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::Suspect { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::AddCountersToTargets { .. }
+        | Operation::CounterContextStack { .. }
+        | Operation::SuspectSourceAttachment
+        | Operation::SuspectSource
+        | Operation::ClearSuspected { .. }
+        | Operation::Endure { .. }
+        | Operation::ReanimateControllerGraveyardTop { .. }
+        | Operation::ReanimateContextCardLki { .. }
+        | Operation::ReturnContextCardLkiToOwnerHand { .. }
+        | Operation::ReanimateAttachmentDeparture { .. }
+        | Operation::ModifyTargets { .. }
+        | Operation::CopyStackItem { .. }
+        | Operation::ExileSourceAttachment { .. }
+        | Operation::DestroySourceAttachment { .. }
+        | Operation::TapSourceAttachment { .. }
+        | Operation::AddCountersToAttached { .. }
+        | Operation::TapEventObject { .. }
+        | Operation::PhaseOutSource
+        | Operation::MoveEventCardToOwnerZone { .. }
+        | Operation::ExileDeathArrivals
+        | Operation::ExileDiscardedCardForPlay { .. }
+        | Operation::GrantSetDeclarationRestriction { .. }
+        | Operation::DestroyAllWithFollowup { .. }
+        | Operation::AttachTargetToEntry { .. }
+        | Operation::AttachSourceToEntry
+        | Operation::AttachEntryToTarget { .. }
+        | Operation::CopyUntilEndOfTurn { .. }
+        | Operation::SwitchPowerToughness { .. }
+        | Operation::RequireBlockingThisCombat { .. }
+        | Operation::ChooseDamageSource { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::ReflexiveTrigger { body, .. }
+            if version >= 6
+                && depth > 0
+                && is_resolving_kind(&ability.kind)
+                && !body.is_empty() =>
+        {
+            for child in body {
+                validate_ordered_leaf(ability, targets, child, depth + 1, body.len() > 1, version)?;
+            }
+        }
+        Operation::ReanimateWithFollowup { target, .. }
+            if version >= 6
+                && depth > 0
+                && is_resolving_kind(&ability.kind)
+                && targets.len() == 1
+                && *target == 0 => {}
+        Operation::ChooseAttackingTokenDestinations { source, .. }
+            if version >= 6
+                && depth > 0
+                && is_resolving_kind(&ability.kind)
+                && match source {
+                    crate::game::artifacts::instruction::AttackingTokenSource::Fixed { .. } => true,
+                    crate::game::artifacts::instruction::AttackingTokenSource::CopyOf {
+                        target,
+                        ..
+                    } => targets.get(usize::from(*target)).is_some_and(|requirement| {
+                        is_permanent_target_requirement(requirement, version)
+                    }),
+                } => {}
+        Operation::OfferModularCounterTransfer { .. }
+            if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
+        Operation::ProhibitNextUntap { steps, .. }
+            if version >= 6
+                && depth > 0
+                && matches!(*steps, 1 | 2)
+                && is_resolving_kind(&ability.kind) => {}
+        Operation::AddCounters { count, .. } if depth > 0 && *count > 0 => {}
+        Operation::AddSourceCounters { count, .. } if depth > 0 && *count > 0 => {}
+        Operation::AddEventObjectCounters { count, .. } if version >= 6 && depth > 0 && *count > 0 => {}
+        Operation::PlaceCountersOnSet { .. } if version >= 6 && depth > 0 => {}
+        Operation::AddCountersAmount { .. }
+        | Operation::AddSourceCountersAmount { .. }
+        | Operation::PlaceCountersOnSetAmount { .. }
+        | Operation::PlacePlayerCountersAmount { .. }
+            if version >= 6 && depth > 0 => {}
+        Operation::Damage { target, amount }
+            if version >= 6
+                && depth > 0
+                && *amount > 0
+                && usize::from(*target) < targets.len()
+                && is_resolving_kind(&ability.kind) => {}
+        Operation::DamageTo { recipient, amount }
+            if version >= 6
+                && depth > 0
+                && *amount > 0
+                && match recipient {
+                    RecipientRef::Controller => true,
+                    RecipientRef::TargetController { slot } => usize::from(*slot) < targets.len(),
+                    _ => false,
+                }
+                && is_resolving_kind(&ability.kind) => {}
+        Operation::ReturnSourceToHand
+            if version >= 6
+                && depth > 0
+                && targets.is_empty()
+                && is_resolving_kind(&ability.kind) => {}
+        Operation::ReturnToHand { target }
+            if version >= 6
+                && depth > 0
+                && usize::from(*target) < targets.len()
+                && is_resolving_kind(&ability.kind) => {}
+        Operation::ReturnToHandTargets { targets: slots }
+            if version >= 6
+                && depth > 0
+                && !slots.is_empty()
+                && is_resolving_kind(&ability.kind) => {}
+        Operation::Exile { target }
+            if version >= 6
+                && depth > 0
+                && usize::from(*target) < targets.len()
+                && is_resolving_kind(&ability.kind) => {}
+        Operation::ExileTargets { targets: slots }
+            if version >= 6
+                && depth > 0
+                && !slots.is_empty()
+                && slots.iter().all(|slot| usize::from(*slot) < targets.len())
+                && is_resolving_kind(&ability.kind) => {}
+        Operation::Regenerate { target }
+            if version >= 6
+                && depth > 0
+                && is_resolving_kind(&ability.kind)
+                && targets.get(usize::from(*target)).is_some_and(|requirement| {
+                    is_permanent_target_requirement(requirement, version)
+                }) => {}
+        Operation::RegenerateSource
+            if version >= 6
+                && depth > 0
+                && targets.is_empty()
+                && (matches!(&ability.kind, AbilityKind::Activated { activation }
+                    if activation.access == crate::game::artifacts::activation::ActivationAccess::BattlefieldController
+                        && activation.timing == ActivationTiming::Priority
+                        && activation.result == ActivationResult::Stack
+                        && !activation.cost.reserves_source())
+                    || matches!(ability.kind, AbilityKind::Triggered { .. })) => {}
+        Operation::ChooseCreatureType { effect, .. }
+            if version >= 6
+                && depth > 0
+                && is_resolving_kind(&ability.kind)
+                && match effect {
+                    CreatureTypeChoiceEffect::SetSubtypes {
+                        targets: CreatureTypeTargetSet::Target0,
+                    } => targets.first().is_some_and(|requirement| {
+                        is_permanent_target_requirement(requirement, version)
+                    }),
+                    CreatureTypeChoiceEffect::Result {
+                        kind: ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss,
+                        target_player: Some(player),
+                    } => player.announced_slot().is_some_and(|slot| {
+                        targets.get(slot).is_some_and(|requirement| {
+                            matches!(
+                                requirement,
+                                TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                            )
+                        })
+                    }),
+                    CreatureTypeChoiceEffect::Result {
+                        kind: ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss,
+                        target_player: None,
+                    }
+                    | CreatureTypeChoiceEffect::Result {
+                        target_player: Some(_),
+                        ..
+                    } => false,
+                    CreatureTypeChoiceEffect::SetSubtypes { .. }
+                    | CreatureTypeChoiceEffect::ModifyMatching { .. }
+                    | CreatureTypeChoiceEffect::Destroy { .. }
+                    | CreatureTypeChoiceEffect::Result { .. }
+                    | CreatureTypeChoiceEffect::ApnapGraveyardReturn => true,
+                } => {}
+        _ => {
+            return Err(invalid_artifact(
+                "ordered child, condition, quantity, or library scope is outside the admitted shape",
+            ));
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn life_batch_recipients_admitted(
+    version: u16,
+    batch: &crate::game::artifacts::recipient::LifeBatch,
+) -> bool {
+    if batch.has_closed_recipients() {
+        return true;
+    }
+    version >= 6
+        && matches!(
+            batch.losers,
+            RecipientRef::Controller
+                | RecipientRef::AllPlayers
+                | RecipientRef::AnnouncedTarget { .. }
+                | RecipientRef::TargetController { .. }
+                | RecipientRef::DeclaredAttack
+        )
+        && match &batch.gain {
+            crate::game::artifacts::recipient::CompanionGain::None => true,
+            crate::game::artifacts::recipient::CompanionGain::Simultaneous { recipient, .. }
+            | crate::game::artifacts::recipient::CompanionGain::CommittedLoss { recipient } => {
+                *recipient == RecipientRef::Controller
+            }
+        }
+}

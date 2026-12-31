@@ -1,38 +1,28 @@
 [package]
 name = "np-rules-native"
 version = "0.1.0"
-edition = "2024"
-rust-version = "1.90"
-publish = false
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
 
 [lib]
 name = "_np_rules_native"
-crate-type = ["cdylib", "rlib"]
+crate-type = ["rlib"]
 
 [features]
-default = ["python"]
-python = ["dep:pyo3"]
+default = ["native-game"]
 native-game = ["dep:ring", "dep:serde", "dep:serde_json"]
 native-profile = ["native-game"]
 
 [dependencies]
-pyo3 = { version = "=0.27.2", features = ["extension-module"], optional = true }
-ring = { version = "=0.17.14", optional = true }
-serde = { version = "1.0.229", features = ["derive"], optional = true }
-serde_json = { version = "1.0.154", features = ["arbitrary_precision", "raw_value"], optional = true }
+ring = { workspace = true, optional = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 
 [[bin]]
 name = "np_native"
 path = "src/bin/np_native.rs"
 required-features = ["native-game"]
 
-[[bin]]
-name = "np_project"
-path = "src/bin/np_project.rs"
-required-features = ["native-game"]
-
-[profile.dev]
-debug = "line-tables-only"
-
-[profile.test]
-debug = "line-tables-only"
+[lints]
+workspace = true

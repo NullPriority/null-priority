@@ -27,27 +27,87 @@ use crate::game::artifacts::{
 use crate::game::attachments::current_object_attachment;
 use crate::game::combat::{BandQuality, declaration_rules::DeclarationRestriction};
 use crate::game::events::counter_name;
-use crate::game::state::{Card, ExileLinkLifetime, ObjectRef, State, Zone};
+use crate::game::state::{Card, EmblemObject, ExileLinkLifetime, ObjectId, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 use crate::stat_operations::{self, Stats};
 
-/// Layer 6 keyword grants and layer 7c stat modifiers with fixed operands.
-#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+/// Layer 6 keyword grants/removals and layer 7c stat modifiers with fixed operands.
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Modifier {
     pub power: i32,
     pub toughness: i32,
     #[serde(default)]
     pub keywords: Vec<Keyword>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub remove_keywords: Vec<Keyword>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub protection: Vec<crate::game::artifacts::protection::ProtectionQuality>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub granted_abilities: Vec<crate::game::artifacts::continuous::GrantedAbility>,
 }
 
 impl Modifier {
     pub fn is_valid(&self) -> bool {
-        !self.is_empty() && keywords_unique(&self.keywords)
+        !self.is_empty()
+            && keywords_unique(&self.keywords)
+            && keywords_unique(&self.remove_keywords)
+            && protection_unique_valid(&self.protection)
+            && granted_abilities_unique_valid(&self.granted_abilities)
     }
 
-    pub(crate) fn is_empty(&self) -> bool {
-        !self.changes_stats() && self.keywords.is_empty()
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "modifier must not be empty",
+            ));
+        }
+        if !keywords_unique(&self.keywords) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "duplicate keyword in modifier",
+            ));
+        }
+        if !keywords_unique(&self.remove_keywords) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "duplicate removed keyword in modifier",
+            ));
+        }
+        for (index, quality) in self.protection.iter().enumerate() {
+            quality.validate()?;
+            if self.protection[..index].contains(quality) {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "duplicate protection quality in modifier",
+                ));
+            }
+        }
+        for (index, ability) in self.granted_abilities.iter().enumerate() {
+            ability.validate()?;
+            if !matches!(
+                ability,
+                GrantedAbility::WardGeneric { .. }
+                    | GrantedAbility::WardLife { .. }
+                    | GrantedAbility::WardSacrificePermanent
+            ) && self.granted_abilities[..index].contains(ability)
+            {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "duplicate granted ability in modifier",
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn is_empty(&self) -> bool {
+        !self.changes_stats()
+            && self.keywords.is_empty()
+            && self.remove_keywords.is_empty()
+            && self.protection.is_empty()
+            && self.granted_abilities.is_empty()
     }
 
     pub(crate) fn requires_v4(&self) -> bool {
@@ -55,7 +115,13 @@ impl Modifier {
     }
 
     pub(crate) fn requires_v6(&self) -> bool {
-        self.keywords.iter().copied().any(Keyword::requires_v6)
+        !self.remove_keywords.is_empty()
+            || !self.granted_abilities.is_empty()
+            || self.keywords.iter().copied().any(Keyword::requires_v6)
+            || self
+                .protection
+                .iter()
+                .any(crate::game::artifacts::protection::ProtectionQuality::requires_v6)
     }
 
     fn changes_stats(&self) -> bool {
@@ -734,6 +800,20 @@ pub struct TimedModifier {
     pub(super) base_power: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) base_toughness: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) set_colors: Option<Vec<ManaColor>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) retain_types: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) retain_creature_subtypes: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) remove_all_abilities: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) switch_pt: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) copy_values: Option<CopyValues>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) copy_timestamp: Option<u64>,
 }
 
 impl TimedModifier {
@@ -746,6 +826,9 @@ impl TimedModifier {
                 power: 0,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
             declaration_rule: None,
             keyword_timestamp: None,
@@ -754,6 +837,13 @@ impl TimedModifier {
             added_subtypes: Vec::new(),
             base_power: None,
             base_toughness: None,
+            set_colors: None,
+            retain_types: false,
+            retain_creature_subtypes: false,
+            remove_all_abilities: false,
+            switch_pt: false,
+            copy_values: None,
+            copy_timestamp: None,
         }
     }
 }
@@ -770,11 +860,29 @@ fn extend_unique<T: Copy + PartialEq>(target: &mut Vec<T>, items: &[T]) {
     }
 }
 
-fn keywords_unique(keywords: &[Keyword]) -> bool {
+pub(crate) fn keywords_unique(keywords: &[Keyword]) -> bool {
     keywords
         .iter()
         .enumerate()
         .all(|(index, keyword)| !keywords[..index].contains(keyword))
+}
+
+pub(crate) fn protection_unique_valid(qualities: &[ProtectionQuality]) -> bool {
+    qualities.iter().enumerate().all(|(index, quality)| {
+        quality.validate().is_ok() && !qualities[..index].contains(quality)
+    })
+}
+
+pub(crate) fn granted_abilities_unique_valid(abilities: &[GrantedAbility]) -> bool {
+    abilities.iter().enumerate().all(|(index, ability)| {
+        ability.validate().is_ok()
+            && (matches!(
+                ability,
+                GrantedAbility::WardGeneric { .. }
+                    | GrantedAbility::WardLife { .. }
+                    | GrantedAbility::WardSacrificePermanent
+            ) || !abilities[..index].contains(ability))
+    })
 }
 
 fn duration_survived_cleanup(duration: Duration, applied_turn: u64, current_turn: u64) -> bool {
@@ -819,9 +927,63 @@ impl<'a> StaticEffect<'a> {
     }
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum StaticSourceRef<'a> {
+    Card(&'a Card),
+    Emblem(&'a EmblemObject),
+}
+
+impl<'a> StaticSourceRef<'a> {
+    #[allow(dead_code)]
+    pub(super) fn object_id(self) -> ObjectId {
+        match self {
+            Self::Card(card) => card.id,
+            Self::Emblem(emblem) => emblem.id,
+        }
+    }
+
+    pub(super) fn reference(self) -> ObjectRef {
+        match self {
+            Self::Card(card) => card.reference(),
+            Self::Emblem(emblem) => ObjectRef {
+                id: emblem.id,
+                incarnation: 0,
+            },
+        }
+    }
+
+    pub(super) fn controller(self) -> SeatId {
+        match self {
+            Self::Card(card) => card.controller,
+            Self::Emblem(emblem) => emblem.controller,
+        }
+    }
+
+    pub(super) fn timestamp(self) -> u64 {
+        match self {
+            Self::Card(card) => card.timestamp,
+            Self::Emblem(emblem) => emblem.timestamp,
+        }
+    }
+
+    pub(super) fn attachment_timestamp(self) -> Option<u64> {
+        match self {
+            Self::Card(card) => card.attachment_timestamp,
+            Self::Emblem(_) => None,
+        }
+    }
+
+    pub(super) fn as_card(self) -> Option<&'a Card> {
+        match self {
+            Self::Card(card) => Some(card),
+            Self::Emblem(_) => None,
+        }
+    }
+}
+
 pub(super) struct StaticSources<'a> {
     catalog: &'a Catalog,
-    sources: Vec<(&'a Card, StaticEffect<'a>)>,
+    sources: Vec<(StaticSourceRef<'a>, StaticEffect<'a>)>,
     band_grants: Vec<(&'a Card, &'a RecipientBinding, &'a BandQuality)>,
     pub(super) equipment_grants: Vec<(&'a Card, &'a CardDefinition, &'a EquipGrant)>,
 }
@@ -845,26 +1007,75 @@ impl<'a> StaticSources<'a> {
             }
             let owner = definition(catalog, source)?;
             for ability in &owner.abilities {
-                if !leveler_ability_active(source, owner, &ability.id) {
+                if !leveler_ability_active(source, owner, &ability.id)
+                    || !station_ability_active(source, owner, &ability.id)
+                {
                     continue;
                 }
                 match &ability.kind {
                     AbilityKind::Continuous { modifier } => {
-                        sources.push((source, StaticEffect::Fixed(modifier)));
+                        sources.push((StaticSourceRef::Card(source), StaticEffect::Fixed(modifier)));
                     }
                     AbilityKind::QualifiedContinuous { modifier } => {
-                        sources.push((source, StaticEffect::Qualified(modifier)));
+                        sources.push((
+                            StaticSourceRef::Card(source),
+                            StaticEffect::Qualified(modifier),
+                        ));
                     }
                     AbilityKind::QualifiedContinuousGroup { modifiers } => {
-                        sources.extend(
-                            modifiers
-                                .iter()
-                                .map(|modifier| (source, StaticEffect::Qualified(modifier))),
-                        );
+                        sources.extend(modifiers.iter().map(|modifier| {
+                            (
+                                StaticSourceRef::Card(source),
+                                StaticEffect::Qualified(modifier),
+                            )
+                        }));
                     }
                     AbilityKind::EquipGrant { grant } => equipment_grants.push((source, owner, grant)),
                     AbilityKind::BandsWithOther { recipients, quality } => {
                         band_grants.push((source, recipients, quality));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // CR 114: Command-zone emblems are never phased out, face down, or
+        // suppressed by ability-loss effects.
+        for emblem in &state.emblems {
+            let emblem_def = catalog.emblem(&emblem.emblem_id).ok_or_else(|| {
+                Error::new(
+                    ErrorCode::InvalidState,
+                    format!(
+                        "live emblem has an unknown emblem definition: {}",
+                        emblem.emblem_id
+                    ),
+                )
+            })?;
+            for ability in &emblem_def.abilities {
+                if !emblem.ability_ids.is_empty()
+                    && !emblem.ability_ids.iter().any(|id| id == &ability.id)
+                {
+                    continue;
+                }
+                match &ability.kind {
+                    AbilityKind::Continuous { modifier } => {
+                        sources.push((
+                            StaticSourceRef::Emblem(emblem),
+                            StaticEffect::Fixed(modifier),
+                        ));
+                    }
+                    AbilityKind::QualifiedContinuous { modifier } => {
+                        sources.push((
+                            StaticSourceRef::Emblem(emblem),
+                            StaticEffect::Qualified(modifier),
+                        ));
+                    }
+                    AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                        sources.extend(modifiers.iter().map(|modifier| {
+                            (
+                                StaticSourceRef::Emblem(emblem),
+                                StaticEffect::Qualified(modifier),
+                            )
+                        }));
                     }
                     _ => {}
                 }
@@ -900,6 +1111,50 @@ pub(crate) fn leveler_ability_active(
             bands
                 .active_band(level_count())
                 .is_some_and(|band| band.semantic_keys.iter().any(|key| key == ability_id)),
+        )
+    };
+    for ability in &owner.abilities {
+        let decision = match &ability.kind {
+            AbilityKind::QualifiedContinuous { modifier } => check_modifier(modifier),
+            AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                modifiers.iter().find_map(check_modifier)
+            }
+            _ => None,
+        };
+        if let Some(active) = decision {
+            return active;
+        }
+    }
+    true
+}
+
+/// Returns `false` when `ability_id` is listed in a `StationSymbol::semantic_keys`
+/// on `owner` whose threshold is not currently active for `card`'s charge counters.
+pub(crate) fn station_ability_active(
+    card: &Card,
+    owner: &CardDefinition,
+    ability_id: &str,
+) -> bool {
+    let charge_count = || {
+        card.counters
+            .get(counter_name(CounterKind::Charge))
+            .copied()
+            .unwrap_or(0)
+    };
+    let check_modifier = |modifier: &QualifiedContinuousModifier| -> Option<bool> {
+        let station_symbols = modifier.station_symbols.as_ref()?;
+        if !station_symbols
+            .symbols
+            .iter()
+            .any(|symbol| symbol.semantic_keys.iter().any(|key| key == ability_id))
+        {
+            return None;
+        }
+        let charges = charge_count();
+        Some(
+            station_symbols
+                .active_symbols(charges)
+                .any(|symbol| symbol.semantic_keys.iter().any(|key| key == ability_id)),
         )
     };
     for ability in &owner.abilities {
@@ -1319,7 +1574,15 @@ fn narrow_stats(stats: Stats) -> Result<(Option<i32>, Option<i32>), Error> {
 }
 
 fn static_effect_modifies_keywords(active: StaticEffect<'_>) -> bool {
-    if !active.base().modifier.keywords.is_empty() {
+    if !active.base().modifier.keywords.is_empty()
+        || !active.base().modifier.remove_keywords.is_empty()
+        || active
+            .base()
+            .modifier
+            .granted_abilities
+            .iter()
+            .any(|granted| granted_ability_keyword(granted).is_some())
+    {
         return true;
     }
     matches!(
@@ -1345,7 +1608,7 @@ fn snapshot_keywords(
 }
 
 struct DeferredStatic<'a> {
-    source: &'a Card,
+    source: StaticSourceRef<'a>,
     active: StaticEffect<'a>,
     timestamp: u64,
     modifies_keywords: bool,
@@ -1359,7 +1622,7 @@ fn apply_matched_static_effect<'e, 'k>(
     card: &Card,
     early: &EarlyFacts<'_>,
     sources: &StaticSources<'_>,
-    source: &'e Card,
+    source: StaticSourceRef<'e>,
     active: StaticEffect<'e>,
     timestamp: u64,
     opcode: u8,
@@ -1372,7 +1635,7 @@ where
 {
     let effect = active.base();
     let context = MatchContext {
-        controller: source.controller,
+        controller: source.controller(),
         source: Some(source.reference()),
     };
     if let StaticEffect::Qualified(qualified) = active {
@@ -1450,7 +1713,40 @@ where
         }
     }
     values.apply_stats(&effect.modifier, opcode)?;
+    if !effect.modifier.protection.is_empty()
+        && early.ability_loss_at.is_none_or(|loss| timestamp >= loss)
+    {
+        values.apply_protection(&effect.modifier.protection);
+    }
+    if !effect.modifier.granted_abilities.is_empty()
+        && early.ability_loss_at.is_none_or(|loss| timestamp >= loss)
+    {
+        for granted in &effect.modifier.granted_abilities {
+            if let GrantedAbility::Toxic { value } = granted {
+                values.granted_toxic = values.granted_toxic.saturating_add(*value);
+            }
+            push_unique(&mut values.granted_abilities, granted.clone());
+        }
+    }
+    for granted in &effect.modifier.granted_abilities {
+        if let Some(keyword) = granted_ability_keyword(granted) {
+            if let Some(edits) = keyword_edits {
+                edits.push(StampedKeywordEdit {
+                    timestamp,
+                    edit: KeywordEdit::GrantOne(keyword),
+                });
+            } else {
+                grant_keywords(&mut values.keywords, &[keyword]);
+            }
+        }
+    }
     if let Some(edits) = keyword_edits {
+        if !effect.modifier.remove_keywords.is_empty() {
+            edits.push(StampedKeywordEdit {
+                timestamp,
+                edit: KeywordEdit::Remove(&effect.modifier.remove_keywords),
+            });
+        }
         if !effect.modifier.keywords.is_empty() {
             edits.push(StampedKeywordEdit {
                 timestamp,
@@ -1520,7 +1816,7 @@ where
                 continue;
             }
             let context = MatchContext {
-                controller: entry.source.controller,
+                controller: entry.source.controller(),
                 source: Some(entry.source.reference()),
             };
             if !matches_with_state(
@@ -1562,7 +1858,7 @@ where
                 continue;
             }
             let context = MatchContext {
-                controller: entry.source.controller,
+                controller: entry.source.controller(),
                 source: Some(entry.source.reference()),
             };
             if !matches_with_state(
@@ -1611,7 +1907,7 @@ where
             continue;
         }
         let context = MatchContext {
-            controller: entry.source.controller,
+            controller: entry.source.controller(),
             source: Some(entry.source.reference()),
         };
         let still_matches = matches_with_state(
@@ -1660,9 +1956,54 @@ pub(super) fn current_values(
             .iter()
             .filter(|effect| effect.target == card.reference())
     };
+    // CR 613.1a / 707.2: Layer 1a copiable-value overrides apply strictly before
+    // Layers 4-7d, ordered by timestamp with insertion-index tie breaking.
+    let mut copy_effects: Vec<(u64, usize, &TimedModifier, &CopyValues)> = state
+        .continuous_effects
+        .iter()
+        .enumerate()
+        .filter(|(_, effect)| effect.target == card.reference())
+        .filter_map(|(idx, effect)| {
+            effect
+                .copy_values
+                .as_ref()
+                .map(|copy| (effect.copy_timestamp.unwrap_or(0), idx, effect, copy))
+        })
+        .collect();
+    let mut is_creature = early.has_type(CardType::Creature);
+    if !copy_effects.is_empty() {
+        copy_effects.sort_by_key(|&(timestamp, idx, _, _)| (timestamp, idx));
+        for (_, _, effect, copy) in copy_effects {
+            if duration_survived_cleanup(effect.duration, effect.applied_turn, state.turn_sequence())
+                && (effect.duration.expires_on_turn_end()
+                    || effect.duration.expires_on_end_of_next_turn())
+            {
+                return Err(turn_duration_error());
+            }
+            if let Some(card_types) = &copy.card_types {
+                is_creature = card_types.contains(&CardType::Creature);
+                if !is_creature && copy.power.is_none() && copy.toughness.is_none() {
+                    values.stats = (None, None);
+                }
+            }
+            if let Some(power) = copy.power {
+                values.stats.0 = power.map(i64::from);
+            }
+            if let Some(toughness) = copy.toughness {
+                values.stats.1 = toughness.map(i64::from);
+            }
+            if let Some(keywords) = &copy.keywords {
+                values.keywords = keywords.clone();
+            }
+        }
+    }
     let mut keyword_edits = (early.ability_loss_at.is_some()
         || !early.removed_keywords.is_empty()
-        || timed().any(|effect| !effect.keyword_loss.is_empty()))
+        || timed().any(|effect| !effect.keyword_loss.is_empty())
+        || sources
+            .sources
+            .iter()
+            .any(|(_, active)| !active.base().modifier.remove_keywords.is_empty()))
     .then(Vec::new);
     if let Some(edits) = &mut keyword_edits {
         for &(timestamp, keywords) in &early.removed_keywords {
@@ -1681,12 +2022,12 @@ pub(super) fn current_values(
         let Some(bands) = &qualified.leveler_bands else {
             continue;
         };
-        if source.reference() != card.reference() {
+        if source.as_card().is_none() || source.reference() != card.reference() {
             continue;
         }
         if early
             .ability_loss_at
-            .is_some_and(|loss| source.timestamp < loss)
+            .is_some_and(|loss| source.timestamp() < loss)
         {
             continue;
         }
@@ -1696,17 +2037,59 @@ pub(super) fn current_values(
             .copied()
             .unwrap_or(0);
         if let Some(band) = bands.active_band(level_count) {
-            if early.has_type(CardType::Creature) && early.base_override.is_none() {
+            if is_creature && early.base_override.is_none() {
                 values.stats = (Some(i64::from(band.power)), Some(i64::from(band.toughness)));
             }
             if !band.keywords.is_empty() {
                 if let Some(edits) = &mut keyword_edits {
                     edits.push(StampedKeywordEdit {
-                        timestamp: source.timestamp,
+                        timestamp: source.timestamp(),
                         edit: KeywordEdit::Grant(&band.keywords),
                     });
                 } else {
                     grant_keywords(&mut values.keywords, &band.keywords);
+                }
+            }
+        }
+    }
+    // CR 722.1: Station symbols are cumulative thresholds on charge counters.
+    // The highest active symbol with base P/T sets Layer 7b stats (before counters
+    // and Layer 7c), and every active symbol grants its Layer 6 keywords.
+    for &(source, active) in &sources.sources {
+        let StaticEffect::Qualified(qualified) = active else {
+            continue;
+        };
+        let Some(station_symbols) = &qualified.station_symbols else {
+            continue;
+        };
+        if source.as_card().is_none() || source.reference() != card.reference() {
+            continue;
+        }
+        if early
+            .ability_loss_at
+            .is_some_and(|loss| source.timestamp() < loss)
+        {
+            continue;
+        }
+        let charge_count = card
+            .counters
+            .get(counter_name(CounterKind::Charge))
+            .copied()
+            .unwrap_or(0);
+        if let Some((power, toughness)) = station_symbols.eval_stats(charge_count) {
+            if is_creature && early.base_override.is_none() {
+                values.stats = (Some(i64::from(power)), Some(i64::from(toughness)));
+            }
+        }
+        for symbol in station_symbols.active_symbols(charge_count) {
+            if !symbol.keywords.is_empty() {
+                if let Some(edits) = &mut keyword_edits {
+                    edits.push(StampedKeywordEdit {
+                        timestamp: source.timestamp(),
+                        edit: KeywordEdit::Grant(&symbol.keywords),
+                    });
+                } else {
+                    grant_keywords(&mut values.keywords, &symbol.keywords);
                 }
             }
         }
@@ -1722,7 +2105,7 @@ pub(super) fn current_values(
             {
                 return Err(turn_duration_error());
             }
-            if early.has_type(CardType::Creature) {
+            if is_creature {
                 values.stats = (Some(i64::from(base_power)), Some(i64::from(base_toughness)));
             }
         }
@@ -1760,13 +2143,23 @@ pub(super) fn current_values(
     let mut deferred = Vec::new();
     for &(source, active) in &sources.sources {
         let effect = active.base();
-        if !binding_matches(state, sources.catalog, source, card, &effect.recipients)? {
+        let matches_binding = match source.as_card() {
+            Some(source_card) => {
+                binding_matches(state, sources.catalog, source_card, card, &effect.recipients)?
+            }
+            None => matches!(
+                effect.recipients,
+                RecipientBinding::Battlefield { .. }
+                    | RecipientBinding::BattlefieldOfChosenColor { .. }
+            ),
+        };
+        if !matches_binding {
             continue;
         }
         let timestamp = if matches!(effect.recipients, RecipientBinding::AttachedObject { .. }) {
-            source.attachment_timestamp.unwrap_or(source.timestamp)
+            source.attachment_timestamp().unwrap_or(source.timestamp())
         } else {
-            source.timestamp
+            source.timestamp()
         };
         let predicate = effect.recipients.predicate();
         if predicate.needs_completed_facts() {
@@ -1787,7 +2180,7 @@ pub(super) fn current_values(
             ));
         }
         let context = MatchContext {
-            controller: source.controller,
+            controller: source.controller(),
             source: Some(source.reference()),
         };
         if !earlier.matches(predicate, context) {
@@ -1835,6 +2228,7 @@ pub(super) fn current_values(
             }
         }
     }
+    let mut switch_count = 0usize;
     for effect in timed() {
         if duration_survived_cleanup(effect.duration, effect.applied_turn, state.turn_sequence())
             && (effect.duration.expires_on_turn_end()
@@ -1842,18 +2236,71 @@ pub(super) fn current_values(
         {
             return Err(turn_duration_error());
         }
+        if effect.switch_pt {
+            switch_count += 1;
+        }
         values.apply_stats(&effect.modifier, opcode)?;
+        if !effect.modifier.protection.is_empty()
+            && early.ability_loss_at.is_none_or(|loss| {
+                effect
+                    .keyword_timestamp
+                    .is_some_and(|timestamp| timestamp >= loss)
+            })
+        {
+            values.apply_protection(&effect.modifier.protection);
+        }
+        if !effect.modifier.granted_abilities.is_empty()
+            && early.ability_loss_at.is_none_or(|loss| {
+                effect
+                    .keyword_timestamp
+                    .is_some_and(|timestamp| timestamp >= loss)
+            })
+        {
+            for granted in &effect.modifier.granted_abilities {
+                if let GrantedAbility::Toxic { value } = granted {
+                    values.granted_toxic = values.granted_toxic.saturating_add(*value);
+                }
+                push_unique(&mut values.granted_abilities, granted.clone());
+            }
+        }
+        if !effect.modifier.granted_abilities.is_empty() {
+            if let Some(edits) = &mut keyword_edits {
+                let timestamp = effect
+                    .keyword_timestamp
+                    .ok_or_else(invalid_keyword_journal)?;
+                for granted in &effect.modifier.granted_abilities {
+                    if let Some(keyword) = granted_ability_keyword(granted) {
+                        edits.push(StampedKeywordEdit {
+                            timestamp,
+                            edit: KeywordEdit::GrantOne(keyword),
+                        });
+                    }
+                }
+            } else {
+                for granted in &effect.modifier.granted_abilities {
+                    if let Some(keyword) = granted_ability_keyword(granted) {
+                        grant_keywords(&mut values.keywords, &[keyword]);
+                    }
+                }
+            }
+        }
         if let Some(edits) = &mut keyword_edits {
             if !effect.modifier.keywords.is_empty() || !effect.keyword_loss.is_empty() {
                 let timestamp = effect
                     .keyword_timestamp
                     .ok_or_else(invalid_keyword_journal)?;
-                let edit = if effect.keyword_loss.is_empty() {
-                    KeywordEdit::Grant(&effect.modifier.keywords)
-                } else {
-                    KeywordEdit::Remove(&effect.keyword_loss)
-                };
-                edits.push(StampedKeywordEdit { timestamp, edit });
+                if !effect.keyword_loss.is_empty() {
+                    edits.push(StampedKeywordEdit {
+                        timestamp,
+                        edit: KeywordEdit::Remove(&effect.keyword_loss),
+                    });
+                }
+                if !effect.modifier.keywords.is_empty() {
+                    edits.push(StampedKeywordEdit {
+                        timestamp,
+                        edit: KeywordEdit::Grant(&effect.modifier.keywords),
+                    });
+                }
             }
         } else {
             grant_keywords(&mut values.keywords, &effect.modifier.keywords);
@@ -1877,6 +2324,16 @@ pub(super) fn current_values(
     }
     if let Some(edits) = &mut keyword_edits {
         apply_keyword_edits(&mut values.keywords, edits);
+    }
+    // CR 613.4d: Layer 7d switches power and toughness after all 7a/7b/7c
+    // effects, counters, and additive modifiers.
+    if switch_count % 2 == 1 {
+        if let (Some(_), Some(_)) = values.stats {
+            let switch_op = stat_operations::operation_code("switch_power_toughness")
+                .ok_or_else(|| Error::new(ErrorCode::InvalidState, "missing layer-7d operation"))?;
+            values.stats = stat_operations::apply([(switch_op, 0, 0)], values.stats, true, None)
+                .ok_or_else(stat_range_error)?;
+        }
     }
     values.finish()
 }
@@ -1902,6 +2359,9 @@ pub(crate) fn add_zone_object_keywords(
         power: 0,
         toughness: 0,
         keywords,
+        remove_keywords: Vec::new(),
+        protection: Vec::new(),
+        granted_abilities: Vec::new(),
     };
     if !modifier.is_valid() || (catalog.schema_version() < 6 && modifier.requires_v6()) {
         return Err(Error::new(
@@ -1929,6 +2389,13 @@ pub(crate) fn add_zone_object_keywords(
         added_subtypes: Vec::new(),
         base_power: None,
         base_toughness: None,
+        set_colors: None,
+        retain_types: false,
+        retain_creature_subtypes: false,
+        remove_all_abilities: false,
+        switch_pt: false,
+        copy_values: None,
+        copy_timestamp: None,
     });
     Ok(())
 }
@@ -1951,6 +2418,9 @@ pub fn add_quantity_until_end_of_turn_set(
         power,
         toughness,
         keywords,
+        remove_keywords: Vec::new(),
+        protection: Vec::new(),
+        granted_abilities: Vec::new(),
     };
     if modifier.is_empty() || recipients.is_empty() {
         return Ok(false);
@@ -2054,6 +2524,144 @@ pub fn add_creature_subtype_persistent(
     Ok(true)
 }
 
+/// Install an additive Layer 4 creature subtype change and optional Layer 6/7c
+/// modifier on a live battlefield incarnation until end of turn.
+pub(crate) fn add_subtypes_and_modifier_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    added_subtypes: Vec<String>,
+    modifier: Option<Modifier>,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 || !valid_added_subtypes(&added_subtypes) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported timed creature subtype addition",
+        ));
+    }
+    let mut modifier = modifier.unwrap_or(Modifier {
+        power: 0,
+        toughness: 0,
+        keywords: Vec::new(),
+        remove_keywords: Vec::new(),
+        protection: Vec::new(),
+        granted_abilities: Vec::new(),
+    });
+    if !modifier.is_empty() && !modifier.is_valid() {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "invalid temporary modifier for subtype addition",
+        ));
+    }
+    if modifier.changes_stats() {
+        let sources = StaticSources::collect(state, catalog)?;
+        let recipient = temporary_recipient(state, target)?;
+        let early = early_facts(state, catalog, recipient)?;
+        if !early.has_type(CardType::Creature) {
+            return Err(Error::new(
+                ErrorCode::IllegalAction,
+                "temporary P/T modifier requires a creature",
+            ));
+        }
+        let current = current_values(state, recipient, &early, &sources)?;
+        current
+            .power
+            .and_then(|power| power.checked_add(modifier.power))
+            .ok_or_else(stat_range_error)?;
+        current
+            .toughness
+            .and_then(|toughness| toughness.checked_add(modifier.toughness))
+            .ok_or_else(stat_range_error)?;
+    } else {
+        let recipient = temporary_recipient(state, target)?;
+        early_facts(state, catalog, recipient)?;
+    }
+    let applied_turn = state.turn_sequence();
+    let keyword_loss = std::mem::take(&mut modifier.remove_keywords);
+    let keyword_timestamp = if !modifier.keywords.is_empty()
+        || !keyword_loss.is_empty()
+        || !modifier.protection.is_empty()
+        || !modifier.granted_abilities.is_empty()
+    {
+        Some(state.next_timestamp()?)
+    } else {
+        None
+    };
+    state.continuous_effects.push(TimedModifier {
+        duration: Duration::UntilEndOfTurn,
+        modifier,
+        keyword_timestamp,
+        keyword_loss,
+        added_subtypes,
+        ..TimedModifier::empty_at(target, applied_turn)
+    });
+    Ok(())
+}
+
+/// Install Layer 1a copiable-value overrides (CR 707.2) on live battlefield
+/// recipients for `duration`. Returns `Ok(false)` if `recipients` is empty.
+pub fn add_copy_values_for_duration(
+    state: &mut State,
+    catalog: &Catalog,
+    recipients: &[ObjectRef],
+    values: CopyValues,
+    duration: Duration,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported timed copy values override",
+        ));
+    }
+    values.validate()?;
+    for card in validate_temporary_recipients(state, recipients)? {
+        early_facts(state, catalog, card)?;
+    }
+    if recipients.is_empty() {
+        return Ok(false);
+    }
+    let applied_turn = state.turn_sequence();
+    let copy_timestamp = Some(state.next_timestamp()?);
+    state
+        .continuous_effects
+        .extend(recipients.iter().map(|&target| TimedModifier {
+            duration,
+            copy_values: Some(values.clone()),
+            copy_timestamp,
+            ..TimedModifier::empty_at(target, applied_turn)
+        }));
+    Ok(true)
+}
+
+/// Install a Layer 7d power/toughness switch (CR 613.4d) on live battlefield
+/// recipients for `duration`. Returns `Ok(false)` if `recipients` is empty.
+pub fn add_switch_pt_for_duration(
+    state: &mut State,
+    catalog: &Catalog,
+    recipients: &[ObjectRef],
+    duration: Duration,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported timed switch P/T override",
+        ));
+    }
+    validate_temporary_recipients(state, recipients)?;
+    if recipients.is_empty() {
+        return Ok(false);
+    }
+    let applied_turn = state.turn_sequence();
+    state
+        .continuous_effects
+        .extend(recipients.iter().map(|&target| TimedModifier {
+            switch_pt: true,
+            duration,
+            ..TimedModifier::empty_at(target, applied_turn)
+        }));
+    Ok(true)
+}
+
 /// Install a Layer 7b base power and toughness override on a live battlefield
 /// permanent until end of turn (CR 613.4b).
 pub fn set_base_pt_until_end_of_turn(
@@ -2076,6 +2684,103 @@ pub fn set_base_pt_until_end_of_turn(
         duration: Duration::UntilEndOfTurn,
         base_power: Some(base_power),
         base_toughness: Some(base_toughness),
+        ..TimedModifier::empty_at(target, applied_turn)
+    });
+    Ok(true)
+}
+
+/// Install a combined Layer 4/5/6/7b animation/characteristic override on a
+/// live battlefield permanent until end of turn.
+#[allow(clippy::too_many_arguments)]
+pub fn set_source_characteristics_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+    base_power: Option<i32>,
+    base_toughness: Option<i32>,
+    card_types: Option<Vec<CardType>>,
+    colors: Option<Vec<ManaColor>>,
+    subtypes: Option<Vec<String>>,
+    keywords: Vec<Keyword>,
+    retain_types: bool,
+    retain_creature_subtypes: bool,
+    remove_all_abilities: bool,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported timed source characteristic override",
+        ));
+    }
+    if base_power.is_some() != base_toughness.is_some() {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "base_power and base_toughness must both be set or both be None",
+        ));
+    }
+    if card_types
+        .as_ref()
+        .is_some_and(|types| !valid_added_card_types(types))
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "invalid card_types in source characteristic override",
+        ));
+    }
+    if colors.as_ref().is_some_and(|cols| {
+        cols.contains(&ManaColor::Colorless)
+            || cols
+                .iter()
+                .enumerate()
+                .any(|(i, c)| cols[..i].contains(c))
+    }) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "invalid colors in source characteristic override",
+        ));
+    }
+    if subtypes
+        .as_ref()
+        .is_some_and(|subs| !subs.is_empty() && !valid_added_subtypes(subs))
+    {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "invalid subtypes in source characteristic override",
+        ));
+    }
+    if !keywords_unique(&keywords) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "duplicate keywords in source characteristic override",
+        ));
+    }
+    let recipient = temporary_recipient(state, target)?;
+    early_facts(state, catalog, recipient)?;
+    let applied_turn = state.turn_sequence();
+    let keyword_timestamp = if !keywords.is_empty() || remove_all_abilities {
+        Some(state.next_timestamp()?)
+    } else {
+        None
+    };
+    state.continuous_effects.push(TimedModifier {
+        duration: Duration::UntilEndOfTurn,
+        modifier: Modifier {
+            power: 0,
+            toughness: 0,
+            keywords,
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+            granted_abilities: Vec::new(),
+        },
+        keyword_timestamp,
+        added_card_types: card_types.unwrap_or_default(),
+        added_subtypes: subtypes.unwrap_or_default(),
+        base_power,
+        base_toughness,
+        set_colors: colors,
+        retain_types,
+        retain_creature_subtypes,
+        remove_all_abilities,
         ..TimedModifier::empty_at(target, applied_turn)
     });
     Ok(true)
@@ -2133,14 +2838,20 @@ pub fn add_until_end_of_turn_set(
             }
         }
     }
+    let mut modifier = modifier;
+    let keyword_loss = std::mem::take(&mut modifier.remove_keywords);
     let applied_turn = state.turn_sequence();
-    let keyword_timestamp =
-        if catalog.schema_version() >= 6 && !modifier.keywords.is_empty() && !recipients.is_empty()
-        {
-            Some(state.next_timestamp()?)
-        } else {
-            None
-        };
+    let keyword_timestamp = if catalog.schema_version() >= 6
+        && (!modifier.keywords.is_empty()
+            || !keyword_loss.is_empty()
+            || !modifier.protection.is_empty()
+            || !modifier.granted_abilities.is_empty())
+        && !recipients.is_empty()
+    {
+        Some(state.next_timestamp()?)
+    } else {
+        None
+    };
     state
         .continuous_effects
         .extend(recipients.iter().map(|&target| TimedModifier {
@@ -2150,11 +2861,18 @@ pub fn add_until_end_of_turn_set(
             modifier: modifier.clone(),
             declaration_rule: None,
             keyword_timestamp,
-            keyword_loss: Vec::new(),
+            keyword_loss: keyword_loss.clone(),
             added_card_types: Vec::new(),
             added_subtypes: Vec::new(),
             base_power: None,
             base_toughness: None,
+            set_colors: None,
+            retain_types: false,
+            retain_creature_subtypes: false,
+            remove_all_abilities: false,
+            switch_pt: false,
+            copy_values: None,
+            copy_timestamp: None,
         }));
     Ok(())
 }
@@ -2279,7 +2997,11 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
         if duration_survived_cleanup(effect.duration, effect.applied_turn, current_turn) {
             return Err(turn_duration_error());
         }
-        let ordered = !effect.keyword_loss.is_empty() || !effect.modifier.keywords.is_empty();
+        let ordered = !effect.keyword_loss.is_empty()
+            || !effect.modifier.keywords.is_empty()
+            || !effect.modifier.remove_keywords.is_empty()
+            || !effect.modifier.protection.is_empty()
+            || !effect.modifier.granted_abilities.is_empty();
         if (catalog.schema_version() >= 6 && ordered) != effect.keyword_timestamp.is_some()
             || catalog.schema_version() < 6 && (!effect.keyword_loss.is_empty() || effect.modifier.requires_v6())
             || effect
@@ -2288,6 +3010,23 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
         {
             return Err(invalid_keyword_journal());
         }
+        if effect.copy_values.is_some() {
+            if catalog.schema_version() < 6
+                || effect
+                    .copy_timestamp
+                    .is_none_or(|time| time == 0 || time > state.timestamp())
+            {
+                return Err(Error::new(
+                    ErrorCode::InvalidState,
+                    "malformed timed copy ordering",
+                ));
+            }
+        } else if effect.copy_timestamp.is_some() {
+            return Err(Error::new(
+                ErrorCode::InvalidState,
+                "unexpected copy_timestamp without copy_values",
+            ));
+        }
         let valid = match &effect.declaration_rule {
             Some(rule) => {
                 effect.keyword_loss.is_empty()
@@ -2295,15 +3034,30 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                     && effect.added_subtypes.is_empty()
                     && effect.base_power.is_none()
                     && effect.base_toughness.is_none()
+                    && effect.copy_values.is_none()
                     && effect.modifier.is_empty()
                     && rule.validate(catalog.schema_version()).is_ok()
             }
-            None if !effect.keyword_loss.is_empty() => {
-                effect.added_card_types.is_empty()
+            None if effect.copy_values.is_some() => {
+                catalog.schema_version() >= 6
+                    && effect.added_card_types.is_empty()
                     && effect.added_subtypes.is_empty()
                     && effect.base_power.is_none()
                     && effect.base_toughness.is_none()
                     && effect.modifier.is_empty()
+                    && effect
+                        .copy_values
+                        .as_ref()
+                        .is_some_and(|values| values.validate().is_ok())
+            }
+            None if !effect.keyword_loss.is_empty() => {
+                effect.added_card_types.is_empty()
+                    && (effect.added_subtypes.is_empty()
+                        || (effect.duration == Duration::UntilEndOfTurn
+                            && valid_added_subtypes(&effect.added_subtypes)))
+                    && effect.base_power.is_none()
+                    && effect.base_toughness.is_none()
+                    && (effect.modifier.is_empty() || effect.modifier.is_valid())
                     && valid_keyword_loss(&effect.keyword_loss)
             }
             None if !effect.added_card_types.is_empty() => {
@@ -2316,11 +3070,12 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
             }
             None if !effect.added_subtypes.is_empty() => {
                 catalog.schema_version() >= 6
-                    && effect.duration == Duration::ZoneObject
                     && effect.base_power.is_none()
                     && effect.base_toughness.is_none()
-                    && effect.modifier.is_empty()
                     && valid_added_subtypes(&effect.added_subtypes)
+                    && ((effect.duration == Duration::ZoneObject && effect.modifier.is_empty())
+                        || (effect.duration == Duration::UntilEndOfTurn
+                            && (effect.modifier.is_empty() || effect.modifier.is_valid())))
             }
             None if effect.base_power.is_some() || effect.base_toughness.is_some() => {
                 catalog.schema_version() >= 6
@@ -2440,6 +3195,8 @@ mod tests {
 
     fn test_card_def(id: &str, name: &str, card_type: CardType) -> CardDefinition {
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             id: id.into(),
             name: name.into(),
             card_types: vec![card_type],
@@ -2911,11 +3668,14 @@ mod tests {
                 power: 1,
                 toughness: 1,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let sources = StaticSources {
             catalog: &catalog,
-            sources: vec![(card, StaticEffect::Fixed(&completed_mod))],
+            sources: vec![(StaticSourceRef::Card(card), StaticEffect::Fixed(&completed_mod))],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
         };
@@ -2936,11 +3696,17 @@ mod tests {
                 power: 1,
                 toughness: 1,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let sources = StaticSources {
             catalog: &catalog,
-            sources: vec![(card, StaticEffect::Fixed(&non_battlefield_completed))],
+            sources: vec![(
+                StaticSourceRef::Card(card),
+                StaticEffect::Fixed(&non_battlefield_completed),
+            )],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
         };
@@ -2972,6 +3738,9 @@ mod tests {
                 power: 2,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let without_flying = ContinuousModifier {
@@ -2987,6 +3756,9 @@ mod tests {
                 power: -2,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let grant_flying = ContinuousModifier {
@@ -3001,6 +3773,9 @@ mod tests {
                 power: 0,
                 toughness: 0,
                 keywords: vec![Keyword::Flying],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
 
@@ -3010,9 +3785,12 @@ mod tests {
         let sources = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(shift_src).unwrap(), StaticEffect::Fixed(&with_flying)),
                 (
-                    state.object(shift_src).unwrap(),
+                    StaticSourceRef::Card(state.object(shift_src).unwrap()),
+                    StaticEffect::Fixed(&with_flying),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(shift_src).unwrap()),
                     StaticEffect::Fixed(&without_flying),
                 ),
             ],
@@ -3026,12 +3804,18 @@ mod tests {
         let sources_with_grant = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(shift_src).unwrap(), StaticEffect::Fixed(&with_flying)),
                 (
-                    state.object(shift_src).unwrap(),
+                    StaticSourceRef::Card(state.object(shift_src).unwrap()),
+                    StaticEffect::Fixed(&with_flying),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(shift_src).unwrap()),
                     StaticEffect::Fixed(&without_flying),
                 ),
-                (state.object(grant_src).unwrap(), StaticEffect::Fixed(&grant_flying)),
+                (
+                    StaticSourceRef::Card(state.object(grant_src).unwrap()),
+                    StaticEffect::Fixed(&grant_flying),
+                ),
             ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
@@ -3049,6 +3833,9 @@ mod tests {
                 power: 0,
                 toughness: 0,
                 keywords: vec![Keyword::Flying],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         )
         .unwrap();
@@ -3057,9 +3844,12 @@ mod tests {
         let sources = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(shift_src).unwrap(), StaticEffect::Fixed(&with_flying)),
                 (
-                    state.object(shift_src).unwrap(),
+                    StaticSourceRef::Card(state.object(shift_src).unwrap()),
+                    StaticEffect::Fixed(&with_flying),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(shift_src).unwrap()),
                     StaticEffect::Fixed(&without_flying),
                 ),
             ],
@@ -3077,12 +3867,18 @@ mod tests {
         let sources_with_grant = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(shift_src).unwrap(), StaticEffect::Fixed(&with_flying)),
                 (
-                    state.object(shift_src).unwrap(),
+                    StaticSourceRef::Card(state.object(shift_src).unwrap()),
+                    StaticEffect::Fixed(&with_flying),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(shift_src).unwrap()),
                     StaticEffect::Fixed(&without_flying),
                 ),
-                (state.object(grant_src).unwrap(), StaticEffect::Fixed(&grant_flying)),
+                (
+                    StaticSourceRef::Card(state.object(grant_src).unwrap()),
+                    StaticEffect::Fixed(&grant_flying),
+                ),
             ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
@@ -3106,6 +3902,7 @@ mod tests {
         let toxic_src = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
 
         let hive = QualifiedContinuousModifier {
+            control_change: None,
             base: ContinuousModifier {
                 recipients: RecipientBinding::Battlefield {
                     predicate: ObjectPredicate {
@@ -3120,6 +3917,9 @@ mod tests {
                     power: 0,
                     toughness: 0,
                     keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
+                    granted_abilities: Vec::new(),
                 },
             },
             condition: Some(PublicCondition::OpponentPoisonAtLeast { minimum: 3 }),
@@ -3135,6 +3935,7 @@ mod tests {
             granted_abilities: vec![GrantedAbility::Keyword(Keyword::Lifelink)],
             all_creature_types: false,
             leveler_bands: None,
+            station_symbols: None,
         };
         let grant_toxic = ContinuousModifier {
             recipients: RecipientBinding::Battlefield {
@@ -3149,6 +3950,9 @@ mod tests {
                 power: 0,
                 toughness: 0,
                 keywords: vec![Keyword::Toxic],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
 
@@ -3158,8 +3962,14 @@ mod tests {
         let sources = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(hive_src).unwrap(), StaticEffect::Qualified(&hive)),
-                (state.object(toxic_src).unwrap(), StaticEffect::Fixed(&grant_toxic)),
+                (
+                    StaticSourceRef::Card(state.object(hive_src).unwrap()),
+                    StaticEffect::Qualified(&hive),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(toxic_src).unwrap()),
+                    StaticEffect::Fixed(&grant_toxic),
+                ),
             ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
@@ -3174,7 +3984,10 @@ mod tests {
         let early = early_facts(&state, &catalog, card).unwrap();
         let sources_no_toxic = StaticSources {
             catalog: &catalog,
-            sources: vec![(state.object(hive_src).unwrap(), StaticEffect::Qualified(&hive))],
+            sources: vec![(
+                StaticSourceRef::Card(state.object(hive_src).unwrap()),
+                StaticEffect::Qualified(&hive),
+            )],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
         };
@@ -3185,8 +3998,14 @@ mod tests {
         let sources_with_toxic = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(hive_src).unwrap(), StaticEffect::Qualified(&hive)),
-                (state.object(toxic_src).unwrap(), StaticEffect::Fixed(&grant_toxic)),
+                (
+                    StaticSourceRef::Card(state.object(hive_src).unwrap()),
+                    StaticEffect::Qualified(&hive),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(toxic_src).unwrap()),
+                    StaticEffect::Fixed(&grant_toxic),
+                ),
             ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
@@ -3208,6 +4027,7 @@ mod tests {
 
         // Challenger Troll-style: creatures with power >= 4 gain BlockCap { maximum: 1 }.
         let troll = QualifiedContinuousModifier {
+            control_change: None,
             base: ContinuousModifier {
                 recipients: RecipientBinding::Battlefield {
                     predicate: ObjectPredicate {
@@ -3222,6 +4042,9 @@ mod tests {
                     power: 0,
                     toughness: 0,
                     keywords: Vec::new(),
+                    remove_keywords: Vec::new(),
+                    protection: Vec::new(),
+                    granted_abilities: Vec::new(),
                 },
             },
             condition: None,
@@ -3237,6 +4060,7 @@ mod tests {
             granted_abilities: Vec::new(),
             all_creature_types: false,
             leveler_bands: None,
+            station_symbols: None,
         };
         // Monotonic power-bound buff (Flopsie-style): power >= 4 gets +1/+1.
         let power_buff = ContinuousModifier {
@@ -3252,6 +4076,9 @@ mod tests {
                 power: 1,
                 toughness: 1,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
 
@@ -3262,8 +4089,14 @@ mod tests {
         let sources = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(src).unwrap(), StaticEffect::Qualified(&troll)),
-                (state.object(src).unwrap(), StaticEffect::Fixed(&power_buff)),
+                (
+                    StaticSourceRef::Card(state.object(src).unwrap()),
+                    StaticEffect::Qualified(&troll),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(src).unwrap()),
+                    StaticEffect::Fixed(&power_buff),
+                ),
             ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
@@ -3279,8 +4112,14 @@ mod tests {
         let sources = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(src).unwrap(), StaticEffect::Qualified(&troll)),
-                (state.object(src).unwrap(), StaticEffect::Fixed(&power_buff)),
+                (
+                    StaticSourceRef::Card(state.object(src).unwrap()),
+                    StaticEffect::Qualified(&troll),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(src).unwrap()),
+                    StaticEffect::Fixed(&power_buff),
+                ),
             ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
@@ -3306,6 +4145,9 @@ mod tests {
                 power: 0,
                 toughness: 0,
                 keywords: vec![Keyword::Flying],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let with_flying = ContinuousModifier {
@@ -3321,6 +4163,9 @@ mod tests {
                 power: 2,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let without_flying = ContinuousModifier {
@@ -3336,14 +4181,26 @@ mod tests {
                 power: -2,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let sources_cross = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(src).unwrap(), StaticEffect::Fixed(&with_flying)),
-                (state.object(src).unwrap(), StaticEffect::Fixed(&without_flying)),
-                (state.object(src).unwrap(), StaticEffect::Fixed(&power_flying)),
+                (
+                    StaticSourceRef::Card(state.object(src).unwrap()),
+                    StaticEffect::Fixed(&with_flying),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(src).unwrap()),
+                    StaticEffect::Fixed(&without_flying),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(src).unwrap()),
+                    StaticEffect::Fixed(&power_flying),
+                ),
             ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
@@ -3364,6 +4221,9 @@ mod tests {
                 power: 0,
                 toughness: 0,
                 keywords: vec![Keyword::Flying],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         )
         .unwrap();
@@ -3380,6 +4240,9 @@ mod tests {
                 power: 0,
                 toughness: 0,
                 keywords: vec![Keyword::Trample],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let card2 = state2.object(c2).unwrap();
@@ -3387,8 +4250,14 @@ mod tests {
         let sources2 = StaticSources {
             catalog: &catalog2,
             sources: vec![
-                (state2.object(s2).unwrap(), StaticEffect::Fixed(&power_trample)),
-                (state2.object(s2).unwrap(), StaticEffect::Fixed(&with_flying)),
+                (
+                    StaticSourceRef::Card(state2.object(s2).unwrap()),
+                    StaticEffect::Fixed(&power_trample),
+                ),
+                (
+                    StaticSourceRef::Card(state2.object(s2).unwrap()),
+                    StaticEffect::Fixed(&with_flying),
+                ),
             ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
@@ -3425,11 +4294,17 @@ mod tests {
                 power: 0,
                 toughness: 0,
                 keywords: vec![Keyword::Flying],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let sources = StaticSources {
             catalog: &catalog,
-            sources: vec![(state.object(src).unwrap(), StaticEffect::Fixed(&kw_cycle))],
+            sources: vec![(
+                StaticSourceRef::Card(state.object(src).unwrap()),
+                StaticEffect::Fixed(&kw_cycle),
+            )],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
         };
@@ -3450,11 +4325,17 @@ mod tests {
                 power: 2,
                 toughness: 2,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let sources = StaticSources {
             catalog: &catalog,
-            sources: vec![(state.object(src).unwrap(), StaticEffect::Fixed(&pt_cycle))],
+            sources: vec![(
+                StaticSourceRef::Card(state.object(src).unwrap()),
+                StaticEffect::Fixed(&pt_cycle),
+            )],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
         };
@@ -3475,6 +4356,9 @@ mod tests {
                 power: 0,
                 toughness: 0,
                 keywords: vec![Keyword::Flying],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let flying_pump = ContinuousModifier {
@@ -3490,18 +4374,519 @@ mod tests {
                 power: 2,
                 toughness: 0,
                 keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
             },
         };
         let sources = StaticSources {
             catalog: &catalog,
             sources: vec![
-                (state.object(src).unwrap(), StaticEffect::Fixed(&low_power_flying)),
-                (state.object(src).unwrap(), StaticEffect::Fixed(&flying_pump)),
+                (
+                    StaticSourceRef::Card(state.object(src).unwrap()),
+                    StaticEffect::Fixed(&low_power_flying),
+                ),
+                (
+                    StaticSourceRef::Card(state.object(src).unwrap()),
+                    StaticEffect::Fixed(&flying_pump),
+                ),
             ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
         };
         let err = current_values(&state, card, &early, &sources).err().unwrap();
         assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn add_subtypes_and_modifier_until_end_of_turn_applies_layers_and_expires() {
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let creature = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", SeatId(0));
+
+        add_subtypes_and_modifier_until_end_of_turn(
+            &mut state,
+            &catalog,
+            creature,
+            vec!["avatar".into()],
+            Some(Modifier {
+                power: 1,
+                toughness: 1,
+                keywords: vec![Keyword::Flying],
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
+            }),
+        )
+        .unwrap();
+        validate_journal(&state, &catalog).unwrap();
+
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        assert!(early.subtypes.iter().any(|s| s == "avatar"));
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((values.power, values.toughness), (Some(3), Some(3)));
+        assert!(values.keywords.contains(&Keyword::Flying));
+
+        expire_end_of_turn(&mut state);
+        assert!(state.continuous_effects.is_empty());
+        let card_after = state.object(creature).unwrap();
+        let early_after = early_facts(&state, &catalog, card_after).unwrap();
+        assert!(!early_after.subtypes.iter().any(|s| s == "avatar"));
+        let sources_after = StaticSources::collect(&state, &catalog).unwrap();
+        let values_after = current_values(&state, card_after, &early_after, &sources_after).unwrap();
+        assert_eq!((values_after.power, values_after.toughness), (Some(2), Some(2)));
+        assert!(!values_after.keywords.contains(&Keyword::Flying));
+
+        // Journal accepts UntilEndOfTurn subtypes with empty modifier, rejects ZoneObject with modifier.
+        add_subtypes_and_modifier_until_end_of_turn(
+            &mut state,
+            &catalog,
+            creature,
+            vec!["ally".into()],
+            None,
+        )
+        .unwrap();
+        validate_journal(&state, &catalog).unwrap();
+        state.continuous_effects[0].duration = Duration::ZoneObject;
+        state.continuous_effects[0].modifier = Modifier {
+            power: 1,
+            toughness: 0,
+            keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+            granted_abilities: Vec::new(),
+        };
+        assert!(validate_journal(&state, &catalog).is_err());
+    }
+
+    #[test]
+    fn modifier_granted_abilities_serde_roundtrip_and_skip_empty() {
+        let stat_only = Modifier {
+            power: 2,
+            toughness: 1,
+            ..Modifier::default()
+        };
+        let stat_json = serde_json::to_value(&stat_only).unwrap();
+        assert!(stat_json.get("granted_abilities").is_none());
+        let decoded_stat: Modifier = serde_json::from_value(stat_json).unwrap();
+        assert_eq!(decoded_stat, stat_only);
+
+        let legacy_json = serde_json::json!({
+            "power": 0,
+            "toughness": 0,
+            "keywords": ["flying"]
+        });
+        let legacy: Modifier = serde_json::from_value(legacy_json).unwrap();
+        assert!(legacy.granted_abilities.is_empty());
+        assert_eq!(legacy.keywords, vec![Keyword::Flying]);
+
+        let with_grants = Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+            granted_abilities: vec![
+                GrantedAbility::Triggered {
+                    ability_id: "card:granted:n1".into(),
+                    event: "enters_battlefield".into(),
+                    label: "Draw a card.".into(),
+                },
+                GrantedAbility::TapActivated {
+                    label: "{T}: Draw a card.".into(),
+                },
+                GrantedAbility::ActivatedManaTap {
+                    colors: vec![ManaColor::Green],
+                },
+            ],
+        };
+        let json = serde_json::to_string(&with_grants).unwrap();
+        assert!(json.contains("\"granted_abilities\""));
+        let roundtrip: Modifier = serde_json::from_str(&json).unwrap();
+        assert_eq!(roundtrip, with_grants);
+    }
+
+    #[test]
+    fn modifier_granted_abilities_is_empty_requires_v6_and_validation() {
+        let empty = Modifier::default();
+        assert!(empty.is_empty());
+        assert!(!empty.is_valid());
+        assert!(!empty.requires_v6());
+        assert!(empty.validate().is_err());
+
+        let triggered = GrantedAbility::Triggered {
+            ability_id: "card:granted:n1".into(),
+            event: "attacks".into(),
+            label: "Scry 1.".into(),
+        };
+        let grant_only = Modifier {
+            granted_abilities: vec![triggered.clone()],
+            ..Modifier::default()
+        };
+        assert!(!grant_only.is_empty());
+        assert!(grant_only.is_valid());
+        assert!(grant_only.requires_v6());
+        assert!(grant_only.validate().is_ok());
+
+        let invalid_label = Modifier {
+            granted_abilities: vec![GrantedAbility::TapActivated { label: " ".into() }],
+            ..Modifier::default()
+        };
+        assert!(!invalid_label.is_valid());
+        assert!(invalid_label.validate().is_err());
+
+        let invalid_trigger = Modifier {
+            granted_abilities: vec![GrantedAbility::Triggered {
+                ability_id: " untrimmed ".into(),
+                event: "attacks".into(),
+                label: "Draw.".into(),
+            }],
+            ..Modifier::default()
+        };
+        assert!(!invalid_trigger.is_valid());
+        assert!(invalid_trigger.validate().is_err());
+
+        let duplicate_trigger = Modifier {
+            granted_abilities: vec![triggered.clone(), triggered],
+            ..Modifier::default()
+        };
+        assert!(!duplicate_trigger.is_valid());
+        assert!(duplicate_trigger.validate().is_err());
+
+        let stacked_wards = Modifier {
+            granted_abilities: vec![
+                GrantedAbility::WardGeneric { mana_cost: 2 },
+                GrantedAbility::WardGeneric { mana_cost: 2 },
+            ],
+            ..Modifier::default()
+        };
+        assert!(stacked_wards.is_valid());
+        assert!(stacked_wards.requires_v6());
+        assert!(stacked_wards.validate().is_ok());
+    }
+
+    #[test]
+    fn modifier_granted_abilities_journal_validation_and_projection() {
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let creature = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", SeatId(0));
+        let granted = GrantedAbility::Triggered {
+            ability_id: "card:granted:n1".into(),
+            event: "attacks".into(),
+            label: "Scry 1.".into(),
+        };
+        add_until_end_of_turn(
+            &mut state,
+            &catalog,
+            creature,
+            Modifier {
+                granted_abilities: vec![granted.clone()],
+                ..Modifier::default()
+            },
+        )
+        .unwrap();
+        assert!(state.continuous_effects[0].keyword_timestamp.is_some());
+        validate_journal(&state, &catalog).unwrap();
+
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!(values.granted_abilities, vec![granted]);
+
+        state.continuous_effects[0].keyword_timestamp = None;
+        assert!(validate_journal(&state, &catalog).is_err());
+    }
+
+    #[test]
+    fn station_symbols_apply_cumulative_thresholds_and_unlock_abilities() {
+        use crate::game::artifacts::continuous::{StationSymbol, StationSymbols};
+        use crate::game::artifacts::{ObjectPredicate, fixture_catalog_v6};
+        use crate::game::state::{GameConfig, SeatId};
+
+        let mut labship = test_card_def(
+            "91000000-0000-0000-0000-000000000099",
+            "Synthesizer Labship",
+            CardType::Creature,
+        );
+        labship.abilities = vec![
+            crate::game::artifacts::AbilityDefinition {
+                id: format!("{}:fixture:spell", labship.id),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            },
+            crate::game::artifacts::AbilityDefinition {
+                id: format!("{}:station:symbols", labship.id),
+                kind: AbilityKind::QualifiedContinuous {
+                modifier: QualifiedContinuousModifier {
+                    control_change: None,
+                    base: ContinuousModifier {
+                        recipients: RecipientBinding::SourceObject {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                ..ObjectPredicate::default()
+                            },
+                        },
+                        modifier: Modifier::default(),
+                    },
+                    condition: None,
+                    quantity: None,
+                    exclude_recipient_from_quantity: false,
+                    recipient_quantity: None,
+                    protection: Vec::new(),
+                    declaration_rules: Vec::new(),
+                    form: None,
+                    form_changes: Vec::new(),
+                    hexproof_from: Vec::new(),
+                    hexproof_from_qualities: Vec::new(),
+                    granted_abilities: Vec::new(),
+                    all_creature_types: false,
+                    leveler_bands: None,
+                    station_symbols: Some(StationSymbols {
+                        symbols: vec![
+                            StationSymbol {
+                                minimum: 2,
+                                power: None,
+                                toughness: None,
+                                keywords: Vec::new(),
+                                semantic_keys: vec!["labship:unlock:2".into()],
+                            },
+                            StationSymbol {
+                                minimum: 9,
+                                power: Some(4),
+                                toughness: Some(4),
+                                keywords: vec![Keyword::Flying],
+                                semantic_keys: vec!["labship:unlock:9".into()],
+                            },
+                        ],
+                    }),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }];
+        let catalog = fixture_catalog_v6(vec![labship.clone()]).unwrap();
+        let mut state = State::empty(
+            "station-symbols-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let obj = insert_bf(&mut state, &labship.id, SeatId(0));
+
+        // 0 charge counters: neither threshold active, base 2/2, no Flying.
+        let card = state.object(obj).unwrap();
+        assert!(!station_ability_active(card, &labship, "labship:unlock:2"));
+        assert!(!station_ability_active(card, &labship, "labship:unlock:9"));
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((values.power, values.toughness), (Some(2), Some(2)));
+        assert!(!values.keywords.contains(&Keyword::Flying));
+
+        // 2 charge counters: unlock-only threshold active, stats/keywords unchanged.
+        state.add_counters(obj, counter_name(CounterKind::Charge), 2).unwrap();
+        let card = state.object(obj).unwrap();
+        assert!(station_ability_active(card, &labship, "labship:unlock:2"));
+        assert!(!station_ability_active(card, &labship, "labship:unlock:9"));
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((values.power, values.toughness), (Some(2), Some(2)));
+        assert!(!values.keywords.contains(&Keyword::Flying));
+
+        // 9 charge counters: both thresholds active cumulatively, base 4/4 + Flying.
+        state.add_counters(obj, counter_name(CounterKind::Charge), 7).unwrap();
+        let card = state.object(obj).unwrap();
+        assert!(station_ability_active(card, &labship, "labship:unlock:2"));
+        assert!(station_ability_active(card, &labship, "labship:unlock:9"));
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((values.power, values.toughness), (Some(4), Some(4)));
+        assert!(values.keywords.contains(&Keyword::Flying));
+    }
+
+    #[test]
+    fn current_values_applies_timed_switch_pt_in_layer_7d() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::{GameConfig, SeatId};
+
+        let def = test_card_def(
+            "91000000-0000-0000-0000-000000000100",
+            "Switch Test Creature",
+            CardType::Creature,
+        );
+        let catalog = fixture_catalog_v6(vec![def.clone()]).unwrap();
+        let mut state = State::empty(
+            "switch-pt-layer7d-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let obj = insert_bf(&mut state, &def.id, SeatId(0));
+        let turn = state.turn_sequence();
+
+        // Layer 7b: set base power/toughness to 1/4.
+        state.continuous_effects.push(TimedModifier {
+            base_power: Some(1),
+            base_toughness: Some(4),
+            ..TimedModifier::empty_at(obj, turn)
+        });
+        // Layer 7c: modify power/toughness by +2/+0 -> 3/4 before Layer 7d.
+        state.continuous_effects.push(TimedModifier {
+            modifier: Modifier {
+                power: 2,
+                toughness: 0,
+                keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
+            },
+            ..TimedModifier::empty_at(obj, turn)
+        });
+        // Layer 7d: single switch swaps 3/4 -> 4/3 (strictly after 7b and 7c).
+        state.continuous_effects.push(TimedModifier {
+            switch_pt: true,
+            ..TimedModifier::empty_at(obj, turn)
+        });
+
+        let card = state.object(obj).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((values.power, values.toughness), (Some(4), Some(3)));
+
+        // Second switch cancels back to 3/4.
+        state.continuous_effects.push(TimedModifier {
+            switch_pt: true,
+            ..TimedModifier::empty_at(obj, turn)
+        });
+
+        let card = state.object(obj).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((values.power, values.toughness), (Some(3), Some(4)));
+    }
+
+    #[test]
+    fn add_copy_values_applies_in_layer_1a_and_expires_at_end_of_turn() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::{GameConfig, SeatId};
+
+        let def = test_card_def(
+            "91000000-0000-0000-0000-000000000101",
+            "Copy Target Creature",
+            CardType::Creature,
+        );
+        let catalog = fixture_catalog_v6(vec![def.clone()]).unwrap();
+        let mut state = State::empty(
+            "copy-values-layer1a-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let obj = insert_bf(&mut state, &def.id, SeatId(0));
+
+        // Empty recipients returns Ok(false) without pushing an effect.
+        let copy = CopyValues {
+            name: Some("Clone Model".to_owned()),
+            card_types: Some(vec![CardType::Creature]),
+            power: Some(Some(5)),
+            toughness: Some(Some(3)),
+            keywords: Some(vec![Keyword::Flying]),
+            ..CopyValues::default()
+        };
+        assert!(
+            !add_copy_values_for_duration(
+                &mut state,
+                &catalog,
+                &[],
+                copy.clone(),
+                Duration::UntilEndOfTurn,
+            )
+            .unwrap()
+        );
+        assert!(state.continuous_effects.is_empty());
+
+        // Apply Layer 1a CopyValues (5/3 Flying) until end of turn.
+        assert!(
+            add_copy_values_for_duration(
+                &mut state,
+                &catalog,
+                &[obj],
+                copy,
+                Duration::UntilEndOfTurn,
+            )
+            .unwrap()
+        );
+        validate_journal(&state, &catalog).unwrap();
+
+        // Verify Layer 1a sets base 5/3 + Flying before Layers 7b/7c/7d.
+        {
+            let card = state.object(obj).unwrap();
+            let early = early_facts(&state, &catalog, card).unwrap();
+            let sources = StaticSources::collect(&state, &catalog).unwrap();
+            let values = current_values(&state, card, &early, &sources).unwrap();
+            assert_eq!((values.power, values.toughness), (Some(5), Some(3)));
+            assert!(values.keywords.contains(&Keyword::Flying));
+        }
+
+        // Layer 7b base override and Layer 7c modifier apply strictly after Layer 1a.
+        let turn = state.turn_sequence();
+        state.continuous_effects.push(TimedModifier {
+            base_power: Some(1),
+            base_toughness: Some(4),
+            ..TimedModifier::empty_at(obj, turn)
+        });
+        state.continuous_effects.push(TimedModifier {
+            modifier: Modifier {
+                power: 2,
+                toughness: 1,
+                keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
+            },
+            ..TimedModifier::empty_at(obj, turn)
+        });
+        {
+            let card = state.object(obj).unwrap();
+            let early = early_facts(&state, &catalog, card).unwrap();
+            let sources = StaticSources::collect(&state, &catalog).unwrap();
+            let values = current_values(&state, card, &early, &sources).unwrap();
+            assert_eq!((values.power, values.toughness), (Some(3), Some(5)));
+            assert!(values.keywords.contains(&Keyword::Flying));
+        }
+
+        // Cleanup expires Duration::UntilEndOfTurn effects, restoring printed 2/2 with no Flying.
+        expire_end_of_turn(&mut state);
+        assert!(state.continuous_effects.is_empty());
+        let card = state.object(obj).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources::collect(&state, &catalog).unwrap();
+        let values = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((values.power, values.toughness), (Some(2), Some(2)));
+        assert!(!values.keywords.contains(&Keyword::Flying));
     }
 }

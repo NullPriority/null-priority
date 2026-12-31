@@ -180,6 +180,10 @@ pub struct StackEntry {
     pub(crate) counter_target_snapshot: Option<CounterTargetSnapshot>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(crate) is_copy: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) reflexive_body: Vec<crate::game::artifacts::Operation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) reflexive_paid_x: Option<u32>,
     pub object: StackObject,
     pub instruction: usize,
     pub targets_checked: bool,

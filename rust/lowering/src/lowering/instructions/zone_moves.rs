@@ -1,0 +1,1892 @@
+//! Destroy, bounce, return-from-graveyard, exile, reanimate, linked exile, and shuffle moves.
+
+use serde_json::{Map, Value};
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::{
+    EntryCounterOperand,
+    LinkedReturnDestination,
+    Operation,
+    PublicZoneSelection,
+    RecipientRef,
+};
+use _np_rules_native::game::artifacts::instruction_path::EffectCondition;
+use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+use _np_rules_native::game::artifacts::recipient::DestructionBatch;
+use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
+use _np_rules_native::game::state::{ExileLinkLifetime, Zone};
+use super::super::context::{
+    LoweringContext,
+    LoweringError,
+    LoweringResult,
+    as_u16,
+    err,
+    is_spell_source,
+    str_field,
+};
+use super::super::predicates::{
+    lower_mana_value_filter,
+    lower_object_predicate,
+    lower_object_predicate_ext,
+    parse_card_type,
+};
+use super::lower_counter_kind;
+
+use super::helpers::*;
+use super::control_stack_turns::fail_missing_variant;
+use super::permanent_state::parse_regeneration;
+
+pub(super) fn lower_death_return_with_counter(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use _np_rules_native::game::artifacts::instruction::CounterKind;
+
+    if ctx.schema_version < 6 {
+        return Err(err("death_return_with_counter requires schema version 6+"));
+    }
+    if !targets.is_empty() {
+        return Err(err("death_return_with_counter does not accept targets"));
+    }
+    require_exact_keys(
+        map,
+        &[
+            "op",
+            "card",
+            "departure_counters",
+            "entry_counter",
+            "expected_zone_change_counter",
+            "player",
+            "prohibited_counter",
+            "rule_id",
+            "source",
+        ],
+    )?;
+    if str_field(map, "card") != Some("$source")
+        || str_field(map, "departure_counters") != Some("$context.death_return_counter_snapshot")
+        || str_field(map, "expected_zone_change_counter")
+            != Some("$context.card_zone_change_counter")
+        || str_field(map, "player") != Some("$controller")
+        || str_field(map, "source") != Some("$stack")
+    {
+        return Err(err(
+            "death_return_with_counter requires exact source, snapshot, zone-change counter, player, and stack bindings",
+        ));
+    }
+    let entry_counter_str = str_field(map, "entry_counter")
+        .ok_or_else(|| err("death_return_with_counter `entry_counter` must be a string"))?;
+    let prohibited_counter_str = str_field(map, "prohibited_counter")
+        .ok_or_else(|| err("death_return_with_counter `prohibited_counter` must be a string"))?;
+    if entry_counter_str != prohibited_counter_str {
+        return Err(err(
+            "death_return_with_counter requires `entry_counter` to match `prohibited_counter`",
+        ));
+    }
+    let rule_id = str_field(map, "rule_id")
+        .ok_or_else(|| err("death_return_with_counter `rule_id` must be a string"))?;
+    let entry_counter = match (rule_id, entry_counter_str) {
+        ("702.79a", "-1/-1") => CounterKind::MinusOneMinusOne,
+        ("702.93a", "+1/+1") => CounterKind::PlusOnePlusOne,
+        _ => {
+            return Err(err(format!(
+                "death_return_with_counter unsupported rule_id/counter pair `{rule_id}` / `{entry_counter_str}`"
+            )));
+        }
+    };
+    Ok(Operation::DeathReturnWithCounter { entry_counter })
+}
+
+pub(super) fn lower_exile_public_graveyard_targets_with_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match super::super::w9_gy_exact_ops::lower_exile_public_graveyard_targets(
+        ctx,
+        map,
+        targets,
+        derivatives,
+    ) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::super::w7_inst_exile_phase::lower_exile_public_graveyard_targets(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn is_extended_destroy_shape(map: &Map<String, Value>) -> bool {
+    map.contains_key("followup")
+        || map.contains_key("revolt_mana_value_destruction_version")
+        || map.contains_key("conditional_destroy_target_state")
+        || map.contains_key("target_condition")
+        || map.get("card").is_some_and(Value::is_object)
+        || map.get("card").and_then(Value::as_str).is_some_and(|raw| {
+            raw == "$source.zone_object"
+                || raw.starts_with("$event.")
+                || raw.starts_with("$target_group.")
+        })
+}
+
+pub(super) fn lower_destroy(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_destroy_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::super::w9_bounce_exile_destroy::lower_destroy(ctx, map, targets, derivatives)
+                .map_err(|w9_err| {
+                    if ctx.schema_version >= 6 && is_extended_destroy_shape(map) {
+                        w9_err
+                    } else {
+                        existing_err
+                    }
+                })
+        }
+    }
+}
+
+fn parse_target_group_slot_ref(
+    raw: &str,
+    ability: &super::super::input::AbilityIR,
+    targets: &[TargetRequirement],
+) -> Option<u8> {
+    let rest = raw.strip_prefix("$target_group.")?;
+    let (group_id, member_str) = rest.split_once('.')?;
+    if group_id.is_empty() || member_str != "0" {
+        return None;
+    }
+    let groups = ability
+        .target_schema
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|schema| schema.get("groups"))
+        .and_then(Value::as_array)?;
+    if groups.len() != targets.len() {
+        return None;
+    }
+    let (idx, group_val) = groups.iter().enumerate().find(|(_, group)| {
+        group
+            .as_object()
+            .and_then(|g| g.get("id"))
+            .and_then(Value::as_str)
+            == Some(group_id)
+    })?;
+    let group_obj = group_val.as_object()?;
+    let single_member = match (group_obj.get("count"), group_obj.get("max")) {
+        (Some(count), None) => count.as_u64() == Some(1),
+        (None, Some(max)) => max.as_u64() == Some(1),
+        _ => false,
+    };
+    if !single_member {
+        return None;
+    }
+    u8::try_from(idx).ok()
+}
+
+fn lower_destroy_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 3 {
+        require_exact_keys(map, &["op", "card"])?;
+        if str_field(map, "card") == Some("$target.0") && targets == [TargetRequirement::Creature] {
+            return Ok(Operation::Destroy { target: 0 });
+        }
+        return Err(err("legacy destroy requires `$target.0` creature target"));
+    }
+
+    if ctx.schema_version >= 6 && super::super::w8_source_attachment::is_source_attachment_card(map)
+    {
+        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        );
+    }
+
+    let ability = require_ability(ctx)?;
+    let selected_source_sacrifice = ctx.schema_version >= 5
+        && (ability.event.as_str(), ability.active_zone.as_str()) == ("activate", "battlefield")
+        && ability
+            .cost_schema
+            .as_ref()
+            .and_then(Value::as_object)
+            .and_then(|c| c.get("sacrifice_source"))
+            .and_then(Value::as_bool)
+            == Some(true)
+        && ctx.has_capability("activation.source_zone_change.fixed")
+        && is_permanent_or_alternatives_target_list(targets, ctx.schema_version);
+    if !selected_source_sacrifice {
+        require_resolving_source(ctx, true, ctx.schema_version >= 6)?;
+    }
+
+    let regeneration = parse_regeneration(map)?;
+    let expected_len = if map.contains_key("regeneration_prohibited") {
+        3
+    } else {
+        2
+    };
+    let card_ref = str_field(map, "card");
+    let target_slot = if ctx.schema_version >= 6 {
+        match card_ref.and_then(|raw| {
+            parse_target_slot_ref(raw)
+                .or_else(|| parse_target_group_slot_ref(raw, ability, targets))
+        }) {
+            Some(slot) => match targets.get(usize::from(slot)) {
+                Some(req)
+                    if is_permanent_or_alternatives_target_list(
+                        std::slice::from_ref(req),
+                        ctx.schema_version,
+                    ) =>
+                {
+                    Some(slot)
+                }
+                _ => None,
+            },
+            None => None,
+        }
+    } else if card_ref == Some("$target.0")
+        && is_permanent_or_alternatives_target_list(targets, ctx.schema_version)
+    {
+        Some(0)
+    } else {
+        None
+    };
+    let Some(slot) = target_slot.filter(|_| map.len() == expected_len) else {
+        return Err(err(
+            "targeted destruction requires the exact announced permanent",
+        ));
+    };
+    Ok(Operation::DestructionBatch {
+        batch: DestructionBatch {
+            recipients: RecipientRef::AnnouncedTarget { slot },
+            regeneration,
+        },
+    })
+}
+
+pub(super) fn lower_destroy_all(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_destroy_all_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::super::w9_bounce_exile_destroy::lower_destroy_all(ctx, map, targets, derivatives)
+                .or_else(|_| {
+                    super::super::w7_inst_removal_sac::lower_destroy_all_source_incarnation(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                })
+                .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_destroy_all_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 3 || !targets.is_empty() || str_field(map, "source") != Some("$source")
+    {
+        return Err(err("destroy_all requires V3+, no targets, and `$source`"));
+    }
+    let regeneration = parse_regeneration(map)?;
+    let expected_len = if map.contains_key("regeneration_prohibited") {
+        4
+    } else {
+        3
+    };
+    if map.len() != expected_len || !map.contains_key("set") {
+        return Err(err("destroy_all has unexpected or missing selector fields"));
+    }
+
+    let selector = map["set"]
+        .as_object()
+        .ok_or_else(|| err("destroy_all `set` must be an object"))?;
+    let has_mv = selector.contains_key("mana_value_filter");
+    let has_counter_absence = selector
+        .get("query")
+        .and_then(Value::as_object)
+        .and_then(|q| q.get("state_predicate"))
+        .and_then(Value::as_object)
+        .is_some_and(|sp| sp.contains_key("counter_absence"));
+
+    let ability = require_ability(ctx)?;
+    let activated_counter_sweep = ctx.schema_version >= 6
+        && has_counter_absence
+        && !has_mv
+        && (ability.event.as_str(), ability.active_zone.as_str()) == ("activate", "battlefield")
+        && ability
+            .cost_schema
+            .as_ref()
+            .and_then(Value::as_object)
+            .and_then(|c| c.get("sacrifice_source"))
+            .and_then(Value::as_bool)
+            == Some(true)
+        && has_all_caps(
+            ctx,
+            &[
+                "permanent.destroy.fixed_set",
+                "state_query.permanent.counter_absence",
+            ],
+        );
+
+    if has_mv || has_counter_absence {
+        if ctx.schema_version < 6 {
+            return Err(err(
+                "mana_value_filter and counter_absence sweeps require schema version 6+",
+            ));
+        }
+        if !is_spell_source(ctx) && !activated_counter_sweep {
+            return Err(err(
+                "mass destruction mode requires a resolving spell or sacrifice sweep",
+            ));
+        }
+        if has_counter_absence && !ctx.has_capability("state_query.permanent.counter_absence") {
+            return Err(err(
+                "counter_absence mass destruction requires its capability dependency",
+            ));
+        }
+        if has_mv && !ctx.has_capability("state_query.permanent.mana_value_filter") {
+            return Err(err(
+                "mana_value_filter mass destruction requires its capability dependency",
+            ));
+        }
+        let expected_keys = if has_mv {
+            &[
+                "controller_relation",
+                "target_controller",
+                "query",
+                "exclude_source",
+                "mana_value_filter",
+            ][..]
+        } else {
+            &[
+                "controller_relation",
+                "target_controller",
+                "query",
+                "exclude_source",
+            ][..]
+        };
+        require_exact_keys(selector, expected_keys)?;
+        if !selector["target_controller"].is_null() {
+            return Err(err("mass destruction set requires null target_controller"));
+        }
+        let relation = parse_controller_relation(req_str(selector, "controller_relation")?)?;
+        let exclude_source = req_bool(selector, "exclude_source")?;
+        let mut predicate = lower_object_predicate(
+            &selector["query"],
+            &[Zone::Battlefield],
+            relation,
+            exclude_source,
+            ctx.schema_version,
+            false,
+            has_counter_absence,
+        )?;
+        if has_mv {
+            predicate.mana_value = Some(lower_mana_value_filter(&selector["mana_value_filter"])?);
+        }
+        return Ok(Operation::DestructionBatch {
+            batch: DestructionBatch {
+                recipients: RecipientRef::Battlefield { predicate },
+                regeneration,
+            },
+        });
+    }
+
+    // Standard destroy_all.
+    require_resolving_source(ctx, true, ctx.schema_version >= 6)?;
+    let recipient = lower_battlefield_group(&map["set"], true, ctx.schema_version)?;
+    Ok(Operation::DestructionBatch {
+        batch: DestructionBatch {
+            recipients: recipient,
+            regeneration,
+        },
+    })
+}
+
+pub(super) fn lower_bounce(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_bounce_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::super::w9_bounce_exile_destroy::lower_bounce(ctx, map, targets, derivatives)
+                .or_else(|_| {
+                    super::super::w7_inst_removal_sac::lower_bounce_extended(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                })
+                .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_bounce_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "card"])?;
+    if str_field(map, "card") != Some("$target.0") {
+        return Err(err("bounce requires `$target.0`"));
+    }
+    if targets == [TargetRequirement::Creature]
+        || (ctx.schema_version >= 4 && is_battlefield_object_target(targets))
+    {
+        return Ok(Operation::ReturnToHand { target: 0 });
+    }
+    Err(err(
+        "bounce requires a creature or V4+ battlefield permanent target",
+    ))
+}
+
+pub(super) fn lower_return_graveyard_to_hand(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_return_graveyard_to_hand_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            match super::super::w9_gy_exact_ops::lower_return_graveyard_card_to_owner_hand(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            ) {
+                Ok(op) => Ok(op),
+                Err(w9_err) => {
+                    super::super::w7_inst_graveyard_mill::lower_return_graveyard_card_to_owner_hand_w8(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                    .map_err(|w8_err| LoweringError {
+                        message: format!(
+                            "{}; W9 fallback: {}; W8 fallback: {}",
+                            existing_err.message, w9_err.message, w8_err.message
+                        ),
+                        upstream: existing_err.upstream || w9_err.upstream || w8_err.upstream,
+                    })
+                }
+            }
+        }
+    }
+}
+
+fn lower_return_graveyard_to_hand_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "card"])?;
+    if ctx.schema_version >= 3
+        && str_field(map, "card") == Some("$target.0")
+        && matches!(targets, [TargetRequirement::OwnGraveyard { .. }])
+    {
+        return Ok(Operation::ReturnToHand { target: 0 });
+    }
+    Err(err(
+        "return_graveyard_card_to_owner_hand requires V3+ own_graveyard target",
+    ))
+}
+
+pub(super) fn lower_exile(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_exile_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::super::w9_bounce_exile_destroy::lower_exile(ctx, map, targets, derivatives)
+                .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_exile_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "card"])?;
+    if let Some(card) = str_field(map, "card") {
+        if card == "$target.0" && targets == [TargetRequirement::Creature] {
+            return Ok(Operation::Exile { target: 0 });
+        }
+        if ctx.schema_version >= 6
+            && let Some(slot) = parse_target_slot_ref(card)
+            && targets.get(usize::from(slot)) == Some(&TargetRequirement::Creature)
+        {
+            return Ok(Operation::Exile { target: slot });
+        }
+    }
+    Err(err("exile requires `$target.0` creature target"))
+}
+
+pub(super) fn lower_exile_permanent(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_exile_permanent_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::super::w7_inst_exile_phase::lower_exile_permanent_v6(ctx, map, targets, derivatives)
+                .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_exile_permanent_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "card"])?;
+    let card_ref = str_field(map, "card");
+    if ctx.schema_version < 6 {
+        if card_ref != Some("$target.0")
+            || targets.len() != 1
+            || ctx.current_instruction_index != Some(0)
+        {
+            return Err(err(
+                "exile_permanent requires a resolving spell targeting `$target.0` at index 0",
+            ));
+        }
+        if is_spell_source(ctx) {
+            let ability = require_ability(ctx)?;
+            return match ability.effects.len() {
+                1 if ctx.has_capability("permanent.exile.effect") => {
+                    Ok(Operation::Exile { target: 0 })
+                }
+                2 if is_permanent_or_alternatives_target_list(targets, ctx.schema_version) => {
+                    Ok(Operation::Exile { target: 0 })
+                }
+                _ => Err(err(
+                    "exile_permanent lacks its admitted spell body or capability",
+                )),
+            };
+        }
+        return Err(err(
+            "exile_permanent requires a resolving spell targeting `$target.0` at index 0",
+        ));
+    }
+    let Some(slot) = card_ref.and_then(parse_target_slot_ref) else {
+        return Err(err(
+            "exile_permanent requires a resolving spell targeting `$target.<slot>`",
+        ));
+    };
+    let Some(target_req) = targets.get(usize::from(slot)) else {
+        return Err(err(
+            "exile_permanent target slot is outside declared targets",
+        ));
+    };
+    let target_ok = is_permanent_or_alternatives_target_list(
+        std::slice::from_ref(target_req),
+        ctx.schema_version,
+    );
+    if is_spell_source(ctx) {
+        let ability = require_ability(ctx)?;
+        return match ability.effects.len() {
+            1 if slot == 0
+                && ctx.current_instruction_index == Some(0)
+                && ctx.has_capability("permanent.exile.effect") =>
+            {
+                Ok(Operation::Exile { target: 0 })
+            }
+            2 if target_ok => Ok(Operation::Exile { target: slot }),
+            _ if target_ok && ctx.has_capability("permanent.exile.effect") => {
+                Ok(Operation::Exile { target: slot })
+            }
+            _ => Err(err(
+                "exile_permanent lacks its admitted spell body or capability",
+            )),
+        };
+    }
+    if target_ok
+        && ctx.current_instruction_index == Some(0)
+        && targets.len() == 1
+        && ctx.has_capability("permanent.exile.effect")
+    {
+        require_resolving_source(ctx, true, true)?;
+        return Ok(Operation::Exile { target: 0 });
+    }
+    Err(err(
+        "exile_permanent requires a resolving spell targeting `$target.0` at index 0",
+    ))
+}
+
+pub(super) fn lower_exile_public_graveyard_card(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_exile_public_graveyard_card_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::super::w9_gy_exact_ops::lower_exile_public_graveyard_card(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .or_else(|_| {
+            super::super::w7_inst_exile_phase::lower_exile_public_graveyard_card_v6(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
+        })
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_exile_public_graveyard_card_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "card"])?;
+    if str_field(map, "card") != Some("$target.0") || !is_graveyard_object_target(targets) {
+        return Err(err(
+            "exile_public_graveyard_card requires one graveyard card target",
+        ));
+    }
+    if ctx.schema_version >= 4 && is_spell_source(ctx) {
+        return Ok(Operation::Exile { target: 0 });
+    }
+    if ctx.schema_version >= 6 && is_event_zone(ctx, "permanent.enter.self", "battlefield") {
+        return Ok(Operation::Exile { target: 0 });
+    }
+    Err(err(
+        "exile_public_graveyard_card lacks a supported spell or self-entry source",
+    ))
+}
+
+pub(super) fn lower_exile_public_graveyard_card_result(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 5
+        || !is_event_zone(ctx, "activate", "battlefield")
+        || !is_graveyard_object_target(targets)
+    {
+        return Err(err(
+            "exile_public_graveyard_card_result requires an activated graveyard exile",
+        ));
+    }
+    require_exact_keys(map, &["op", "card", "result"])?;
+    if str_field(map, "card") != Some("$target.0") {
+        return Err(err(
+            "exile_public_graveyard_card_result requires `$target.0`",
+        ));
+    }
+    let result = map["result"]
+        .as_object()
+        .ok_or_else(|| err("graveyard card result must be an object"))?;
+    match as_u16(&result["schema_version"]) {
+        Some(1) => {
+            require_exact_keys(
+                result,
+                &["schema_version", "card_type", "source_counter", "life_gain"],
+            )?;
+            let counter = result["source_counter"]
+                .as_object()
+                .ok_or_else(|| err("source_counter must be an object"))?;
+            if str_field(result, "card_type") != Some("creature")
+                || str_field(counter, "counter") != Some("+1/+1")
+                || as_u16(&counter["amount"]) != Some(1)
+                || as_u16(&result["life_gain"]) != Some(1)
+                || !has_all_caps(
+                    ctx,
+                    &[
+                        "card.exile.public_graveyard_creature_counter_life",
+                        "card.exile.public_graveyard",
+                        "target.revalidate_resolution",
+                        "counter.producer.fixed_effect",
+                        "life.change.effect",
+                    ],
+                )
+            {
+                return Err(err("invalid graveyard creature card result descriptor"));
+            }
+            Ok(Operation::Sequence {
+                body: vec![
+                    Operation::Exile { target: 0 },
+                    Operation::Conditional {
+                        condition: EffectCondition::PriorZoneCardType {
+                            slot: 0,
+                            origin: Zone::Graveyard,
+                            card_type: CardType::Creature,
+                        },
+                        then_body: vec![
+                            Operation::AddSourceCounters {
+                                kind: _np_rules_native::game::artifacts::instruction::CounterKind::PlusOnePlusOne,
+                                count: 1,
+                            },
+                            Operation::GainLife { amount: 1 },
+                        ],
+                        else_body: Vec::new(),
+                    },
+                ],
+            })
+        }
+        Some(2) => {
+            if !ctx.has_capability("card.exile.public_graveyard") {
+                return Err(err(
+                    "exile_public_graveyard_card_result v2 lacks card.exile.public_graveyard capability",
+                ));
+            }
+            fail_missing_variant(
+                "exile_public_graveyard_card_result v2",
+                "EffectCondition::PriorZonePermanentCard",
+            )
+        }
+        _ => Err(err(
+            "unsupported exile_public_graveyard_card_result schema version",
+        )),
+    }
+}
+
+pub(super) fn lower_reanimate(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_reanimate_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            match super::super::w7_inst_graveyard_mill::lower_reanimate_w7(ctx, map, targets, derivatives)
+            {
+                Ok(op) => Ok(op),
+                Err(_) => super::super::w9_reanimate_gy::lower_reanimate(ctx, map, targets, derivatives)
+                    .map_err(|w9_err| LoweringError {
+                        message: format!(
+                            "{}; W9 fallback: {}",
+                            existing_err.message, w9_err.message
+                        ),
+                        upstream: existing_err.upstream || w9_err.upstream,
+                    }),
+            }
+        }
+    }
+}
+
+fn lower_reanimate_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 4 || targets.len() != 1 {
+        return Err(err(
+            "reanimate requires a V4+ resolving spell and one target",
+        ));
+    }
+    if map.contains_key("entry_counter") {
+        if !is_spell_source(ctx) {
+            return Err(err(
+                "reanimate requires a V4+ resolving spell and one target",
+            ));
+        }
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "card",
+                "controller",
+                "entry_counter",
+                "schema_version",
+                "source",
+                "tapped",
+            ],
+        )?;
+        if str_field(map, "card") != Some("$target.0")
+            || str_field(map, "controller") != Some("$controller")
+            || str_field(map, "source") != Some("$stack")
+            || as_u16(&map["schema_version"]) != Some(6)
+            || map["tapped"].as_bool() != Some(false)
+            || !ctx.has_capability("zone.reanimate.conditional_entry_counters")
+        {
+            return Err(err(
+                "reanimation entry counter lacks its exact selected result",
+            ));
+        }
+        let ec = map["entry_counter"]
+            .as_object()
+            .ok_or_else(|| err("entry_counter must be an object"))?;
+        require_exact_keys(ec, &["amount", "counter_name", "required_entry_type"])?;
+        let kind = lower_counter_kind(req_str(ec, "counter_name")?, ctx.schema_version)?;
+        let count = req_positive_u32(ec, "amount")?;
+        let required_type = parse_card_type(req_str(ec, "required_entry_type")?)?;
+        return Ok(Operation::Reanimate {
+            target: 0,
+            entry_counter: Some(EntryCounterOperand {
+                kind,
+                count,
+                required_type,
+            }),
+        });
+    }
+
+    if ctx.schema_version >= 6 {
+        require_resolving_source(ctx, true, true)?;
+        if !is_graveyard_target_list(targets) {
+            return Err(err(
+                "reanimate requires a V4+ resolving spell and one target",
+            ));
+        }
+    } else if !is_spell_source(ctx) {
+        return Err(err(
+            "reanimate requires a V4+ resolving spell and one target",
+        ));
+    }
+
+    require_exact_keys(map, &["op", "card", "controller", "tapped"])?;
+    let tapped = map["tapped"]
+        .as_bool()
+        .ok_or_else(|| err("reanimate lacks its exact bound target or capability"))?;
+    if str_field(map, "card") != Some("$target.0")
+        || str_field(map, "controller") != Some("$controller")
+        || !ctx.has_capability("zone.reanimate.fixed_target")
+    {
+        return Err(err("reanimate lacks its exact bound target or capability"));
+    }
+    if tapped
+        || !is_spell_source(ctx)
+        || !matches!(targets, [TargetRequirement::OwnGraveyard { .. }])
+    {
+        if ctx.schema_version < 6 {
+            return Err(err("reanimate lacks its exact bound target or capability"));
+        }
+        return Ok(Operation::ReanimateTargets {
+            targets: vec![0],
+            tapped,
+            entry_counter: None,
+        });
+    }
+    Ok(Operation::Reanimate {
+        target: 0,
+        entry_counter: None,
+    })
+}
+
+pub(super) fn lower_self_zone_move(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    // Aura self-bounce activation (V6+, battlefield -> hand, untapped aura form).
+    if ctx.schema_version >= 6
+        && is_event_zone(ctx, "activate", "battlefield")
+        && targets.is_empty()
+        && ctx.has_capability("zone.self_move.activated")
+        && ctx.face.is_some_and(|face| {
+            let (_, _, subtypes) = super::super::input::parse_type_line(&face.type_line);
+            subtypes.iter().any(|st| st == "aura")
+        })
+    {
+        require_exact_keys(
+            map,
+            &["op", "destination", "origin", "source_form", "tapped"],
+        )?;
+        if str_field(map, "destination") != Some("hand")
+            || str_field(map, "origin") != Some("battlefield")
+            || str_field(map, "source_form") != Some("aura")
+            || map["tapped"].as_bool() != Some(false)
+        {
+            return Err(err(
+                "self_zone_move on battlefield Aura requires battlefield->hand untapped aura form",
+            ));
+        }
+        return Ok(Operation::ReturnSourceToHand);
+    }
+    // Battlefield fixed source sacrifice (V6+, top-level only, exact v1 form).
+    if ctx.schema_version >= 6
+        && ctx.instruction_child_depth == 0
+        && ctx
+            .current_ability
+            .is_some_and(|ab| ab.active_zone == "battlefield")
+        && ctx.has_capability("permanent.sacrifice.fixed_source")
+        && map.contains_key("fixed_source_sacrifice_version")
+    {
+        require_resolving_source(ctx, true, true)?;
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "destination",
+                "origin",
+                "source_form",
+                "tapped",
+                "fixed_source_sacrifice_version",
+            ],
+        )?;
+        if as_u16(&map["fixed_source_sacrifice_version"]) != Some(1)
+            || str_field(map, "destination") != Some("graveyard")
+            || str_field(map, "origin") != Some("battlefield")
+            || str_field(map, "source_form") != Some("permanent")
+            || map["tapped"].as_bool() != Some(false)
+        {
+            return Err(err(
+                "self_zone_move fixed source sacrifice requires v1 battlefield->graveyard permanent form",
+            ));
+        }
+        return Ok(Operation::SacrificeSource);
+    }
+    // Nested triggered own-graveyard return to hand (V6+, depth > 0, exact v1 form).
+    if ctx.schema_version >= 6
+        && ctx.instruction_child_depth > 0
+        && is_event_zone(ctx, "step.begin", "graveyard")
+        && targets.is_empty()
+        && ctx.has_capability("zone.return.triggered_self_graveyard_hand")
+        && map.contains_key("triggered_graveyard_hand_version")
+    {
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "destination",
+                "origin",
+                "source_form",
+                "tapped",
+                "triggered_graveyard_hand_version",
+            ],
+        )?;
+        if as_u16(&map["triggered_graveyard_hand_version"]) != Some(1)
+            || str_field(map, "destination") != Some("hand")
+            || str_field(map, "origin") != Some("graveyard")
+            || str_field(map, "source_form") != Some("card")
+            || map["tapped"].as_bool() != Some(false)
+        {
+            return Err(err(
+                "triggered graveyard self_zone_move requires v1 graveyard->hand untapped card form",
+            ));
+        }
+        return Ok(Operation::ReturnSourceToHand);
+    }
+    // Untargeted triggered own-graveyard self zone moves (V6+, exact v1 hand or battlefield form).
+    if ctx.schema_version >= 6
+        && ctx.current_ability.is_some_and(|ab| {
+            ab.active_zone == "graveyard"
+                && matches!(
+                    ab.event.as_str(),
+                    "permanent.enter" | "land.enter" | "artifact.enter" | "creature.dies"
+                )
+        })
+        && targets.is_empty()
+    {
+        if ctx.has_capability("zone.return.triggered_self_graveyard_hand")
+            && map.contains_key("triggered_graveyard_hand_version")
+        {
+            require_exact_keys(
+                map,
+                &[
+                    "op",
+                    "destination",
+                    "origin",
+                    "source_form",
+                    "tapped",
+                    "triggered_graveyard_hand_version",
+                ],
+            )?;
+            if as_u16(&map["triggered_graveyard_hand_version"]) != Some(1)
+                || str_field(map, "destination") != Some("hand")
+                || str_field(map, "origin") != Some("graveyard")
+                || str_field(map, "source_form") != Some("card")
+                || map["tapped"].as_bool() != Some(false)
+            {
+                return Err(err(
+                    "triggered graveyard self_zone_move requires v1 graveyard->hand untapped card form",
+                ));
+            }
+            return Ok(Operation::ReturnSourceToHand);
+        }
+        if ctx.has_capability("zone.return.triggered_self_graveyard_battlefield")
+            && map.contains_key("triggered_graveyard_battlefield_version")
+        {
+            require_exact_keys(
+                map,
+                &[
+                    "op",
+                    "destination",
+                    "origin",
+                    "source_form",
+                    "tapped",
+                    "triggered_graveyard_battlefield_version",
+                ],
+            )?;
+            if as_u16(&map["triggered_graveyard_battlefield_version"]) != Some(1)
+                || str_field(map, "destination") != Some("battlefield")
+                || str_field(map, "origin") != Some("graveyard")
+                || str_field(map, "source_form") != Some("card")
+            {
+                return Err(err(
+                    "triggered graveyard self_zone_move requires v1 graveyard->battlefield card form",
+                ));
+            }
+            return match map["tapped"].as_bool() {
+                Some(true) => Ok(Operation::ReanimateSourceTapped),
+                Some(false) => Ok(Operation::ReanimateSourceUntapped),
+                _ => Err(err(
+                    "triggered graveyard self_zone_move requires boolean `tapped`",
+                )),
+            };
+        }
+    }
+    if ctx.schema_version < 5
+        || !is_event_zone(ctx, "activate", "graveyard")
+        || !targets.is_empty()
+        || !ctx.has_capability("zone.self_move.activated")
+    {
+        return Err(err(
+            "self_zone_move requires an untargeted own-graveyard activation",
+        ));
+    }
+    require_exact_keys(
+        map,
+        &["op", "destination", "origin", "source_form", "tapped"],
+    )?;
+    if ctx.schema_version >= 6
+        && str_field(map, "destination") == Some("hand")
+        && str_field(map, "origin") == Some("graveyard")
+        && str_field(map, "source_form") == Some("card")
+        && map["tapped"].as_bool() == Some(false)
+    {
+        return Ok(Operation::ReturnSourceToHand);
+    }
+    if str_field(map, "destination") != Some("battlefield")
+        || str_field(map, "origin") != Some("graveyard")
+        || str_field(map, "source_form") != Some("card")
+    {
+        return Err(err(
+            "self_zone_move requires graveyard->battlefield card form",
+        ));
+    }
+    match map["tapped"].as_bool() {
+        Some(true) => Ok(Operation::ReanimateSourceTapped),
+        Some(false) if ctx.schema_version >= 6 => Ok(Operation::ReanimateSourceUntapped),
+        _ => Err(err(
+            "self_zone_move requires boolean `tapped` (untapped requires schema-v6)",
+        )),
+    }
+}
+
+pub(super) fn lower_shuffle_into_library(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "card"])?;
+    // Standalone v6+ `shuffle_into_library` on a battlefield permanent target (e.g., Deglamer).
+    if ctx.schema_version >= 6
+        && is_spell_source(ctx)
+        && str_field(map, "card") == Some("$target.0")
+        && is_battlefield_object_target(targets)
+        && ctx.current_instruction_index == Some(0)
+        && require_ability(ctx).is_ok_and(|ab| ab.effects.len() == 1)
+        && has_all_caps(
+            ctx,
+            &[
+                "target.revalidate_resolution",
+                "zone.single_owner_move.fixed_destination",
+            ],
+        )
+    {
+        return Ok(Operation::ShuffleTargetIntoOwnerLibrary { target: 0 });
+    }
+    if ctx.schema_version < 5
+        || !is_spell_source(ctx)
+        || str_field(map, "card") != Some("$target.0")
+        || !is_battlefield_object_target(targets)
+        || ctx.current_instruction_index != Some(0)
+        || !has_all_caps(
+            ctx,
+            &[
+                "library.shuffle.target_permanent_then_reveal",
+                "resolution.target_owner_information",
+                "target.revalidate_resolution",
+                "zone.single_owner_move.fixed_destination",
+            ],
+        )
+    {
+        return Err(err(
+            "shuffle_into_library lacks its exact preceding target-owner frame",
+        ));
+    }
+    Ok(Operation::ShuffleTargetIntoOwnerLibrary { target: 0 })
+}
+
+pub(super) fn lower_target_permanent_shuffle_reveal(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "schema_version", "player"])?;
+    let player = map["player"]
+        .as_object()
+        .ok_or_else(|| err("library reveal player must be an object"))?;
+    if ctx.schema_version < 5
+        || !is_spell_source(ctx)
+        || as_u16(&map["schema_version"]) != Some(1)
+        || !is_target_info_ref(player, "target_owner_information")
+        || !is_battlefield_object_target(targets)
+        || ctx.current_instruction_index != Some(1)
+        || !has_all_caps(
+            ctx,
+            &[
+                "library.shuffle.target_permanent_then_reveal",
+                "resolution.target_owner_information",
+                "target.revalidate_resolution",
+                "zone.single_owner_move.fixed_destination",
+            ],
+        )
+    {
+        return Err(err(
+            "library reveal lacks its exact preceding target-owner shuffle",
+        ));
+    }
+    Ok(Operation::RevealLibraryTopFor {
+        recipient: RecipientRef::TargetOwner { slot: 0 },
+    })
+}
+
+pub(super) fn lower_move_public_zone_set(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_move_public_zone_set_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => match super::super::w9_bounce_exile_destroy::lower_move_public_zone_set(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        ) {
+            Ok(op) => Ok(op),
+            Err(_) => match super::super::move_ops::lower_move_public_zone_set_command(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            ) {
+                Ok(op) => Ok(op),
+                Err(_) => super::super::move_ops::lower_move_public_zone_set_battlefield_reanimate(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                )
+                .map_err(|_| existing_err),
+            },
+        },
+    }
+}
+
+fn lower_move_public_zone_set_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 || !targets.is_empty() {
+        return Err(err("move_public_zone_set requires V6 and no targets"));
+    }
+    require_exact_keys(map, &["op", "set", "source"])?;
+    if str_field(map, "source") != Some("$source") {
+        return Err(err("move_public_zone_set requires `$source` binding"));
+    }
+    let set = map["set"]
+        .as_object()
+        .ok_or_else(|| err("move_public_zone_set `set` must be an object"))?;
+    require_exact_keys(
+        set,
+        &[
+            "exclude_source",
+            "schema_version",
+            "target_seat",
+            "origin",
+            "destination",
+            "relation_axis",
+            "seat_relation",
+            "query",
+        ],
+    )?;
+    if as_u16(&set["schema_version"]) != Some(1)
+        || set["exclude_source"].as_bool() != Some(false)
+        || !set["target_seat"].is_null()
+    {
+        return Err(err("move_public_zone_set has unsupported envelope fields"));
+    }
+    let predicate = lower_object_predicate_ext(
+        &set["query"],
+        None,
+        None,
+        None,
+        ctx.schema_version,
+        false,
+        false,
+        false,
+    )?;
+    let origin = req_str(set, "origin")?;
+    let dest = req_str(set, "destination")?;
+    let axis = req_str(set, "relation_axis")?;
+    let relation = req_str(set, "seat_relation")?;
+
+    // Evacuation: battlefield creatures -> hand.
+    if is_spell_source(ctx)
+        && origin == "battlefield"
+        && dest == "hand"
+        && axis == "controller"
+        && relation == "any"
+        && predicate
+            == (ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            })
+    {
+        return Ok(Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::BattlefieldCreaturesToHand,
+        });
+    }
+
+    // Soul-Guide Lantern: opponents' graveyards -> exile.
+    if is_event_zone(ctx, "activate", "battlefield")
+        && origin == "graveyard"
+        && dest == "exile"
+        && axis == "owner"
+        && relation == "opponents"
+        && predicate
+            == (ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                ..ObjectPredicate::default()
+            })
+    {
+        return Ok(Operation::MovePublicZoneSet {
+            selection: PublicZoneSelection::OpponentsGraveyardsToExile,
+        });
+    }
+
+    Err(err(
+        "move_public_zone_set uses an unrepresented zone, predicate or relation",
+    ))
+}
+
+pub(super) fn lower_reanimate_targets(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_reanimate_targets_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::super::w7_inst_graveyard_mill::lower_reanimate_targets_w7(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_reanimate_targets_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 || !is_spell_source(ctx) {
+        return Err(err("reanimate_targets requires a V6 resolving spell"));
+    }
+    if map.contains_key("entry_counter") {
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "cards",
+                "maximum_targets",
+                "schema_version",
+                "battlefield_controller",
+                "battlefield_tapped",
+                "entry_counter",
+            ],
+        )?;
+    } else {
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "cards",
+                "maximum_targets",
+                "schema_version",
+                "battlefield_controller",
+                "battlefield_tapped",
+            ],
+        )?;
+    }
+    let max_targets = as_u16(&map["maximum_targets"])
+        .ok_or_else(|| err("reanimate_targets maximum_targets must be u16"))?;
+    let tapped = req_bool(map, "battlefield_tapped")?;
+    if str_field(map, "cards") != Some("$targets")
+        || as_u16(&map["schema_version"]) != Some(1)
+        || !(2..=6).contains(&max_targets)
+        || !ctx.has_capability("zone.reanimate.fixed_target_set")
+        || targets.is_empty()
+        || targets.len() > usize::from(max_targets)
+    {
+        return Err(err(
+            "reanimate_targets lacks its exact resolving spell, targets, or capability",
+        ));
+    }
+    match str_field(map, "battlefield_controller") {
+        Some("actor") => {}
+        Some("owner") => {
+            return Err(err(
+                "reanimate_targets with `battlefield_controller: owner` requires a controller field on Operation::ReanimateTargets",
+            ));
+        }
+        _ => {
+            return Err(err(
+                "reanimate_targets has invalid `battlefield_controller`",
+            ));
+        }
+    }
+    let entry_counter = match map.get("entry_counter") {
+        None => None,
+        Some(raw) => {
+            let ec = raw
+                .as_object()
+                .ok_or_else(|| err("entry_counter must be an object"))?;
+            require_exact_keys(ec, &["amount", "counter_name", "required_entry_type"])?;
+            let kind = lower_counter_kind(req_str(ec, "counter_name")?, ctx.schema_version)?;
+            let count = req_positive_u32(ec, "amount")?;
+            let required_type = parse_card_type(req_str(ec, "required_entry_type")?)?;
+            Some(EntryCounterOperand {
+                kind,
+                count,
+                required_type,
+            })
+        }
+    };
+    let target_slots = (0..targets.len() as u8).collect();
+    Ok(Operation::ReanimateTargets {
+        targets: target_slots,
+        tapped,
+        entry_counter,
+    })
+}
+
+pub(super) fn lower_linked_exile_return(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_linked_exile_return_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => super::super::w7_inst_exile_phase::lower_linked_exile_return_companion(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        )
+        .map_err(|_| existing_err),
+    }
+}
+
+fn lower_linked_exile_return_base(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let op = map
+        .get("op")
+        .and_then(Value::as_str)
+        .unwrap_or("linked_exile_return");
+    if ctx.schema_version < 6 {
+        return Err(err(format!("{op} requires schema version 6+")));
+    }
+    let _ = require_ability(ctx)?;
+    let has_binding = map
+        .get("binding_id")
+        .and_then(Value::as_str)
+        .is_some_and(|s| !s.is_empty());
+    let spec = map.get("spec").and_then(Value::as_object).ok_or_else(|| {
+        err(format!(
+            "{op} requires non-empty binding_id and spec object"
+        ))
+    })?;
+    if !has_binding {
+        return Err(err(format!(
+            "{op} requires non-empty binding_id and spec object"
+        )));
+    }
+    if let Some(transformed) = spec.get("transformed") {
+        match transformed.as_bool() {
+            Some(false) => {}
+            Some(true) => {
+                return Err(err(format!(
+                    "{op} with `spec.transformed: true` is not supported"
+                )));
+            }
+            None => {
+                return Err(err(format!(
+                    "{op} field `spec.transformed` must be a boolean"
+                )));
+            }
+        }
+    }
+    if op == "linked_exile_return" {
+        match str_field(map, "phase") {
+            Some("return") => {}
+            Some("exile") => {
+                return super::super::linked_exile::lower_linked_exile_setup(
+                    ctx,
+                    map,
+                    targets,
+                    derivatives,
+                );
+            }
+            _ => {
+                return fail_missing_variant("linked_exile_return", "Operation::LinkedExileReturn");
+            }
+        }
+    }
+    // Companion `phase: "return"` nodes in targeted blink abilities coexist
+    // with the ability's targets; `Operation::ReturnLinkedExiled` has no
+    // target slot of its own and ignores sibling target slots.
+    if !targets.is_empty() && op != "linked_exile_return" {
+        return Err(err(format!("{op} return does not accept targets")));
+    }
+    let lifetime = match str_field(spec, "timing") {
+        Some("source_departure") => ExileLinkLifetime::ReturnOnSourceDeparture,
+        Some(
+            "linked_ability" | "immediate" | "next_end_step" | "end_step" | "owner_next_end_step",
+        ) => ExileLinkLifetime::LinkedSourceEffect,
+        other => {
+            return Err(err(format!("{op} has unsupported spec.timing {other:?}")));
+        }
+    };
+    let tapped = match spec.get("tapped") {
+        None => false,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| err("linked exile return spec.tapped must be a boolean"))?,
+    };
+    let destination = match (
+        str_field(spec, "destination"),
+        str_field(spec, "controller"),
+    ) {
+        (Some("hand"), _) => LinkedReturnDestination::Hand,
+        (None | Some("battlefield"), Some("actor" | "controller")) => {
+            LinkedReturnDestination::BattlefieldController
+        }
+        (None | Some("battlefield"), None | Some("owner")) => {
+            LinkedReturnDestination::BattlefieldOwner
+        }
+        (dest, ctrl) => {
+            return Err(err(format!(
+                "{op} has unsupported destination/controller ({dest:?}, {ctrl:?})"
+            )));
+        }
+    };
+    if tapped && destination == LinkedReturnDestination::Hand {
+        return Err(err("linked exile returned to hand cannot enter tapped"));
+    }
+    Ok(Operation::ReturnLinkedExiled {
+        lifetime,
+        destination,
+        tapped,
+        delayed_next_end_step: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use _np_rules_native::game::artifacts::instruction::SourceAttachmentRelation;
+    use _np_rules_native::game::artifacts::recipient::RegenerationPolicy;
+    use serde_json::json;
+
+    fn parse_obj(value: Value) -> Map<String, Value> {
+        value.as_object().expect("json object").clone()
+    }
+
+    fn make_ability(event: &str, active_zone: &str) -> AbilityIR {
+        serde_json::from_value(json!({
+            "ability_id": "ab1",
+            "key": "test:ab1",
+            "event": event,
+            "active_zone": active_zone,
+            "coverage": [],
+            "capability_dependencies": [],
+            "effects": []
+        }))
+        .expect("minimal AbilityIR")
+    }
+
+    fn make_record_and_program() -> (CardRecord, CardProgram) {
+        let record: CardRecord = serde_json::from_value(json!({
+            "oracle_id": "00000000-0000-0000-0000-000000000000",
+            "name": "Synthetic Destroy Test",
+            "faces": []
+        }))
+        .expect("minimal CardRecord");
+        let program: CardProgram = serde_json::from_value(json!({
+            "faces": [{
+                "face_id": "front",
+                "name": "Synthetic Destroy Test",
+                "type_line": "Enchantment — Aura"
+            }],
+            "abilities": []
+        }))
+        .expect("minimal CardProgram");
+        (record, program)
+    }
+
+    #[test]
+    fn lower_destroy_reuses_destroy_source_attachment() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("activate", "battlefield");
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+
+        let map = parse_obj(json!({
+            "op": "destroy",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "enchanted_object",
+                "required_card_type": "creature",
+                "schema_version": 1
+            }
+        }));
+        let op = lower_destroy(&ctx, &map, &[], &mut derivs).expect("should lower");
+        assert_eq!(
+            op,
+            Operation::DestroySourceAttachment {
+                relation: SourceAttachmentRelation::EnchantedObject,
+                required_card_type: Some(CardType::Creature),
+            }
+        );
+
+        let perm_map = parse_obj(json!({
+            "op": "destroy",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "enchanted_object",
+                "required_card_type": "permanent",
+                "schema_version": 1
+            }
+        }));
+        let perm_op = lower_destroy(&ctx, &perm_map, &[], &mut derivs).expect("should lower");
+        assert_eq!(
+            perm_op,
+            Operation::DestroySourceAttachment {
+                relation: SourceAttachmentRelation::EnchantedObject,
+                required_card_type: None,
+            }
+        );
+    }
+
+    #[test]
+    fn lower_destroy_announced_target_v6() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("resolve", "stack");
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+
+        let map = parse_obj(json!({ "op": "destroy", "card": "$target.0" }));
+        let op = lower_destroy(&ctx, &map, &[TargetRequirement::Creature], &mut derivs)
+            .expect("should lower");
+        assert_eq!(
+            op,
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                    regeneration: RegenerationPolicy::Allowed,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn lower_destroy_preserves_w8_diagnostics_for_missing_variants() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("resolve", "stack");
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+
+        let cases = [
+            json!({ "op": "destroy", "card": "$event.damaged_permanent" }),
+            json!({ "op": "destroy", "card": "$event.permanent_object", "regeneration_prohibited": true }),
+            json!({ "op": "destroy", "card": "$event.damage_dealer_permanent" }),
+            json!({ "op": "destroy", "card": "$event.block_counterpart" }),
+            json!({ "op": "destroy", "card": "$source.zone_object" }),
+            json!({ "op": "destroy", "card": "$target_group.clause_0.0" }),
+            json!({ "op": "destroy", "card": "$target_group.target_0.0" }),
+            json!({ "op": "destroy", "card": "$target.0", "followup": { "kind": "destroy_nonbasic_land_damage", "amount": 2, "schema_version": 1 } }),
+            json!({ "op": "destroy", "card": "$target.0", "revolt_mana_value_destruction_version": 1 }),
+            json!({ "op": "destroy", "card": "$target.0", "conditional_destroy_target_state": 1, "target_condition": {} }),
+        ];
+
+        for raw in cases {
+            let map = parse_obj(raw);
+            let err = lower_destroy(&ctx, &map, &[TargetRequirement::Creature], &mut derivs)
+                .expect_err("must fail closed");
+            assert_ne!(
+                err.message,
+                "targeted destruction requires the exact announced permanent",
+                "generic base error must not swallow W8 diagnostic for {map:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn lower_destroy_maps_target_group_clause_slot_v6() {
+        let (record, program) = make_record_and_program();
+        let mut ab = make_ability("resolve", "stack");
+        ab.target_schema = Some(json!({
+            "groups": [
+                {
+                    "id": "clause_0",
+                    "categories": ["permanent"],
+                    "zones": ["battlefield"],
+                    "max": 1,
+                    "min": 1
+                },
+                {
+                    "id": "clause_1",
+                    "categories": ["permanent"],
+                    "zones": ["battlefield"],
+                    "count": 1
+                }
+            ]
+        }));
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+        let targets = [TargetRequirement::Creature, TargetRequirement::Creature];
+
+        let map0 = parse_obj(json!({ "op": "destroy", "card": "$target_group.clause_0.0" }));
+        assert_eq!(
+            lower_destroy(&ctx, &map0, &targets, &mut derivs).expect("clause_0.0 lowers"),
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                    regeneration: RegenerationPolicy::Allowed,
+                },
+            }
+        );
+
+        let map1 = parse_obj(json!({
+            "op": "destroy",
+            "card": "$target_group.clause_1.0",
+            "regeneration_prohibited": true
+        }));
+        assert_eq!(
+            lower_destroy(&ctx, &map1, &targets, &mut derivs).expect("clause_1.0 lowers"),
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot: 1 },
+                    regeneration: RegenerationPolicy::Prohibited,
+                },
+            }
+        );
+    }
+
+    #[test]
+    fn lower_destroy_rejects_ambiguous_target_group_refs() {
+        let (record, program) = make_record_and_program();
+        let mut ab = make_ability("resolve", "stack");
+        ab.target_schema = Some(json!({
+            "groups": [
+                {
+                    "id": "clause_0",
+                    "categories": ["card"],
+                    "zones": ["graveyard"],
+                    "count": 2
+                },
+                {
+                    "id": "clause_1",
+                    "categories": ["player"],
+                    "zones": ["player"],
+                    "max": 1,
+                    "min": 1
+                }
+            ]
+        }));
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+        let targets = [TargetRequirement::Creature, TargetRequirement::Player];
+
+        for raw in [
+            json!({ "op": "destroy", "card": "$target_group.clause_0.0" }),
+            json!({ "op": "destroy", "card": "$target_group.clause_0.1" }),
+            json!({ "op": "destroy", "card": "$target_group.clause_1.0" }),
+            json!({ "op": "destroy", "card": "$target_group.missing.0" }),
+        ] {
+            let map = parse_obj(raw);
+            assert!(
+                lower_destroy(&ctx, &map, &targets, &mut derivs).is_err(),
+                "must fail closed for {map:?}"
+            );
+        }
+
+        // Mismatched targets.len() must fail closed.
+        let map_mismatch = parse_obj(json!({ "op": "destroy", "card": "$target_group.clause_0.0" }));
+        assert!(
+            lower_destroy(&ctx, &map_mismatch, &[TargetRequirement::Creature], &mut derivs)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn lower_self_zone_move_triggered_graveyard_events_v6() {
+        let (record, program) = make_record_and_program();
+        let mut derivs = Vec::new();
+
+        // Triggered graveyard->hand (Blood Speaker / Sosuke's Summons / Veilborn Ghoul shape).
+        let mut hand_ab = make_ability("permanent.enter", "graveyard");
+        hand_ab.capability_dependencies =
+            vec!["zone.return.triggered_self_graveyard_hand".to_string()];
+        let mut hand_ctx = LoweringContext::new(&record, &program, 6);
+        hand_ctx.current_ability = Some(&hand_ab);
+        let hand_map = parse_obj(json!({
+            "op": "self_zone_move",
+            "origin": "graveyard",
+            "destination": "hand",
+            "source_form": "card",
+            "tapped": false,
+            "triggered_graveyard_hand_version": 1
+        }));
+        assert_eq!(
+            lower_self_zone_move(&hand_ctx, &hand_map, &[], &mut derivs).expect("hand lowers"),
+            Operation::ReturnSourceToHand
+        );
+        // Unknown key must fail closed.
+        let hand_extra = parse_obj(json!({
+            "op": "self_zone_move",
+            "origin": "graveyard",
+            "destination": "hand",
+            "source_form": "card",
+            "tapped": false,
+            "triggered_graveyard_hand_version": 1,
+            "extra": true
+        }));
+        assert!(lower_self_zone_move(&hand_ctx, &hand_extra, &[], &mut derivs).is_err());
+
+        // Triggered graveyard->battlefield untapped (Bloodghast / Akoum Firebird shape).
+        let mut bf_ab = make_ability("land.enter", "graveyard");
+        bf_ab.capability_dependencies =
+            vec!["zone.return.triggered_self_graveyard_battlefield".to_string()];
+        let mut bf_ctx = LoweringContext::new(&record, &program, 6);
+        bf_ctx.current_ability = Some(&bf_ab);
+        let bf_untapped = parse_obj(json!({
+            "op": "self_zone_move",
+            "origin": "graveyard",
+            "destination": "battlefield",
+            "source_form": "card",
+            "tapped": false,
+            "triggered_graveyard_battlefield_version": 1
+        }));
+        assert_eq!(
+            lower_self_zone_move(&bf_ctx, &bf_untapped, &[], &mut derivs)
+                .expect("untapped lowers"),
+            Operation::ReanimateSourceUntapped
+        );
+
+        // Triggered graveyard->battlefield tapped (creature.dies shape).
+        let mut dies_ab = make_ability("creature.dies", "graveyard");
+        dies_ab.capability_dependencies =
+            vec!["zone.return.triggered_self_graveyard_battlefield".to_string()];
+        let mut dies_ctx = LoweringContext::new(&record, &program, 6);
+        dies_ctx.current_ability = Some(&dies_ab);
+        let bf_tapped = parse_obj(json!({
+            "op": "self_zone_move",
+            "origin": "graveyard",
+            "destination": "battlefield",
+            "source_form": "card",
+            "tapped": true,
+            "triggered_graveyard_battlefield_version": 1
+        }));
+        assert_eq!(
+            lower_self_zone_move(&dies_ctx, &bf_tapped, &[], &mut derivs).expect("tapped lowers"),
+            Operation::ReanimateSourceTapped
+        );
+
+        // Aura-attach rider must remain rejected (no silent drop).
+        let attach_rider = parse_obj(json!({
+            "op": "self_zone_move",
+            "origin": "graveyard",
+            "destination": "battlefield",
+            "source_form": "card",
+            "tapped": false,
+            "graveyard_aura_entry": {
+                "logical_object_id": "$context.card_object_identity",
+                "ref": "$context.card"
+            }
+        }));
+        assert!(lower_self_zone_move(&bf_ctx, &attach_rider, &[], &mut derivs).is_err());
+
+        // Targeted call must remain rejected.
+        assert!(
+            lower_self_zone_move(&hand_ctx, &hand_map, &[TargetRequirement::Creature], &mut derivs)
+                .is_err()
+        );
+    }
+}

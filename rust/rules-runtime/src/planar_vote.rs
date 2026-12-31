@@ -1,8 +1,4 @@
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-
-#[cfg_attr(feature = "python", pyfunction)]
-fn native_planar_vote(
+pub fn native_planar_vote(
     mut seats: Vec<String>,
     caster: &str,
     ballots: Vec<String>,
@@ -35,8 +31,7 @@ fn native_planar_vote(
     Some((seats, result))
 }
 
-#[cfg_attr(feature = "python", pyfunction)]
-fn native_artifact_entry_line(line: &str) -> String {
+pub fn native_artifact_entry_line(line: &str) -> String {
     let left = line.split('—').next().unwrap_or_default();
     if left
         .split_whitespace()
@@ -48,13 +43,6 @@ fn native_artifact_entry_line(line: &str) -> String {
         return format!("{}Artifact {}", &line[..i], &line[i..]);
     }
     format!("Artifact {line}")
-}
-
-#[cfg(feature = "python")]
-pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add_function(wrap_pyfunction!(native_planar_vote, module)?)?;
-    module.add_function(wrap_pyfunction!(native_artifact_entry_line, module)?)?;
-    Ok(())
 }
 
 #[cfg(test)]

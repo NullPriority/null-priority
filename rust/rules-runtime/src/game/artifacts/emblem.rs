@@ -25,7 +25,7 @@
 use super::instruction::is_player_recipient;
 use super::instruction_path::InstructionPath;
 use super::recipient::RecipientRef;
-use super::{AbilityId, CardId};
+use super::{AbilityDefinition, AbilityId, AbilityKind, CardId};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
@@ -64,6 +64,9 @@ pub struct EmblemDefinition {
     pub name: String,
     /// Compiled ability IDs owned by this emblem.
     pub ability_ids: Vec<AbilityId>,
+    /// Embedded compiled ability definitions owned directly by this emblem.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub abilities: Vec<AbilityDefinition>,
     /// True when the emblem carries only static/continuous abilities (no triggers/activations).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub static_only: bool,
@@ -101,6 +104,43 @@ impl EmblemDefinition {
                 ability_id,
                 "emblem definition ability_id must not be empty",
             )?;
+        }
+        if !self.abilities.is_empty() {
+            let mut seen_ids = std::collections::HashSet::with_capacity(self.abilities.len());
+            for ability in &self.abilities {
+                validate_nonempty_id(
+                    &ability.id,
+                    "emblem definition embedded ability id must not be empty",
+                )?;
+                if !seen_ids.insert(ability.id.as_str()) {
+                    return Err(invalid_artifact(
+                        "emblem definition contains duplicate embedded ability id",
+                    ));
+                }
+                for body in ability.all_instruction_bodies() {
+                    for op in body {
+                        op.validate()?;
+                    }
+                }
+                for target in ability.all_targets() {
+                    target.validate().map_err(invalid_artifact)?;
+                }
+                if let Some(cost) = &ability.costs {
+                    let checked = match &ability.kind {
+                        AbilityKind::Activated { .. } => cost.validate_for_activation(),
+                        _ => cost.validate(),
+                    };
+                    checked
+                        .map_err(|err| Error::new(ErrorCode::InvalidArtifact, err.to_string()))?;
+                }
+            }
+            for ability_id in &self.ability_ids {
+                if !seen_ids.contains(ability_id.as_str()) {
+                    return Err(invalid_artifact(
+                        "emblem definition ability_id must exist in embedded abilities",
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -157,6 +197,7 @@ mod tests {
                 .to_string(),
             name: "Elspeth Emblem".to_string(),
             ability_ids: vec!["emblem:elspeth:0:static:0".to_string()],
+            abilities: Vec::new(),
             static_only: true,
         }
     }
@@ -211,8 +252,57 @@ mod tests {
         assert!(spec.validate().is_err());
 
         let mut spec = sample_spec();
-        spec.recipient = RecipientRef::DeclaredAttack;
+        spec.recipient = RecipientRef::HandOfTarget { slot: 0 };
         assert!(spec.validate().is_err());
+
+        let mut spec = sample_spec();
+        spec.recipient = RecipientRef::DeclaredAttack;
+        assert!(spec.validate().is_ok());
+    }
+
+    #[test]
+    fn definition_validates_embedded_abilities_and_ids() {
+        let mut def = sample_definition();
+        let ability_id = "emblem:elspeth:0:static:0".to_string();
+        def.abilities = vec![AbilityDefinition {
+            id: ability_id.clone(),
+            kind: AbilityKind::UnlimitedHandSize,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }];
+        assert!(def.validate().is_ok());
+
+        let json = serde_json::to_string(&def).expect("serialize emblem with abilities");
+        let parsed: EmblemDefinition =
+            serde_json::from_str(&json).expect("deserialize emblem with abilities");
+        assert_eq!(parsed, def);
+
+        // Missing ability_id in embedded abilities must fail validation.
+        let mut missing = def.clone();
+        missing.ability_ids.push("emblem:elspeth:0:missing".to_string());
+        assert!(missing.validate().is_err());
+
+        // Duplicate embedded ability id must fail validation.
+        let mut dup = def.clone();
+        dup.abilities.push(dup.abilities[0].clone());
+        assert!(dup.validate().is_err());
+
+        // Empty embedded ability id must fail validation.
+        let mut empty_id = def;
+        empty_id.abilities[0].id = "   ".to_string();
+        assert!(empty_id.validate().is_err());
+
+        // Backward compatibility: empty abilities omits field in JSON and still parses.
+        let legacy = sample_definition();
+        let legacy_json = serde_json::to_string(&legacy).expect("serialize legacy emblem");
+        assert!(!legacy_json.contains("\"abilities\""));
+        let reparsed: EmblemDefinition =
+            serde_json::from_str(&legacy_json).expect("deserialize legacy emblem");
+        assert_eq!(reparsed, legacy);
     }
 
     #[test]

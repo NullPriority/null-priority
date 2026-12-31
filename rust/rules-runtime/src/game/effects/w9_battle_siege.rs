@@ -490,6 +490,8 @@ mod tests {
     fn siege_def() -> CardDefinition {
         let pin = "1".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: SIEGE_ID.into(),
@@ -542,6 +544,8 @@ mod tests {
     fn bear_def() -> CardDefinition {
         let pin = "2".repeat(64);
         CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
             snow: false,
             world: false,
             id: BEAR_ID.into(),

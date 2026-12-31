@@ -1,8 +1,4 @@
-#[cfg(feature = "python")]
-use pyo3::prelude::*;
-
-#[cfg_attr(feature = "python", pyfunction)]
-fn combat_cast_window(
+pub fn combat_cast_window(
     turn: &str,
     phase: &str,
     own_turn: bool,
@@ -16,12 +12,6 @@ fn combat_cast_window(
             "opponent" => !own_turn && active_present,
             _ => false,
         }
-}
-
-#[cfg(feature = "python")]
-pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
-    module.add("COMBAT_CAST_WINDOW_ABI", 1)?;
-    module.add_function(wrap_pyfunction!(combat_cast_window, module)?)
 }
 
 #[test]

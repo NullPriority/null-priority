@@ -140,6 +140,8 @@ fn mountain_def() -> CardDefinition {
     let mut bundle = [0u32; 6];
     bundle[ManaColor::Red.index()] = 1;
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: MOUNTAIN.into(),
         name: "Mountain".into(),
         card_types: vec![CardType::Land],
@@ -169,9 +171,13 @@ fn mountain_def() -> CardDefinition {
                         },
                         tap_source: true,
                         sacrifice_source: false,
+                        exile_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
                     },
                     result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
                     spend_restriction: None,
@@ -192,6 +198,8 @@ fn mountain_def() -> CardDefinition {
 
 fn commander_bear_def() -> CardDefinition {
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: COMMANDER_BEAR.into(),
         name: "Live Core Bear".into(),
         card_types: vec![CardType::Creature],
@@ -219,6 +227,8 @@ fn commander_bear_def() -> CardDefinition {
 
 fn spark_def() -> CardDefinition {
     CardDefinition {
+        layout: Default::default(),
+        secondary_face: None,
         id: SPARK.into(),
         name: "Live Core Spark".into(),
         card_types: vec![CardType::Instant],

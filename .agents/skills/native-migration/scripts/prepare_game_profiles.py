@@ -162,9 +162,9 @@ def producer_sources(repo: Path, plans: list) -> list[Path]:
 
 
 def cargo_sources(repo: Path) -> list[Path]:
-    inputs = []
+    inputs = [repo / "Cargo.toml", repo / "Cargo.lock"]
     for crate in (repo / RULES, repo / RECORD):
-        inputs.extend((crate / "Cargo.toml", crate / "Cargo.lock"))
+        inputs.append(crate / "Cargo.toml")
         for directory in (crate / "src", crate / "tests"):
             inputs.extend(path for path in directory.rglob("*") if path.is_file())
     return sorted(inputs)
