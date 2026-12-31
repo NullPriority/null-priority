@@ -38,6 +38,27 @@
 //! //    - `combat_restrictions.rs:1347` Brainwash (dist=2): `AttackTaxScope` lacks `Attached`
 //! //    - `w9_untap_rule.rs:330` Bombur, Gentle Dreamer (dist=2): `public_condition.scope = "source_controller_without_enduring_story"`
 //!
+//! // W8M_AUDIT (zero-compile, existing `artifacts/` variants only):
+//! // - `lowering/w8_combat_ext.rs` (NOT imported — compile defects + no existing variants):
+//! //   - `CantAttackUnlessDefendingPlayerControls` (`intrinsic-defending-player-battlefield-attack-unless-v1`):
+//! //     missing `DeclarationRestriction` variant; `ControllerSeatBinding::DefendingPlayer` returns `false`
+//! //     unconditionally (`artifacts/object_predicate.rs:738`).
+//! //   - `SourceBlockPair` (`source_block_pair` v1/v2): missing `DeclarationRestriction` / `Operation` variants.
+//! //   - `GlobalCombatCap` (`global-maximum-{N}-{attack|block}-v1`): missing `DeclarationRestriction` / `AbilityKind` variants.
+//! //   - Compile defects noted in read-only `w8_combat_ext.rs` (out of scope to fix):
+//! //     `context::has_exact_keys` called with 2 args expecting `bool` (lines 540, 630, 641, 675;
+//! //     actual `context.rs:574` takes 3 args and returns `LoweringResult<&Map<String, Value>>`),
+//! //     and `pred.validate(schema_version)` (line 387; actual `object_predicate.rs:649` takes 0 args).
+//! // - `lowering/w8_static_speed_exert.rs` (NOT imported — no existing variants, static/activation scope):
+//! //   - `ability.static.start-your-engines.v1`: missing `AbilityKind::StartYourEngines` (target: `continuous.rs`).
+//! //   - `continuous.control.attached-source.v1`: missing `AbilityKind::AttachedSourceControl` (target: `continuous.rs`).
+//! //   - `ability.static.exert-as-attacks.v1`: missing `AbilityKind::ExertAsAttacks` (target: `continuous.rs`).
+//! //   - `activation_limit "power_up_once"`: missing `ActivationUseLimit::PowerUpOnce` (target: `activations.rs`).
+//! //   - Signatures verified clean against `context.rs` and `input.rs`.
+//! // - No additional lossless schema-v6 lowering path exists on current `artifacts/` variants;
+//! //   existing closed paths remain `lower_tap_targets` (plain 3-key shape -> `TapTarget`/`Sequence`)
+//! //   and `lower_tap_ext` (`$target.0` -> `TapTarget`, `$source.zone_object` -> `SetPublicTapState`).
+//!
 //! Every `pub(super) fn lower_*` handler matches `instructions::Handler`:
 //! `fn(&LoweringContext<'_>, &Map<String, Value>, &[TargetRequirement], &mut Vec<TokenDefinition>) -> LoweringResult<Operation>`.
 
@@ -47,7 +68,9 @@ use serde_json::{Map, Value};
 
 use crate::game::artifacts::action_targets::TargetRequirement;
 use crate::game::artifacts::instruction::Operation;
+use crate::game::artifacts::object_predicate::ObjectPredicate;
 use crate::game::artifacts::TokenDefinition;
+use crate::game::state::Zone;
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::targets::is_permanent_target_list;
@@ -84,32 +107,32 @@ fn require_exact_keys(
 // Closed lowerers backed by existing `Operation::*` variants
 // ============================================================================
 
-/// Lower plain `tap_targets` into [`Operation::TapTarget`] (single target) or
-/// [`Operation::Sequence`] of [`Operation::TapTarget`] (multiple targets).
+/// Lower `tap_targets` into [`Operation::TapTarget`] (single plain target) or
+/// [`Operation::Sequence`] of [`Operation::TapTarget`] (multiple plain targets),
+/// or [`Operation::Sequence`] of `[TapTarget, ProhibitNextUntap { steps: 1 }]`
+/// pairs when `prohibit_next_untap: true` (Wave 8N-5 / 8W-3).
 ///
-/// Corpus audit (58/80 `tap_targets` nodes match this exact 3-key shape):
-/// - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 1}` (21)
-/// - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 2}` (27, e.g. Amazing Acrobatics)
-/// - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 3}` (8)
-/// - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 4}` (2)
+/// Corpus audit (70/80 `tap_targets` nodes match these exact shapes):
+/// - Plain 3-key shape (58 nodes):
+///   - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 1}` (21)
+///   - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 2}` (27, e.g. Amazing Acrobatics)
+///   - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 3}` (8)
+///   - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 4}` (2)
+/// - `prohibit_next_untap: true` 4-key shape (12 nodes):
+///   - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 1, "prohibit_next_untap": true}` (1: Tamiyo, Compleated Sage)
+///   - `{"op": "tap_targets", "cards": "$targets", "maximum_targets": 2, "prohibit_next_untap": true}` (11: Snow Day, Sudden Storm, Frost Breath, Chilling Grasp, Will of the Naga, Frostveil Ambush, Said // Done, Decision Paralysis, Adverse Conditions, Tamiyo, Field Researcher, Saiba Trespassers)
 ///
 /// Riders that fail closed explicitly:
-/// - `prohibit_next_untap` (12 nodes, e.g. Snow Day / Sudden Storm / Tamiyo):
-///   `Operation::ProhibitNextUntap` is not yet admitted in `effects/admission.rs`
 /// - `announced_target_count` (8 nodes, e.g. `cast_x_effect_amount` / `selected_target_count`)
 /// - `grouped_controller_tap_state_version` (1 node)
 /// - `$target_group.*` bindings (1 node)
+/// - non-boolean `prohibit_next_untap` or extra unsupported keys
 pub(super) fn lower_tap_targets(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if map.contains_key("prohibit_next_untap") {
-        return Err(err(
-            "tap_targets with `prohibit_next_untap` requires Operation::ProhibitNextUntap admission in effects/admission.rs",
-        ));
-    }
     if map.contains_key("announced_target_count") {
         return Err(err(
             "tap_targets with `announced_target_count` (dynamic X/selected count) is outside the closed Operation::TapTarget contract",
@@ -123,7 +146,23 @@ pub(super) fn lower_tap_targets(
     if ctx.schema_version < 6 {
         return Err(err("tap_targets requires schema version 6+"));
     }
-    require_exact_keys("tap_targets", map, &["op", "cards", "maximum_targets"])?;
+    let has_prohibit = map.contains_key("prohibit_next_untap");
+    if has_prohibit {
+        require_exact_keys(
+            "tap_targets",
+            map,
+            &["op", "cards", "maximum_targets", "prohibit_next_untap"],
+        )?;
+    } else {
+        require_exact_keys("tap_targets", map, &["op", "cards", "maximum_targets"])?;
+    }
+    let prohibit_next_untap = match map.get("prohibit_next_untap") {
+        None => false,
+        Some(Value::Bool(value)) => *value,
+        Some(_) => {
+            return Err(err("tap_targets requires boolean `prohibit_next_untap`"));
+        }
+    };
     if str_field(map, "cards") != Some("$targets") {
         return Err(err("tap_targets requires `cards: \"$targets\"`"));
     }
@@ -148,6 +187,17 @@ pub(super) fn lower_tap_targets(
             "tap_targets requires battlefield permanent target requirements only",
         ));
     }
+    if prohibit_next_untap {
+        let mut body = Vec::with_capacity(targets.len() * 2);
+        for slot in 0..targets.len() as u8 {
+            body.push(Operation::TapTarget { target: slot });
+            body.push(Operation::ProhibitNextUntap {
+                target: slot,
+                steps: 1,
+            });
+        }
+        return Ok(Operation::Sequence { body });
+    }
     if targets.len() == 1 {
         return Ok(Operation::TapTarget { target: 0 });
     }
@@ -158,8 +208,10 @@ pub(super) fn lower_tap_targets(
 }
 
 /// Extended `tap` handler preserving closed `$target.0` -> [`Operation::TapTarget`]
-/// while emitting exact missing-variant diagnostics for the corpus's non-target
-/// `tap` bindings (Waterknot `source_attachment`, `$source.zone_object`,
+/// and lowering `$source.zone_object` -> [`Operation::SetPublicTapState`] with
+/// `ObjectPredicate { zones: [Battlefield], is_source: true, .. }`, while
+/// emitting exact missing-variant diagnostics for the remaining non-target
+/// `tap` bindings (`source_attachment` / Waterknot / Freed from the Real,
 /// `$event.damaged_permanent`, `$event.block_counterpart`).
 pub(super) fn lower_tap_ext(
     ctx: &LoweringContext<'_>,
@@ -198,9 +250,28 @@ pub(super) fn lower_tap_ext(
                 "tap on `source_attachment` (`enchanted_object`, required_card_type={required_type}) requires missing variant Operation::TapAttached"
             )))
         }
-        Some(Value::String(binding)) if binding == "$source.zone_object" => Err(err(
-            "tap on `$source.zone_object` requires missing variant Operation::TapSource",
-        )),
+        Some(Value::String(binding)) if binding == "$source.zone_object" => {
+            if ctx.schema_version < 6 {
+                return Err(err(
+                    "tap on `$source.zone_object` requires schema version 6+",
+                ));
+            }
+            if !targets.is_empty() {
+                return Err(err(
+                    "tap on `$source.zone_object` requires zero targets",
+                ));
+            }
+            Ok(Operation::SetPublicTapState {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    is_source: true,
+                    ..ObjectPredicate::default()
+                },
+                tapped: true,
+                exclude_source: false,
+                target_player: None,
+            })
+        }
         Some(Value::String(binding))
             if binding == "$event.damaged_permanent" || binding == "$event.block_counterpart" =>
         {
@@ -321,10 +392,8 @@ pub(super) fn lower_prohibit_next_untap_player_scope(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::artifacts::object_predicate::ObjectPredicate;
     use crate::game::artifacts::CardType;
     use crate::game::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
-    use crate::game::state::Zone;
     use serde_json::json;
 
     fn make_ctx_data() -> (CardRecord, CardProgram) {
@@ -416,13 +485,131 @@ mod tests {
     }
 
     #[test]
+    fn tap_targets_accepts_single_and_multi_prohibit_next_untap() {
+        let (record, program) = make_ctx_data();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let mut defs = Vec::new();
+
+        // Single-target freeze (e.g. Tamiyo, Compleated Sage).
+        let single_freeze = as_map(json!({
+            "op": "tap_targets",
+            "cards": "$targets",
+            "maximum_targets": 1,
+            "prohibit_next_untap": true
+        }));
+        assert_eq!(
+            lower_tap_targets(&ctx, &single_freeze, &[creature_target()], &mut defs).unwrap(),
+            Operation::Sequence {
+                body: vec![
+                    Operation::TapTarget { target: 0 },
+                    Operation::ProhibitNextUntap {
+                        target: 0,
+                        steps: 1,
+                    },
+                ],
+            }
+        );
+
+        // Multi-target freeze (e.g. Snow Day / Sudden Storm / Frost Breath).
+        let double_freeze = as_map(json!({
+            "op": "tap_targets",
+            "cards": "$targets",
+            "maximum_targets": 2,
+            "prohibit_next_untap": true
+        }));
+        assert_eq!(
+            lower_tap_targets(
+                &ctx,
+                &double_freeze,
+                &[creature_target(), creature_target()],
+                &mut defs
+            )
+            .unwrap(),
+            Operation::Sequence {
+                body: vec![
+                    Operation::TapTarget { target: 0 },
+                    Operation::ProhibitNextUntap {
+                        target: 0,
+                        steps: 1,
+                    },
+                    Operation::TapTarget { target: 1 },
+                    Operation::ProhibitNextUntap {
+                        target: 1,
+                        steps: 1,
+                    },
+                ],
+            }
+        );
+
+        // Explicit `prohibit_next_untap: false` behaves as plain tap_targets.
+        let false_freeze = as_map(json!({
+            "op": "tap_targets",
+            "cards": "$targets",
+            "maximum_targets": 1,
+            "prohibit_next_untap": false
+        }));
+        assert_eq!(
+            lower_tap_targets(&ctx, &false_freeze, &[creature_target()], &mut defs).unwrap(),
+            Operation::TapTarget { target: 0 }
+        );
+    }
+
+    #[test]
     fn tap_targets_rejects_riders_bad_counts_and_non_battlefield_targets() {
         let (record, program) = make_ctx_data();
         let ctx = LoweringContext::new(&record, &program, 6);
         let ctx_v5 = LoweringContext::new(&record, &program, 5);
         let mut defs = Vec::new();
 
-        // Freeze rider (Snow Day / Sudden Storm / Tamiyo) fails closed.
+        // Non-boolean `prohibit_next_untap` fails closed.
+        let bad_bool_str = as_map(json!({
+            "op": "tap_targets",
+            "cards": "$targets",
+            "maximum_targets": 2,
+            "prohibit_next_untap": "yes"
+        }));
+        assert!(lower_tap_targets(
+            &ctx,
+            &bad_bool_str,
+            &[creature_target(), creature_target()],
+            &mut defs
+        )
+        .is_err());
+
+        let bad_bool_int = as_map(json!({
+            "op": "tap_targets",
+            "cards": "$targets",
+            "maximum_targets": 1,
+            "prohibit_next_untap": 2
+        }));
+        assert!(lower_tap_targets(&ctx, &bad_bool_int, &[creature_target()], &mut defs).is_err());
+
+        // Extra unsupported key alongside `prohibit_next_untap` fails closed.
+        let extra_key = as_map(json!({
+            "op": "tap_targets",
+            "cards": "$targets",
+            "maximum_targets": 2,
+            "prohibit_next_untap": true,
+            "announced_target_count": true
+        }));
+        assert!(lower_tap_targets(
+            &ctx,
+            &extra_key,
+            &[creature_target(), creature_target()],
+            &mut defs
+        )
+        .is_err());
+
+        let unknown_key = as_map(json!({
+            "op": "tap_targets",
+            "cards": "$targets",
+            "maximum_targets": 1,
+            "prohibit_next_untap": true,
+            "steps": 2
+        }));
+        assert!(lower_tap_targets(&ctx, &unknown_key, &[creature_target()], &mut defs).is_err());
+
+        // Schema v5 rejected for both plain and `prohibit_next_untap`.
         let freeze = as_map(json!({
             "op": "tap_targets",
             "cards": "$targets",
@@ -430,7 +617,7 @@ mod tests {
             "prohibit_next_untap": true
         }));
         assert!(lower_tap_targets(
-            &ctx,
+            &ctx_v5,
             &freeze,
             &[creature_target(), creature_target()],
             &mut defs
@@ -495,16 +682,65 @@ mod tests {
         assert!(msg.contains("Operation::TapAttached"));
 
         let source_tap = as_map(json!({ "op": "tap", "card": "$source.zone_object" }));
-        let msg = lower_tap_ext(&ctx, &source_tap, &[], &mut defs)
-            .unwrap_err()
-            .to_string();
-        assert!(msg.contains("Operation::TapSource"));
+        assert_eq!(
+            lower_tap_ext(&ctx, &source_tap, &[], &mut defs).unwrap(),
+            Operation::SetPublicTapState {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    is_source: true,
+                    ..ObjectPredicate::default()
+                },
+                tapped: true,
+                exclude_source: false,
+                target_player: None,
+            }
+        );
 
         let damaged_tap = as_map(json!({ "op": "tap", "card": "$event.damaged_permanent" }));
         let msg = lower_tap_ext(&ctx, &damaged_tap, &[], &mut defs)
             .unwrap_err()
             .to_string();
         assert!(msg.contains("Operation::TapEventObject"));
+
+        let block_tap = as_map(json!({ "op": "tap", "card": "$event.block_counterpart" }));
+        let msg = lower_tap_ext(&ctx, &block_tap, &[], &mut defs)
+            .unwrap_err()
+            .to_string();
+        assert!(msg.contains("Operation::TapEventObject"));
+    }
+
+    #[test]
+    fn tap_ext_source_zone_object_enforces_v6_and_zero_targets() {
+        let (record, program) = make_ctx_data();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let mut defs = Vec::new();
+
+        let source_tap = as_map(json!({ "op": "tap", "card": "$source.zone_object" }));
+
+        // Pre-v6 gate rejected.
+        let v5_err = lower_tap_ext(&ctx_v5, &source_tap, &[], &mut defs)
+            .unwrap_err()
+            .to_string();
+        assert!(v5_err.contains("schema version 6+"));
+
+        // Adjacent reject: unexpected target requirement on self-tap.
+        let target_err = lower_tap_ext(&ctx_v6, &source_tap, &[creature_target()], &mut defs)
+            .unwrap_err()
+            .to_string();
+        assert!(target_err.contains("zero targets"));
+
+        // Adjacent reject: extra key fails closed.
+        let extra = as_map(json!({
+            "op": "tap",
+            "card": "$source.zone_object",
+            "prohibit_next_untap": true
+        }));
+        assert!(lower_tap_ext(&ctx_v6, &extra, &[], &mut defs).is_err());
+
+        // Pre-v6 gate on `$target.0` also rejected.
+        let target_tap = as_map(json!({ "op": "tap", "card": "$target.0" }));
+        assert!(lower_tap_ext(&ctx_v5, &target_tap, &[creature_target()], &mut defs).is_err());
     }
 
     #[test]

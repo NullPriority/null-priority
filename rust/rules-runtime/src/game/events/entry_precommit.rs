@@ -7,11 +7,13 @@ use super::zone::{
 use super::{EventKind, event_at};
 use crate::game::artifacts::cost::{KickerEntryCounterSpec, PaidCostReceipt};
 use crate::game::artifacts::entry::{
-    BasicLandType, CounterReplacementCondition, EntryCounterEffectScope, EntryCounterRelation,
-    EntryCounterTargetKind, EntryRule, LandCountMetric, compute_dynamic_entry_amount,
-    kicker_entry_keyword_counter,
+    BasicLandType, CounterReplacementCondition, DevourMultiplier, DevourQuality,
+    EntryCounterEffectScope, EntryCounterRelation, EntryCounterTargetKind, EntryRule,
+    LandCountMetric, compute_dynamic_entry_amount, kicker_entry_keyword_counter,
 };
-use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef, ObjectRead};
+use crate::game::artifacts::quantity::{
+    AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, TurnMetric, ZoneScope,
+};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityId, AbilityKind, CardDefinition, CardType, Catalog, CounterKind,
     Keyword, ManaColor,
@@ -20,7 +22,7 @@ use crate::game::layers::{
     CharacteristicFacts, MatchContext, ReadStage, current_characteristics, read_quantity_wide,
     select_battlefield,
 };
-use crate::game::scheduler::{StackKind, stack};
+use crate::game::scheduler::{SchedulerEvent, StackKind, stack};
 use crate::game::state::{Card, ObjectRef, SeatId, SiegeMode, State, Zone};
 use serde::{Deserialize, Serialize};
 
@@ -118,6 +120,8 @@ pub(super) struct EntryPlan {
     tribute: Option<TributeOption>,
     life: Option<LifeOption>,
     color: Option<AbilityId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    excluded_color: Option<ManaColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     creature_type: Option<CreatureTypeOption>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -324,6 +328,7 @@ pub(super) fn prepare_entry_plan(
         tribute: None,
         life: None,
         color: None,
+        excluded_color: None,
         creature_type: None,
         player: None,
         opponent: None,
@@ -548,6 +553,73 @@ pub(super) fn prepare_entry_plan(
                     candidates: live_opponents,
                 });
             }
+            EntryRule::Devour {
+                quality,
+                multiplier,
+            } => {
+                if catalog.schema_version() < 6 {
+                    return Err(EventError::Unsupported(
+                        "devour entry rule requires schema-v6",
+                    ));
+                }
+                if definition.has_type(CardType::Instant) || definition.has_type(CardType::Sorcery)
+                {
+                    return Err(EventError::Invalid(
+                        "devour entry rule requires a permanent card definition",
+                    ));
+                }
+                let amount = resolve_devour_entry_counters(
+                    state,
+                    catalog,
+                    controller,
+                    proposal.object,
+                    *quality,
+                    *multiplier,
+                    None,
+                )?;
+                plan.extended = true;
+                if amount > 0 {
+                    push_planned_counter(
+                        &mut plan,
+                        EntryCounters {
+                            kind: CounterKind::PlusOnePlusOne,
+                            amount,
+                        },
+                    )?;
+                }
+            }
+            EntryRule::Amplify { multiplier } => {
+                if catalog.schema_version() < 6 {
+                    return Err(EventError::Unsupported(
+                        "amplify entry rule requires schema-v6",
+                    ));
+                }
+                if definition.has_type(CardType::Instant) || definition.has_type(CardType::Sorcery)
+                {
+                    return Err(EventError::Invalid(
+                        "amplify entry rule requires a permanent card definition",
+                    ));
+                }
+                let amount = resolve_amplify_entry_counters(
+                    state,
+                    catalog,
+                    definition,
+                    controller,
+                    proposal.object,
+                    *multiplier,
+                    None,
+                )?;
+                plan.extended = true;
+                if amount > 0 {
+                    push_planned_counter(
+                        &mut plan,
+                        EntryCounters {
+                            kind: CounterKind::PlusOnePlusOne,
+                            amount,
+                        },
+                    )?;
+                }
+            }
             EntryRule::OpponentDiscardToBattlefield { entry_counters } => {
                 plan.extended = true;
                 resolve_opponent_discard_entry(
@@ -602,6 +674,22 @@ pub(super) fn prepare_entry_plan(
                 plan.color = Some(ability.id.clone());
             }
             EntryRule::ChooseColor => {
+                return Err(EventError::Unsupported(
+                    "competing entry designation rules",
+                ));
+            }
+            EntryRule::ChooseColorExcluding { excluded } if plan.color.is_none() => {
+                if catalog.schema_version() < 6 {
+                    return Err(EventError::Unsupported(
+                        "color-excluding entry choice requires schema-v6",
+                    ));
+                }
+                let _ = offered_entry_colors(Some(*excluded))?;
+                plan.extended = true;
+                plan.color = Some(ability.id.clone());
+                plan.excluded_color = Some(*excluded);
+            }
+            EntryRule::ChooseColorExcluding { .. } => {
                 return Err(EventError::Unsupported(
                     "competing entry designation rules",
                 ));
@@ -998,6 +1086,67 @@ fn resolve_kicked_entry_counters(
     Ok(amount)
 }
 
+/// Count how many `EventKind::SpellCast` rows in the current turn represent
+/// the entering stack object itself within `scope` relative to `controller`.
+/// Used for self-exclusion on `TurnMetric::SpellsCast` dynamic entry counters
+/// (e.g., Storm Entity: "enters with a +1/+1 counter on it for each other spell
+/// cast this turn").
+fn current_turn_self_spell_cast_count(
+    state: &State,
+    controller: SeatId,
+    entering: ObjectRef,
+    scope: ZoneScope,
+) -> Result<i64, EventError> {
+    let current_turn = state.turn_sequence();
+    let journal = super::journal(state);
+    let mut self_count = 0i64;
+    if super::has_event_time(state) {
+        for row in journal {
+            let stamp = super::event_time(state, row.id).ok_or(EventError::Invalid(
+                "event time index lacks a retained journal row",
+            ))?;
+            if stamp.turn_sequence != current_turn {
+                continue;
+            }
+            if let EventKind::SpellCast { seat, source, .. } = &row.kind
+                && *source == entering
+                && scope.matches(controller, *seat)
+            {
+                self_count = self_count
+                    .checked_add(1)
+                    .ok_or(EventError::Invalid("self spell cast count overflow"))?;
+            }
+        }
+        return Ok(self_count);
+    }
+    let mut seen_turn = (current_turn == 0).then_some(0);
+    let mut found_current = current_turn == 0;
+    for row in journal {
+        if let EventKind::Scheduler(SchedulerEvent::TurnBegan { number, .. }) = &row.kind {
+            seen_turn = Some(*number);
+            if *number == current_turn {
+                found_current = true;
+            }
+            continue;
+        }
+        if seen_turn == Some(current_turn)
+            && let EventKind::SpellCast { seat, source, .. } = &row.kind
+            && *source == entering
+            && scope.matches(controller, *seat)
+        {
+            self_count = self_count
+                .checked_add(1)
+                .ok_or(EventError::Invalid("self spell cast count overflow"))?;
+        }
+    }
+    if !found_current {
+        return Err(EventError::Invalid(
+            "turn history lacks its current turn boundary",
+        ));
+    }
+    Ok(self_count)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn resolve_dynamic_entry_counters(
     state: &State,
@@ -1040,7 +1189,21 @@ fn resolve_dynamic_entry_counters(
             .ok_or(EventError::Invalid(
                 "dynamic entry counter public query is unavailable",
             ))?;
-            value
+            if before.origin == Zone::Stack
+                && let QueryDomain::TurnHistory(TurnMetric::SpellsCast { scope }) = quantity.domain
+            {
+                let self_count = current_turn_self_spell_cast_count(
+                    state,
+                    controller,
+                    before.object,
+                    scope,
+                )?;
+                value.checked_sub(self_count).ok_or(EventError::Invalid(
+                    "turn spell count underflow during self-exclusion",
+                ))?
+            } else {
+                value
+            }
         }
         _ => {
             return Err(EventError::Unsupported(
@@ -1511,10 +1674,239 @@ fn apply_battlefield_entry_counter_modifiers(
     Ok(())
 }
 
+fn devour_candidate_matches(facts: &CharacteristicFacts, quality: DevourQuality) -> bool {
+    match quality {
+        DevourQuality::Creature => facts.has_type(CardType::Creature),
+        DevourQuality::Artifact => facts.has_type(CardType::Artifact),
+        DevourQuality::Food => has_subtype_label(&facts.subtypes, "food"),
+    }
+}
+
+/// Compute +1/+1 counters from a verified devour sacrifice count (CR 702.82a).
+fn resolve_devour_counters(
+    quality: DevourQuality,
+    multiplier: DevourMultiplier,
+    devoured_count: u32,
+) -> Result<u32, EventError> {
+    match multiplier {
+        DevourMultiplier::Fixed(amount) => {
+            if amount > i32::MAX as u32 {
+                return Err(EventError::Invalid(
+                    "devour multiplier exceeds native bounds",
+                ));
+            }
+            compute_dynamic_entry_amount(i64::from(devoured_count), amount, 0)
+                .map_err(EventError::Dependency)
+        }
+        DevourMultiplier::DevouredCount => {
+            if quality != DevourQuality::Creature {
+                return Err(EventError::Invalid(
+                    "devoured-count devour multiplier requires creature quality",
+                ));
+            }
+            compute_dynamic_entry_amount(i64::from(devoured_count), devoured_count, 0)
+                .map_err(EventError::Dependency)
+        }
+    }
+}
+
+/// Validate a devour sacrifice selection against the live battlefield (CR 702.82a).
+/// Fails closed when no explicit sacrifice selection is provided.
+fn resolve_devour_entry_counters(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+    entering: ObjectRef,
+    quality: DevourQuality,
+    multiplier: DevourMultiplier,
+    sacrificed: Option<&[ObjectRef]>,
+) -> Result<u32, EventError> {
+    let Some(targets) = sacrificed else {
+        return Err(EventError::Unsupported(
+            "devour entry choice requires explicit sacrificed permanent selection",
+        ));
+    };
+    let mut seen = Vec::with_capacity(targets.len());
+    for &target in targets {
+        if target == entering {
+            return Err(EventError::Invalid(
+                "devour cannot sacrifice the entering permanent itself",
+            ));
+        }
+        if seen.contains(&target) {
+            return Err(EventError::Invalid(
+                "devour sacrifice selection contains duplicate permanents",
+            ));
+        }
+        seen.push(target);
+        let card = state.object(target)?;
+        if card.zone != Zone::Battlefield || card.phased_out {
+            return Err(EventError::Invalid(
+                "devour sacrifice target must be a phased-in permanent on the battlefield",
+            ));
+        }
+        let Some(facts) =
+            current_characteristics(state, catalog, target).map_err(EventError::Dependency)?
+        else {
+            return Err(EventError::Invalid(
+                "devour sacrifice target has no readable battlefield characteristics",
+            ));
+        };
+        if facts.controller != controller {
+            return Err(EventError::Invalid(
+                "devour sacrifice target must be controlled by the entering permanent's controller",
+            ));
+        }
+        if !devour_candidate_matches(&facts, quality) {
+            return Err(EventError::Invalid(
+                "devour sacrifice target does not match the required devour quality",
+            ));
+        }
+    }
+    let count =
+        u32::try_from(targets.len()).map_err(|_| EventError::Invalid("devour count overflow"))?;
+    resolve_devour_counters(quality, multiplier, count)
+}
+
+fn amplify_card_shares_creature_type(
+    entering: &CardDefinition,
+    candidate: &CardDefinition,
+) -> bool {
+    let is_creature_typed = |def: &CardDefinition| {
+        def.has_type(CardType::Creature) || def.has_type(CardType::Kindred)
+    };
+    if !is_creature_typed(entering) || !is_creature_typed(candidate) {
+        return false;
+    }
+    entering.subtypes.iter().any(|subtype| {
+        let trimmed = subtype.trim();
+        !trimmed.is_empty() && has_subtype_label(&candidate.subtypes, trimmed)
+    })
+}
+
+/// Compute +1/+1 counters from a verified amplify reveal count (CR 702.38a).
+fn resolve_amplify_counters(multiplier: u32, revealed_count: u32) -> Result<u32, EventError> {
+    if multiplier > i32::MAX as u32 {
+        return Err(EventError::Invalid(
+            "amplify multiplier exceeds native bounds",
+        ));
+    }
+    compute_dynamic_entry_amount(i64::from(revealed_count), multiplier, 0)
+        .map_err(EventError::Dependency)
+}
+
+/// Validate an amplify hand-reveal selection against the controller's live hand
+/// (CR 702.38a). Fails closed when no explicit reveal selection is provided.
+fn resolve_amplify_entry_counters(
+    state: &State,
+    catalog: &Catalog,
+    entering_definition: &CardDefinition,
+    controller: SeatId,
+    entering: ObjectRef,
+    multiplier: u32,
+    revealed: Option<&[ObjectRef]>,
+) -> Result<u32, EventError> {
+    let Some(targets) = revealed else {
+        return Err(EventError::Unsupported(
+            "amplify entry choice requires explicit revealed hand card selection",
+        ));
+    };
+    let mut seen = Vec::with_capacity(targets.len());
+    for &target in targets {
+        if target == entering {
+            return Err(EventError::Invalid(
+                "amplify cannot reveal the entering card itself",
+            ));
+        }
+        if seen.contains(&target) {
+            return Err(EventError::Invalid(
+                "amplify reveal selection contains duplicate hand cards",
+            ));
+        }
+        seen.push(target);
+        let card = state.object(target)?;
+        if card.zone != Zone::Hand || card.owner != controller {
+            return Err(EventError::Invalid(
+                "amplify reveal target must be a card in the entering permanent's controller's hand",
+            ));
+        }
+        let candidate_definition = catalog.card(&card.definition).ok_or(EventError::Invalid(
+            "amplify reveal target has no loaded definition",
+        ))?;
+        if !amplify_card_shares_creature_type(entering_definition, candidate_definition) {
+            return Err(EventError::Invalid(
+                "amplify reveal target must share a creature type with the entering permanent",
+            ));
+        }
+    }
+    let count =
+        u32::try_from(targets.len()).map_err(|_| EventError::Invalid("amplify count overflow"))?;
+    resolve_amplify_counters(multiplier, count)
+}
+
+/// Return the admitted WUBRG color options after removing an optional excluded
+/// color (e.g., the Thriving land cycle: "choose a color other than <color>").
+pub(super) fn offered_entry_colors(
+    excluded: Option<ManaColor>,
+) -> Result<Vec<ManaColor>, EventError> {
+    if let Some(excluded_color) = excluded
+        && !ENTRY_COLORS.contains(&excluded_color)
+    {
+        return Err(EventError::Invalid(
+            "excluded entry color must be one of the five colors",
+        ));
+    }
+    Ok(ENTRY_COLORS
+        .into_iter()
+        .filter(|&color| Some(color) != excluded)
+        .collect())
+}
+
+/// Validate a chosen color against an `EntryPlan`'s color-designation rule
+/// and an optional excluded color (e.g., the Thriving land cycle: "choose a
+/// color other than <color>").
+pub(super) fn apply_choose_color_excluding(
+    plan: &EntryPlan,
+    excluded: Option<ManaColor>,
+    chosen: ManaColor,
+) -> Result<ManaColor, EventError> {
+    if plan.color.is_none() {
+        return Err(EventError::Invalid(
+            "entry answer does not match an authored rule",
+        ));
+    }
+    if let Some(excluded_color) = excluded
+        && !ENTRY_COLORS.contains(&excluded_color)
+    {
+        return Err(EventError::Invalid(
+            "excluded entry color must be one of the five colors",
+        ));
+    }
+    if !ENTRY_COLORS.contains(&chosen) {
+        return Err(EventError::Invalid(
+            "entry color must be one of the five colors",
+        ));
+    }
+    if excluded == Some(chosen) {
+        return Err(EventError::Invalid(
+            "entry color cannot match the excluded color",
+        ));
+    }
+    Ok(chosen)
+}
+
 impl EntryPlan {
     #[allow(dead_code)]
     pub(super) fn keyword_counter(&self) -> Option<EntryCounters> {
         self.keyword_counter
+    }
+
+    #[allow(dead_code)]
+    pub(super) fn color_options(&self) -> Result<Vec<ManaColor>, EventError> {
+        if self.color.is_none() {
+            return Ok(Vec::new());
+        }
+        offered_entry_colors(self.excluded_color)
     }
 
     #[allow(dead_code)]
@@ -1572,14 +1964,15 @@ impl EntryPlan {
                     },
                 )
             });
-        let color = self.color.iter().map(|ability| {
-            (
-                ability,
-                ZoneChoiceKind::EntryColor {
-                    colors: ENTRY_COLORS,
-                },
-            )
-        });
+        let excluded_color = self.excluded_color;
+        let color = self
+            .color
+            .iter()
+            .filter_map(move |ability| {
+                offered_entry_colors(excluded_color)
+                    .ok()
+                    .map(|colors| (ability, ZoneChoiceKind::EntryColor { colors }))
+            });
         let creature_type = self.creature_type.iter().map(|option| {
             (
                 &option.ability,
@@ -1681,9 +2074,13 @@ impl EntryPlan {
                     life = Some(false)
                 }
                 ZoneSelection::ChooseColor { color: value }
-                    if self.color.is_some() && color.is_none() && ENTRY_COLORS.contains(&value) =>
+                    if self.color.is_some() && color.is_none() =>
                 {
-                    color = Some(value);
+                    color = Some(apply_choose_color_excluding(
+                        self,
+                        self.excluded_color,
+                        value,
+                    )?);
                 }
                 ZoneSelection::ChooseCreatureType {
                     creature_type: value,
@@ -1958,6 +2355,7 @@ mod tests {
             tribute: None,
             life: None,
             color: None,
+            excluded_color: None,
             creature_type: None,
             player: None,
             opponent: None,
@@ -2697,5 +3095,1055 @@ mod tests {
             Some(TributeActorStep::ChooseTribute { actor: SeatId(2) })
         );
         assert!(three_player.tribute_actor_step(Some(SeatId(0))).is_err());
+    }
+
+    #[test]
+    fn storm_entity_other_spells_cast_excludes_self_on_stack_entry() {
+        use crate::game::artifacts::ObjectPredicate;
+        use crate::game::artifacts::quantity::{QueryQuantity, QueryReduction};
+
+        let all_id = "00000000-0000-0000-0000-000000000007";
+        let ctrl_id = "00000000-0000-0000-0000-000000000008";
+        let all_spell_id = format!("{all_id}:spell");
+        let ctrl_spell_id = format!("{ctrl_id}:spell");
+        let make_def = |id: &str, scope: ZoneScope| {
+            creature_def(
+                id,
+                vec![
+                    crate::game::artifacts::fixture_ability(
+                        format!("{id}:spell"),
+                        AbilityKind::Spell,
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                    crate::game::artifacts::fixture_ability(
+                        format!("{id}:entry"),
+                        AbilityKind::Entry {
+                            rule: EntryRule::DynamicCounters {
+                                counter: CounterKind::PlusOnePlusOne,
+                                amount: AmountExpr::PublicQuery {
+                                    quantity: QueryQuantity {
+                                        domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                                            scope,
+                                        }),
+                                        predicate: ObjectPredicate::default(),
+                                        reduction: QueryReduction::Count,
+                                    },
+                                    read: ObjectRead::Current,
+                                },
+                                coefficient: 1,
+                                offset: 0,
+                            },
+                        },
+                        Vec::new(),
+                        Vec::new(),
+                    ),
+                ],
+            )
+        };
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            make_def(all_id, ZoneScope::AllPlayers),
+            make_def(ctrl_id, ZoneScope::Controller),
+        ])
+        .unwrap();
+
+        for use_event_time in [false, true] {
+            let mut state = test_state_players(&catalog, 2);
+            if use_event_time {
+                super::super::enable_event_time(&mut state).unwrap();
+            }
+            let stack_prop = sample_proposal(SeatId(0), Zone::Stack, Zone::Battlefield, None);
+            let mut all_stack_dep = sample_departure(SeatId(0), Zone::Stack, None);
+            all_stack_dep.definition = all_id.into();
+
+            // Only Storm Entity itself cast this turn -> 0 counters after self-exclusion.
+            emit_spell_stack(
+                &mut state,
+                SeatId(0),
+                all_id,
+                &all_spell_id,
+                stack_prop.object,
+                [0; 6],
+                Vec::new(),
+                Vec::new(),
+            );
+            let solo_plan = prepare_entry_plan(&state, &catalog, &stack_prop, &all_stack_dep)
+                .unwrap()
+                .unwrap();
+            assert_eq!(solo_plan.counters, None);
+
+            // Emit one other spell cast by opponent (SeatId(1)).
+            super::super::emit(
+                &mut state,
+                EventKind::SpellCast {
+                    seat: SeatId(1),
+                    source: ObjectRef {
+                        id: ObjectId(99),
+                        incarnation: 1,
+                    },
+                    origin: Zone::Hand,
+                    ability: "other:spell".into(),
+                    targets: Vec::new(),
+                    spent: [0; 6],
+                    spent_sources: Vec::new(),
+                    kicker_paid: false,
+                    announced_x: None,
+                    addons: Vec::new(),
+                    default_destination: None,
+                    facts: None,
+                },
+            )
+            .unwrap();
+
+            // Resolving from stack excludes self (2 total - 1 self = 1 counter).
+            let stack_plan = prepare_entry_plan(&state, &catalog, &stack_prop, &all_stack_dep)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                stack_plan.counters,
+                Some(EntryCounters {
+                    kind: CounterKind::PlusOnePlusOne,
+                    amount: 1,
+                })
+            );
+
+            // Entering from hand does not exclude self (2 total).
+            let hand_prop = sample_proposal(SeatId(0), Zone::Hand, Zone::Battlefield, None);
+            let mut hand_dep = sample_departure(SeatId(0), Zone::Hand, None);
+            hand_dep.definition = all_id.into();
+            let hand_plan = prepare_entry_plan(&state, &catalog, &hand_prop, &hand_dep)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                hand_plan.counters,
+                Some(EntryCounters {
+                    kind: CounterKind::PlusOnePlusOne,
+                    amount: 2,
+                })
+            );
+
+            // Stack entry with no matching SpellCast event (e.g., copy) keeps all 2.
+            let copy_obj = ObjectRef {
+                id: ObjectId(2),
+                incarnation: 1,
+            };
+            let mut copy_prop = sample_proposal(SeatId(0), Zone::Stack, Zone::Battlefield, None);
+            copy_prop.object = copy_obj;
+            let mut copy_dep = sample_departure(SeatId(0), Zone::Stack, None);
+            copy_dep.object = copy_obj;
+            copy_dep.definition = all_id.into();
+            let copy_plan = prepare_entry_plan(&state, &catalog, &copy_prop, &copy_dep)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                copy_plan.counters,
+                Some(EntryCounters {
+                    kind: CounterKind::PlusOnePlusOne,
+                    amount: 2,
+                })
+            );
+
+            // Controller-scoped query entering under opponent's control does not
+            // subtract a SpellCast event cast by a different seat.
+            state.scheduler.stack.clear();
+            let ctrl_obj = ObjectRef {
+                id: ObjectId(3),
+                incarnation: 1,
+            };
+            emit_spell_stack(
+                &mut state,
+                SeatId(0),
+                ctrl_id,
+                &ctrl_spell_id,
+                ctrl_obj,
+                [0; 6],
+                Vec::new(),
+                Vec::new(),
+            );
+            let mut ctrl_prop = sample_proposal(SeatId(0), Zone::Stack, Zone::Battlefield, None);
+            ctrl_prop.object = ctrl_obj;
+            ctrl_prop.controller = Some(SeatId(1));
+            let mut ctrl_dep = sample_departure(SeatId(0), Zone::Stack, None);
+            ctrl_dep.object = ctrl_obj;
+            ctrl_dep.definition = ctrl_id.into();
+            let ctrl_plan = prepare_entry_plan(&state, &catalog, &ctrl_prop, &ctrl_dep)
+                .unwrap()
+                .unwrap();
+            assert_eq!(
+                ctrl_plan.counters,
+                Some(EntryCounters {
+                    kind: CounterKind::PlusOnePlusOne,
+                    amount: 1,
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn choose_color_excluding_validates_wubrg_and_excluded_color() {
+        let unplanned = sample_plan(SeatId(0));
+        assert!(matches!(
+            apply_choose_color_excluding(&unplanned, None, ManaColor::Blue),
+            Err(EventError::Invalid(_))
+        ));
+
+        let mut plan = sample_plan(SeatId(0));
+        plan.color = Some("thriving".into());
+        assert_eq!(
+            apply_choose_color_excluding(&plan, None, ManaColor::Blue).unwrap(),
+            ManaColor::Blue
+        );
+        assert!(matches!(
+            apply_choose_color_excluding(&plan, None, ManaColor::Colorless),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            apply_choose_color_excluding(&plan, Some(ManaColor::Colorless), ManaColor::Blue),
+            Err(EventError::Invalid(_))
+        ));
+
+        for excluded in ENTRY_COLORS {
+            assert!(matches!(
+                apply_choose_color_excluding(&plan, Some(excluded), excluded),
+                Err(EventError::Invalid(_))
+            ));
+            assert!(matches!(
+                apply_choose_color_excluding(&plan, Some(excluded), ManaColor::Colorless),
+                Err(EventError::Invalid(_))
+            ));
+            for chosen in ENTRY_COLORS {
+                if chosen != excluded {
+                    assert_eq!(
+                        apply_choose_color_excluding(&plan, Some(excluded), chosen).unwrap(),
+                        chosen
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn choose_color_excluding_plan_offers_four_colors_and_gates_pre_v6() {
+        let thriving_id = "00000000-0000-0000-0000-000000000011";
+        let thriving = CardDefinition {
+            id: thriving_id.into(),
+            name: "Thriving Isle".into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![
+                crate::game::artifacts::fixture_ability(
+                    format!("{thriving_id}:tapped"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::Tapped,
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                crate::game::artifacts::fixture_ability(
+                    format!("{thriving_id}:color"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::ChooseColorExcluding {
+                            excluded: ManaColor::Blue,
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                crate::game::artifacts::fixture_ability(
+                    format!("{thriving_id}:mana"),
+                    AbilityKind::Activated {
+                        activation: crate::game::artifacts::ActivationSpec {
+                            access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                            timing: crate::game::artifacts::ActivationTiming::Priority,
+                            cost: crate::game::artifacts::ActivationCost {
+                                mana: crate::game::artifacts::ManaCost {
+                                    generic: 0,
+                                    colored: [0; 6],
+                                },
+                                tap_source: true,
+                                sacrifice_source: false,
+                                exile_source: false,
+                                life_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                            },
+                            result: crate::game::artifacts::ActivationResult::Mana(
+                                crate::game::artifacts::ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
+                            ),
+                            spend_restriction: None,
+                            requirements: crate::game::artifacts::ActivationRequirements::default(),
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+        // Pre-v6 catalogs reject ChooseColorExcluding.
+        assert!(crate::game::artifacts::fixture_catalog(vec![thriving.clone()]).is_err());
+
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![thriving]).unwrap();
+        let state = test_state_players(&catalog, 2);
+        let prop = sample_proposal(SeatId(0), Zone::Hand, Zone::Battlefield, None);
+        let mut dep = sample_departure(SeatId(0), Zone::Hand, None);
+        dep.definition = thriving_id.into();
+
+        let plan = prepare_entry_plan(&state, &catalog, &prop, &dep)
+            .unwrap()
+            .unwrap();
+        assert!(plan.tapped);
+        assert!(plan.extended);
+        assert_eq!(plan.excluded_color, Some(ManaColor::Blue));
+        assert_eq!(
+            plan.color_options().unwrap(),
+            vec![
+                ManaColor::White,
+                ManaColor::Black,
+                ManaColor::Red,
+                ManaColor::Green,
+            ]
+        );
+        // Emits the 4 non-excluded WUBRG colors via widened ZoneChoiceKind::EntryColor.
+        let offered: Vec<_> = plan.choices(0).collect();
+        assert_eq!(offered.len(), 1);
+        assert!(matches!(
+            &offered[0].1,
+            ZoneChoiceKind::EntryColor { colors }
+                if *colors == vec![
+                    ManaColor::White,
+                    ManaColor::Black,
+                    ManaColor::Red,
+                    ManaColor::Green,
+                ]
+        ));
+        // Fails closed when missing, excluded, or colorless.
+        assert!(matches!(plan.result([]), Err(EventError::Invalid(_))));
+        assert!(matches!(
+            plan.result([ZoneSelection::ChooseColor {
+                color: ManaColor::Blue,
+            }]),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            plan.result([ZoneSelection::ChooseColor {
+                color: ManaColor::Colorless,
+            }]),
+            Err(EventError::Invalid(_))
+        ));
+        for chosen in [
+            ManaColor::White,
+            ManaColor::Black,
+            ManaColor::Red,
+            ManaColor::Green,
+        ] {
+            assert_eq!(
+                plan.result([ZoneSelection::ChooseColor { color: chosen }])
+                    .unwrap()
+                    .color,
+                Some(chosen)
+            );
+        }
+
+        // Snapshot compatibility: excluded_color omitted when None.
+        let legacy = sample_plan(SeatId(0));
+        let json = serde_json::to_value(&legacy).unwrap();
+        assert!(json.get("excluded_color").is_none());
+        let decoded: EntryPlan = serde_json::from_value(json).unwrap();
+        assert_eq!(decoded, legacy);
+    }
+
+    #[test]
+    fn devour_precommit_fails_closed_validates_targets_and_gates_pre_v6() {
+        let devour_id = "00000000-0000-0000-0000-000000000012";
+        let creature_id = "00000000-0000-0000-0000-000000000013";
+        let artifact_id = "00000000-0000-0000-0000-000000000014";
+        let food_id = "00000000-0000-0000-0000-000000000015";
+        let devour_def = creature_def(
+            devour_id,
+            vec![
+                crate::game::artifacts::fixture_ability(
+                    format!("{devour_id}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                crate::game::artifacts::fixture_ability(
+                    format!("{devour_id}:entry"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::Devour {
+                            quality: DevourQuality::Creature,
+                            multiplier: DevourMultiplier::Fixed(2),
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+        );
+        // Pre-v6 catalogs reject Devour.
+        assert!(crate::game::artifacts::fixture_catalog(vec![devour_def.clone()]).is_err());
+
+        let token_creature = creature_def(
+            creature_id,
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{creature_id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        let artifact = CardDefinition {
+            id: artifact_id.into(),
+            name: "Plain Artifact".into(),
+            card_types: vec![CardType::Artifact],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                format!("{artifact_id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+        let food = CardDefinition {
+            id: food_id.into(),
+            name: "Food Artifact".into(),
+            card_types: vec![CardType::Artifact],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["Food".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                format!("{food_id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            devour_def,
+            token_creature,
+            artifact,
+            food,
+        ])
+        .unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            crate::game::state::Fixture {
+                game_id: "devour-precommit-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: crate::game::state::GameConfig::default(),
+                players: vec![
+                    crate::game::state::FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    crate::game::state::FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    crate::game::state::FixtureCard {
+                        definition: creature_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    crate::game::state::FixtureCard {
+                        definition: creature_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    crate::game::state::FixtureCard {
+                        definition: artifact_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    crate::game::state::FixtureCard {
+                        definition: food_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    crate::game::state::FixtureCard {
+                        definition: creature_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+
+        let prop = sample_proposal(SeatId(0), Zone::Stack, Zone::Battlefield, None);
+        let mut dep = sample_departure(SeatId(0), Zone::Stack, None);
+        dep.definition = devour_id.into();
+        // Unprovided sacrifice selection fails closed in prepare_entry_plan.
+        assert!(matches!(
+            prepare_entry_plan(&state, &catalog, &prop, &dep),
+            Err(EventError::Unsupported(_))
+        ));
+
+        // Pure counter calculation (CR 702.82a).
+        assert_eq!(
+            resolve_devour_counters(DevourQuality::Creature, DevourMultiplier::Fixed(0), 3).unwrap(),
+            0
+        );
+        assert_eq!(
+            resolve_devour_counters(DevourQuality::Creature, DevourMultiplier::Fixed(2), 0).unwrap(),
+            0
+        );
+        assert_eq!(
+            resolve_devour_counters(DevourQuality::Creature, DevourMultiplier::Fixed(2), 3).unwrap(),
+            6
+        );
+        assert_eq!(
+            resolve_devour_counters(
+                DevourQuality::Creature,
+                DevourMultiplier::DevouredCount,
+                0
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            resolve_devour_counters(
+                DevourQuality::Creature,
+                DevourMultiplier::DevouredCount,
+                3
+            )
+            .unwrap(),
+            9
+        );
+        assert!(matches!(
+            resolve_devour_counters(
+                DevourQuality::Artifact,
+                DevourMultiplier::DevouredCount,
+                2
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_devour_counters(
+                DevourQuality::Creature,
+                DevourMultiplier::DevouredCount,
+                50_000
+            ),
+            Err(EventError::Dependency(_))
+        ));
+        assert!(matches!(
+            resolve_devour_counters(
+                DevourQuality::Creature,
+                DevourMultiplier::Fixed(u32::MAX),
+                0
+            ),
+            Err(EventError::Invalid(_))
+        ));
+
+        let ref_of = |owner: SeatId, zone: Zone, def_id: &str| {
+            state
+                .objects_in(owner, zone)
+                .iter()
+                .map(|&id| state.card(id).unwrap())
+                .find(|card| card.definition == def_id)
+                .unwrap()
+                .reference()
+        };
+        let p0_creature = ref_of(SeatId(0), Zone::Battlefield, creature_id);
+        let p1_creature = ref_of(SeatId(1), Zone::Battlefield, creature_id);
+        let p0_artifact = ref_of(SeatId(0), Zone::Battlefield, artifact_id);
+        let p0_food = ref_of(SeatId(0), Zone::Battlefield, food_id);
+        let p0_hand_creature = ref_of(SeatId(0), Zone::Hand, creature_id);
+        let entering = ObjectRef {
+            id: ObjectId(999),
+            incarnation: 1,
+        };
+
+        assert!(matches!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                entering,
+                DevourQuality::Creature,
+                DevourMultiplier::Fixed(2),
+                None
+            ),
+            Err(EventError::Unsupported(_))
+        ));
+        assert_eq!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                entering,
+                DevourQuality::Creature,
+                DevourMultiplier::Fixed(2),
+                Some(&[])
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                entering,
+                DevourQuality::Creature,
+                DevourMultiplier::Fixed(2),
+                Some(&[p0_creature])
+            )
+            .unwrap(),
+            2
+        );
+        assert_eq!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                entering,
+                DevourQuality::Food,
+                DevourMultiplier::Fixed(3),
+                Some(&[p0_food])
+            )
+            .unwrap(),
+            3
+        );
+        assert!(matches!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                entering,
+                DevourQuality::Food,
+                DevourMultiplier::Fixed(3),
+                Some(&[p0_artifact])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                entering,
+                DevourQuality::Creature,
+                DevourMultiplier::Fixed(2),
+                Some(&[p0_creature, p0_creature])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                p0_creature,
+                DevourQuality::Creature,
+                DevourMultiplier::Fixed(2),
+                Some(&[p0_creature])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                entering,
+                DevourQuality::Creature,
+                DevourMultiplier::Fixed(2),
+                Some(&[p1_creature])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                entering,
+                DevourQuality::Creature,
+                DevourMultiplier::Fixed(2),
+                Some(&[p0_hand_creature])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_devour_entry_counters(
+                &state,
+                &catalog,
+                SeatId(0),
+                entering,
+                DevourQuality::Creature,
+                DevourMultiplier::Fixed(2),
+                Some(&[p0_artifact])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+    }
+
+    #[test]
+    fn amplify_precommit_fails_closed_validates_reveals_and_gates_pre_v6() {
+        let amplify_id = "00000000-0000-0000-0000-000000000016";
+        let dragon_id = "00000000-0000-0000-0000-000000000017";
+        let goblin_id = "00000000-0000-0000-0000-000000000018";
+        let enchantment_id = "00000000-0000-0000-0000-000000000019";
+
+        let mut amplify_def = creature_def(
+            amplify_id,
+            vec![
+                crate::game::artifacts::fixture_ability(
+                    format!("{amplify_id}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                crate::game::artifacts::fixture_ability(
+                    format!("{amplify_id}:entry"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::Amplify { multiplier: 2 },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+        );
+        amplify_def.subtypes = vec!["Dragon".into()];
+        // Pre-v6 catalogs reject Amplify.
+        assert!(crate::game::artifacts::fixture_catalog(vec![amplify_def.clone()]).is_err());
+
+        let mut dragon = creature_def(
+            dragon_id,
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{dragon_id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        dragon.subtypes = vec!["dragon".into()];
+        let mut goblin = creature_def(
+            goblin_id,
+            vec![crate::game::artifacts::fixture_ability(
+                format!("{goblin_id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+        );
+        goblin.subtypes = vec!["Goblin".into()];
+        let non_creature_same_subtype = CardDefinition {
+            id: enchantment_id.into(),
+            name: "Non-Creature Dragon Label".into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["Dragon".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                format!("{enchantment_id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![
+            amplify_def.clone(),
+            dragon,
+            goblin,
+            non_creature_same_subtype,
+        ])
+        .unwrap();
+        let state = State::from_fixture(
+            &catalog,
+            crate::game::state::Fixture {
+                game_id: "amplify-precommit-test".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: crate::game::state::GameConfig::default(),
+                players: vec![
+                    crate::game::state::FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    crate::game::state::FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    crate::game::state::FixtureCard {
+                        definition: dragon_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    crate::game::state::FixtureCard {
+                        definition: goblin_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    crate::game::state::FixtureCard {
+                        definition: enchantment_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    crate::game::state::FixtureCard {
+                        definition: dragon_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    crate::game::state::FixtureCard {
+                        definition: dragon_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+
+        let prop = sample_proposal(SeatId(0), Zone::Stack, Zone::Battlefield, None);
+        let mut dep = sample_departure(SeatId(0), Zone::Stack, None);
+        dep.definition = amplify_id.into();
+        // Unprovided reveal selection fails closed in prepare_entry_plan.
+        assert!(matches!(
+            prepare_entry_plan(&state, &catalog, &prop, &dep),
+            Err(EventError::Unsupported(_))
+        ));
+
+        // Pure counter calculation (CR 702.38a).
+        assert_eq!(resolve_amplify_counters(0, 3).unwrap(), 0);
+        assert_eq!(resolve_amplify_counters(2, 0).unwrap(), 0);
+        assert_eq!(resolve_amplify_counters(2, 3).unwrap(), 6);
+        assert!(matches!(
+            resolve_amplify_counters(i32::MAX as u32, 2),
+            Err(EventError::Dependency(_))
+        ));
+        assert!(matches!(
+            resolve_amplify_counters(u32::MAX, 0),
+            Err(EventError::Invalid(_))
+        ));
+
+        let ref_of = |owner: SeatId, zone: Zone, def_id: &str| {
+            state
+                .objects_in(owner, zone)
+                .iter()
+                .map(|&id| state.card(id).unwrap())
+                .find(|card| card.definition == def_id)
+                .unwrap()
+                .reference()
+        };
+        let p0_hand_dragon = ref_of(SeatId(0), Zone::Hand, dragon_id);
+        let p0_hand_goblin = ref_of(SeatId(0), Zone::Hand, goblin_id);
+        let p0_hand_enchant = ref_of(SeatId(0), Zone::Hand, enchantment_id);
+        let p1_hand_dragon = ref_of(SeatId(1), Zone::Hand, dragon_id);
+        let p0_bf_dragon = ref_of(SeatId(0), Zone::Battlefield, dragon_id);
+        let entering = ObjectRef {
+            id: ObjectId(999),
+            incarnation: 1,
+        };
+
+        assert!(matches!(
+            resolve_amplify_entry_counters(
+                &state,
+                &catalog,
+                &amplify_def,
+                SeatId(0),
+                entering,
+                2,
+                None
+            ),
+            Err(EventError::Unsupported(_))
+        ));
+        assert_eq!(
+            resolve_amplify_entry_counters(
+                &state,
+                &catalog,
+                &amplify_def,
+                SeatId(0),
+                entering,
+                2,
+                Some(&[])
+            )
+            .unwrap(),
+            0
+        );
+        assert_eq!(
+            resolve_amplify_entry_counters(
+                &state,
+                &catalog,
+                &amplify_def,
+                SeatId(0),
+                entering,
+                2,
+                Some(&[p0_hand_dragon])
+            )
+            .unwrap(),
+            2
+        );
+        assert!(matches!(
+            resolve_amplify_entry_counters(
+                &state,
+                &catalog,
+                &amplify_def,
+                SeatId(0),
+                entering,
+                2,
+                Some(&[p0_hand_dragon, p0_hand_dragon])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_amplify_entry_counters(
+                &state,
+                &catalog,
+                &amplify_def,
+                SeatId(0),
+                p0_hand_dragon,
+                2,
+                Some(&[p0_hand_dragon])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_amplify_entry_counters(
+                &state,
+                &catalog,
+                &amplify_def,
+                SeatId(0),
+                entering,
+                2,
+                Some(&[p0_hand_goblin])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_amplify_entry_counters(
+                &state,
+                &catalog,
+                &amplify_def,
+                SeatId(0),
+                entering,
+                2,
+                Some(&[p0_hand_enchant])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_amplify_entry_counters(
+                &state,
+                &catalog,
+                &amplify_def,
+                SeatId(0),
+                entering,
+                2,
+                Some(&[p1_hand_dragon])
+            ),
+            Err(EventError::Invalid(_))
+        ));
+        assert!(matches!(
+            resolve_amplify_entry_counters(
+                &state,
+                &catalog,
+                &amplify_def,
+                SeatId(0),
+                entering,
+                2,
+                Some(&[p0_bf_dragon])
+            ),
+            Err(EventError::Invalid(_))
+        ));
     }
 }

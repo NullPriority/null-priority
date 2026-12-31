@@ -179,10 +179,8 @@ impl State {
         card: &Card,
         definition: &CardDefinition,
     ) -> Result<(), StateError> {
-        let color_rules = definition
-            .entry_rules()
-            .filter(|rule| matches!(rule, EntryRule::ChooseColor))
-            .count();
+        let mut color_rules = 0usize;
+        let mut excluded_color: Option<ManaColor> = None;
         let siege_mode_rules = definition
             .entry_rules()
             .filter(|rule| matches!(rule, EntryRule::ChooseSiegeMode))
@@ -193,6 +191,13 @@ impl State {
         let mut opponent_rules = 0usize;
         for rule in definition.entry_rules() {
             match rule {
+                EntryRule::ChooseColor => {
+                    color_rules += 1;
+                }
+                EntryRule::ChooseColorExcluding { excluded } => {
+                    color_rules += 1;
+                    excluded_color = Some(*excluded);
+                }
                 EntryRule::ChooseCreatureType { options, .. } => {
                     creature_type_rules += 1;
                     creature_type_options = Some(options.as_slice());
@@ -221,6 +226,10 @@ impl State {
         let requires = face_up_entry && color_rules == 1;
         if card.chosen_color.is_some() != requires
             || card.chosen_color == Some(ManaColor::Colorless)
+            || matches!(
+                (card.chosen_color, excluded_color),
+                (Some(chosen), Some(excluded)) if chosen == excluded
+            )
         {
             return Err(StateError::InvalidSnapshot(
                 "battlefield designation differs from the admitted entry choice",
@@ -401,5 +410,90 @@ mod tests {
             .unwrap();
         assert_eq!(seeded_card.incarnation, 0);
         assert!(state.install_entry_color(seeded_card, ManaColor::Red).is_err());
+    }
+
+    fn thriving_land_definition(excluded: ManaColor) -> CardDefinition {
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardProvenance, CardType,
+        };
+
+        let pin = "0".repeat(64);
+        CardDefinition {
+            id: "thriving-land-fixture".into(),
+            name: "Thriving Land Fixture".into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            world: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            snow: false,
+            color_identity: vec![excluded],
+            colors: Vec::new(),
+            aura_enchant: None,
+            mana_cost: None,
+            abilities: vec![AbilityDefinition {
+                id: "thriving-land-fixture:entry".into(),
+                kind: AbilityKind::Entry {
+                    rule: EntryRule::ChooseColorExcluding { excluded },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    #[test]
+    fn validate_entry_designation_accepts_non_excluded_color() {
+        let mut state = super::super::tests::match_state(703, 2);
+        let perm = fresh_permanent(&mut state, SeatId(0));
+        let def = thriving_land_definition(ManaColor::White);
+        state.install_entry_color(perm, ManaColor::Blue).unwrap();
+        let card = state.object(perm).unwrap();
+        assert!(state.validate_entry_designation(card, &def).is_ok());
+    }
+
+    #[test]
+    fn validate_entry_designation_rejects_excluded_color() {
+        let mut state = super::super::tests::match_state(704, 2);
+        let perm = fresh_permanent(&mut state, SeatId(0));
+        let def = thriving_land_definition(ManaColor::White);
+        state.install_entry_color(perm, ManaColor::White).unwrap();
+        let card = state.object(perm).unwrap();
+        assert!(matches!(
+            state.validate_entry_designation(card, &def),
+            Err(StateError::InvalidSnapshot(
+                "battlefield designation differs from the admitted entry choice"
+            ))
+        ));
+    }
+
+    #[test]
+    fn validate_entry_designation_rejects_colorless_for_excluding_rule() {
+        let mut state = super::super::tests::match_state(705, 2);
+        let perm = fresh_permanent(&mut state, SeatId(0));
+        let def = thriving_land_definition(ManaColor::White);
+        state.object_mut(perm).unwrap().chosen_color = Some(ManaColor::Colorless);
+        let card = state.object(perm).unwrap();
+        assert!(matches!(
+            state.validate_entry_designation(card, &def),
+            Err(StateError::InvalidSnapshot(
+                "battlefield designation differs from the admitted entry choice"
+            ))
+        ));
     }
 }

@@ -1,8 +1,13 @@
-//! Lowering for generic closed `choose_option` and `choose_objects` (`controlled_return` v1/v2).
+//! Lowering for generic closed `choose_option`, narrowly admitted closed-option
+//! marker shapes (`combat_keyword_share_version: 3`,
+//! `combat_artifact_counter_choice: 1`, `optional_source_damage: 1 | 3`), and
+//! `choose_objects` (`controlled_return` v1/v2).
 //!
-//! Explicitly rejects all marker-subsystem variants (e.g. `venture`, `take_initiative`,
-//! `entry_return_payment_version`, `optional_source_damage`, `collective_source_damage`,
-//! `ripple`, `demonstrate`, `bounded_hand_cast`, `controlled_return` v3) so unsupported
+//! Explicitly rejects all other marker-subsystem variants (e.g. `venture`,
+//! `take_initiative`, `entry_return_payment_version` [handled by
+//! `w7_inst_graveyard_mill::lower_entry_return_payment`],
+//! `optional_source_damage` v2, `collective_source_damage`, `ripple`,
+//! `demonstrate`, `bounded_hand_cast`, `controlled_return` v3) so unsupported
 //! contracts never silently drop semantics.
 
 use std::collections::BTreeSet;
@@ -10,7 +15,7 @@ use std::collections::BTreeSet;
 use serde_json::{Map, Value};
 
 use crate::game::artifacts::action_targets::TargetRequirement;
-use crate::game::artifacts::instruction::{Operation, RecipientRef};
+use crate::game::artifacts::instruction::{CounterKind, Operation, RecipientRef};
 use crate::game::artifacts::instruction_path::InstructionBranch;
 use crate::game::artifacts::object_predicate::ControllerRelation;
 use crate::game::artifacts::private_selection::{ApnapAction, ApnapSelection, ApnapZone};
@@ -50,7 +55,422 @@ fn exact_nonempty_str<'a>(value: &'a Value, label: &str) -> LoweringResult<&'a s
     Ok(text)
 }
 
-/// Lower a generic closed 5/6-key `choose_option` instruction into `Operation::ChooseOption`.
+fn exact_positive_u32(value: &Value, label: &str) -> LoweringResult<u32> {
+    let raw = value
+        .as_u64()
+        .ok_or_else(|| err(format!("{label} must be a positive integer")))?;
+    let val = u32::try_from(raw).map_err(|_| err(format!("{label} exceeds u32 range ({raw})")))?;
+    if val == 0 {
+        return Err(err(format!("{label} must be positive")));
+    }
+    Ok(val)
+}
+
+fn require_exact_keys_in_map(
+    map: &Map<String, Value>,
+    expected: &[&str],
+    label: &str,
+) -> LoweringResult<()> {
+    for key in map.keys() {
+        if !expected.contains(&key.as_str()) {
+            return Err(err(format!("{label} has unsupported field `{key}`")));
+        }
+    }
+    for key in expected {
+        if !map.contains_key(*key) {
+            return Err(err(format!("{label} missing required field `{key}`")));
+        }
+    }
+    Ok(())
+}
+
+fn is_target_controller_info_ref(value: &Value) -> bool {
+    value.as_object().is_some_and(|obj| {
+        obj.len() == 3
+            && obj.get("index").and_then(Value::as_u64) == Some(0)
+            && obj.get("kind").and_then(Value::as_str) == Some("target_controller_information")
+            && obj.get("schema_version").and_then(Value::as_u64) == Some(1)
+    })
+}
+
+fn validate_choose_option_entries<'a>(
+    map: &'a Map<String, Value>,
+    label: &str,
+) -> LoweringResult<(Vec<&'a str>, &'a Map<String, Value>)> {
+    let options_arr = map["options"]
+        .as_array()
+        .ok_or_else(|| err(format!("`{label}.options` must be an array")))?;
+    if options_arr.is_empty() || options_arr.len() > MAX_CHOOSE_OPTION_CHOICES {
+        return Err(err(format!(
+            "`{label}.options` length must be within 1..={MAX_CHOOSE_OPTION_CHOICES}"
+        )));
+    }
+
+    let mut option_ids: Vec<&'a str> = Vec::with_capacity(options_arr.len());
+    let mut seen_ids: BTreeSet<&'a str> = BTreeSet::new();
+    for (idx, entry) in options_arr.iter().enumerate() {
+        let obj = entry
+            .as_object()
+            .ok_or_else(|| err(format!("`{label}.options[{idx}]` must be an object")))?;
+        if obj.len() != 2 || !obj.contains_key("id") || !obj.contains_key("label") {
+            return Err(err(format!(
+                "`{label}.options[{idx}]` requires exact keys `id` and `label`"
+            )));
+        }
+        let id = exact_nonempty_str(&obj["id"], &format!("{label}.options[{idx}].id"))?;
+        let _label = exact_nonempty_str(&obj["label"], &format!("{label}.options[{idx}].label"))?;
+        if !seen_ids.insert(id) {
+            return Err(err(format!("`{label}` has duplicate option id `{id}`")));
+        }
+        option_ids.push(id);
+    }
+
+    let branches_map = map["then_by_choice"]
+        .as_object()
+        .ok_or_else(|| err(format!("`{label}.then_by_choice` must be an object")))?;
+    for key in branches_map.keys() {
+        if !seen_ids.contains(key.as_str()) {
+            return Err(err(format!(
+                "`{label}.then_by_choice` has orphan branch key `{key}`"
+            )));
+        }
+    }
+    for id in &option_ids {
+        if !branches_map.contains_key(*id) {
+            return Err(err(format!(
+                "`{label}.then_by_choice` missing branch for option id `{id}`"
+            )));
+        }
+    }
+
+    Ok((option_ids, branches_map))
+}
+
+/// Lower `choose_option` with `combat_keyword_share_version: 3` (Angelic Skirmisher pattern).
+///
+/// Closed shape:
+/// - Exact keys: `op`, `player`, `prompt`, `options`, `then_by_choice`, `combat_keyword_share_version`
+/// - `combat_keyword_share_version` == `3`, `player` == `"$controller"`, `targets` empty
+/// - Each branch must contain a single `modify_all_matching_permanents_until_end_of_turn` op.
+fn lower_combat_keyword_share(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    const LABEL: &str = "choose_option.combat_keyword_share_version";
+    require_exact_keys_in_map(
+        map,
+        &[
+            "op",
+            "player",
+            "prompt",
+            "options",
+            "then_by_choice",
+            "combat_keyword_share_version",
+        ],
+        LABEL,
+    )?;
+    if map["combat_keyword_share_version"].as_u64() != Some(3) {
+        return Err(err(
+            "`choose_option.combat_keyword_share_version` only supports version 3",
+        ));
+    }
+    if map["player"].as_str() != Some("$controller") {
+        return Err(err(
+            "`choose_option.combat_keyword_share_version` requires `player: \"$controller\"`",
+        ));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "`choose_option.combat_keyword_share_version` requires no targets",
+        ));
+    }
+    let _prompt = exact_nonempty_str(&map["prompt"], &format!("{LABEL}.prompt"))?;
+    let (option_ids, branches_map) = validate_choose_option_entries(map, LABEL)?;
+
+    let mut lowered_options: Vec<Vec<Operation>> = Vec::with_capacity(option_ids.len());
+    for (option_idx, id) in option_ids.into_iter().enumerate() {
+        let branch_arr = branches_map[id].as_array().ok_or_else(|| {
+            err(format!("`{LABEL}.then_by_choice[{id}]` must be an array"))
+        })?;
+        if branch_arr.len() != 1
+            || branch_arr[0].get("op").and_then(Value::as_str)
+                != Some("modify_all_matching_permanents_until_end_of_turn")
+        {
+            return Err(err(format!(
+                "`{LABEL}.then_by_choice[{id}]` must be a single `modify_all_matching_permanents_until_end_of_turn` op"
+            )));
+        }
+        let option_index = u16::try_from(option_idx)
+            .map_err(|_| err("`choose_option` option index exceeds u16 range"))?;
+        let child_ctx = ctx.with_instruction_child(
+            InstructionBranch::OptionBranch {
+                index: option_index,
+            },
+            0,
+        );
+        let lowered = lower_instruction_with_derivatives(
+            &child_ctx,
+            &branch_arr[0],
+            targets,
+            derivatives,
+        )?;
+        lowered_options.push(vec![lowered]);
+    }
+
+    let op = Operation::ChooseOption {
+        player: RecipientRef::Controller,
+        options: lowered_options,
+        target: None,
+    };
+    op.validate()
+        .map_err(|_| err("`choose_option.combat_keyword_share_version` failed Operation::validate"))?;
+    Ok(op)
+}
+
+/// Lower `choose_option` with `combat_artifact_counter_choice: 1` (Inspirit, Flagship Vessel pattern).
+///
+/// Closed shape:
+/// - Exact keys: `op`, `player`, `prompt`, `options`, `then_by_choice`, `combat_artifact_counter_choice`
+/// - `combat_artifact_counter_choice` == `1`, `player` == `"$controller"`
+/// - Exactly one battlefield permanent target (bound to `target: Some(0)`)
+/// - Each branch must contain a single `place_counters` op targeting `"$target.0"`
+///   with `source: "$stack"` and a supported counter kind (`"+1/+1"` or `"charge"`).
+fn lower_combat_artifact_counter_choice(
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+) -> LoweringResult<Operation> {
+    const LABEL: &str = "choose_option.combat_artifact_counter_choice";
+    require_exact_keys_in_map(
+        map,
+        &[
+            "op",
+            "player",
+            "prompt",
+            "options",
+            "then_by_choice",
+            "combat_artifact_counter_choice",
+        ],
+        LABEL,
+    )?;
+    if map["combat_artifact_counter_choice"].as_u64() != Some(1) {
+        return Err(err(
+            "`choose_option.combat_artifact_counter_choice` only supports version 1",
+        ));
+    }
+    if map["player"].as_str() != Some("$controller") {
+        return Err(err(
+            "`choose_option.combat_artifact_counter_choice` requires `player: \"$controller\"`",
+        ));
+    }
+    if targets.len() != 1 || !targets[0].is_battlefield_object() {
+        return Err(err(
+            "`choose_option.combat_artifact_counter_choice` requires exactly one battlefield permanent target",
+        ));
+    }
+    let _prompt = exact_nonempty_str(&map["prompt"], &format!("{LABEL}.prompt"))?;
+    let (option_ids, branches_map) = validate_choose_option_entries(map, LABEL)?;
+
+    let mut lowered_options: Vec<Vec<Operation>> = Vec::with_capacity(option_ids.len());
+    for id in option_ids {
+        let branch_arr = branches_map[id].as_array().ok_or_else(|| {
+            err(format!("`{LABEL}.then_by_choice[{id}]` must be an array"))
+        })?;
+        if branch_arr.len() != 1 {
+            return Err(err(format!(
+                "`{LABEL}.then_by_choice[{id}]` must contain exactly one `place_counters` op"
+            )));
+        }
+        let item = branch_arr[0].as_object().ok_or_else(|| {
+            err(format!(
+                "`{LABEL}.then_by_choice[{id}][0]` must be an object"
+            ))
+        })?;
+        require_exact_keys_in_map(
+            item,
+            &["op", "card", "counter", "amount", "source"],
+            &format!("{LABEL}.then_by_choice[{id}][0]"),
+        )?;
+        if item["op"].as_str() != Some("place_counters")
+            || item["card"].as_str() != Some("$target.0")
+            || item["source"].as_str() != Some("$stack")
+        {
+            return Err(err(format!(
+                "`{LABEL}.then_by_choice[{id}][0]` must be `place_counters` on `$target.0` from `$stack`"
+            )));
+        }
+        let kind = match item["counter"].as_str() {
+            Some("+1/+1") => CounterKind::PlusOnePlusOne,
+            Some("charge") => CounterKind::Charge,
+            other => {
+                return Err(err(format!(
+                    "`{LABEL}.then_by_choice[{id}][0]` has unsupported counter kind `{other:?}`"
+                )));
+            }
+        };
+        let count = exact_positive_u32(
+            &item["amount"],
+            &format!("{LABEL}.then_by_choice[{id}][0].amount"),
+        )?;
+        lowered_options.push(vec![Operation::AddCounters {
+            target: 0,
+            kind,
+            count,
+        }]);
+    }
+
+    let op = Operation::ChooseOption {
+        player: RecipientRef::Controller,
+        options: lowered_options,
+        target: Some(0),
+    };
+    op.validate()
+        .map_err(|_| err("`choose_option.combat_artifact_counter_choice` failed Operation::validate"))?;
+    Ok(op)
+}
+
+/// Lower `choose_option` with `optional_source_damage` version 1 or 3
+/// (Risk Factor, Blazing Salvo, Dwarven Scorcher, Lava Blister, Skullscorch patterns).
+///
+/// Closed shape:
+/// - Exact keys: `op`, `player`, `prompt`, `options`, `then_by_choice`, `optional_source_damage`
+/// - `optional_source_damage` in `{1, 3}` (version 2 `milled_public_mana_damage` stays fail-closed)
+/// - `targets.len() == 1`:
+///   - `player: "$target.0"` requires a `Player`/`OpponentPlayer` target
+///   - `player: {"index": 0, "kind": "target_controller_information", "schema_version": 1}`
+///     requires a battlefield permanent target
+///   - Stack-spell targets (e.g. Molten Influence) stay fail-closed to match runtime admission.
+/// - Exact option ids: `["accept_damage", "decline_damage"]`
+/// - `accept_damage` branch: single `damage` op from `"$source"` targeting the same ref as `player`
+/// - `decline_damage` branch: lowered via `lower_instruction_with_derivatives`.
+fn lower_optional_source_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    const LABEL: &str = "choose_option.optional_source_damage";
+    require_exact_keys_in_map(
+        map,
+        &[
+            "op",
+            "player",
+            "prompt",
+            "options",
+            "then_by_choice",
+            "optional_source_damage",
+        ],
+        LABEL,
+    )?;
+    let version = map["optional_source_damage"].as_u64();
+    if !matches!(version, Some(1 | 3)) {
+        return Err(err(
+            "`choose_option.optional_source_damage` only supports versions 1 and 3",
+        ));
+    }
+    if targets.len() != 1 {
+        return Err(err(
+            "`choose_option.optional_source_damage` requires exactly one target",
+        ));
+    }
+    let player_val = &map["player"];
+    let (player, is_player_target) = if player_val.as_str() == Some("$target.0") {
+        if !matches!(
+            targets[0],
+            TargetRequirement::Player | TargetRequirement::OpponentPlayer
+        ) {
+            return Err(err(
+                "`choose_option.optional_source_damage` with `player: \"$target.0\"` requires a player target",
+            ));
+        }
+        (RecipientRef::AnnouncedTarget { slot: 0 }, true)
+    } else if is_target_controller_info_ref(player_val) {
+        if !targets[0].is_battlefield_object() {
+            return Err(err(
+                "`choose_option.optional_source_damage` with `target_controller_information` requires a battlefield permanent target",
+            ));
+        }
+        (RecipientRef::TargetController { slot: 0 }, false)
+    } else {
+        return Err(err(
+            "`choose_option.optional_source_damage` has unsupported `player` binding",
+        ));
+    };
+    let _prompt = exact_nonempty_str(&map["prompt"], &format!("{LABEL}.prompt"))?;
+    let (option_ids, branches_map) = validate_choose_option_entries(map, LABEL)?;
+    if option_ids != ["accept_damage", "decline_damage"] {
+        return Err(err(
+            "`choose_option.optional_source_damage` requires exact option ids [\"accept_damage\", \"decline_damage\"]",
+        ));
+    }
+
+    let accept_arr = branches_map["accept_damage"].as_array().ok_or_else(|| {
+        err("`choose_option.optional_source_damage.then_by_choice[accept_damage]` must be an array")
+    })?;
+    if accept_arr.len() != 1 {
+        return Err(err(
+            "`choose_option.optional_source_damage` `accept_damage` branch must contain exactly one `damage` op",
+        ));
+    }
+    let accept_obj = accept_arr[0].as_object().ok_or_else(|| {
+        err("`choose_option.optional_source_damage` `accept_damage[0]` must be an object")
+    })?;
+    require_exact_keys_in_map(
+        accept_obj,
+        &["op", "source", "target", "amount"],
+        &format!("{LABEL}.then_by_choice[accept_damage][0]"),
+    )?;
+    if accept_obj["op"].as_str() != Some("damage")
+        || accept_obj["source"].as_str() != Some("$source")
+        || &accept_obj["target"] != player_val
+    {
+        return Err(err(
+            "`choose_option.optional_source_damage` `accept_damage` must deal damage from `$source` to `player`",
+        ));
+    }
+    let accept_amount = exact_positive_u32(
+        &accept_obj["amount"],
+        &format!("{LABEL}.then_by_choice[accept_damage][0].amount"),
+    )?;
+    let accept_op = if is_player_target {
+        Operation::Damage {
+            amount: accept_amount,
+            target: 0,
+        }
+    } else {
+        Operation::DamageTo {
+            amount: accept_amount,
+            recipient: RecipientRef::TargetController { slot: 0 },
+        }
+    };
+
+    let decline_arr = branches_map["decline_damage"].as_array().ok_or_else(|| {
+        err("`choose_option.optional_source_damage.then_by_choice[decline_damage]` must be an array")
+    })?;
+    let mut decline_body = Vec::with_capacity(decline_arr.len());
+    for (item_idx, item) in decline_arr.iter().enumerate() {
+        let child_ctx = ctx.with_instruction_child(InstructionBranch::OptionBranch { index: 1 }, item_idx);
+        decline_body.push(lower_instruction_with_derivatives(
+            &child_ctx,
+            item,
+            targets,
+            derivatives,
+        )?);
+    }
+
+    let op = Operation::ChooseOption {
+        player,
+        options: vec![vec![accept_op], decline_body],
+        target: Some(0),
+    };
+    op.validate()
+        .map_err(|_| err("`choose_option.optional_source_damage` failed Operation::validate"))?;
+    Ok(op)
+}
+
+/// Lower a generic closed 5/6-key `choose_option` instruction (or one of the
+/// narrowly admitted marker shapes) into `Operation::ChooseOption`.
 ///
 /// Closed shape:
 /// - Required keys: `op`, `player`, `prompt`, `options`, `then_by_choice`
@@ -71,6 +491,30 @@ pub(super) fn lower_choose_option(
     }
     if map.get("op").and_then(Value::as_str) != Some("choose_option") {
         return Err(err("expected opcode `choose_option`"));
+    }
+
+    if map.contains_key("combat_keyword_share_version") {
+        return lower_combat_keyword_share(ctx, map, targets, derivatives);
+    }
+    if map.contains_key("combat_artifact_counter_choice") {
+        return lower_combat_artifact_counter_choice(map, targets);
+    }
+    if map.contains_key("optional_source_damage") {
+        return lower_optional_source_damage(ctx, map, targets, derivatives);
+    }
+    if map.contains_key("venture") {
+        return super::w8_inst_emblems_choice::lower_choose_option_venture(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        );
+    }
+    if map.contains_key("take_initiative") {
+        let _spec = super::w8_static_ascend_init::lower_take_initiative_instruction(ctx, map)?;
+        return Err(err(
+            "`choose_option` has unsupported field or marker subsystem `take_initiative` (requires Operation::TakeInitiative)",
+        ));
     }
 
     for key in map.keys() {
@@ -1029,5 +1473,416 @@ mod tests {
             lower_choose_option(&ctx, as_map(&target_group), &creature_targets, &mut derivatives)
                 .is_err()
         );
+    }
+
+    #[test]
+    fn lowers_combat_keyword_share_v3_and_rejects_invalid_shapes() {
+        let (record, program) = make_ctx_data(
+            "combat.begin.controller",
+            "battlefield",
+            vec![
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "combat.damage.participation.strike_steps",
+            ],
+        );
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        let mut derivatives = Vec::new();
+
+        let angel = json!({
+            "combat_keyword_share_version": 3,
+            "op": "choose_option",
+            "player": "$controller",
+            "prompt": "Choose an ability for creatures you control.",
+            "options": [
+                { "id": "First Strike", "label": "First Strike" },
+                { "id": "Vigilance", "label": "Vigilance" },
+                { "id": "Lifelink", "label": "Lifelink" }
+            ],
+            "then_by_choice": {
+                "First Strike": [{
+                    "op": "modify_all_matching_permanents_until_end_of_turn",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "controller": "$controller",
+                        "types_all": ["creature"]
+                    },
+                    "power": 0,
+                    "toughness": 0,
+                    "keywords": ["First Strike"]
+                }],
+                "Vigilance": [{
+                    "op": "modify_all_matching_permanents_until_end_of_turn",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "controller": "$controller",
+                        "types_all": ["creature"]
+                    },
+                    "power": 0,
+                    "toughness": 0,
+                    "keywords": ["Vigilance"]
+                }],
+                "Lifelink": [{
+                    "op": "modify_all_matching_permanents_until_end_of_turn",
+                    "predicate": {
+                        "zones": ["battlefield"],
+                        "controller": "$controller",
+                        "types_all": ["creature"]
+                    },
+                    "power": 0,
+                    "toughness": 0,
+                    "keywords": ["Lifelink"]
+                }]
+            }
+        });
+        let op = lower_choose_option(&ctx, as_map(&angel), &[], &mut derivatives).unwrap();
+        match op {
+            Operation::ChooseOption {
+                player,
+                options,
+                target,
+            } => {
+                assert_eq!(player, RecipientRef::Controller);
+                assert_eq!(target, None);
+                assert_eq!(options.len(), 3);
+                for branch in &options {
+                    assert_eq!(branch.len(), 1);
+                    assert!(matches!(branch[0], Operation::ModifySelection { .. }));
+                }
+            }
+            other => panic!("expected ChooseOption, got {other:?}"),
+        }
+
+        // Wrong version fails closed.
+        let mut bad_ver = angel.clone();
+        bad_ver
+            .as_object_mut()
+            .unwrap()
+            .insert("combat_keyword_share_version".to_string(), json!(2));
+        assert!(lower_choose_option(&ctx, as_map(&bad_ver), &[], &mut derivatives).is_err());
+
+        // Non-empty targets fails closed.
+        assert!(
+            lower_choose_option(
+                &ctx,
+                as_map(&angel),
+                &[TargetRequirement::Creature],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_combat_artifact_counter_choice_v1_and_rejects_invalid_shapes() {
+        let (record, program) = make_ctx_data("combat.begin.controller", "battlefield", vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        let targets = [TargetRequirement::Creature];
+        let mut derivatives = Vec::new();
+
+        let inspirit = json!({
+            "combat_artifact_counter_choice": 1,
+            "op": "choose_option",
+            "player": "$controller",
+            "prompt": "Choose counters for the targeted artifact.",
+            "options": [
+                { "id": "plus", "label": "One +1/+1 counter" },
+                { "id": "charge", "label": "Two charge counters" }
+            ],
+            "then_by_choice": {
+                "plus": [{
+                    "op": "place_counters",
+                    "card": "$target.0",
+                    "counter": "+1/+1",
+                    "amount": 1,
+                    "source": "$stack"
+                }],
+                "charge": [{
+                    "op": "place_counters",
+                    "card": "$target.0",
+                    "counter": "charge",
+                    "amount": 2,
+                    "source": "$stack"
+                }]
+            }
+        });
+        let op = lower_choose_option(&ctx, as_map(&inspirit), &targets, &mut derivatives).unwrap();
+        assert_eq!(
+            op,
+            Operation::ChooseOption {
+                player: RecipientRef::Controller,
+                options: vec![
+                    vec![Operation::AddCounters {
+                        target: 0,
+                        kind: CounterKind::PlusOnePlusOne,
+                        count: 1,
+                    }],
+                    vec![Operation::AddCounters {
+                        target: 0,
+                        kind: CounterKind::Charge,
+                        count: 2,
+                    }],
+                ],
+                target: Some(0),
+            }
+        );
+
+        // Wrong source fails closed.
+        let mut bad_src = inspirit.clone();
+        bad_src["then_by_choice"]["plus"][0]["source"] = json!("$source");
+        assert!(lower_choose_option(&ctx, as_map(&bad_src), &targets, &mut derivatives).is_err());
+
+        // Unsupported counter kind fails closed.
+        let mut bad_kind = inspirit.clone();
+        bad_kind["then_by_choice"]["charge"][0]["counter"] = json!("loyalty");
+        assert!(lower_choose_option(&ctx, as_map(&bad_kind), &targets, &mut derivatives).is_err());
+
+        // Missing target fails closed.
+        assert!(lower_choose_option(&ctx, as_map(&inspirit), &[], &mut derivatives).is_err());
+    }
+
+    #[test]
+    fn lowers_optional_source_damage_v1_v3_and_rejects_v2_and_stack_targets() {
+        let (record, program) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec![
+                "damage.amount.positive",
+                "damage.result.player_life",
+                "damage.source.stack_current_or_lki",
+                "target.revalidate_resolution",
+                "zone.draw.library_to_hand",
+            ],
+        );
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        let mut derivatives = Vec::new();
+
+        // Risk Factor pattern (player target).
+        let risk_factor = json!({
+            "op": "choose_option",
+            "optional_source_damage": 1,
+            "player": "$target.0",
+            "prompt": "Allow this source to deal damage to you?",
+            "options": [
+                { "id": "accept_damage", "label": "Allow 4 damage" },
+                { "id": "decline_damage", "label": "The controller draws 3 cards" }
+            ],
+            "then_by_choice": {
+                "accept_damage": [{
+                    "op": "damage",
+                    "source": "$source",
+                    "target": "$target.0",
+                    "amount": 4
+                }],
+                "decline_damage": [{
+                    "op": "draw",
+                    "player": "$controller",
+                    "count": 3,
+                    "private": true
+                }]
+            }
+        });
+        let op = lower_choose_option(
+            &ctx,
+            as_map(&risk_factor),
+            &[TargetRequirement::OpponentPlayer],
+            &mut derivatives,
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::ChooseOption {
+                player: RecipientRef::AnnouncedTarget { slot: 0 },
+                options: vec![
+                    vec![Operation::Damage {
+                        amount: 4,
+                        target: 0,
+                    }],
+                    vec![Operation::Draw { amount: 3 }],
+                ],
+                target: Some(0),
+            }
+        );
+
+        // Blazing Salvo / Dwarven Scorcher pattern (target_controller_information on creature).
+        let blazing_salvo = json!({
+            "op": "choose_option",
+            "optional_source_damage": 3,
+            "player": {
+                "index": 0,
+                "kind": "target_controller_information",
+                "schema_version": 1
+            },
+            "prompt": "Allow this source to deal damage to you?",
+            "options": [
+                { "id": "accept_damage", "label": "Allow 2 damage" },
+                { "id": "decline_damage", "label": "Deal 1 damage to target creature" }
+            ],
+            "then_by_choice": {
+                "accept_damage": [{
+                    "op": "damage",
+                    "source": "$source",
+                    "target": {
+                        "index": 0,
+                        "kind": "target_controller_information",
+                        "schema_version": 1
+                    },
+                    "amount": 2
+                }],
+                "decline_damage": [{
+                    "op": "damage",
+                    "source": "$source",
+                    "target": "$target.0",
+                    "amount": 1
+                }]
+            }
+        });
+        let op = lower_choose_option(
+            &ctx,
+            as_map(&blazing_salvo),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::ChooseOption {
+                player: RecipientRef::TargetController { slot: 0 },
+                options: vec![
+                    vec![Operation::DamageTo {
+                        amount: 2,
+                        recipient: RecipientRef::TargetController { slot: 0 },
+                    }],
+                    vec![Operation::Damage {
+                        amount: 1,
+                        target: 0,
+                    }],
+                ],
+                target: Some(0),
+            }
+        );
+
+        // Version 2 (Combustible Gearhulk) stays fail-closed.
+        let mut v2 = risk_factor.clone();
+        v2.as_object_mut()
+            .unwrap()
+            .insert("optional_source_damage".to_string(), json!(2));
+        assert!(
+            lower_choose_option(
+                &ctx,
+                as_map(&v2),
+                &[TargetRequirement::OpponentPlayer],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+
+        // Non-player target with player: "$target.0" fails closed.
+        assert!(
+            lower_choose_option(
+                &ctx,
+                as_map(&risk_factor),
+                &[TargetRequirement::Creature],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+
+        // Mismatched accept_damage target fails closed.
+        let mut bad_dmg_target = risk_factor.clone();
+        bad_dmg_target["then_by_choice"]["accept_damage"][0]["target"] = json!("$controller");
+        assert!(
+            lower_choose_option(
+                &ctx,
+                as_map(&bad_dmg_target),
+                &[TargetRequirement::OpponentPlayer],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn choose_option_wires_venture_and_take_initiative_fail_closed() {
+        let (record_init, program_init) = make_ctx_data(
+            "permanent.enter.self",
+            "battlefield",
+            vec!["variant.initiative.take"],
+        );
+        let v6_init = LoweringContext::new(&record_init, &program_init, 6)
+            .for_ability(&program_init.abilities[0])
+            .unwrap();
+        let v5_init = LoweringContext::new(&record_init, &program_init, 5)
+            .for_ability(&program_init.abilities[0])
+            .unwrap();
+        let (record_plain, program_plain) =
+            make_ctx_data("permanent.enter.self", "battlefield", vec![]);
+        let v6_plain = LoweringContext::new(&record_plain, &program_plain, 6)
+            .for_ability(&program_plain.abilities[0])
+            .unwrap();
+        let mut derivatives = Vec::new();
+
+        let venture = json!({
+            "op": "choose_option",
+            "player": "$controller",
+            "venture": { "mode": "ordinary", "schema_version": 1 }
+        });
+        let venture_err =
+            lower_choose_option(&v6_plain, as_map(&venture), &[], &mut derivatives).unwrap_err();
+        assert!(
+            venture_err.message.contains("venture")
+                && venture_err
+                    .message
+                    .contains("Operation::VentureIntoDungeon"),
+            "unexpected venture diagnostic: {}",
+            venture_err.message
+        );
+        assert!(lower_choose_option(&v5_init, as_map(&venture), &[], &mut derivatives).is_err());
+
+        let bad_venture = json!({
+            "op": "choose_option",
+            "player": "$controller",
+            "venture": { "mode": "initiative", "schema_version": 1 }
+        });
+        assert!(
+            lower_choose_option(&v6_plain, as_map(&bad_venture), &[], &mut derivatives).is_err()
+        );
+
+        let initiative = json!({
+            "op": "choose_option",
+            "player": "$controller",
+            "take_initiative": { "schema_version": 1 }
+        });
+        let init_err =
+            lower_choose_option(&v6_init, as_map(&initiative), &[], &mut derivatives).unwrap_err();
+        assert!(
+            init_err.message.contains("take_initiative")
+                && init_err.message.contains("Operation::TakeInitiative"),
+            "unexpected take_initiative diagnostic: {}",
+            init_err.message
+        );
+
+        let init_no_cap =
+            lower_choose_option(&v6_plain, as_map(&initiative), &[], &mut derivatives).unwrap_err();
+        assert!(
+            init_no_cap.message.contains("variant.initiative.take"),
+            "unexpected missing-cap diagnostic: {}",
+            init_no_cap.message
+        );
+        assert!(
+            lower_choose_option(&v5_init, as_map(&initiative), &[], &mut derivatives).is_err()
+        );
+
+        let bad_init = json!({
+            "op": "choose_option",
+            "player": "$controller",
+            "take_initiative": { "schema_version": 2 }
+        });
+        assert!(lower_choose_option(&v6_init, as_map(&bad_init), &[], &mut derivatives).is_err());
     }
 }

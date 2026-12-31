@@ -61,6 +61,53 @@ pub fn lower_offer_optional_payment(
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "offer_optional_payment")?;
 
+    if let Some(spec) = super::w8_reflexive_opt::parse_reflexive_optional(ctx.schema_version, map)?
+    {
+        return match spec {
+            super::w8_reflexive_opt::ReflexiveOptionalSpec::NonManaSource(source_spec) => {
+                if source_spec.payment.kind == super::w8_reflexive_opt::OptionalPaymentKind::Energy
+                {
+                    Err(err(format!(
+                        "offer_optional_payment `source` maintenance with payment kind `energy` (amount={}, pay_sv={}) requires OptionalPaymentCost::PayEnergy",
+                        source_spec.payment.amount, source_spec.payment.schema_version,
+                    )))
+                } else {
+                    let payment_obj =
+                        map.get("payment").and_then(Value::as_object).ok_or_else(|| {
+                            err("offer_optional_payment requires a `payment` object")
+                        })?;
+                    let cost = parse_optional_payment_cost(payment_obj, ctx.schema_version)?;
+                    cost.validate()
+                        .map_err(|e| err(format!("invalid optional payment cost: {}", e.detail)))?;
+                    Ok(Operation::OfferOptionalPayment {
+                        payer: RecipientRef::Controller,
+                        cost,
+                        then_body: Vec::new(),
+                        else_body: vec![Operation::SacrificeSource],
+                    })
+                }
+            }
+            other => Err(err(other.missing_variant_diagnostic())),
+        };
+    }
+
+    if map
+        .get("payment")
+        .and_then(Value::as_object)
+        .and_then(|p| p.get("kind"))
+        .and_then(Value::as_str)
+        == Some("energy")
+    {
+        let spec = super::w8_energy_payment::parse_optional_energy_payment_spec(
+            ctx.schema_version,
+            &Value::Object(map.clone()),
+        )?;
+        return Err(err(format!(
+            "offer_optional_payment `kind: \"energy\"` (amount={}, pay_sv={}) requires OptionalPaymentCost::PayEnergy",
+            spec.payment.amount, spec.payment.schema_version,
+        )));
+    }
+
     const ALLOWED_KEYS: &[&str] = &[
         "op",
         "player",
@@ -204,6 +251,11 @@ fn parse_optional_payment_cost(
     if kind == "mana" {
         return Err(err(
             "offer_optional_payment does not accept `kind: \"mana\"`; route mana payments to Operation::OfferOptionalManaPayment",
+        ));
+    }
+    if kind == "energy" {
+        return Err(err(
+            "offer_optional_payment `kind: \"energy\"` requires OptionalPaymentCost::PayEnergy",
         ));
     }
 
@@ -1622,6 +1674,178 @@ mod tests {
         let ctx_v5 = base_v5.for_ability(&program.abilities[0]).unwrap().for_instruction(0);
         assert!(
             lower_offer_optional_payment(&ctx_v5, as_map(&payload), &[], &mut derivs).is_err()
+        );
+    }
+
+    #[test]
+    fn offer_optional_payment_lowers_non_mana_source_maintenance_and_rejects_energy() {
+        let life_source = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 3,
+            "source": "$source.zone_object",
+            "payment": {
+                "kind": "life",
+                "amount": 2,
+                "predicate": null,
+                "requirements": null,
+                "schema_version": 2,
+            },
+        });
+        let (rec, prog) = make_ctx_data("step.begin", "battlefield", vec![], vec![life_source.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+        assert!(matches!(
+            lower_offer_optional_payment(&ctx, as_map(&life_source), &[], &mut derivs).unwrap(),
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::PayLife { amount: 2 },
+                then_body,
+                else_body,
+            } if then_body.is_empty() && else_body == vec![Operation::SacrificeSource]
+        ));
+
+        let exile_source = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 3,
+            "source": "$source.zone_object",
+            "payment": {
+                "kind": "exile",
+                "amount": 1,
+                "predicate": { "owner": "$controller", "zones": ["graveyard"] },
+                "requirements": null,
+                "schema_version": 3,
+            },
+        });
+        assert!(matches!(
+            lower_offer_optional_payment(&ctx, as_map(&exile_source), &[], &mut derivs).unwrap(),
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::ExileFromGraveyard { amount: 1, .. },
+                then_body,
+                else_body,
+            } if then_body.is_empty() && else_body == vec![Operation::SacrificeSource]
+        ));
+
+        let energy_source = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 3,
+            "source": "$source.zone_object",
+            "payment": {
+                "kind": "energy",
+                "amount": 2,
+                "predicate": null,
+                "requirements": null,
+                "schema_version": 2,
+            },
+        });
+        let energy_err =
+            lower_offer_optional_payment(&ctx, as_map(&energy_source), &[], &mut derivs)
+                .unwrap_err();
+        assert!(energy_err.message.contains("OptionalPaymentCost::PayEnergy"));
+
+        let mut bad_source = life_source.clone();
+        bad_source["source"] = json!("$target.0");
+        assert!(lower_offer_optional_payment(&ctx, as_map(&bad_source), &[], &mut derivs).is_err());
+
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(
+            lower_offer_optional_payment(&ctx_v5, as_map(&life_source), &[], &mut derivs).is_err()
+        );
+    }
+
+    #[test]
+    fn offer_optional_payment_fails_closed_on_reflexive_program_and_energy() {
+        let non_mana_reflexive = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 4,
+            "payment": {
+                "amount": 1,
+                "kind": "sacrifice",
+                "predicate": { "types_any": ["creature"], "zones": ["battlefield"] },
+                "requirements": null,
+                "schema_version": 2,
+            },
+            "reflexive_program": {
+                "kind": "reflexive_trigger_program",
+                "schema_version": 1,
+                "mechanic_ids": ["cr-121-drawing-a-card"],
+                "target_schema": { "categories": ["player"], "count": 1, "zones": ["player"] },
+                "effects": [{ "op": "draw", "player": "$target.0", "count": 1, "private": true }],
+            },
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![non_mana_reflexive.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+        let rp_err =
+            lower_offer_optional_payment(&ctx, as_map(&non_mana_reflexive), &[], &mut derivs)
+                .unwrap_err();
+        assert!(rp_err.message.contains("Operation::ReflexiveTrigger"));
+
+        let mana_reflexive = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 4,
+            "cost": { "W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0, "GENERIC": 1 },
+            "payment": {
+                "amount": 1,
+                "kind": "mana",
+                "predicate": null,
+                "requirements": { "W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0, "GENERIC": 1 },
+                "schema_version": 2,
+            },
+            "reflexive_program": {
+                "kind": "reflexive_trigger_program",
+                "schema_version": 1,
+                "mechanic_ids": ["cr-115-targets"],
+                "target_schema": { "categories": ["permanent"], "count": 1, "zones": ["battlefield"] },
+                "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+            },
+        });
+        let mana_rp_err =
+            lower_offer_optional_payment(&ctx, as_map(&mana_reflexive), &[], &mut derivs)
+                .unwrap_err();
+        assert!(mana_rp_err.message.contains("Operation::ReflexiveTrigger"));
+
+        let energy_opt = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 2,
+            "payment": {
+                "kind": "energy",
+                "amount": 2,
+                "predicate": null,
+                "requirements": null,
+                "schema_version": 2,
+            },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        let energy_err =
+            lower_offer_optional_payment(&ctx, as_map(&energy_opt), &[], &mut derivs).unwrap_err();
+        assert!(energy_err.message.contains("OptionalPaymentCost::PayEnergy"));
+
+        let energy_cost_alias = json!({
+            "op": "offer_optional_payment",
+            "player": "$controller",
+            "cost": { "kind": "energy", "amount": 2 },
+            "effects": [{ "op": "draw", "player": "$controller", "count": 1, "private": true }],
+        });
+        let energy_cost_err =
+            lower_offer_optional_payment(&ctx, as_map(&energy_cost_alias), &[], &mut derivs)
+                .unwrap_err();
+        assert!(energy_cost_err.message.contains("OptionalPaymentCost::PayEnergy"));
+
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(
+            lower_offer_optional_payment(&ctx_v5, as_map(&non_mana_reflexive), &[], &mut derivs)
+                .is_err()
         );
     }
 }

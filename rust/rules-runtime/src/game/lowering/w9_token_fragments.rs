@@ -723,7 +723,7 @@ pub fn lower_token_granted_activated(
             loyalty_delta: None,
             crew_power: None,
         },
-        result: ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))),
+        result: ActivationResult::Mana(mana_output_from_fixed_colors(colors)),
         spend_restriction: None,
         requirements: Default::default(),
     };
@@ -959,7 +959,7 @@ fn lower_token_restricted_mana_activation(
             loyalty_delta: None,
             crew_power: None,
         },
-        result: ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))),
+        result: ActivationResult::Mana(mana_output_from_fixed_colors(colors)),
         spend_restriction: Some(spend_restriction),
         requirements: Default::default(),
     };
@@ -1352,6 +1352,16 @@ fn single_colored_mana(color: ManaColor) -> [u16; 6] {
     colored
 }
 
+fn mana_output_from_fixed_colors(colors: Vec<ManaColor>) -> ManaOutput {
+    if colors.len() == 1 {
+        let mut bundle = [0u32; 6];
+        bundle[colors[0].index()] = 1;
+        ManaOutput::FixedBundle(bundle)
+    } else {
+        ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
+    }
+}
+
 /// Alternate closed path for `Sacrifice this creature: Add {C}.` (51/90 corpus rows:
 /// Eldrazi Scion and Eldrazi Spawn tokens) and `{T}, Sacrifice this creature: Add one
 /// mana of any color.` (1/90 corpus row), which `bestow_granted::lower_granted_activated_fragment`
@@ -1469,7 +1479,7 @@ pub fn lower_token_sacrifice_mana_activation(
             loyalty_delta: None,
             crew_power: None,
         },
-        result: ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))),
+        result: ActivationResult::Mana(mana_output_from_fixed_colors(colors)),
         spend_restriction: None,
         requirements: Default::default(),
     };
@@ -1696,9 +1706,7 @@ mod tests {
                 assert!(!activation.cost.sacrifice_source);
                 assert_eq!(
                     activation.result,
-                    ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
-                        vec![ManaColor::Green]
-                    )))
+                    ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0]))
                 );
             }
             other => panic!("unexpected outcome: {other:?}"),
@@ -1728,9 +1736,7 @@ mod tests {
                 assert!(activation.cost.sacrifice_source);
                 assert_eq!(
                     activation.result,
-                    ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(
-                        vec![ManaColor::Colorless]
-                    )))
+                    ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]))
                 );
             }
             other => panic!("unexpected kind: {other:?}"),

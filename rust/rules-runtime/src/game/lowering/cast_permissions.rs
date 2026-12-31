@@ -55,6 +55,7 @@ const CONDITIONAL_FLASH_CAPABILITY: &str = "timing.cast.conditional_self_flash";
 
 const FLASHBACK_HANDLER_ID: &str = "casting.flashback.fixed-mana.v1";
 const FLASHBACK_CAPABILITY: &str = "casting.flashback.fixed_mana";
+const FIXED_LIFE_PAYMENT_CAPABILITY: &str = "casting.additional_cost.fixed_life_payment";
 const FLASHBACK_TEMPLATE_ID: &str = "ordinary-fixed-mana-flashback-v1";
 const COMMANDER_FLASHBACK_HANDLER_ID: &str = "casting.flashback.owned-commander-reduction.v1";
 
@@ -1006,7 +1007,6 @@ fn lower_fixed_flashback(
     if ability.event != "cast.cost"
         || ability.active_zone != "all"
         || ability.template_id() != Some(FLASHBACK_TEMPLATE_ID)
-        || !require_exact_capability_set(ability, &[FLASHBACK_CAPABILITY])
         || !has_exact_keys(
             descriptor,
             &[
@@ -1040,25 +1040,59 @@ fn lower_fixed_flashback(
             "life_payment",
         ],
     ) || !is_version_one(&proof["schema_version"])
-        || !proof["life_payment"].is_null()
     {
         return Err(LoweringError::native(
             "Flashback is outside the bound fixed-mana-only source line",
         ));
     }
+    let life_payment = if proof["life_payment"].is_null() {
+        if !require_exact_capability_set(ability, &[FLASHBACK_CAPABILITY]) {
+            return Err(LoweringError::native(
+                "Flashback requires the trusted fixed-mana cast-cost carrier",
+            ));
+        }
+        0
+    } else if ctx.schema_version >= 6 {
+        let amount = exact_u32(&proof["life_payment"], "Flashback life_payment")?;
+        if amount == 0
+            || !require_exact_capability_set(
+                ability,
+                &[FLASHBACK_CAPABILITY, FIXED_LIFE_PAYMENT_CAPABILITY],
+            )
+        {
+            return Err(LoweringError::native(
+                "Flashback life_payment requires a positive u32 and fixed_life_payment capability",
+            ));
+        }
+        amount
+    } else {
+        return Err(LoweringError::native(
+            "Flashback life_payment requires schema version 6 or newer",
+        ));
+    };
     let (line, oracle_line) = validate_ab_line(proof, "Flashback")?;
     let cost_text = exact_str(&proof["cost_text"], "Flashback cost_text")?;
     let mana = checked_mana_vector(&proof["mana_cost"], true, "Flashback")?;
     require_matching_ordinary_cost_text(cost_text, mana, "Flashback")?;
 
     let cleaned = without_parenthetical_reminder(oracle_line);
-    if !cleaned
-        .to_ascii_lowercase()
-        .starts_with("flashback ")
-    {
-        return Err(LoweringError::native(
-            "Flashback Oracle line does not match fixed-mana Flashback grammar",
-        ));
+    let cleaned_lower = cleaned.trim().trim_end_matches('.').to_ascii_lowercase();
+    if life_payment == 0 {
+        if !cleaned_lower.starts_with("flashback ") {
+            return Err(LoweringError::native(
+                "Flashback Oracle line does not match fixed-mana Flashback grammar",
+            ));
+        }
+    } else {
+        let expected_suffix = format!(", pay {life_payment} life");
+        if !(cleaned_lower.starts_with("flashback\u{2014}")
+            || cleaned_lower.starts_with("flashback\u{2013}"))
+            || !cleaned_lower.ends_with(&expected_suffix)
+        {
+            return Err(LoweringError::native(
+                "Flashback Oracle line does not match fixed-mana life-payment Flashback grammar",
+            ));
+        }
     }
 
     let face = ctx.face.ok_or_else(|| {
@@ -1074,7 +1108,7 @@ fn lower_fixed_flashback(
             "Flashback is outside the bound fixed-mana-only source line",
         ));
     }
-    wrap_permission(CastPermission::Flashback { mana })
+    wrap_permission(CastPermission::Flashback { mana, life_payment })
 }
 
 fn lower_sacrifice_flashback(
@@ -1339,99 +1373,48 @@ fn lower_top_of_library(ability: &AbilityIR) -> LoweringResult<Option<AbilityKin
     wrap_permission(CastPermission::PlayFromTopOfLibrary { filter })
 }
 
-fn is_unqualified_land_query(value: &Value) -> bool {
-    const QUERY_KEYS: &[&str] = &[
-        "colors_all",
-        "colors_any",
-        "controller",
-        "exclude_ref",
-        "excluded_types",
-        "include_phased_out",
-        "keywords_all",
-        "known_to_actor",
-        "owner",
-        "subtypes_all",
-        "supertypes_all",
-        "tapped",
-        "token",
-        "types_all",
-        "types_any",
-        "zones",
-    ];
-    let Some(query) = value.as_object() else {
-        return false;
-    };
-    if !has_exact_keys(query, QUERY_KEYS) {
-        return false;
+const LIBRARY_TOP_QUERY_KEYS: &[&str] = &[
+    "colors_all",
+    "colors_any",
+    "controller",
+    "exclude_ref",
+    "excluded_types",
+    "include_phased_out",
+    "keywords_all",
+    "known_to_actor",
+    "owner",
+    "subtypes_all",
+    "supertypes_all",
+    "tapped",
+    "token",
+    "types_all",
+    "types_any",
+    "zones",
+];
+
+fn empty_filtered_top_of_library() -> TopOfLibraryFilter {
+    TopOfLibraryFilter::Filtered {
+        types_all: Vec::new(),
+        types_any: Vec::new(),
+        subtypes_all: Vec::new(),
+        subtypes_any: Vec::new(),
+        supertypes_all: Vec::new(),
+        keywords_all: Vec::new(),
+        keywords_any: Vec::new(),
+        allow_lands: false,
+        exclude_lands: false,
+        historic: false,
     }
-    let types_all_is_land = query["types_all"]
-        .as_array()
-        .is_some_and(|arr| arr.len() == 1 && arr[0].as_str() == Some("land"));
-    let empty_arrays = [
-        "colors_all",
-        "colors_any",
-        "excluded_types",
-        "keywords_all",
-        "subtypes_all",
-        "supertypes_all",
-        "types_any",
-        "zones",
-    ]
-    .iter()
-    .all(|key| query[*key].as_array().is_some_and(Vec::is_empty));
-    let null_fields = [
-        "controller",
-        "exclude_ref",
-        "known_to_actor",
-        "owner",
-        "tapped",
-        "token",
-    ]
-    .iter()
-    .all(|key| query[*key].is_null());
-    types_all_is_land
-        && empty_arrays
-        && null_fields
-        && query["include_phased_out"].as_bool() == Some(false)
 }
 
-fn unqualified_spell_query_card_type(value: &Value) -> Option<Option<CardType>> {
-    const QUERY_KEYS: &[&str] = &[
-        "colors_all",
-        "colors_any",
-        "controller",
-        "exclude_ref",
-        "excluded_types",
-        "include_phased_out",
-        "keywords_all",
-        "known_to_actor",
-        "owner",
-        "subtypes_all",
-        "supertypes_all",
-        "tapped",
-        "token",
-        "types_all",
-        "types_any",
-        "zones",
-    ];
+fn parse_library_top_query_base(value: &Value) -> Option<&Map<String, Value>> {
     let query = value.as_object()?;
-    if !has_exact_keys(query, QUERY_KEYS) {
+    if !has_exact_keys(query, LIBRARY_TOP_QUERY_KEYS) {
         return None;
     }
-    let excluded_is_land = query["excluded_types"]
-        .as_array()
-        .is_some_and(|arr| arr.len() == 1 && arr[0].as_str() == Some("land"));
-    let empty_arrays = [
-        "colors_all",
-        "colors_any",
-        "keywords_all",
-        "subtypes_all",
-        "supertypes_all",
-        "types_any",
-        "zones",
-    ]
-    .iter()
-    .all(|key| query[*key].as_array().is_some_and(Vec::is_empty));
+    let always_empty = ["colors_all", "colors_any", "zones"]
+        .iter()
+        .all(|key| query[*key].as_array().is_some_and(Vec::is_empty));
     let null_fields = [
         "controller",
         "exclude_ref",
@@ -1442,22 +1425,206 @@ fn unqualified_spell_query_card_type(value: &Value) -> Option<Option<CardType>> 
     ]
     .iter()
     .all(|key| query[*key].is_null());
-    if !excluded_is_land
-        || !empty_arrays
-        || !null_fields
-        || query["include_phased_out"].as_bool() != Some(false)
+    if !always_empty || !null_fields || query["include_phased_out"].as_bool() != Some(false) {
+        return None;
+    }
+    Some(query)
+}
+
+fn is_empty_array_field(query: &Map<String, Value>, key: &str) -> bool {
+    query[key].as_array().is_some_and(Vec::is_empty)
+}
+
+fn has_only_string_array_field(query: &Map<String, Value>, key: &str, expected: &[&str]) -> bool {
+    let Some(arr) = query[key].as_array() else {
+        return false;
+    };
+    arr.len() == expected.len()
+        && expected
+            .iter()
+            .zip(arr.iter())
+            .all(|(want, got)| got.as_str() == Some(*want))
+}
+
+fn is_unqualified_land_query(value: &Value) -> bool {
+    let Some(query) = parse_library_top_query_base(value) else {
+        return false;
+    };
+    has_only_string_array_field(query, "types_all", &["land"])
+        && [
+            "excluded_types",
+            "keywords_all",
+            "subtypes_all",
+            "supertypes_all",
+            "types_any",
+        ]
+        .iter()
+        .all(|key| is_empty_array_field(query, key))
+}
+
+fn is_snow_land_query(value: &Value) -> bool {
+    let Some(query) = parse_library_top_query_base(value) else {
+        return false;
+    };
+    has_only_string_array_field(query, "types_all", &["land"])
+        && has_only_string_array_field(query, "supertypes_all", &["snow"])
+        && ["excluded_types", "keywords_all", "subtypes_all", "types_any"]
+            .iter()
+            .all(|key| is_empty_array_field(query, key))
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum HistoricComponent {
+    Artifact,
+    Legendary,
+    Saga,
+}
+
+fn parse_historic_land_component(value: &Value) -> Option<HistoricComponent> {
+    let query = parse_library_top_query_base(value)?;
+    if !is_empty_array_field(query, "excluded_types")
+        || !is_empty_array_field(query, "keywords_all")
+        || !is_empty_array_field(query, "types_any")
     {
         return None;
     }
+    if has_only_string_array_field(query, "types_all", &["artifact", "land"])
+        && is_empty_array_field(query, "supertypes_all")
+        && is_empty_array_field(query, "subtypes_all")
+    {
+        Some(HistoricComponent::Artifact)
+    } else if has_only_string_array_field(query, "types_all", &["land"])
+        && has_only_string_array_field(query, "supertypes_all", &["legendary"])
+        && is_empty_array_field(query, "subtypes_all")
+    {
+        Some(HistoricComponent::Legendary)
+    } else if has_only_string_array_field(query, "types_all", &["land"])
+        && is_empty_array_field(query, "supertypes_all")
+        && has_only_string_array_field(query, "subtypes_all", &["saga"])
+    {
+        Some(HistoricComponent::Saga)
+    } else {
+        None
+    }
+}
+
+fn parse_historic_spell_component(value: &Value) -> Option<HistoricComponent> {
+    let query = parse_library_top_query_base(value)?;
+    if !has_only_string_array_field(query, "excluded_types", &["land"])
+        || !is_empty_array_field(query, "keywords_all")
+        || !is_empty_array_field(query, "types_any")
+    {
+        return None;
+    }
+    if has_only_string_array_field(query, "types_all", &["artifact"])
+        && is_empty_array_field(query, "supertypes_all")
+        && is_empty_array_field(query, "subtypes_all")
+    {
+        Some(HistoricComponent::Artifact)
+    } else if is_empty_array_field(query, "types_all")
+        && has_only_string_array_field(query, "supertypes_all", &["legendary"])
+        && is_empty_array_field(query, "subtypes_all")
+    {
+        Some(HistoricComponent::Legendary)
+    } else if is_empty_array_field(query, "types_all")
+        && is_empty_array_field(query, "supertypes_all")
+        && has_only_string_array_field(query, "subtypes_all", &["saga"])
+    {
+        Some(HistoricComponent::Saga)
+    } else {
+        None
+    }
+}
+
+fn has_all_historic_components<F>(queries: &[Value], parse: F) -> bool
+where
+    F: Fn(&Value) -> Option<HistoricComponent>,
+{
+    if queries.len() != 3 {
+        return false;
+    }
+    let mut seen = [false; 3];
+    for query in queries {
+        let idx = match parse(query) {
+            Some(HistoricComponent::Artifact) => 0,
+            Some(HistoricComponent::Legendary) => 1,
+            Some(HistoricComponent::Saga) => 2,
+            None => return false,
+        };
+        if seen[idx] {
+            return false;
+        }
+        seen[idx] = true;
+    }
+    seen.into_iter().all(|present| present)
+}
+
+#[derive(Debug, Eq, PartialEq)]
+enum SpellQueryShape {
+    Unqualified,
+    SingleType(CardType),
+    TypesAny(Vec<CardType>),
+    SingleSubtype(String),
+    SingleSupertype(String),
+    SingleKeyword(Keyword),
+}
+
+fn parse_normalized_token(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed != raw || raw.to_ascii_lowercase() != raw {
+        return None;
+    }
+    Some(raw.to_string())
+}
+
+fn parse_spell_query_shape(value: &Value) -> Option<SpellQueryShape> {
+    let query = parse_library_top_query_base(value)?;
+    if !has_only_string_array_field(query, "excluded_types", &["land"]) {
+        return None;
+    }
     let types_all = query["types_all"].as_array()?;
-    match types_all.as_slice() {
-        [] => Some(None),
-        [raw_type] => {
-            let card_type = card_type_from_name(raw_type.as_str()?)?;
+    let types_any = query["types_any"].as_array()?;
+    let subtypes_all = query["subtypes_all"].as_array()?;
+    let supertypes_all = query["supertypes_all"].as_array()?;
+    let keywords_all = query["keywords_all"].as_array()?;
+
+    let non_empty_count = usize::from(!types_all.is_empty())
+        + usize::from(!types_any.is_empty())
+        + usize::from(!subtypes_all.is_empty())
+        + usize::from(!supertypes_all.is_empty())
+        + usize::from(!keywords_all.is_empty());
+
+    match non_empty_count {
+        0 => Some(SpellQueryShape::Unqualified),
+        1 if types_all.len() == 1 => {
+            let card_type = card_type_from_name(types_all[0].as_str()?)?;
             if card_type == CardType::Land {
                 return None;
             }
-            Some(Some(card_type))
+            Some(SpellQueryShape::SingleType(card_type))
+        }
+        1 if !types_any.is_empty() => {
+            let mut out = Vec::with_capacity(types_any.len());
+            for item in types_any {
+                let card_type = card_type_from_name(item.as_str()?)?;
+                if card_type == CardType::Land || out.contains(&card_type) {
+                    return None;
+                }
+                out.push(card_type);
+            }
+            Some(SpellQueryShape::TypesAny(out))
+        }
+        1 if subtypes_all.len() == 1 => {
+            let token = parse_normalized_token(subtypes_all[0].as_str()?)?;
+            Some(SpellQueryShape::SingleSubtype(token))
+        }
+        1 if supertypes_all.len() == 1 => {
+            let token = parse_normalized_token(supertypes_all[0].as_str()?)?;
+            Some(SpellQueryShape::SingleSupertype(token))
+        }
+        1 if keywords_all.len() == 1 => {
+            let keyword = keyword_from_name(keywords_all[0].as_str()?)?;
+            Some(SpellQueryShape::SingleKeyword(keyword))
         }
         _ => None,
     }
@@ -1496,28 +1663,190 @@ fn lower_library_top_action(ability: &AbilityIR) -> LoweringResult<Option<Abilit
     let land_queries = checked["land_queries"].as_array().ok_or_else(|| {
         LoweringError::native("library-top-action land_queries must be an array")
     })?;
+    let unsupported = || {
+        LoweringError::native(
+            "library-top-action query shape is outside the closed TopOfLibraryFilter family",
+        )
+    };
     let filter = match (land_queries.as_slice(), spell_queries.as_slice()) {
         ([land], []) if is_unqualified_land_query(land) => TopOfLibraryFilter::Lands,
-        ([land], [spell])
-            if is_unqualified_land_query(land)
-                && unqualified_spell_query_card_type(spell) == Some(None) =>
+        (lands, spells)
+            if has_all_historic_components(lands, parse_historic_land_component)
+                && has_all_historic_components(spells, parse_historic_spell_component) =>
         {
-            TopOfLibraryFilter::Any
-        }
-        ([], [spell]) => match unqualified_spell_query_card_type(spell) {
-            Some(None) => TopOfLibraryFilter::Nonland,
-            Some(Some(card_type)) => TopOfLibraryFilter::CardType { card_type },
-            None => {
-                return Err(LoweringError::native(
-                    "library-top-action supports only unqualified land, any, nonland, or single-type spell queries",
-                ));
+            let mut filter = empty_filtered_top_of_library();
+            if let TopOfLibraryFilter::Filtered {
+                allow_lands,
+                historic,
+                ..
+            } = &mut filter
+            {
+                *allow_lands = true;
+                *historic = true;
             }
-        },
-        _ => {
-            return Err(LoweringError::native(
-                "library-top-action supports only unqualified land, any, nonland, or single-type spell queries",
-            ));
+            filter
         }
+        ([land], [spell]) if is_snow_land_query(land) => {
+            match parse_spell_query_shape(spell) {
+                Some(SpellQueryShape::SingleSupertype(supertype)) if supertype == "snow" => {
+                    let mut filter = empty_filtered_top_of_library();
+                    if let TopOfLibraryFilter::Filtered {
+                        supertypes_all,
+                        allow_lands,
+                        ..
+                    } = &mut filter
+                    {
+                        supertypes_all.push(supertype);
+                        *allow_lands = true;
+                    }
+                    filter
+                }
+                _ => return Err(unsupported()),
+            }
+        }
+        ([land], [spell]) if is_unqualified_land_query(land) => {
+            match parse_spell_query_shape(spell) {
+                Some(SpellQueryShape::Unqualified) => TopOfLibraryFilter::Any,
+                Some(SpellQueryShape::SingleType(card_type)) => {
+                    let mut filter = empty_filtered_top_of_library();
+                    if let TopOfLibraryFilter::Filtered {
+                        types_all,
+                        allow_lands,
+                        ..
+                    } = &mut filter
+                    {
+                        types_all.push(card_type);
+                        *allow_lands = true;
+                    }
+                    filter
+                }
+                Some(SpellQueryShape::SingleSubtype(subtype)) => {
+                    let mut filter = empty_filtered_top_of_library();
+                    if let TopOfLibraryFilter::Filtered {
+                        subtypes_all,
+                        allow_lands,
+                        ..
+                    } = &mut filter
+                    {
+                        subtypes_all.push(subtype);
+                        *allow_lands = true;
+                    }
+                    filter
+                }
+                _ => return Err(unsupported()),
+            }
+        }
+        ([], [spell]) => match parse_spell_query_shape(spell) {
+            Some(SpellQueryShape::Unqualified) => TopOfLibraryFilter::Nonland,
+            Some(SpellQueryShape::SingleType(card_type)) => {
+                TopOfLibraryFilter::CardType { card_type }
+            }
+            Some(SpellQueryShape::TypesAny(types)) => {
+                let mut filter = empty_filtered_top_of_library();
+                if let TopOfLibraryFilter::Filtered {
+                    types_any,
+                    exclude_lands,
+                    ..
+                } = &mut filter
+                {
+                    *types_any = types;
+                    *exclude_lands = true;
+                }
+                filter
+            }
+            Some(SpellQueryShape::SingleSubtype(subtype)) => {
+                let mut filter = empty_filtered_top_of_library();
+                if let TopOfLibraryFilter::Filtered {
+                    subtypes_all,
+                    exclude_lands,
+                    ..
+                } = &mut filter
+                {
+                    subtypes_all.push(subtype);
+                    *exclude_lands = true;
+                }
+                filter
+            }
+            Some(SpellQueryShape::SingleSupertype(supertype)) => {
+                let mut filter = empty_filtered_top_of_library();
+                if let TopOfLibraryFilter::Filtered {
+                    supertypes_all,
+                    exclude_lands,
+                    ..
+                } = &mut filter
+                {
+                    supertypes_all.push(supertype);
+                    *exclude_lands = true;
+                }
+                filter
+            }
+            Some(SpellQueryShape::SingleKeyword(keyword)) => {
+                let mut filter = empty_filtered_top_of_library();
+                if let TopOfLibraryFilter::Filtered {
+                    keywords_all,
+                    exclude_lands,
+                    ..
+                } = &mut filter
+                {
+                    keywords_all.push(keyword);
+                    *exclude_lands = true;
+                }
+                filter
+            }
+            None => return Err(unsupported()),
+        },
+        ([], spells) if spells.len() >= 2 => {
+            let mut subtypes = Vec::with_capacity(spells.len());
+            let mut keywords = Vec::with_capacity(spells.len());
+            let mut all_subtypes = true;
+            let mut all_keywords = true;
+            for spell in spells {
+                match parse_spell_query_shape(spell) {
+                    Some(SpellQueryShape::SingleSubtype(s)) => {
+                        all_keywords = false;
+                        if subtypes.contains(&s) {
+                            return Err(unsupported());
+                        }
+                        subtypes.push(s);
+                    }
+                    Some(SpellQueryShape::SingleKeyword(k)) => {
+                        all_subtypes = false;
+                        if keywords.contains(&k) {
+                            return Err(unsupported());
+                        }
+                        keywords.push(k);
+                    }
+                    _ => return Err(unsupported()),
+                }
+            }
+            let mut filter = empty_filtered_top_of_library();
+            if all_subtypes {
+                if let TopOfLibraryFilter::Filtered {
+                    subtypes_any,
+                    exclude_lands,
+                    ..
+                } = &mut filter
+                {
+                    *subtypes_any = subtypes;
+                    *exclude_lands = true;
+                }
+                filter
+            } else if all_keywords {
+                if let TopOfLibraryFilter::Filtered {
+                    keywords_any,
+                    exclude_lands,
+                    ..
+                } = &mut filter
+                {
+                    *keywords_any = keywords;
+                    *exclude_lands = true;
+                }
+                filter
+            } else {
+                return Err(unsupported());
+            }
+        }
+        _ => return Err(unsupported()),
     };
     wrap_permission(CastPermission::PlayFromTopOfLibrary { filter })
 }
@@ -6030,15 +6359,92 @@ mod tests {
             })
         );
 
-        // Fail-closed: land + creature combo, subtype filter, keyword filter, instant/sorcery
-        assert!(lower_cast_permission(&ctx, &mk_ab(json!([land_q]), json!([creature_q]))).is_err());
+        // Wave 8 widened: land + creature combo, subtype filter, keyword filter, instant/sorcery
+        // now lower to TopOfLibraryFilter::Filtered.
+        let mut land_creature_filter = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            types_all,
+            allow_lands,
+            ..
+        } = &mut land_creature_filter
+        {
+            *types_all = vec![CardType::Creature];
+            *allow_lands = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx, &mk_ab(json!([land_q]), json!([creature_q]))).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: land_creature_filter
+                }
+            })
+        );
+
         let dragon_q = mk_query(json!([]), json!(["land"]), json!(["dragon"]), json!([]));
-        assert!(lower_cast_permission(&ctx, &mk_ab(json!([]), json!([dragon_q]))).is_err());
+        let mut dragon_filter = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            subtypes_all,
+            exclude_lands,
+            ..
+        } = &mut dragon_filter
+        {
+            *subtypes_all = vec!["dragon".to_string()];
+            *exclude_lands = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx, &mk_ab(json!([]), json!([dragon_q]))).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: dragon_filter
+                }
+            })
+        );
+
         let flash_q = mk_query(json!([]), json!(["land"]), json!([]), json!(["flash"]));
-        assert!(lower_cast_permission(&ctx, &mk_ab(json!([]), json!([flash_q]))).is_err());
+        let mut flash_filter = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            keywords_all,
+            exclude_lands,
+            ..
+        } = &mut flash_filter
+        {
+            *keywords_all = vec![Keyword::Flash];
+            *exclude_lands = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx, &mk_ab(json!([]), json!([flash_q]))).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: flash_filter
+                }
+            })
+        );
+
         let mut inst_sorc_q = mk_query(json!([]), json!(["land"]), json!([]), json!([]));
         inst_sorc_q["types_any"] = json!(["instant", "sorcery"]);
-        assert!(lower_cast_permission(&ctx, &mk_ab(json!([]), json!([inst_sorc_q]))).is_err());
+        let mut inst_sorc_filter = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            types_any,
+            exclude_lands,
+            ..
+        } = &mut inst_sorc_filter
+        {
+            *types_any = vec![CardType::Instant, CardType::Sorcery];
+            *exclude_lands = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx, &mk_ab(json!([]), json!([inst_sorc_q]))).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary {
+                    filter: inst_sorc_filter
+                }
+            })
+        );
+
+        // Fail-closed: color-qualified spell query remains outside the closed family.
+        let mut green_q = mk_query(json!([]), json!(["land"]), json!([]), json!([]));
+        green_q["colors_all"] = json!(["green"]);
+        assert!(lower_cast_permission(&ctx, &mk_ab(json!([]), json!([green_q]))).is_err());
     }
 
     #[test]
@@ -6408,5 +6814,327 @@ mod tests {
             );
             assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).is_err());
         }
+    }
+
+    #[test]
+    fn flashback_life_payment_lowers_v6_and_gates_prev6() {
+        let fb_line = "Flashback\u{2014}{1}{U}, Pay 3 life. (You may cast this card from your graveyard for its flashback cost. Then exile it.)";
+        let text = format!("Target player draws two cards.\n{fb_line}");
+        let rec = base_record("deep-analysis", &text);
+        let prog = base_program("deep-analysis", &text, vec![]);
+        let make_fb = |line: &str, life: Value, caps: &[&str]| {
+            let start = "Target player draws two cards.\n".len() as u64;
+            static_ability(
+                "static:front:n2",
+                "cast.cost",
+                "all",
+                Some(FLASHBACK_TEMPLATE_ID),
+                2,
+                start,
+                start + line.len() as u64,
+                caps,
+                json!({
+                    "event": "cast.cost",
+                    "handler_id": FLASHBACK_HANDLER_ID,
+                    "schema_version": 1,
+                    "requires_complete_card_program": true,
+                    "flashback": {
+                        "schema_version": 1,
+                        "ability_id": "ab2",
+                        "line_index": 1,
+                        "oracle_line": line,
+                        "cost_text": "{1}{U}",
+                        "mana_cost": mana_json(1, 0, 1, 0, 0, 0, 0),
+                        "life_payment": life
+                    }
+                }),
+            )
+        };
+        let both_caps = [FLASHBACK_CAPABILITY, FIXED_LIFE_PAYMENT_CAPABILITY];
+        let ab = make_fb(fb_line, json!(3), &both_caps);
+
+        // Positive (v6): lowers mana and life_payment
+        assert_eq!(
+            lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &ab).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::Flashback {
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0, 1, 0, 0, 0, 0],
+                    },
+                    life_payment: 3,
+                }
+            })
+        );
+
+        // Pre-v6 gate: rejects life_payment > 0 on schema v5
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 5), &ab).is_err());
+
+        // Adjacent rejects: missing capability, zero life_payment, mismatched oracle line
+        let missing_cap = make_fb(fb_line, json!(3), &[FLASHBACK_CAPABILITY]);
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &missing_cap).is_err());
+        let zero_life = make_fb(fb_line, json!(0), &both_caps);
+        assert!(lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &zero_life).is_err());
+        let wrong_amount = make_fb(fb_line, json!(2), &both_caps);
+        assert!(
+            lower_cast_permission(&LoweringContext::new(&rec, &prog, 6), &wrong_amount).is_err()
+        );
+    }
+
+    #[test]
+    fn library_top_action_lowers_filtered_shapes_and_rejects_adjacent() {
+        let text = "You may look at the top card of your library any time.";
+        let rec = base_record("top-filtered", text);
+        let prog = base_program("top-filtered", text, vec![]);
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+
+        let q = |types_all: Vec<&str>,
+                 types_any: Vec<&str>,
+                 subtypes_all: Vec<&str>,
+                 supertypes_all: Vec<&str>,
+                 keywords_all: Vec<&str>,
+                 excluded_types: Vec<&str>| {
+            json!({
+                "colors_all": [],
+                "colors_any": [],
+                "controller": null,
+                "exclude_ref": null,
+                "excluded_types": excluded_types,
+                "include_phased_out": false,
+                "keywords_all": keywords_all,
+                "known_to_actor": null,
+                "owner": null,
+                "subtypes_all": subtypes_all,
+                "supertypes_all": supertypes_all,
+                "tapped": null,
+                "token": null,
+                "types_all": types_all,
+                "types_any": types_any,
+                "zones": []
+            })
+        };
+        let make_top = |lands: Vec<Value>, spells: Vec<Value>| {
+            static_ability(
+                "static:front:n1",
+                "action.permission",
+                "battlefield",
+                Some("cast-library-top-public-query-v1"),
+                1,
+                0,
+                text.len() as u64,
+                &[LIBRARY_TOP_ACTION_CAPABILITY],
+                json!({
+                    "event": "action.permission",
+                    "handler_id": LIBRARY_TOP_ACTION_HANDLER_ID,
+                    "land_queries": lands,
+                    "schema_version": 1,
+                    "spell_queries": spells
+                }),
+            )
+        };
+
+        // Errant and Giada: keywords_any [Flash, Flying]
+        let errant = make_top(
+            vec![],
+            vec![
+                q(vec![], vec![], vec![], vec![], vec!["flash"], vec!["land"]),
+                q(vec![], vec![], vec![], vec![], vec!["flying"], vec!["land"]),
+            ],
+        );
+        let mut expected = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            keywords_any,
+            exclude_lands,
+            ..
+        } = &mut expected
+        {
+            *keywords_any = vec![Keyword::Flash, Keyword::Flying];
+            *exclude_lands = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &errant).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary { filter: expected }
+            })
+        );
+        // Pre-v6 gate
+        assert_eq!(lower_cast_permission(&ctx_v5, &errant).unwrap(), None);
+
+        // Nalia de'Arnise: subtypes_any [cleric, rogue, warrior, wizard]
+        let nalia = make_top(
+            vec![],
+            vec![
+                q(vec![], vec![], vec!["cleric"], vec![], vec![], vec!["land"]),
+                q(vec![], vec![], vec!["rogue"], vec![], vec![], vec!["land"]),
+                q(vec![], vec![], vec!["warrior"], vec![], vec![], vec!["land"]),
+                q(vec![], vec![], vec!["wizard"], vec![], vec![], vec!["land"]),
+            ],
+        );
+        let mut expected = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            subtypes_any,
+            exclude_lands,
+            ..
+        } = &mut expected
+        {
+            *subtypes_any = vec![
+                "cleric".to_string(),
+                "rogue".to_string(),
+                "warrior".to_string(),
+                "wizard".to_string(),
+            ];
+            *exclude_lands = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &nalia).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary { filter: expected }
+            })
+        );
+
+        // Isu the Abominable: snow lands + snow spells
+        let isu = make_top(
+            vec![q(vec!["land"], vec![], vec![], vec!["snow"], vec![], vec![])],
+            vec![q(vec![], vec![], vec![], vec!["snow"], vec![], vec!["land"])],
+        );
+        let mut expected = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            supertypes_all,
+            allow_lands,
+            ..
+        } = &mut expected
+        {
+            *supertypes_all = vec!["snow".to_string()];
+            *allow_lands = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &isu).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary { filter: expected }
+            })
+        );
+
+        // Crystal Skull, Isu Spyglass: historic lands + historic spells
+        let skull = make_top(
+            vec![
+                q(vec!["artifact", "land"], vec![], vec![], vec![], vec![], vec![]),
+                q(vec!["land"], vec![], vec![], vec!["legendary"], vec![], vec![]),
+                q(vec!["land"], vec![], vec!["saga"], vec![], vec![], vec![]),
+            ],
+            vec![
+                q(vec!["artifact"], vec![], vec![], vec![], vec![], vec!["land"]),
+                q(vec![], vec![], vec![], vec!["legendary"], vec![], vec!["land"]),
+                q(vec![], vec![], vec!["saga"], vec![], vec![], vec!["land"]),
+            ],
+        );
+        let mut expected = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            allow_lands,
+            historic,
+            ..
+        } = &mut expected
+        {
+            *allow_lands = true;
+            *historic = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &skull).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary { filter: expected }
+            })
+        );
+
+        // Melek / Precognition Field: types_any [Instant, Sorcery]
+        let melek = make_top(
+            vec![],
+            vec![q(
+                vec![],
+                vec!["instant", "sorcery"],
+                vec![],
+                vec![],
+                vec![],
+                vec!["land"],
+            )],
+        );
+        let mut expected = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            types_any,
+            exclude_lands,
+            ..
+        } = &mut expected
+        {
+            *types_any = vec![CardType::Instant, CardType::Sorcery];
+            *exclude_lands = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &melek).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary { filter: expected }
+            })
+        );
+
+        // Traveling Chocobo: lands + Bird spells
+        let chocobo = make_top(
+            vec![q(vec!["land"], vec![], vec![], vec![], vec![], vec![])],
+            vec![q(vec![], vec![], vec!["bird"], vec![], vec![], vec!["land"])],
+        );
+        let mut expected = empty_filtered_top_of_library();
+        if let TopOfLibraryFilter::Filtered {
+            subtypes_all,
+            allow_lands,
+            ..
+        } = &mut expected
+        {
+            *subtypes_all = vec!["bird".to_string()];
+            *allow_lands = true;
+        }
+        assert_eq!(
+            lower_cast_permission(&ctx_v6, &chocobo).unwrap(),
+            Some(AbilityKind::CastPermission {
+                permission: CastPermission::PlayFromTopOfLibrary { filter: expected }
+            })
+        );
+
+        // Adjacent rejects: Madame Web noncreature union, duplicate subtype, mixed subtype+keyword,
+        // incomplete historic triple.
+        let madame_web = make_top(
+            vec![],
+            vec![
+                q(vec![], vec![], vec!["spider"], vec![], vec![], vec!["land"]),
+                q(vec![], vec![], vec![], vec![], vec![], vec!["creature", "land"]),
+            ],
+        );
+        assert!(lower_cast_permission(&ctx_v6, &madame_web).is_err());
+
+        let dup_subtype = make_top(
+            vec![],
+            vec![
+                q(vec![], vec![], vec!["goblin"], vec![], vec![], vec!["land"]),
+                q(vec![], vec![], vec!["goblin"], vec![], vec![], vec!["land"]),
+            ],
+        );
+        assert!(lower_cast_permission(&ctx_v6, &dup_subtype).is_err());
+
+        let mixed = make_top(
+            vec![],
+            vec![
+                q(vec![], vec![], vec!["goblin"], vec![], vec![], vec!["land"]),
+                q(vec![], vec![], vec![], vec![], vec!["flying"], vec!["land"]),
+            ],
+        );
+        assert!(lower_cast_permission(&ctx_v6, &mixed).is_err());
+
+        let incomplete_historic = make_top(
+            vec![
+                q(vec!["artifact", "land"], vec![], vec![], vec![], vec![], vec![]),
+                q(vec!["land"], vec![], vec![], vec!["legendary"], vec![], vec![]),
+            ],
+            vec![
+                q(vec!["artifact"], vec![], vec![], vec![], vec![], vec!["land"]),
+                q(vec![], vec![], vec![], vec!["legendary"], vec![], vec!["land"]),
+            ],
+        );
+        assert!(lower_cast_permission(&ctx_v6, &incomplete_historic).is_err());
     }
 }

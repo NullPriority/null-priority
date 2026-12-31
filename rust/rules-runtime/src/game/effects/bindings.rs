@@ -5,7 +5,9 @@ use crate::game::actions::{self, TargetContext};
 use crate::game::artifacts::action_targets::{DeclaredTargetGroup, TargetGroupId};
 use crate::game::artifacts::{Catalog, RecipientRef};
 use crate::game::combat::AttackRecipient;
-use crate::game::events::{self, DamageSource, DamageTarget, PaidDepartureKind, TriggerContext};
+use crate::game::events::{
+    self, DamageSource, DamageTarget, EventKind, PaidDepartureKind, TriggerContext,
+};
 use crate::game::layers;
 use crate::game::scheduler::{self, StackEntry, StackKind, stack};
 use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
@@ -219,6 +221,91 @@ fn announced_player_group(
     Ok(seats)
 }
 
+/// Resolve `RecipientRef::ContextPlayer` from the triggering occurrence context
+/// or committed journal event. Fails closed with `invalid_state` when missing,
+/// playerless, or departed (zero silent defaults).
+pub(super) fn context_player(state: &State, entry: &StackEntry) -> Result<SeatId, Error> {
+    let seat = match &entry.trigger_context {
+        TriggerContext::Cast { caster, .. } => Some(*caster),
+        TriggerContext::Attack { recipient, .. } => Some(recipient.defending_player()),
+        TriggerContext::CombatHits { recipient, .. } => Some(*recipient),
+        TriggerContext::Life { event }
+        | TriggerContext::Draw { event }
+        | TriggerContext::Discard { event }
+        | TriggerContext::Damage { event }
+        | TriggerContext::Tap { event }
+        | TriggerContext::Library { event }
+        | TriggerContext::ActualStep { event, .. }
+        | TriggerContext::SubscribedZone { event, .. }
+        | TriggerContext::AttachmentChanged { event, .. }
+        | TriggerContext::Delayed { event } => {
+            let ev = events::event_at(state, *event).ok_or_else(|| {
+                invalid_state("context_player occurrence event is missing from journal")
+            })?;
+            event_context_player(&ev.kind)
+        }
+        TriggerContext::Entry { .. }
+        | TriggerContext::BlockPair { .. }
+        | TriggerContext::CounterPlaced { .. }
+        | TriggerContext::CounterRemoved { .. } => None,
+        TriggerContext::None => {
+            let receipt = entry.trigger_occurrence.ok_or_else(|| {
+                invalid_state("context_player requires a triggering occurrence or context")
+            })?;
+            let ev = events::event_at(state, receipt.cause).ok_or_else(|| {
+                invalid_state("context_player occurrence event is missing from journal")
+            })?;
+            event_context_player(&ev.kind)
+        }
+    }
+    .ok_or_else(|| invalid_state("context_player triggering occurrence carries no player"))?;
+
+    let player = state.player(seat).map_err(invalid_state)?;
+    if !player.in_game {
+        return Err(invalid_state("context_player has departed from the game"));
+    }
+    Ok(seat)
+}
+
+fn event_context_player(kind: &EventKind) -> Option<SeatId> {
+    match kind {
+        EventKind::Scheduler(scheduler::SchedulerEvent::TurnBegan { active, .. })
+        | EventKind::Scheduler(scheduler::SchedulerEvent::StepBegan { active, .. }) => {
+            Some(*active)
+        }
+        EventKind::Combat(crate::game::combat::CombatEvent::AttackersDeclared {
+            player, ..
+        }) => Some(*player),
+        EventKind::SpellCast { seat, .. }
+        | EventKind::AbilityActivated { seat, .. }
+        | EventKind::ManaProduced { seat, .. }
+        | EventKind::TriggeredManaProduced { seat, .. }
+        | EventKind::LandPlayed { seat, .. }
+        | EventKind::CardDrawn { seat, .. }
+        | EventKind::LifeChanged { seat, .. }
+        | EventKind::LifeGained { seat, .. }
+        | EventKind::LifeLost { seat, .. }
+        | EventKind::Cycled { seat, .. } => Some(*seat),
+        EventKind::ControlChanged { previous, .. } => Some(*previous),
+        EventKind::TapChanged { before, .. } => Some(before.controller),
+        EventKind::EffectDiscarded { actor, .. } => Some(*actor),
+        EventKind::LibraryAction { actor, .. } => Some(*actor),
+        EventKind::LibraryShuffled { owner, .. } => Some(*owner),
+        EventKind::PlayerAttachmentChanged { target, .. } => Some(*target),
+        EventKind::Damage {
+            target, affected, ..
+        } => match (target, affected) {
+            (DamageTarget::Player(seat), _) => Some(*seat),
+            (_, Some(seat)) => Some(*seat),
+            _ => None,
+        },
+        EventKind::ZoneChanged { details, .. } => details
+            .as_ref()
+            .and_then(|d| d.before.as_ref().map(|before| before.controller)),
+        _ => None,
+    }
+}
+
 /// Bind any player-scoped `RecipientRef` (including `AllPlayers`,
 /// `AnnouncedPlayerSet`, `OpponentGroup`, and `TargetControllers`) to live seats.
 #[allow(dead_code)]
@@ -292,10 +379,9 @@ pub(super) fn bound_player_set(
                 .into_iter()
                 .collect())
         }
-        RecipientRef::DeclaredAttack => Ok(match declared_attack_recipient(state, entry)? {
-            Some(DamageTarget::Player(seat)) => vec![seat],
-            _ => Vec::new(),
-        }),
+        RecipientRef::DeclaredAttack => Ok(declared_attack_defending_player(state, entry)?
+            .into_iter()
+            .collect()),
         RecipientRef::Opponents => {
             state.player(actor).map_err(invalid_state)?;
             Ok(scheduler::apnap_order(state)
@@ -312,8 +398,8 @@ pub(super) fn bound_player_set(
         }
         RecipientRef::OpponentGroup { group } => announced_player_group(state, entry, *group, true),
         RecipientRef::TargetControllers { group } => target_group_controllers(state, entry, *group),
+        RecipientRef::ContextPlayer => Ok(vec![context_player(state, entry)?]),
         RecipientRef::HandOfTarget { .. }
-        | RecipientRef::ContextPlayer
         | RecipientRef::SharedTargetSet { .. }
         | RecipientRef::Battlefield { .. } => Err(invalid_state(
             "recipient binding does not denote a player set",
@@ -338,7 +424,8 @@ pub(super) fn resolve_recipient(
         | RecipientRef::AllPlayers
         | RecipientRef::AnnouncedPlayerSet { .. }
         | RecipientRef::OpponentGroup { .. }
-        | RecipientRef::TargetControllers { .. } => Ok(bound_player_set(state, entry, recipient)?
+        | RecipientRef::TargetControllers { .. }
+        | RecipientRef::ContextPlayer => Ok(bound_player_set(state, entry, recipient)?
             .into_iter()
             .map(ResolvedRecipient::Player)
             .collect()),
@@ -376,9 +463,6 @@ pub(super) fn resolve_recipient(
                 .map(ResolvedRecipient::Object)
                 .collect())
         }
-        RecipientRef::ContextPlayer => Err(invalid_state(
-            "recipient binding context_player is handled by its occurrence receipt owner",
-        )),
     }
 }
 
@@ -594,20 +678,58 @@ pub(super) fn validate_targeted_damage_source(entry: &StackEntry) -> Result<(), 
     Ok(())
 }
 
+fn resolve_declared_attack_defending_player(
+    state: &State,
+    recipient: Option<AttackRecipient>,
+) -> Option<SeatId> {
+    recipient
+        .map(AttackRecipient::defending_player)
+        .filter(|seat| state.player(*seat).is_ok_and(|player| player.in_game))
+}
+
+fn resolve_declared_attack_recipient(
+    state: &State,
+    recipient: Option<AttackRecipient>,
+) -> Option<DamageTarget> {
+    match recipient {
+        Some(AttackRecipient::Player(seat))
+            if state.player(seat).is_ok_and(|player| player.in_game) =>
+        {
+            Some(DamageTarget::Player(seat))
+        }
+        Some(AttackRecipient::Object(object))
+            if state
+                .player(object.defending_player)
+                .is_ok_and(|player| player.in_game)
+                && state
+                    .object(object.permanent.object)
+                    .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out) =>
+        {
+            Some(DamageTarget::Object(object.permanent.object))
+        }
+        _ => None,
+    }
+}
+
+/// The live defending player for an attack trigger's original declaration
+/// (CR 508.5: when attacking a planeswalker or battle, this is its
+/// controller/protector).
+pub(super) fn declared_attack_defending_player(
+    state: &State,
+    entry: &StackEntry,
+) -> Result<Option<SeatId>, Error> {
+    let recipient = events::attack_recipient_for_trigger(state, &entry.trigger_context)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(resolve_declared_attack_defending_player(state, recipient))
+}
+
 pub(super) fn declared_attack_recipient(
     state: &State,
     entry: &StackEntry,
 ) -> Result<Option<DamageTarget>, Error> {
     let recipient = events::attack_recipient_for_trigger(state, &entry.trigger_context)
         .map_err(|error| effect_error(entry, error))?;
-    Ok(match recipient {
-        Some(AttackRecipient::Player(seat))
-            if state.player(seat).is_ok_and(|player| player.in_game) =>
-        {
-            Some(DamageTarget::Player(seat))
-        }
-        _ => None,
-    })
+    Ok(resolve_declared_attack_recipient(state, recipient))
 }
 
 /// The mechanic reads an explicit operand after matching the committed cast.
@@ -823,5 +945,422 @@ mod tests {
         for entry in bad_cases {
             assert!(validate_targeted_damage_source(&entry).is_err());
         }
+    }
+
+    fn context_player_test_state() -> (crate::game::artifacts::Catalog, crate::game::state::State)
+    {
+        use crate::game::artifacts::fixture_catalog_v6_with_tokens;
+        use crate::game::state::{Fixture, FixturePlayer, GameConfig, State};
+
+        let catalog = fixture_catalog_v6_with_tokens(vec![], vec![])
+            .expect("empty fixture catalog for context_player tests");
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "bindings-context-player".into(),
+                seed: 1,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![],
+            },
+        )
+        .expect("fixture state for context_player tests");
+        (catalog, state)
+    }
+
+    #[test]
+    fn context_player_resolves_defending_event_and_previous_controller() {
+        use super::{ResolvedRecipient, bound_player_set, context_player, resolve_recipient};
+        use crate::game::artifacts::RecipientRef;
+        use crate::game::events::{self, EventKind};
+
+        let (catalog, mut state) = context_player_test_state();
+        let controller = SeatId(0);
+        let other = SeatId(1);
+        let source = obj(1, 1);
+
+        // Cast trigger binds the casting event player.
+        let cast_entry = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::Cast {
+                spell: obj(2, 1),
+                caster: other,
+            },
+            None,
+            None,
+        );
+        assert_eq!(context_player(&state, &cast_entry).unwrap(), other);
+        assert_eq!(
+            bound_player_set(&state, &cast_entry, &RecipientRef::ContextPlayer).unwrap(),
+            vec![other]
+        );
+        assert_eq!(
+            resolve_recipient(&state, &catalog, &cast_entry, &RecipientRef::ContextPlayer).unwrap(),
+            vec![ResolvedRecipient::Player(other)]
+        );
+
+        // Attack trigger binds the defending player.
+        let attack_entry = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::Attack {
+                declaration: EventId(1),
+                member: 0,
+                attacker: obj(3, 1),
+                recipient: AttackRecipient::Player(other),
+            },
+            None,
+            None,
+        );
+        assert_eq!(context_player(&state, &attack_entry).unwrap(), other);
+
+        // CombatHits trigger binds the hit player.
+        let combat_hits_entry = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::CombatHits {
+                event: EventId(2),
+                recipient: other,
+            },
+            None,
+            None,
+        );
+        assert_eq!(context_player(&state, &combat_hits_entry).unwrap(), other);
+
+        // ControlChanged event binds the previous controller.
+        let control_event = events::emit(
+            &mut state,
+            EventKind::ControlChanged {
+                permanent: obj(4, 1),
+                owner: other,
+                previous: other,
+                controller,
+            },
+        )
+        .expect("emit ControlChanged");
+        let control_entry = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::SubscribedZone {
+                subject: obj(4, 1),
+                event: control_event,
+            },
+            None,
+            None,
+        );
+        assert_eq!(context_player(&state, &control_entry).unwrap(), other);
+
+        // TriggerContext::None falls back to trigger_occurrence.cause.
+        let life_event = events::emit(
+            &mut state,
+            EventKind::LifeGained {
+                seat: other,
+                amount: 3,
+                source: None,
+            },
+        )
+        .expect("emit LifeGained");
+        let life_entry = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::None,
+            None,
+            Some(TriggerReceiptId {
+                id: TriggerId(9),
+                cause: life_event,
+                discovery: None,
+            }),
+        );
+        assert_eq!(context_player(&state, &life_entry).unwrap(), other);
+    }
+
+    #[test]
+    fn context_player_fails_closed_when_missing_playerless_or_departed() {
+        use super::{bound_player_set, context_player};
+        use crate::game::artifacts::RecipientRef;
+
+        let (_catalog, mut state) = context_player_test_state();
+        let controller = SeatId(0);
+        let other = SeatId(1);
+        let source = obj(1, 1);
+
+        // Missing trigger context and occurrence receipt.
+        let empty_entry = triggered_entry(Some(source), controller, TriggerContext::None, None, None);
+        assert!(context_player(&state, &empty_entry).is_err());
+        assert!(bound_player_set(&state, &empty_entry, &RecipientRef::ContextPlayer).is_err());
+
+        // Trigger context with no single unambiguous player.
+        let entry_ctx = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::Entry {
+                permanent: obj(2, 1),
+            },
+            None,
+            None,
+        );
+        assert!(context_player(&state, &entry_ctx).is_err());
+
+        // Event missing from journal.
+        let missing_event = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::Draw { event: EventId(999) },
+            None,
+            None,
+        );
+        assert!(context_player(&state, &missing_event).is_err());
+
+        // Departed context player must fail closed rather than silently returning empty/controller.
+        state.player_mut(other).unwrap().in_game = false;
+        let departed_entry = triggered_entry(
+            Some(source),
+            controller,
+            TriggerContext::Cast {
+                spell: obj(2, 1),
+                caster: other,
+            },
+            None,
+            None,
+        );
+        assert!(context_player(&state, &departed_entry).is_err());
+    }
+
+    #[test]
+    fn declared_attack_recipient_preserves_object_aim_and_defending_player() {
+        use super::{resolve_declared_attack_defending_player, resolve_declared_attack_recipient};
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, CounterKind,
+            EntryRule, ManaColor, ManaCost, entry::IntrinsicCounterType,
+            fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::combat::{AttackedObject, AttackedPermanent, AttackedPermanentKind};
+        use crate::game::events::DamageTarget;
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, State, Zone};
+
+        let pin = "2".repeat(64);
+        let pw_def_id = "92000000-0000-0000-0000-000000000001";
+        let battle_def_id = "92000000-0000-0000-0000-000000000002";
+        let make_def = |id: &str, name: &str, card_type: CardType| CardDefinition {
+            snow: false,
+            world: false,
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: format!("{id}:spell:front"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{id}:entry:intrinsic"),
+                    kind: AbilityKind::Entry {
+                        rule: EntryRule::IntrinsicCounter {
+                            counter: if matches!(card_type, CardType::Battle) {
+                                CounterKind::Defense
+                            } else {
+                                CounterKind::Loyalty
+                            },
+                            amount: 3,
+                            required_type: Some(if matches!(card_type, CardType::Battle) {
+                                IntrinsicCounterType::Battle
+                            } else {
+                                IntrinsicCounterType::Planeswalker
+                            }),
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![
+                make_def(pw_def_id, "Test Planeswalker", CardType::Planeswalker),
+                make_def(battle_def_id, "Test Battle", CardType::Battle),
+            ],
+            vec![],
+        )
+        .expect("fixture catalog for declared_attack_recipient tests");
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "bindings-declared-attack-recipient".into(),
+                seed: 2,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: pw_def_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: battle_def_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .expect("fixture state for declared_attack_recipient tests");
+
+        let defender = SeatId(1);
+        let battlefield = state.objects_in(defender, Zone::Battlefield);
+        let pw_ref = state.card(battlefield[0]).unwrap().reference();
+        let battle_ref = state.card(battlefield[1]).unwrap().reference();
+
+        let player_aim = AttackRecipient::Player(defender);
+        let pw_aim = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: pw_ref,
+                kind: AttackedPermanentKind::Planeswalker,
+            },
+            defending_player: defender,
+        });
+        let battle_aim = AttackRecipient::Object(AttackedObject {
+            permanent: AttackedPermanent {
+                object: battle_ref,
+                kind: AttackedPermanentKind::Battle,
+            },
+            defending_player: defender,
+        });
+
+        // None recipient yields None for both projections.
+        assert_eq!(resolve_declared_attack_recipient(&state, None), None);
+        assert_eq!(resolve_declared_attack_defending_player(&state, None), None);
+
+        // Live player aim maps to Player for both damage and defending-player projections.
+        assert_eq!(
+            resolve_declared_attack_recipient(&state, Some(player_aim)),
+            Some(DamageTarget::Player(defender))
+        );
+        assert_eq!(
+            resolve_declared_attack_defending_player(&state, Some(player_aim)),
+            Some(defender)
+        );
+
+        // Live Planeswalker aim preserves the permanent for damage (Hellrider)
+        // while still exposing the defending player (CR 508.5 / Campaign of Vengeance).
+        assert_eq!(
+            resolve_declared_attack_recipient(&state, Some(pw_aim)),
+            Some(DamageTarget::Object(pw_ref))
+        );
+        assert_eq!(
+            resolve_declared_attack_defending_player(&state, Some(pw_aim)),
+            Some(defender)
+        );
+
+        // Live Battle aim preserves the battle for damage while exposing the defending player.
+        assert_eq!(
+            resolve_declared_attack_recipient(&state, Some(battle_aim)),
+            Some(DamageTarget::Object(battle_ref))
+        );
+        assert_eq!(
+            resolve_declared_attack_defending_player(&state, Some(battle_aim)),
+            Some(defender)
+        );
+
+        // Phased-out Planeswalker stops receiving damage instead of redirecting to the player.
+        state.object_mut(pw_ref).unwrap().phased_out = true;
+        assert_eq!(
+            resolve_declared_attack_recipient(&state, Some(pw_aim)),
+            None
+        );
+        assert_eq!(
+            resolve_declared_attack_defending_player(&state, Some(pw_aim)),
+            Some(defender)
+        );
+        state.object_mut(pw_ref).unwrap().phased_out = false;
+
+        // Departed (non-battlefield) Battle stops receiving damage instead of redirecting to the player.
+        state
+            .move_object(battle_ref, Zone::Graveyard, Some(defender))
+            .unwrap();
+        assert_eq!(
+            resolve_declared_attack_recipient(&state, Some(battle_aim)),
+            None
+        );
+        assert_eq!(
+            resolve_declared_attack_defending_player(&state, Some(battle_aim)),
+            Some(defender)
+        );
+
+        // Departed defending player yields None for both projections.
+        state.player_mut(defender).unwrap().in_game = false;
+        assert_eq!(
+            resolve_declared_attack_recipient(&state, Some(player_aim)),
+            None
+        );
+        assert_eq!(
+            resolve_declared_attack_defending_player(&state, Some(player_aim)),
+            None
+        );
+        assert_eq!(
+            resolve_declared_attack_recipient(&state, Some(pw_aim)),
+            None
+        );
+        assert_eq!(
+            resolve_declared_attack_defending_player(&state, Some(pw_aim)),
+            None
+        );
     }
 }

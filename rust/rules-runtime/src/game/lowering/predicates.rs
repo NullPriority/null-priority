@@ -57,6 +57,7 @@ const KNOWN_QUERY_FIELDS: &[&str] = &[
     "state_predicate",
     "numeric_characteristic",
     "any_of",
+    "alternatives",
     "mana_value_max",
     "permanent_mana_value_max",
     "controlled_by_nonowner",
@@ -200,6 +201,7 @@ fn is_supported_field(
                     | "controlled_by_nonowner"
                     | "exclude_attached_object"
                     | "any_of"
+                    | "alternatives"
                     | "state_predicate"
             ))
 }
@@ -813,6 +815,62 @@ fn lower_object_predicate_inner(
         .as_object()
         .ok_or_else(|| LoweringError::native("object predicate must contain a typed V2 mapping"))?;
 
+    if map.get("kind").and_then(Value::as_str) == Some("permanent_subtype_hand_query") {
+        if map.len() != 3
+            || !map.contains_key("kind")
+            || !map.contains_key("schema_version")
+            || !map.contains_key("subtype")
+        {
+            return Err(LoweringError::native(
+                "permanent_subtype_hand_query requires exact fields kind, schema_version, and subtype",
+            ));
+        }
+        if !is_version_one(&map["schema_version"]) {
+            return Err(LoweringError::native(
+                "permanent_subtype_hand_query requires schema_version 1",
+            ));
+        }
+        if schema_version < 6 {
+            return Err(LoweringError::native(
+                "permanent_subtype_hand_query requires schema version 6+",
+            ));
+        }
+        if let Some(supplied_zones) = zones
+            && supplied_zones != [Zone::Hand]
+        {
+            return Err(LoweringError::native(
+                "unsupported or changed object predicate zone scope",
+            ));
+        }
+        let subtype = exact_str(&map["subtype"], "object_predicate.subtype")?
+            .trim()
+            .to_lowercase();
+        if subtype.is_empty() {
+            return Err(LoweringError::native(
+                "object predicate `subtype` requires a nonempty string",
+            ));
+        }
+        let predicate = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            controller: controller.unwrap_or(ControllerRelation::Any),
+            types_any: vec![
+                CardType::Land,
+                CardType::Creature,
+                CardType::Artifact,
+                CardType::Enchantment,
+                CardType::Planeswalker,
+                CardType::Battle,
+            ],
+            subtypes_any: vec![subtype],
+            exclude_source: exclude_source.unwrap_or(false),
+            ..ObjectPredicate::default()
+        };
+        predicate
+            .validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(predicate);
+    }
+
     if let Some(version_val) = map.get("_serialization_version") {
         let version = exact_u32(version_val, "object_predicate._serialization_version")?;
         if !(1..=12).contains(&version) {
@@ -842,7 +900,53 @@ fn lower_object_predicate_inner(
         }
     }
 
-    let resolved_zones = resolve_zones(map, zones)?;
+    let has_nonempty_alternatives = map
+        .get("alternatives")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| !arr.is_empty());
+    let has_nonempty_any_of = map
+        .get("any_of")
+        .and_then(Value::as_array)
+        .is_some_and(|arr| !arr.is_empty());
+    if has_nonempty_alternatives && has_nonempty_any_of {
+        return Err(LoweringError::native(
+            "object predicate cannot combine non-empty `any_of` and `alternatives`",
+        ));
+    }
+
+    let resolved_zones = if has_nonempty_alternatives && zones.is_none() && !map.contains_key("zones") {
+        let branches = map["alternatives"].as_array().expect("checked non-empty array");
+        let mut union_zones = Vec::new();
+        for branch in branches {
+            let branch_obj = branch.as_object().ok_or_else(|| {
+                LoweringError::native("object predicate `alternatives` entry must be an object")
+            })?;
+            let Some(zones_val) = branch_obj.get("zones") else {
+                return Err(LoweringError::native(
+                    "unsupported or changed object predicate zone scope",
+                ));
+            };
+            let branch_zones = parse_zone_list(zones_val)?;
+            if branch_zones.is_empty() {
+                return Err(LoweringError::native(
+                    "unsupported or changed object predicate zone scope",
+                ));
+            }
+            for zone in branch_zones {
+                if zone == Zone::Outside {
+                    return Err(LoweringError::native(
+                        "unsupported or repeated object predicate zone",
+                    ));
+                }
+                if !union_zones.contains(&zone) {
+                    union_zones.push(zone);
+                }
+            }
+        }
+        union_zones
+    } else {
+        resolve_zones(map, zones)?
+    };
     let resolved_controller = resolve_controller(map, controller, schema_version)?;
     let resolved_exclude_source = resolve_exclude_source(map, exclude_source)?;
 
@@ -1056,26 +1160,35 @@ fn lower_object_predicate_inner(
         (None, None) => None,
     };
 
-    let any_of = match map.get("any_of") {
+    let union_key = if has_nonempty_alternatives {
+        "alternatives"
+    } else {
+        "any_of"
+    };
+    let any_of = match map.get(union_key) {
         None => Vec::new(),
         Some(value) => {
             let branches = value.as_array().ok_or_else(|| {
-                LoweringError::native("object predicate `any_of` must be an array")
+                LoweringError::native(format!(
+                    "object predicate `{union_key}` must be an array"
+                ))
             })?;
             if branches.is_empty() {
                 Vec::new()
             } else {
                 if !allow_any_of {
-                    return Err(LoweringError::native("nested any_of is not supported"));
+                    return Err(LoweringError::native(format!(
+                        "nested {union_key} is not supported"
+                    )));
                 }
                 if schema_version < 6 {
-                    return Err(LoweringError::native(
-                        "any_of predicate union requires schema version 6+",
-                    ));
+                    return Err(LoweringError::native(format!(
+                        "{union_key} predicate union requires schema version 6+"
+                    )));
                 }
                 if branches.len() > MAX_ANY_OF_BRANCHES {
                     return Err(LoweringError::native(format!(
-                        "any_of exceeds maximum branch count ({MAX_ANY_OF_BRANCHES})"
+                        "{union_key} exceeds maximum branch count ({MAX_ANY_OF_BRANCHES})"
                     )));
                 }
                 let mut lowered = Vec::with_capacity(branches.len());
@@ -1143,6 +1256,8 @@ fn lower_object_predicate_inner(
         exclude_source: resolved_exclude_source,
         is_source: false,
         exclude_attached_object,
+        controller_seat: None,
+        is_source_attached_object: None,
     };
     predicate
         .validate()
@@ -1736,5 +1851,135 @@ mod tests {
                 lower_object_predicate_ext(&raw, None, None, None, 6, false, false, false).unwrap();
             assert_eq!(pred.keywords_all, vec![expected]);
         }
+    }
+
+    #[test]
+    fn lowers_alternatives_union_and_rejects_invalid_forms() {
+        let montgomery = json!({
+            "alternatives": [
+                {
+                    "zones": ["hand"],
+                    "types_all": ["creature"],
+                    "types_any": [],
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "colors_all": [],
+                    "colors_any": [],
+                    "excluded_types": [],
+                    "keywords_all": [],
+                    "controller": null,
+                    "owner": null,
+                    "exclude_ref": null,
+                    "include_phased_out": false,
+                    "known_to_actor": null,
+                    "tapped": null,
+                    "token": null
+                },
+                {
+                    "zones": ["hand"],
+                    "types_all": [],
+                    "types_any": [],
+                    "subtypes_all": ["spacecraft"],
+                    "supertypes_all": [],
+                    "colors_all": [],
+                    "colors_any": [],
+                    "excluded_types": [],
+                    "keywords_all": [],
+                    "controller": null,
+                    "owner": null,
+                    "exclude_ref": null,
+                    "include_phased_out": false,
+                    "known_to_actor": null,
+                    "tapped": null,
+                    "token": null
+                }
+            ]
+        });
+        assert!(
+            lower_object_predicate_ext(&montgomery, None, None, None, 5, false, false, false)
+                .is_err()
+        );
+        let pred =
+            lower_object_predicate_ext(&montgomery, None, None, None, 6, false, false, false)
+                .unwrap();
+        assert_eq!(pred.zones, vec![Zone::Hand]);
+        assert_eq!(pred.any_of.len(), 2);
+        assert_eq!(pred.any_of[0].types_all, vec![CardType::Creature]);
+        assert_eq!(pred.any_of[1].subtypes_all, vec!["spacecraft"]);
+
+        let both = json!({
+            "zones": ["hand"],
+            "any_of": [{ "types_all": ["creature"] }],
+            "alternatives": [{ "zones": ["hand"], "types_all": ["artifact"] }]
+        });
+        assert!(
+            lower_object_predicate_ext(&both, None, None, None, 6, false, false, false).is_err()
+        );
+
+        let nested = json!({
+            "alternatives": [
+                { "alternatives": [{ "zones": ["hand"], "types_all": ["creature"] }] }
+            ]
+        });
+        assert!(
+            lower_object_predicate_ext(&nested, None, None, None, 6, false, false, false).is_err()
+        );
+
+        let missing_zone = json!({
+            "alternatives": [{ "types_all": ["creature"] }]
+        });
+        assert!(
+            lower_object_predicate_ext(&missing_zone, None, None, None, 6, false, false, false)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_permanent_subtype_hand_query_and_rejects_other_kinds() {
+        let faerie = json!({
+            "kind": "permanent_subtype_hand_query",
+            "schema_version": 1,
+            "subtype": "Faerie"
+        });
+        assert!(
+            lower_object_predicate_ext(&faerie, None, None, None, 5, false, false, false).is_err()
+        );
+        let pred =
+            lower_object_predicate_ext(&faerie, None, None, None, 6, false, false, false).unwrap();
+        assert_eq!(pred.zones, vec![Zone::Hand]);
+        assert_eq!(pred.subtypes_any, vec!["faerie"]);
+        assert_eq!(
+            pred.types_any,
+            vec![
+                CardType::Land,
+                CardType::Creature,
+                CardType::Artifact,
+                CardType::Enchantment,
+                CardType::Planeswalker,
+                CardType::Battle,
+            ]
+        );
+
+        let wrong_zone = lower_object_predicate_ext(
+            &faerie,
+            Some(&[Zone::Battlefield]),
+            None,
+            None,
+            6,
+            false,
+            false,
+            false,
+        );
+        assert!(wrong_zone.is_err());
+
+        let dynamic_kind = json!({
+            "kind": "cast_x_bounded_hand_permanent",
+            "limit": "$context.announced_x",
+            "schema_version": 1
+        });
+        assert!(
+            lower_object_predicate_ext(&dynamic_kind, None, None, None, 6, false, false, false)
+                .is_err()
+        );
     }
 }

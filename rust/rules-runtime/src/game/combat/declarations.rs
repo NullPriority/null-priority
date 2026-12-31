@@ -7,9 +7,9 @@ use super::declaration_rules::{
     BlockPairInput, DeclarationRestriction, attacker_allows_own_declaration,
     bands::{band_facts_from_characteristics, is_band_leader, validate_bands},
     blocker_allows_own_declaration, blocker_capacity, blocker_count_cap, blocker_count_satisfied,
-    defender_land_subtypes, evaluate_block_pair, flanking_trigger_count, menace_satisfied,
-    minimum_blockers, must_be_blocked_by_all, must_be_blocked_by_all_requirements,
-    requires_another_attacker,
+    defender_land_subtypes, evaluate_block_pair, flanking_trigger_count,
+    forbids_attacking_source_controller, menace_satisfied, minimum_blockers,
+    must_be_blocked_by_all, must_be_blocked_by_all_requirements, requires_another_attacker,
 };
 use super::restrictions::{AttackTaxSource, attack_tax_per_attacker, unrestricted_mana_total};
 use super::stabilization::live_battlefield_creature;
@@ -38,6 +38,60 @@ pub struct BlockOption {
     pub attackers: Vec<ObjectRef>,
 }
 
+/// Controllers of live attached sources granting `CantAttackSourceController` to `card`.
+fn source_controller_attack_bans(
+    read: &CharacteristicRead<'_>,
+    card: &Card,
+    creature: &crate::game::layers::CharacteristicFacts,
+) -> Result<Vec<SeatId>, CombatError> {
+    if !creature
+        .declaration_rules
+        .contains(&DeclarationRestriction::CantAttackSourceController)
+    {
+        return Ok(Vec::new());
+    }
+    let state = read.state();
+    let catalog = read.catalog();
+    let attacker = card.reference();
+    let mut controllers = Vec::new();
+    for &attachment_ref in &card.attachments {
+        let Some(link) =
+            crate::game::attachments::current_object_attachment(state, attachment_ref)?
+        else {
+            continue;
+        };
+        if link.recipient != attacker {
+            continue;
+        }
+        let attachment = state.object(attachment_ref)?;
+        let Some(definition) = catalog.card(&attachment.definition) else {
+            continue;
+        };
+        let modifier_grants_ban =
+            |modifier: &crate::game::artifacts::continuous::QualifiedContinuousModifier| {
+                matches!(
+                    modifier.base.recipients,
+                    crate::game::artifacts::continuous::RecipientBinding::AttachedObject { .. }
+                ) && modifier
+                    .declaration_rules
+                    .contains(&DeclarationRestriction::CantAttackSourceController)
+            };
+        let grants_ban = definition.abilities.iter().any(|ability| match &ability.kind {
+            crate::game::artifacts::AbilityKind::QualifiedContinuous { modifier } => {
+                modifier_grants_ban(modifier)
+            }
+            crate::game::artifacts::AbilityKind::QualifiedContinuousGroup { modifiers } => {
+                modifiers.iter().any(modifier_grants_ban)
+            }
+            _ => false,
+        });
+        if grants_ban && !controllers.contains(&attachment.controller) {
+            controllers.push(attachment.controller);
+        }
+    }
+    Ok(controllers)
+}
+
 /// Shared attacker legality gate for one untapped creature controlled by `actor`.
 fn evaluate_attacker_candidate(
     read: &CharacteristicRead<'_>,
@@ -63,6 +117,25 @@ fn evaluate_attacker_candidate(
     {
         return Ok(None);
     }
+    let banned_controllers = source_controller_attack_bans(read, card, &creature)?;
+    let filtered_aims: Vec<AttackRecipient>;
+    let aims: &[AttackRecipient] = if banned_controllers.is_empty() {
+        aims
+    } else {
+        filtered_aims = aims
+            .iter()
+            .copied()
+            .filter(|&aim| {
+                !banned_controllers
+                    .iter()
+                    .any(|&controller| forbids_attacking_source_controller(&creature, controller, aim))
+            })
+            .collect();
+        if filtered_aims.is_empty() {
+            return Ok(None);
+        }
+        &filtered_aims
+    };
     let duties = required_attack_duties_with_rules(
         card,
         required_attackers.contains(&attacker),
@@ -1350,5 +1423,193 @@ mod tests {
             ]
         );
         assert!(declare_blockers(&catalog, &mut state, B, &[]).is_ok());
+    }
+
+    #[test]
+    fn cant_attack_source_controller_blocks_aura_controller_but_allows_third_player() {
+        use crate::game::artifacts::continuous::{
+            ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
+        };
+        use crate::game::artifacts::{AuraEnchant, ObjectPredicate};
+        use crate::game::layers::Modifier;
+        use crate::game::state::AttachmentTarget;
+
+        const C: SeatId = SeatId(2);
+        let pin = "1".repeat(64);
+        let vow_uuid = test_uuid("vow_of_test");
+        let enchant_creature = AuraEnchant {
+            ability: format!("{vow_uuid}:static:front:n1"),
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Creature],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            player: None,
+        };
+        let vow_def = CardDefinition {
+            id: vow_uuid.clone(),
+            name: "vow_of_test".into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["aura".into()],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::White],
+            color_identity: vec![ManaColor::White],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [1, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: Some(enchant_creature.clone()),
+            saga_final_chapter: None,
+            abilities: vec![
+                fixture_ability(
+                    format!("{vow_uuid}:spell"),
+                    AbilityKind::Spell,
+                    vec![enchant_creature.target_requirement()],
+                    vec![],
+                ),
+                fixture_ability(
+                    format!("{vow_uuid}:static"),
+                    AbilityKind::QualifiedContinuous {
+                        modifier: QualifiedContinuousModifier {
+                            base: ContinuousModifier {
+                                recipients: RecipientBinding::AttachedObject {
+                                    predicate: ObjectPredicate {
+                                        zones: vec![Zone::Battlefield],
+                                        types_all: vec![CardType::Creature],
+                                        ..ObjectPredicate::default()
+                                    },
+                                },
+                                modifier: Modifier {
+                                    power: 0,
+                                    toughness: 0,
+                                    keywords: Vec::new(),
+                                },
+                            },
+                            condition: None,
+                            quantity: None,
+                            exclude_recipient_from_quantity: false,
+                            recipient_quantity: None,
+                            protection: Vec::new(),
+                            declaration_rules: vec![
+                                DeclarationRestriction::CantAttackSourceController,
+                            ],
+                            form: None,
+                            form_changes: Vec::new(),
+                            hexproof_from: Vec::new(),
+                            hexproof_from_qualities: Vec::new(),
+                            granted_abilities: Vec::new(),
+                            all_creature_types: false,
+                            leveler_bands: None,
+                        },
+                    },
+                    vec![],
+                    vec![],
+                ),
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+        };
+        let catalog = fixture_catalog_v6_with_tokens(
+            vec![creature_def("attacker", 2, 2), vow_def],
+            vec![],
+        )
+        .unwrap();
+        let fixture = Fixture {
+            game_id: "combat-declarations-vow".into(),
+            seed: 1,
+            first_player: A,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer {
+                    label: "A".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "B".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "C".into(),
+                    life: 40,
+                },
+            ],
+            cards: vec![
+                FixtureCard {
+                    definition: test_uuid("attacker"),
+                    owner: A,
+                    controller: A,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: vow_uuid.clone(),
+                    owner: B,
+                    controller: B,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        };
+        let mut state = State::from_fixture(&catalog, fixture).unwrap();
+        let attacker = state
+            .battlefield()
+            .find(|card| card.definition == test_uuid("attacker"))
+            .unwrap()
+            .reference();
+        let vow = state
+            .battlefield()
+            .find(|card| card.definition == vow_uuid)
+            .unwrap()
+            .reference();
+        state.object_mut(attacker).unwrap().attachments.insert(vow);
+        state.object_mut(vow).unwrap().attached_to = Some(AttachmentTarget::Object(attacker));
+        state.begin_player_turn(A).unwrap();
+        begin_combat(&mut state);
+
+        let offers = attacker_offers(&catalog, &state, A).unwrap();
+        assert_eq!(offers.len(), 1);
+        assert_eq!(offers[0].attacker, attacker);
+        assert_eq!(offers[0].aims, vec![AttackRecipient::Player(C)]);
+
+        assert!(
+            declare_attackers(
+                &catalog,
+                &mut state,
+                A,
+                &[AttackAssignment {
+                    attacker,
+                    defender: B,
+                    permanent: None,
+                }],
+            )
+            .is_err()
+        );
+        assert!(
+            declare_attackers(
+                &catalog,
+                &mut state,
+                A,
+                &[AttackAssignment {
+                    attacker,
+                    defender: C,
+                    permanent: None,
+                }],
+            )
+            .is_ok()
+        );
     }
 }

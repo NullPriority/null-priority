@@ -2,21 +2,23 @@
 // Packet: w7_inst_graveyard_mill (16 items, dist=169) — ZERO-COMPILE exclusive module
 // Do NOT edit mod.rs or instructions.rs from this task; wire these hooks in coordinator pass:
 //  1. unearth (dist=54, solo=34, ex: Royal Warden) -> lower_unearth [fail-closed: missing Operation::UnearthSource]
-//  2. reanimate V4+ resolving/V6 battlefield (dist=18, solo=7, ex: Demonic Gifts) -> lower_reanimate_w7 [EMITS Operation::Reanimate / Operation::ReanimateTargets; fail-closed on expected_zone_change_counter plain dies-return]
-//  3. recycle_graveyards_into_libraries (dist=17, solo=15, ex: Campfire) -> lower_recycle_graveyards_into_libraries [fail-closed: missing Operation::RecycleGraveyardsIntoLibraries]
-//  4. choose_own_graveyard_return (dist=17, solo=12, ex: Incarnation Technique) -> lower_choose_own_graveyard_return [fail-closed: missing Operation::ChooseGraveyardCardToZone]
-//  5. cast_targeted_graveyard_spell (dist=16, solo=10, ex: Impulsivity) -> lower_cast_targeted_graveyard_spell [fail-closed: missing Operation::CastTargetedGraveyardSpell]
-//  6. choose_option entry_return_payment_version (dist=16, solo=16, ex: Waterspout Djinn) -> lower_entry_return_payment [validates all 16 corpus shapes; blocked on OfferOptionalPayment::validate requiring non-empty then_body when else_body is non-empty]
-//  7. return_random_graveyard_cards (dist=7, solo=7, ex: Charmbreaker Devils) -> lower_return_random_graveyard_cards [fail-closed: missing Operation::ReturnRandomGraveyardCards]
+//  2. reanimate V4+ resolving/V6 battlefield (dist=18, solo=7, ex: Demonic Gifts) -> lower_reanimate_w7 [EMITS Operation::Reanimate / Operation::ReanimateTargets; W8E-validated fail-closed for followup, $context.card LKI, death_enchantment_return_version, attachment_return, attached_death_reattachment_version]
+//  3. recycle_graveyards_into_libraries (dist=17, solo=15, ex: Campfire) -> lower_recycle_graveyards_into_libraries [W8F-validated fail-closed: missing Operation::RecycleGraveyardsIntoLibraries]
+//  4. choose_own_graveyard_return (dist=17, solo=12, ex: Incarnation Technique) -> lower_choose_own_graveyard_return [W8F-validated fail-closed: missing Operation::ChooseGraveyardCardToZone]
+//  5. cast_targeted_graveyard_spell (dist=16, solo=10, ex: Impulsivity) -> lower_cast_targeted_graveyard_spell [W8F-validated fail-closed: missing Operation::CastTargetedGraveyardSpell]
+//  6. choose_option entry_return_payment_version (dist=16, solo=16, ex: Waterspout Djinn) -> lower_entry_return_payment [EMITS Operation::OfferOptionalPayment with empty then_body + SacrificeSource else_body]
+//  7. return_random_graveyard_cards (dist=7, solo=7, ex: Charmbreaker Devils) -> lower_return_random_graveyard_cards [W8F-validated fail-closed: missing Operation::ReturnRandomGraveyardCards]
 //  8. reanimate_targets V6 resolving/battlefield (dist=4, solo=4, ex: Reveillark) -> lower_reanimate_targets_w7 [EMITS Operation::ReanimateTargets]
-//  9. grant_owned_graveyard_turn_play (dist=4, solo=4, ex: Kethis, the Hidden Hand) -> lower_grant_owned_graveyard_turn_play [fail-closed: missing Operation::GrantOwnedGraveyardTurnPlay]
+//  9. grant_owned_graveyard_turn_play (dist=4, solo=4, ex: Kethis, the Hidden Hand) -> lower_grant_owned_graveyard_turn_play [W8F-validated fail-closed: missing Operation::GrantOwnedGraveyardTurnPlay]
 // 10. (permanent.graveyard.self, battlefield) admission (dist=4, solo=1, ex: Hopeful Vigil) -> is_graveyard_self_battlefield_admitted [ALREADY admitted in instructions.rs:6284 + triggers.rs:163/929]
 // 11. source-granted Escape (dist=2, solo=0, ex: Underworld Breach) -> validate_source_granted_escape_gap [fail-closed: dynamic printed-cost Escape permission]
 // 12. opponent_land_prefix_to_graveyard (dist=2, solo=2, ex: Mirko Vosk, Mind Drinker) -> lower_opponent_land_prefix_to_graveyard [fail-closed: missing LibraryInstruction land-prefix mill]
 // 13. controller_graveyard_has_instant_and_sorcery (dist=2, solo=2, ex: Bloodfire Enforcers) -> is_controller_graveyard_has_instant_and_sorcery_fact [ALREADY implemented in quantities.rs:1444]
 // 14. choose_objects own_commander_return (dist=2, solo=2, ex: Command Beacon) -> lower_own_commander_return [fail-closed: missing Operation::ReturnOwnCommanderToHand]
-// 15. offer_optional_payment scheduled_upkeep_life_return (dist=2, solo=2, ex: Umbilicus) -> lower_scheduled_upkeep_life_return [fail-closed: requires active-player RecipientRef + empty-then PayLife + APNAP return]
+// 15. offer_optional_payment scheduled_upkeep_life_return (dist=2, solo=2, ex: Umbilicus) -> lower_scheduled_upkeep_life_return [fail-closed: is_player_recipient omits RecipientRef::ContextPlayer + APNAP return]
 // 16. choose_option each_graveyard_return_version (dist=2, solo=2, ex: Extract from Darkness) -> lower_each_graveyard_return [fail-closed: missing Operation::ChooseAnyGraveyardCardToBattlefield]
+// 17. return_graveyard_card_to_owner_hand (W8F) -> lower_return_graveyard_card_to_owner_hand_w8 [EMITS Operation::ReturnToHand { target: 0 } on V6+ OwnGraveyard/AnyGraveyard/Object[Graveyard]; fail-closed on LKI, $target_group.*, and subtype followups]
+// 18. prepare_graveyard_creature_aura / reanimate_attached_creature_aura (W8E) -> lower_linked_aura_reanimate_w8 [W8E-validated fail-closed: missing linked graveyard aura return variant]
 
 //! Wave 7M standalone lowering handlers for graveyard and mill instructions.
 //!
@@ -37,6 +39,10 @@ use crate::game::state::Zone;
 use super::context::{card_type_from_name, LoweringContext, LoweringError, LoweringResult};
 use super::predicates::lower_object_predicate;
 use super::quantities::lower_counter_kind;
+use super::w8_graveyard_hand_ext::{
+    self, ChooseOwnGraveyardReturnSpec, ReturnGraveyardCardRef, ReturnGraveyardFollowup,
+};
+use super::w8_reanimate_ext::{self, ReanimateExtSpec};
 
 const CAP_REANIMATE_FIXED_TARGET: &str = "zone.reanimate.fixed_target";
 const CAP_REANIMATE_FIXED_TARGET_SET: &str = "zone.reanimate.fixed_target_set";
@@ -61,27 +67,6 @@ fn require_exact_keys(
             got.sort_unstable();
             return Err(err(format!(
                 "`{op}` has unexpected instruction fields: got {got:?}, expected {required:?}"
-            )));
-        }
-    }
-    for &key in required {
-        if !map.contains_key(key) {
-            return Err(err(format!("`{op}` is missing required field `{key}`")));
-        }
-    }
-    Ok(())
-}
-
-fn require_subset_keys(
-    map: &Map<String, Value>,
-    allowed: &[&str],
-    required: &[&str],
-    op: &str,
-) -> LoweringResult<()> {
-    for key in map.keys() {
-        if !allowed.contains(&key.as_str()) {
-            return Err(err(format!(
-                "`{op}` has unsupported field `{key}`"
             )));
         }
     }
@@ -228,12 +213,50 @@ pub(super) fn lower_reanimate_w7(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    if map.contains_key("followup") {
+        let spec = w8_reanimate_ext::parse_reanimate_followup(map, ctx.schema_version)?;
+        return Err(err(format!(
+            "`reanimate` with `followup` (sv={}, target={:?}, tapped={}) requires missing native runtime support for delayed departure, haste grant, power boost, top-of-graveyard selection, or entry override (`Operation::Reanimate` / `Operation::ReanimateTargets` only carry target slots, `tapped`, and optional typed `entry_counter`)",
+            spec.inner_schema_version, spec.target, spec.tapped
+        )));
+    }
+    if map.contains_key("death_enchantment_return_version") {
+        let spec = w8_reanimate_ext::parse_death_enchantment_return(map, ctx.schema_version)?;
+        return Err(err(format!(
+            "`reanimate` with `death_enchantment_return_version={}` (sv={}, controller={:?}) requires missing return-as-enchantment flag on `Operation::Reanimate`",
+            spec.version, spec.inner_schema_version, spec.controller
+        )));
+    }
     if map.contains_key("expected_zone_change_counter")
-        || map.get("card").and_then(Value::as_str) == Some("$context.card")
+        || map.get("card").and_then(Value::as_str) == Some(w8_reanimate_ext::REF_CONTEXT_CARD)
     {
-        return Err(err(
-            "`reanimate` with `expected_zone_change_counter` / `$context.card` (plain dies-return without entry_counter) requires `Operation::DeathReturn` or optional `entry_counter` on `Operation::DeathReturnWithCounter`",
-        ));
+        let spec = w8_reanimate_ext::parse_context_card_lki(map, ctx.schema_version)?;
+        return Err(err(format!(
+            "`reanimate` with `expected_zone_change_counter` / `$context.card` (sv={}, controller={:?}, entry_counter={:?}, tapped={}, transformed_entry={}) requires missing LKI dies-return variant (`Operation::DeathReturnWithCounter` enforces Persist/Undying's zero-counter departure snapshot precondition and lacks `tapped` and `transformed_entry`)",
+            spec.inner_schema_version,
+            spec.controller,
+            spec.entry_counter,
+            spec.tapped,
+            spec.transformed_entry
+        )));
+    }
+    if map.contains_key("attachment_return") {
+        let spec = w8_reanimate_ext::parse_attachment_return(map, ctx.schema_version)?;
+        return Err(err(format!(
+            "`reanimate` with `attachment_return` (sv={}, nested_sv={}, scope={:?}, timing={:?}, transformed={}) requires missing attachment-departure graveyard return variant",
+            spec.inner_schema_version,
+            spec.nested_schema_version,
+            spec.graveyard_scope,
+            spec.timing,
+            spec.transformed
+        )));
+    }
+    if map.contains_key("attached_death_reattachment_version") {
+        let spec = w8_reanimate_ext::parse_attached_death_reattachment(map, ctx.schema_version)?;
+        return Err(err(format!(
+            "`reanimate` with `attached_death_reattachment_version={}` (stage_creature={}) requires missing attached-death reattachment variant",
+            spec.version, spec.stage_creature
+        )));
     }
 
     if ctx.schema_version < 4 || targets.len() != 1 {
@@ -325,42 +348,16 @@ pub(super) fn lower_recycle_graveyards_into_libraries(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    require_exact_keys(
-        map,
-        &["op", "player", "recycling"],
-        "recycle_graveyards_into_libraries",
-    )?;
     if !targets.is_empty() {
         return Err(err(
             "`recycle_graveyards_into_libraries` does not accept target requirements",
         ));
     }
-    let player = require_str(map, "player", "recycle_graveyards_into_libraries")?;
-    if player != "$controller" {
-        return Err(err(format!(
-            "`recycle_graveyards_into_libraries` requires `player: \"$controller\"` (got `{player}`)"
-        )));
-    }
-    let recycling = map
-        .get("recycling")
-        .and_then(Value::as_object)
-        .ok_or_else(|| err("`recycle_graveyards_into_libraries` requires object `recycling`"))?;
-    require_subset_keys(
-        recycling,
-        &["schema_version", "scope", "return_owned_commanders"],
-        &["schema_version", "scope"],
-        "recycle_graveyards_into_libraries.recycling",
-    )?;
-    let _scope = require_str(recycling, "scope", "recycle_graveyards_into_libraries.recycling")?;
-    let _sv = recycling
-        .get("schema_version")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| {
-            err("`recycle_graveyards_into_libraries.recycling` requires integer `schema_version`")
-        })?;
-    Err(err(
-        "`recycle_graveyards_into_libraries` requires missing native artifact variant `Operation::RecycleGraveyardsIntoLibraries` (`PublicZoneSelection::Filtered` rejects `Zone::Library` and cannot return owned commanders)",
-    ))
+    let spec = w8_graveyard_hand_ext::parse_recycle_graveyards_into_libraries(map)?;
+    Err(err(format!(
+        "`recycle_graveyards_into_libraries` (v={}, player={:?}, scope={:?}, mode={:?}) requires missing native artifact variant `Operation::RecycleGraveyardsIntoLibraries` (`PublicZoneSelection::Filtered` only allows destinations Hand/Exile/Command, not `Zone::Library`, and cannot return owned commanders)",
+        spec.schema_version, spec.player, spec.scope, spec.mode
+    )))
 }
 
 // ---------------------------------------------------------------------------
@@ -373,52 +370,27 @@ pub(super) fn lower_choose_own_graveyard_return(
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if map.contains_key("opponent_hand_return") {
-        require_exact_keys(
-            map,
-            &["op", "opponent_hand_return", "player"],
-            "choose_own_graveyard_return",
-        )?;
-        let _ = require_str(map, "opponent_hand_return", "choose_own_graveyard_return")?;
-        let _ = require_str(map, "player", "choose_own_graveyard_return")?;
-        return Err(err(
-            "`choose_own_graveyard_return` (opponent_hand_return) requires missing native artifact variant `Operation::ChooseGraveyardCardToZone`",
-        ));
-    }
-    if map.contains_key("defender") {
-        require_exact_keys(
-            map,
-            &[
-                "defender",
-                "defender_chosen",
-                "graveyard_owner",
-                "op",
-                "player",
-                "selection",
-            ],
-            "choose_own_graveyard_return",
-        )?;
-        let _ = require_bool(map, "defender_chosen", "choose_own_graveyard_return")?;
-        let _ = require_str(map, "player", "choose_own_graveyard_return")?;
-        return Err(err(
-            "`choose_own_graveyard_return` (defender variant) requires missing native artifact variant `Operation::ChooseGraveyardCardToZone`",
-        ));
-    }
-    require_exact_keys(map, &["op", "player", "selection"], "choose_own_graveyard_return")?;
-    let player = require_str(map, "player", "choose_own_graveyard_return")?;
-    if player != "$controller" {
-        return Err(err(format!(
-            "`choose_own_graveyard_return` requires `player: \"$controller\"` (got `{player}`)"
-        )));
-    }
-    if !map.get("selection").is_some_and(Value::is_object) {
-        return Err(err(
-            "`choose_own_graveyard_return` requires object field `selection`",
-        ));
-    }
-    Err(err(
-        "`choose_own_graveyard_return` requires missing native artifact variant `Operation::ChooseGraveyardCardToZone` (untargeted resolution-time graveyard choice)",
-    ))
+    let spec = w8_graveyard_hand_ext::parse_choose_own_graveyard_return(map)?;
+    let detail = match spec {
+        ChooseOwnGraveyardReturnSpec::OwnSelection(sel) => format!(
+            "own_selection (sv={}, types_any={:?}, modifier={:?})",
+            sel.schema_version, sel.types_any, sel.modifier
+        ),
+        ChooseOwnGraveyardReturnSpec::OpponentHandReturn { kind, .. } => {
+            format!("opponent_hand_return (kind={kind:?})")
+        }
+        ChooseOwnGraveyardReturnSpec::DefenderScopedSelection {
+            defender_chosen,
+            selection,
+            ..
+        } => format!(
+            "defender_scoped (defender_chosen={defender_chosen}, sv={}, types_any={:?}, modifier={:?})",
+            selection.schema_version, selection.types_any, selection.modifier
+        ),
+    };
+    Err(err(format!(
+        "`choose_own_graveyard_return` ({detail}) requires missing native artifact variant `Operation::ChooseGraveyardCardToZone` (untargeted resolution-time graveyard choice)"
+    )))
 }
 
 // ---------------------------------------------------------------------------
@@ -431,49 +403,24 @@ pub(super) fn lower_cast_targeted_graveyard_spell(
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    require_subset_keys(
-        map,
-        &[
-            "op",
-            "card",
-            "exile_on_graveyard",
-            "owner_relation",
-            "player",
-            "owned_trigger_cast_scope",
-            "mana_value_maximum",
-            "paid_attack_graveyard_cast_version",
-            "any_type_paid_cast_version",
-            "owned_entry_instant_cast_version",
-            "own_graveyard_play_subtype",
-            "first_paid_cast_version",
-        ],
-        &["op", "exile_on_graveyard", "owner_relation", "player"],
-        "cast_targeted_graveyard_spell",
-    )?;
-    let _exile = require_bool(map, "exile_on_graveyard", "cast_targeted_graveyard_spell")?;
-    let owner_rel = require_str(map, "owner_relation", "cast_targeted_graveyard_spell")?;
-    if !matches!(owner_rel, "any" | "you" | "opponent") {
-        return Err(err(format!(
-            "`cast_targeted_graveyard_spell` has invalid `owner_relation`: `{owner_rel}`"
-        )));
-    }
-    let _player = require_str(map, "player", "cast_targeted_graveyard_spell")?;
-    Err(err(
-        "`cast_targeted_graveyard_spell` requires missing native artifact variant `Operation::CastTargetedGraveyardSpell` (resolution-time free cast from graveyard with optional exile replacement)",
-    ))
+    let spec = w8_graveyard_hand_ext::parse_cast_targeted_graveyard_spell(map)?;
+    Err(err(format!(
+        "`cast_targeted_graveyard_spell` (has_target_card={}, owner_relation={:?}, exile_on_graveyard={}, modifier={:?}) requires missing native artifact variant `Operation::CastTargetedGraveyardSpell` (resolution-time free cast from graveyard with optional exile replacement)",
+        spec.has_target_card, spec.owner_relation, spec.exile_on_graveyard, spec.modifier
+    )))
 }
 
 // ---------------------------------------------------------------------------
 // 6. choose_option entry_return_payment_version (dist=16, solo=16, ex: Waterspout Djinn)
 // ---------------------------------------------------------------------------
 
-/// Validates all 16 real `entry_return_payment_version: 1` corpus shapes
-/// (Waterspout Djinn, Faerie Impostor, Quickling, Darigaaz's Caldera, etc.).
+/// Lowers all 16 real `entry_return_payment_version: 1` corpus shapes
+/// (Waterspout Djinn, Faerie Impostor, Quickling, Darigaaz's Caldera, etc.)
+/// onto:
+/// `Operation::OfferOptionalPayment { payer: Controller, cost: OptionalPaymentCost::ReturnToOwnerHand { predicate, amount }, then_body: vec![], else_body: vec![Operation::SacrificeSource] }`.
 ///
-/// The cost and fallback map faithfully to:
-/// `Operation::OfferOptionalPayment { payer: Controller, cost: OptionalPaymentCost::ReturnToOwnerHand { predicate, amount }, then_body: vec![], else_body: vec![Operation::SacrificeSource] }`,
-/// which is currently rejected by `Operation::validate()` at `artifacts/instruction.rs:1449`
-/// because `then_body.is_empty()` is forbidden even when `else_body` is non-empty.
+/// Both `Operation::validate()` (`artifacts/instruction.rs:1461`) and
+/// `effects::optional_payment` permit empty `then_body` when `else_body` is non-empty.
 pub(super) fn lower_entry_return_payment(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -565,6 +512,23 @@ pub(super) fn lower_entry_return_payment(
     let pred_raw = ret_branch.get("predicate").ok_or_else(|| {
         err("`entry_return_payment_version` `return` branch requires `predicate`")
     })?;
+    let sac_branch = then_by_choice
+        .get("sacrifice")
+        .and_then(Value::as_array)
+        .filter(|arr| arr.len() == 1)
+        .and_then(|arr| arr[0].as_object())
+        .ok_or_else(|| {
+            err("`entry_return_payment_version` requires single `sacrifice_if_present` node in `sacrifice` branch")
+        })?;
+    if require_str(sac_branch, "op", "entry_return_payment_version.sacrifice")?
+        != "sacrifice_if_present"
+        || require_str(sac_branch, "card", "entry_return_payment_version.sacrifice")?
+            != "$source.zone_object"
+    {
+        return Err(err(
+            "`entry_return_payment_version` `sacrifice` branch must be `sacrifice_if_present` on `$source.zone_object`",
+        ));
+    }
     let predicate = lower_object_predicate(
         pred_raw,
         &[Zone::Battlefield],
@@ -574,15 +538,12 @@ pub(super) fn lower_entry_return_payment(
         true,
         false,
     )?;
-    let _candidate_op = Operation::OfferOptionalPayment {
+    Ok(Operation::OfferOptionalPayment {
         payer: RecipientRef::Controller,
         cost: OptionalPaymentCost::ReturnToOwnerHand { predicate, amount },
         then_body: Vec::new(),
         else_body: vec![Operation::SacrificeSource],
-    };
-    Err(err(
-        "`choose_option` (`entry_return_payment_version`) is blocked on `Operation::OfferOptionalPayment::validate()` forbidding empty `then_body` when `else_body` is non-empty (`artifacts/instruction.rs:1449`)",
-    ))
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -595,25 +556,11 @@ pub(super) fn lower_return_random_graveyard_cards(
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    require_exact_keys(
-        map,
-        &["actor", "count", "op", "selection"],
-        "return_random_graveyard_cards",
-    )?;
-    if require_str(map, "actor", "return_random_graveyard_cards")? != "$controller" {
-        return Err(err(
-            "`return_random_graveyard_cards` requires `actor: \"$controller\"`",
-        ));
-    }
-    let _count = require_positive_u32(map, "count", "return_random_graveyard_cards")?;
-    if !map.get("selection").is_some_and(Value::is_object) {
-        return Err(err(
-            "`return_random_graveyard_cards` requires object field `selection`",
-        ));
-    }
-    Err(err(
-        "`return_random_graveyard_cards` requires missing native artifact variant `Operation::ReturnRandomGraveyardCards`",
-    ))
+    let spec = w8_graveyard_hand_ext::parse_return_random_graveyard_cards(map)?;
+    Err(err(format!(
+        "`return_random_graveyard_cards` (count={:?}, sv={}, subject={:?}, subtype={:?}) requires missing native artifact variant `Operation::ReturnRandomGraveyardCards`",
+        spec.count, spec.schema_version, spec.subject, spec.subtype
+    )))
 }
 
 // ---------------------------------------------------------------------------
@@ -724,35 +671,16 @@ pub(super) fn lower_grant_owned_graveyard_turn_play(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    require_exact_keys(
-        map,
-        &["op", "player", "schema_version"],
-        "grant_owned_graveyard_turn_play",
-    )?;
     if !targets.is_empty() {
         return Err(err(
             "`grant_owned_graveyard_turn_play` must be untargeted",
         ));
     }
-    if require_str(map, "player", "grant_owned_graveyard_turn_play")? != "$controller" {
-        return Err(err(
-            "`grant_owned_graveyard_turn_play` requires `player: \"$controller\"`",
-        ));
-    }
-    let sv = map
-        .get("schema_version")
-        .and_then(Value::as_u64)
-        .ok_or_else(|| {
-            err("`grant_owned_graveyard_turn_play` requires integer `schema_version`")
-        })?;
-    if !(1..=4).contains(&sv) {
-        return Err(err(format!(
-            "`grant_owned_graveyard_turn_play` has unsupported `schema_version`: {sv}"
-        )));
-    }
-    Err(err(
-        "`grant_owned_graveyard_turn_play` requires missing native artifact variant `Operation::GrantOwnedGraveyardTurnPlay` (turn-scoped play-from-graveyard permission)",
-    ))
+    let spec = w8_graveyard_hand_ext::parse_grant_owned_graveyard_turn_play(map)?;
+    Err(err(format!(
+        "`grant_owned_graveyard_turn_play` (sv={}) requires missing native artifact variant `Operation::GrantOwnedGraveyardTurnPlay` (turn-scoped play-from-graveyard permission)",
+        spec.schema_version
+    )))
 }
 
 // ---------------------------------------------------------------------------
@@ -930,7 +858,7 @@ pub(super) fn lower_scheduled_upkeep_life_return(
         ));
     }
     Err(err(
-        "`offer_optional_payment` (`scheduled_upkeep_life_return`) requires active-player `RecipientRef` and empty-`then_body` `OfferOptionalPayment` support with APNAP permanent return",
+        "`offer_optional_payment` (`scheduled_upkeep_life_return`) fails closed because `artifacts/instruction.rs::is_player_recipient` omits `RecipientRef::ContextPlayer` (so `OfferOptionalPayment` validation rejects it) and APNAP permanent return is missing",
     ))
 }
 
@@ -968,6 +896,96 @@ pub(super) fn lower_each_graveyard_return(
     Err(err(
         "`choose_option` (`each_graveyard_return_version`) requires missing native artifact variant `Operation::ChooseAnyGraveyardCardToBattlefield`",
     ))
+}
+
+// ---------------------------------------------------------------------------
+// 17. return_graveyard_card_to_owner_hand (W8F strict parser + V6 ReturnToHand)
+// ---------------------------------------------------------------------------
+
+/// Lowers strictly lossless schema-v6 `return_graveyard_card_to_owner_hand`
+/// shapes onto `Operation::ReturnToHand { target: 0 }`, matching
+/// `effects/admission.rs` (`OwnGraveyard`, `AnyGraveyard`, and
+/// `Object { zones: [Graveyard] }` at v6+). Fails closed on LKI
+/// (`$context.card` + `expected_zone_change_counter`), `$target_group.*`, and
+/// subtype followups (`graveyard_return_subtype_draw`, `subtype_gy_return_power_life`).
+#[allow(dead_code)]
+pub(super) fn lower_return_graveyard_card_to_owner_hand_w8(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(format!(
+            "`return_graveyard_card_to_owner_hand` (w8) requires schema version 6+ (got v{})",
+            ctx.schema_version
+        )));
+    }
+    let spec = w8_graveyard_hand_ext::parse_return_graveyard_card_to_owner_hand(map)?;
+    match spec.followup {
+        ReturnGraveyardFollowup::None => {}
+        ReturnGraveyardFollowup::SubtypeDraw {
+            schema_version,
+            subtype,
+        } => {
+            return Err(err(format!(
+                "`return_graveyard_card_to_owner_hand` with `graveyard_return_subtype_draw` (sv={schema_version}, subtype={subtype:?}) requires missing conditional subtype-draw followup on `Operation::ReturnToHand`"
+            )));
+        }
+        ReturnGraveyardFollowup::SubtypePowerLife {
+            schema_version,
+            subtype,
+        } => {
+            return Err(err(format!(
+                "`return_graveyard_card_to_owner_hand` with `subtype_gy_return_power_life` (sv={schema_version}, subtype={subtype:?}) requires missing power life-gain followup on `Operation::ReturnToHand`"
+            )));
+        }
+    }
+    match spec.card {
+        ReturnGraveyardCardRef::ContextCardLki {
+            expected_zone_change_counter,
+        } => Err(err(format!(
+            "`return_graveyard_card_to_owner_hand` with `$context.card` / `expected_zone_change_counter`={expected_zone_change_counter:?} requires missing context-card LKI binding on `Operation::ReturnToHand`"
+        ))),
+        ReturnGraveyardCardRef::TargetGroup { group, slot } => Err(err(format!(
+            "`return_graveyard_card_to_owner_hand` with `$target_group.{group}.{slot}` requires missing target-group-to-slot binding"
+        ))),
+        ReturnGraveyardCardRef::Target0 => match targets {
+            [target] if is_graveyard_target(target) => Ok(Operation::ReturnToHand { target: 0 }),
+            _ => Err(err(
+                "`return_graveyard_card_to_owner_hand` requires exactly one graveyard target slot",
+            )),
+        },
+    }
+}
+
+// ---------------------------------------------------------------------------
+// 18. Linked graveyard aura reanimation ops (W8E strict parser, fail-closed)
+// ---------------------------------------------------------------------------
+
+/// Strictly validates schema-v6 `prepare_graveyard_creature_aura` and
+/// `reanimate_attached_creature_aura` via `w8_reanimate_ext` and fails closed
+/// because no native linked-graveyard-aura return `Operation` variant exists.
+#[allow(dead_code)]
+pub(super) fn lower_linked_aura_reanimate_w8(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let spec = w8_reanimate_ext::parse_linked_aura_reanimate_op(map, ctx.schema_version)?;
+    match spec {
+        ReanimateExtSpec::PrepareGraveyardCreatureAura(_) => Err(err(
+            "`prepare_graveyard_creature_aura` requires missing native linked graveyard aura preparation variant",
+        )),
+        ReanimateExtSpec::ReanimateAttachedCreatureAura(aura_spec) => Err(err(format!(
+            "`reanimate_attached_creature_aura` ({:?}) requires missing native linked graveyard aura return variant",
+            aura_spec.kind
+        ))),
+        other => Err(err(format!(
+            "unexpected linked aura reanimate spec: {other:?}"
+        ))),
+    }
 }
 
 #[cfg(test)]
@@ -1307,9 +1325,18 @@ mod tests {
                 "sacrifice": [{ "card": "$source.zone_object", "op": "sacrifice_if_present" }]
             }
         });
-        let err =
-            lower_entry_return_payment(&bf_ctx, as_map(&djinn), &[], &mut derivs).unwrap_err();
-        assert!(err.message.contains("then_body"));
+        let op =
+            lower_entry_return_payment(&bf_ctx, as_map(&djinn), &[], &mut derivs).unwrap();
+        assert!(op.validate().is_ok());
+        assert!(matches!(
+            op,
+            Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: OptionalPaymentCost::ReturnToOwnerHand { amount: 1, .. },
+                then_body,
+                else_body,
+            } if then_body.is_empty() && else_body == vec![Operation::SacrificeSource]
+        ));
 
         let (gy_rec, gy_prog) = make_ctx("permanent.graveyard.self", "battlefield", vec![]);
         let gy_ctx = LoweringContext::new(&gy_rec, &gy_prog, 6)
@@ -1333,5 +1360,193 @@ mod tests {
             .unwrap_err()
             .message
             .contains("Escape"));
+    }
+
+    #[test]
+    fn w8_reanimate_and_graveyard_hand_wiring() {
+        let (rec, prog) = make_ctx("resolve", "stack", vec![]);
+        let ctx = LoweringContext::new(&rec, &prog, 6)
+            .for_ability(&prog.abilities[0])
+            .unwrap();
+        let v5_ctx = LoweringContext::new(&rec, &prog, 5)
+            .for_ability(&prog.abilities[0])
+            .unwrap();
+        let mut derivs = Vec::new();
+
+        // W8F: strictly lossless V6 return_graveyard_card_to_owner_hand -> ReturnToHand.
+        let ret_plain = json!({
+            "op": "return_graveyard_card_to_owner_hand",
+            "card": "$target.0"
+        });
+        assert_eq!(
+            lower_return_graveyard_card_to_owner_hand_w8(
+                &ctx,
+                as_map(&ret_plain),
+                &[any_gy_creature()],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ReturnToHand { target: 0 }
+        );
+        let ret_v3 = json!({
+            "op": "return_graveyard_card_to_owner_hand",
+            "card": "$target.0",
+            "schema_version": 3
+        });
+        assert_eq!(
+            lower_return_graveyard_card_to_owner_hand_w8(
+                &ctx,
+                as_map(&ret_v3),
+                &[own_gy_creature()],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::ReturnToHand { target: 0 }
+        );
+        assert!(lower_return_graveyard_card_to_owner_hand_w8(
+            &v5_ctx,
+            as_map(&ret_plain),
+            &[own_gy_creature()],
+            &mut derivs
+        )
+        .is_err());
+
+        // W8F fail-closed shapes for return_graveyard_card_to_owner_hand.
+        let ret_draw = json!({
+            "op": "return_graveyard_card_to_owner_hand",
+            "card": "$target.0",
+            "graveyard_return_subtype_draw": { "schema_version": 115, "subtype": "zombie" }
+        });
+        assert!(lower_return_graveyard_card_to_owner_hand_w8(
+            &ctx,
+            as_map(&ret_draw),
+            &[own_gy_creature()],
+            &mut derivs
+        )
+        .unwrap_err()
+        .message
+        .contains("graveyard_return_subtype_draw"));
+
+        // W8E: reanimate followup, death enchantment, attachment_return, reattachment, LKI.
+        let followup = json!({
+            "card": "$target.0",
+            "controller": "$controller",
+            "followup": {
+                "departure": "exile",
+                "end_step": "controllers_next",
+                "haste_duration": "zone_object",
+                "power_boost": 0
+            },
+            "op": "reanimate",
+            "schema_version": 4,
+            "tapped": false
+        });
+        assert!(lower_reanimate_w7(&ctx, as_map(&followup), &[any_gy_creature()], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("followup"));
+        assert!(lower_reanimate_w7(&v5_ctx, as_map(&followup), &[any_gy_creature()], &mut derivs)
+            .is_err());
+
+        let lki_counter = json!({
+            "card": "$context.card",
+            "controller": "$context.owner",
+            "entry_counter": "+1/+1",
+            "expected_zone_change_counter": "$context.card_zone_change_counter",
+            "op": "reanimate",
+            "schema_version": 2,
+            "source": "$stack",
+            "tapped": true
+        });
+        assert!(lower_reanimate_w7(&ctx, as_map(&lki_counter), &[], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("DeathReturnWithCounter"));
+
+        let enduring = json!({
+            "card": "$context.card",
+            "controller": "$context.owner",
+            "death_enchantment_return_version": 1,
+            "entry_counter": null,
+            "expected_zone_change_counter": "$context.card_zone_change_counter",
+            "op": "reanimate",
+            "schema_version": 2,
+            "source": "$stack",
+            "tapped": false
+        });
+        assert!(lower_reanimate_w7(&ctx, as_map(&enduring), &[], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("death_enchantment_return_version"));
+
+        let attach_ret = json!({
+            "attachment_return": {
+                "graveyard_scope": "any",
+                "schema_version": 2,
+                "timing": "immediate",
+                "transformed": false
+            },
+            "op": "reanimate",
+            "phase": "start",
+            "schema_version": 7,
+            "source": "$attachment_departure.source"
+        });
+        assert!(lower_reanimate_w7(&ctx, as_map(&attach_ret), &[], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("attachment_return"));
+
+        let gift = json!({
+            "arrivals": "$context.death_battlefield_arrivals",
+            "attached_death_reattachment_version": 1,
+            "aura": "$context.attachment_departure_source",
+            "op": "reanimate",
+            "stage": "creature"
+        });
+        assert!(lower_reanimate_w7(&ctx, as_map(&gift), &[], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("attached_death_reattachment_version"));
+
+        let linked = json!({
+            "aura": "$source",
+            "aura_incarnation": "$context.card_object_identity",
+            "card": "$target.0",
+            "linked_enchantment_entry_version": 1,
+            "op": "reanimate_attached_creature_aura"
+        });
+        assert!(lower_linked_aura_reanimate_w8(&ctx, as_map(&linked), &[], &mut derivs)
+            .unwrap_err()
+            .message
+            .contains("reanimate_attached_creature_aura"));
+        assert!(lower_linked_aura_reanimate_w8(&v5_ctx, as_map(&linked), &[], &mut derivs).is_err());
+
+        // W8F strict rejection of invalid recycle player/scope & conflicting cast modifiers.
+        let bad_recycle = json!({
+            "op": "recycle_graveyards_into_libraries",
+            "player": "$controller",
+            "recycling": { "random_bottom": true, "schema_version": 4, "scope": "target_player" }
+        });
+        assert!(
+            lower_recycle_graveyards_into_libraries(&ctx, as_map(&bad_recycle), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("requires $target.0/target_player")
+        );
+        let conflict_cast = json!({
+            "card": "$target.0",
+            "exile_on_graveyard": true,
+            "mana_value_maximum": 2,
+            "op": "cast_targeted_graveyard_spell",
+            "owner_relation": "you",
+            "per_opponent_cast": true,
+            "player": "$controller"
+        });
+        assert!(
+            lower_cast_targeted_graveyard_spell(&ctx, as_map(&conflict_cast), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("at most one modifier")
+        );
     }
 }

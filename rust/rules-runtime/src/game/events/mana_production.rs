@@ -9,7 +9,8 @@ use super::{
     ZoneProposal, emit_caused, move_zone_for_cost, tail,
 };
 use crate::game::artifacts::activation::{
-    ActivationResult, ManaColorDomain, ManaOutput, QuantityManaBinding,
+    ActivationAccess, ActivationResult, ActivationTiming, ManaColorDomain, ManaOutput,
+    QuantityManaBinding,
 };
 use crate::game::artifacts::cost::CostSlotId;
 use crate::game::artifacts::mana_rider::{
@@ -59,6 +60,7 @@ pub struct PreparedManaProduction {
     tap: Option<TapPlan>,
     sacrifice: Option<ZoneProposal>,
     tap_free_gold_sacrifice: bool,
+    tap_free_non_token_sacrifice: bool,
     self_damage: Option<u32>,
     lots: Vec<ManaLotSpec>,
     base_snow: bool,
@@ -369,6 +371,34 @@ pub(crate) fn mana_modes(
         .collect())
 }
 
+fn is_five_color_any_output(output: &ManaOutput) -> bool {
+    matches!(
+        output,
+        ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
+            if colors.len() == 5 && ManaColor::ALL[..5].iter().all(|color| colors.contains(color))
+    )
+}
+
+fn is_admitted_sacrifice_output(output: &ManaOutput) -> bool {
+    match output {
+        ManaOutput::FixedBundle(bundle) => positive(bundle),
+        _ => is_five_color_any_output(output),
+    }
+}
+
+fn exact_mana_cost_payment(spent: &ManaBundle, price: &crate::game::artifacts::ManaCost) -> bool {
+    let mut excess = 0u64;
+    for index in 0..6 {
+        let paid = u64::from(spent[index]);
+        let required = u64::from(price.colored[index]);
+        if paid < required {
+            return false;
+        }
+        excess = excess.saturating_add(paid - required);
+    }
+    excess == u64::from(price.generic)
+}
+
 /// The projected exclusions come only from an otherwise legal staged cost.
 /// After all non-tap costs are actually paid, recompute with no exclusions.
 pub fn prepare_mana_production(
@@ -395,61 +425,119 @@ pub fn prepare_mana_production(
     let definition = catalog
         .card(&card.definition)
         .ok_or(EventError::Invalid("mana producer is absent from the pack"))?;
-    let (spec, output) = definition
-        .abilities
-        .iter()
-        .find_map(|ability| {
-            if ability.id != proposal.ability {
-                return None;
-            }
-            let AbilityKind::Activated { activation } = &ability.kind else {
-                return None;
+    let synthesized_ability;
+    let (spec, output) = match definition.abilities.iter().find_map(|ability| {
+        if ability.id != proposal.ability {
+            return None;
+        }
+        let AbilityKind::Activated { activation } = &ability.kind else {
+            return None;
+        };
+        let ActivationResult::Mana(output) = &activation.result else {
+            return None;
+        };
+        Some((activation, output))
+    }) {
+        Some(pair) => pair,
+        None => {
+            let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
+            synthesized_ability =
+                crate::game::actions::activation::synthesized_intrinsic_mana_ability(
+                    &frame,
+                    card,
+                    &proposal.ability,
+                )
+                .map_err(EventError::Dependency)?
+                .ok_or(EventError::Invalid(
+                    "mana producer lacks the exact activated ability",
+                ))?;
+            let AbilityKind::Activated { activation } = &synthesized_ability.kind else {
+                return Err(EventError::Invalid(
+                    "mana producer lacks the exact activated ability",
+                ));
             };
             let ActivationResult::Mana(output) = &activation.result else {
-                return None;
+                return Err(EventError::Invalid(
+                    "mana producer lacks the exact activated ability",
+                ));
             };
-            Some((activation, output))
-        })
-        .ok_or(EventError::Invalid(
-            "mana producer lacks the exact activated ability",
-        ))?;
+            (activation, output)
+        }
+    };
     if spec.cost.tap_source != proposal.paid_tap {
         return Err(EventError::Unsupported(
             "mana cost needs its admitted tap or retained paid-source facts",
         ));
     }
-    let (sacrifice, tap_free_gold_sacrifice) = if spec.cost.sacrifice_source {
-        let is_five_color_artifact_token = catalog.schema_version() >= 5
-            && !spec.cost.costs_mana()
-            && proposal.restriction.is_none()
-            && card.kind == ObjectKind::Token
-            && definition.card_types.contains(&CardType::Artifact)
-            && !definition.card_types.contains(&CardType::Land)
-            && matches!(output, ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
-                if colors.len() == 5 && ManaColor::ALL[..5].iter().all(|color| colors.contains(color)));
-        let valid_gold_sacrifice = !spec.cost.tap_source
-            && !proposal.paid_tap
-            && definition
-                .subtypes
-                .iter()
-                .any(|subtype| subtype.eq_ignore_ascii_case("gold"));
-        if !is_five_color_artifact_token || (!proposal.paid_tap && !valid_gold_sacrifice) {
-            return Err(EventError::Unsupported(
-                "unrepresented sacrificial mana production",
-            ));
-        }
-        (
-            Some(ZoneProposal::for_object(
-                state,
-                proposal.source,
-                Zone::Graveyard,
-                None,
-            )?),
-            valid_gold_sacrifice,
-        )
-    } else {
-        (None, false)
-    };
+    let (sacrifice, tap_free_gold_sacrifice, tap_free_non_token_sacrifice) =
+        if spec.cost.sacrifice_source {
+            let is_five_color_artifact_token = catalog.schema_version() >= 5
+                && !spec.cost.costs_mana()
+                && proposal.restriction.is_none()
+                && card.kind == ObjectKind::Token
+                && definition.card_types.contains(&CardType::Artifact)
+                && !definition.card_types.contains(&CardType::Land)
+                && is_five_color_any_output(output);
+            let valid_gold_sacrifice = is_five_color_artifact_token
+                && !spec.cost.tap_source
+                && !proposal.paid_tap
+                && definition
+                    .subtypes
+                    .iter()
+                    .any(|subtype| subtype.eq_ignore_ascii_case("gold"));
+            let valid_token_sacrifice =
+                is_five_color_artifact_token && (proposal.paid_tap || valid_gold_sacrifice);
+
+            // Schema-v6 priced-sacrifice mana rocks (Golden Egg, Kaleidostone,
+            // Omni-Cheese Pizza, Chromatic Star) and non-token sacrifice_source
+            // mana activations (Incubator Drone, Wild Cantor, Crosis's Attendant).
+            let is_v6_non_token_sacrifice = catalog.schema_version() >= 6
+                && spec.access == ActivationAccess::BattlefieldController
+                && spec.timing == ActivationTiming::Priority
+                && spec.spend_restriction.is_none()
+                && proposal.restriction.is_none()
+                && !spec.cost.exile_source
+                && spec.cost.life_payment == 0
+                && spec.cost.loyalty_delta.is_none()
+                && spec.cost.crew_power.is_none()
+                && spec.requirements.is_empty()
+                && card.kind == ObjectKind::Card
+                && !definition.card_types.contains(&CardType::Land)
+                && definition
+                    .card_types
+                    .iter()
+                    .any(|kind| matches!(kind, CardType::Artifact | CardType::Creature))
+                && is_admitted_sacrifice_output(output);
+            let valid_tap_free_non_token_sacrifice =
+                is_v6_non_token_sacrifice && !spec.cost.tap_source && !proposal.paid_tap;
+
+            if !valid_token_sacrifice && !is_v6_non_token_sacrifice {
+                return Err(EventError::Unsupported(
+                    "unrepresented sacrificial mana production",
+                ));
+            }
+            if spec.cost.costs_mana()
+                && !proposal
+                    .input_spent
+                    .is_some_and(|bundle| exact_mana_cost_payment(&bundle, &spec.cost.mana))
+            {
+                return Err(EventError::Invalid(
+                    "mana production lacks the exact priced input",
+                ));
+            }
+            (
+                Some(ZoneProposal::for_object(
+                    state,
+                    proposal.source,
+                    Zone::Graveyard,
+                    None,
+                )?),
+                valid_gold_sacrifice,
+                valid_tap_free_non_token_sacrifice,
+            )
+        } else {
+            (None, false, false)
+        };
     if spec.spend_restriction != proposal.restriction {
         return Err(EventError::Invalid(
             "mana production changes the authored spending restriction",
@@ -579,6 +667,7 @@ pub fn prepare_mana_production(
         tap,
         sacrifice,
         tap_free_gold_sacrifice,
+        tap_free_non_token_sacrifice,
         self_damage,
         lots,
         base_snow,
@@ -1193,7 +1282,9 @@ pub fn commit_mana_production_with_undo(
                 let observed = publish_tap_observers(state, catalog, tap, plan, tap_cause)?;
                 (Some(tap), observed)
             }
-            None if prepared.tap_free_gold_sacrifice && !production.paid_tap => {
+            None if (prepared.tap_free_gold_sacrifice || prepared.tap_free_non_token_sacrifice)
+                && !production.paid_tap =>
+            {
                 state.mark_permanent_activation(production.source)?;
                 (None, false)
             }
@@ -2828,5 +2919,895 @@ mod tests {
         ));
         assert!(!state.object(mox_ref).unwrap().tapped);
         assert_eq!(state.player(SeatId(0)).unwrap().mana, [0, 0, 1, 0, 0, 0]);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sacrifice_mana_card(
+        id: &str,
+        name: &str,
+        card_types: Vec<CardType>,
+        subtypes: Vec<&str>,
+        power: Option<i32>,
+        toughness: Option<i32>,
+        colors: Vec<ManaColor>,
+        color_identity: Vec<ManaColor>,
+        mana_cost: Option<crate::game::artifacts::ManaCost>,
+        ability_mana: crate::game::artifacts::ManaCost,
+        tap_source: bool,
+        life_payment: u32,
+        output: ManaOutput,
+    ) -> crate::game::artifacts::CardDefinition {
+        use crate::game::artifacts::activation::{ActivationCost, ActivationSpec};
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::{
+            CardDefinition, fixture_ability, fixture_card_provenance,
+        };
+
+        let mut abilities = Vec::new();
+        if !card_types.contains(&CardType::Land) {
+            abilities.push(fixture_ability(
+                format!("{id}:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            ));
+        }
+        abilities.push(fixture_ability(
+            format!("{id}:mana"),
+            AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ability_mana,
+                        tap_source,
+                        sacrifice_source: true,
+                        exile_source: false,
+                        life_payment,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Mana(output),
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            Vec::new(),
+            Vec::new(),
+        ));
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: subtypes.into_iter().map(Into::into).collect(),
+            power,
+            toughness,
+            keywords: Vec::new(),
+            colors,
+            color_identity,
+            mana_cost,
+            aura_enchant: None,
+            abilities,
+            source: fixture_card_provenance(),
+            saga_final_chapter: None,
+        }
+    }
+
+    #[test]
+    fn priced_sacrifice_mana_rocks_commit_with_tap_and_strict_payment() {
+        use crate::game::artifacts::{ManaCost, fixture_catalog_v6};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        const GOLDEN_EGG_ID: &str = "00000000-0000-0000-0000-000000000101";
+        const OMNI_PIZZA_ID: &str = "00000000-0000-0000-0000-000000000102";
+        const CHROMATIC_STAR_ID: &str = "00000000-0000-0000-0000-000000000103";
+        const KALEIDOSTONE_ID: &str = "00000000-0000-0000-0000-000000000104";
+
+        let any_color = || {
+            ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()))
+        };
+        let generic = |n: u16| ManaCost {
+            generic: n,
+            colored: [0; 6],
+        };
+
+        let catalog = fixture_catalog_v6(vec![
+            sacrifice_mana_card(
+                GOLDEN_EGG_ID,
+                "Golden Egg",
+                vec![CardType::Artifact],
+                vec!["Food"],
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(generic(2)),
+                generic(1),
+                true,
+                0,
+                any_color(),
+            ),
+            sacrifice_mana_card(
+                OMNI_PIZZA_ID,
+                "Omni-Cheese Pizza",
+                vec![CardType::Artifact],
+                vec!["Food"],
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(generic(2)),
+                generic(1),
+                true,
+                0,
+                any_color(),
+            ),
+            sacrifice_mana_card(
+                CHROMATIC_STAR_ID,
+                "Chromatic Star",
+                vec![CardType::Artifact],
+                Vec::new(),
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(generic(1)),
+                generic(1),
+                true,
+                0,
+                any_color(),
+            ),
+            sacrifice_mana_card(
+                KALEIDOSTONE_ID,
+                "Kaleidostone",
+                vec![CardType::Artifact],
+                Vec::new(),
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(generic(2)),
+                generic(5),
+                true,
+                0,
+                ManaOutput::FixedBundle([1, 1, 1, 1, 1, 0]),
+            ),
+        ])
+        .unwrap();
+
+        let cards = [
+            GOLDEN_EGG_ID,
+            OMNI_PIZZA_ID,
+            CHROMATIC_STAR_ID,
+            KALEIDOSTONE_ID,
+        ]
+        .into_iter()
+        .map(|def| FixtureCard {
+            definition: def.into(),
+            owner: SeatId(0),
+            controller: SeatId(0),
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        })
+        .collect();
+
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "priced-sacrifice-rocks-test".into(),
+                seed: 10,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap();
+
+        let cases = [
+            (GOLDEN_EGG_ID, [0, 0, 0, 0, 0, 1], [1, 0, 0, 0, 0, 0]),
+            (OMNI_PIZZA_ID, [0, 0, 0, 0, 0, 1], [0, 1, 0, 0, 0, 0]),
+            (CHROMATIC_STAR_ID, [0, 0, 0, 0, 0, 1], [0, 0, 1, 0, 0, 0]),
+            (KALEIDOSTONE_ID, [0, 0, 0, 0, 0, 5], [1, 1, 1, 1, 1, 0]),
+        ];
+        for (idx, (def_id, input, output)) in cases.into_iter().enumerate() {
+            let source = state
+                .objects_in(SeatId(0), Zone::Battlefield)
+                .iter()
+                .map(|&id| state.card(id).unwrap())
+                .find(|card| card.definition == def_id)
+                .unwrap()
+                .reference();
+            let prepared = prepare_mana_production(
+                &state,
+                &catalog,
+                &ManaProductionProposal {
+                    actor: SeatId(0),
+                    source,
+                    ability: format!("{def_id}:mana"),
+                    paid_tap: true,
+                    replaced_bundle: output,
+                    input_spent: Some(input),
+                    restriction: None,
+                },
+                &BTreeSet::new(),
+            )
+            .unwrap();
+            assert!(prepared.tap.is_some());
+            assert!(prepared.sacrifice.is_some());
+            assert!(!prepared.tap_free_gold_sacrifice);
+            assert!(!prepared.tap_free_non_token_sacrifice);
+            assert!(!prepared.can_ignore_in_priority());
+
+            let receipt = commit_mana_production(&mut state, &catalog, prepared).unwrap();
+            assert!(receipt.tap.is_some());
+            assert!(!receipt.reversible);
+            assert_eq!(
+                state.mana_source_lots(SeatId(0)).unwrap()[idx].production_event,
+                Some(receipt.base)
+            );
+            assert!(matches!(
+                crate::game::events::event_at(&state, receipt.base).unwrap().kind,
+                EventKind::ManaProduced {
+                    input_spent,
+                    bundle,
+                    ..
+                } if input_spent == Some(input) && bundle == output
+            ));
+            assert!(
+                state
+                    .objects_in(SeatId(0), Zone::Battlefield)
+                    .iter()
+                    .all(|&id| state.card(id).unwrap().definition != def_id)
+            );
+            assert!(
+                state
+                    .objects_in(SeatId(0), Zone::Graveyard)
+                    .iter()
+                    .any(|&id| state.card(id).unwrap().definition == def_id)
+            );
+        }
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [2, 2, 2, 1, 1, 0]);
+    }
+
+    #[test]
+    fn non_token_sacrifice_mana_activations_commit_without_tap() {
+        use crate::game::artifacts::{ManaCost, fixture_catalog_v6};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        const INCUBATOR_DRONE_ID: &str = "00000000-0000-0000-0000-000000000201";
+        const WILD_CANTOR_ID: &str = "00000000-0000-0000-0000-000000000202";
+        const CROSIS_ATTENDANT_ID: &str = "00000000-0000-0000-0000-000000000203";
+
+        let zero = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let one = ManaCost {
+            generic: 1,
+            colored: [0; 6],
+        };
+        let catalog = fixture_catalog_v6(vec![
+            sacrifice_mana_card(
+                INCUBATOR_DRONE_ID,
+                "Incubator Drone",
+                vec![CardType::Creature],
+                vec!["Eldrazi", "Drone"],
+                Some(2),
+                Some(3),
+                vec![ManaColor::Blue],
+                vec![ManaColor::Blue],
+                Some(ManaCost {
+                    generic: 3,
+                    colored: [0, 1, 0, 0, 0, 0],
+                }),
+                zero,
+                false,
+                0,
+                ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
+            ),
+            sacrifice_mana_card(
+                WILD_CANTOR_ID,
+                "Wild Cantor",
+                vec![CardType::Creature],
+                vec!["Human", "Druid"],
+                Some(1),
+                Some(1),
+                vec![ManaColor::Red],
+                vec![ManaColor::Red],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 0, 0, 1, 0, 0],
+                }),
+                zero,
+                false,
+                0,
+                ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec())),
+            ),
+            sacrifice_mana_card(
+                CROSIS_ATTENDANT_ID,
+                "Crosis's Attendant",
+                vec![CardType::Artifact, CardType::Creature],
+                vec!["Golem"],
+                Some(3),
+                Some(3),
+                Vec::new(),
+                vec![ManaColor::Blue, ManaColor::Black, ManaColor::Red],
+                Some(ManaCost {
+                    generic: 5,
+                    colored: [0; 6],
+                }),
+                one,
+                false,
+                0,
+                ManaOutput::FixedBundle([0, 1, 1, 1, 0, 0]),
+            ),
+        ])
+        .unwrap();
+
+        let cards = [INCUBATOR_DRONE_ID, WILD_CANTOR_ID, CROSIS_ATTENDANT_ID]
+            .into_iter()
+            .map(|def| FixtureCard {
+                definition: def.into(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                zone: Zone::Battlefield,
+                tapped: false,
+                commander: false,
+            })
+            .collect();
+
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "non-token-sacrifice-mana-test".into(),
+                seed: 11,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap();
+
+        let cases = [
+            (INCUBATOR_DRONE_ID, None, [0, 0, 0, 0, 0, 1]),
+            (WILD_CANTOR_ID, None, [0, 0, 0, 0, 1, 0]),
+            (CROSIS_ATTENDANT_ID, Some([0, 0, 0, 0, 0, 1]), [0, 1, 1, 1, 0, 0]),
+        ];
+        for (idx, (def_id, input, output)) in cases.into_iter().enumerate() {
+            let source = state
+                .objects_in(SeatId(0), Zone::Battlefield)
+                .iter()
+                .map(|&id| state.card(id).unwrap())
+                .find(|card| card.definition == def_id)
+                .unwrap()
+                .reference();
+            let prepared = prepare_mana_production(
+                &state,
+                &catalog,
+                &ManaProductionProposal {
+                    actor: SeatId(0),
+                    source,
+                    ability: format!("{def_id}:mana"),
+                    paid_tap: false,
+                    replaced_bundle: output,
+                    input_spent: input,
+                    restriction: None,
+                },
+                &BTreeSet::new(),
+            )
+            .unwrap();
+            assert!(prepared.tap.is_none());
+            assert!(prepared.sacrifice.is_some());
+            assert!(!prepared.tap_free_gold_sacrifice);
+            assert!(prepared.tap_free_non_token_sacrifice);
+
+            // Tampering with the validated tap-free flag fails closed.
+            if idx == 0 {
+                let mut unvalidated = prepared.clone();
+                unvalidated.tap_free_non_token_sacrifice = false;
+                let err = commit_mana_production(&mut state, &catalog, unvalidated).unwrap_err();
+                assert!(matches!(
+                    err,
+                    EventError::Invalid("mana quote differs from actual production")
+                ));
+            }
+
+            let receipt = commit_mana_production(&mut state, &catalog, prepared).unwrap();
+            assert!(receipt.tap.is_none());
+            assert!(!receipt.observed_ordinary_tap);
+            assert!(!receipt.reversible);
+            assert_eq!(
+                state.mana_source_lots(SeatId(0)).unwrap()[idx].production_event,
+                Some(receipt.base)
+            );
+            assert!(
+                state
+                    .objects_in(SeatId(0), Zone::Graveyard)
+                    .iter()
+                    .any(|&id| state.card(id).unwrap().definition == def_id)
+            );
+        }
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0, 1, 1, 1, 1, 1]);
+    }
+
+    #[test]
+    fn sacrifice_mana_rejects_dropped_costs_and_adjacent_shapes() {
+        use crate::game::artifacts::{ManaCost, fixture_catalog_v6};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        const KALEIDOSTONE_ID: &str = "00000000-0000-0000-0000-000000000301";
+        const WILD_CANTOR_ID: &str = "00000000-0000-0000-0000-000000000302";
+        const CROSIS_ATTENDANT_ID: &str = "00000000-0000-0000-0000-000000000303";
+        const LIFE_SAC_ROCK_ID: &str = "00000000-0000-0000-0000-000000000304";
+        const SAC_LAND_ID: &str = "00000000-0000-0000-0000-000000000305";
+
+        let generic = |n: u16| ManaCost {
+            generic: n,
+            colored: [0; 6],
+        };
+        let any_color = || {
+            ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()))
+        };
+
+        let catalog = fixture_catalog_v6(vec![
+            sacrifice_mana_card(
+                KALEIDOSTONE_ID,
+                "Kaleidostone",
+                vec![CardType::Artifact],
+                Vec::new(),
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(generic(2)),
+                generic(5),
+                true,
+                0,
+                ManaOutput::FixedBundle([1, 1, 1, 1, 1, 0]),
+            ),
+            sacrifice_mana_card(
+                WILD_CANTOR_ID,
+                "Wild Cantor",
+                vec![CardType::Creature],
+                vec!["Human", "Druid"],
+                Some(1),
+                Some(1),
+                vec![ManaColor::Red],
+                vec![ManaColor::Red],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 0, 0, 1, 0, 0],
+                }),
+                generic(0),
+                false,
+                0,
+                any_color(),
+            ),
+            sacrifice_mana_card(
+                CROSIS_ATTENDANT_ID,
+                "Crosis's Attendant",
+                vec![CardType::Artifact, CardType::Creature],
+                vec!["Golem"],
+                Some(3),
+                Some(3),
+                Vec::new(),
+                vec![ManaColor::Blue, ManaColor::Black, ManaColor::Red],
+                Some(generic(5)),
+                generic(1),
+                false,
+                0,
+                ManaOutput::FixedBundle([0, 1, 1, 1, 0, 0]),
+            ),
+            sacrifice_mana_card(
+                LIFE_SAC_ROCK_ID,
+                "Life Sac Rock",
+                vec![CardType::Artifact],
+                Vec::new(),
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(generic(1)),
+                generic(1),
+                true,
+                1,
+                any_color(),
+            ),
+            sacrifice_mana_card(
+                SAC_LAND_ID,
+                "Sac Land",
+                vec![CardType::Land],
+                Vec::new(),
+                None,
+                None,
+                Vec::new(),
+                vec![ManaColor::Black],
+                None,
+                generic(0),
+                true,
+                0,
+                ManaOutput::FixedBundle([0, 0, 2, 0, 0, 0]),
+            ),
+        ])
+        .unwrap();
+
+        let cards = [
+            KALEIDOSTONE_ID,
+            WILD_CANTOR_ID,
+            CROSIS_ATTENDANT_ID,
+            LIFE_SAC_ROCK_ID,
+            SAC_LAND_ID,
+        ]
+        .into_iter()
+        .map(|def| FixtureCard {
+            definition: def.into(),
+            owner: SeatId(0),
+            controller: SeatId(0),
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        })
+        .collect();
+
+        let state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "sacrifice-mana-rejects-test".into(),
+                seed: 12,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards,
+            },
+        )
+        .unwrap();
+
+        let find_ref = |def_id: &str| {
+            state
+                .objects_in(SeatId(0), Zone::Battlefield)
+                .iter()
+                .map(|&id| state.card(id).unwrap())
+                .find(|card| card.definition == def_id)
+                .unwrap()
+                .reference()
+        };
+
+        let kaleido = find_ref(KALEIDOSTONE_ID);
+        // Missing, underpaid, and overpaid inputs fail closed.
+        for bad_input in [None, Some([0, 0, 0, 0, 0, 1]), Some([0, 0, 0, 0, 0, 6])] {
+            let err = prepare_mana_production(
+                &state,
+                &catalog,
+                &ManaProductionProposal {
+                    actor: SeatId(0),
+                    source: kaleido,
+                    ability: format!("{KALEIDOSTONE_ID}:mana"),
+                    paid_tap: true,
+                    replaced_bundle: [1, 1, 1, 1, 1, 0],
+                    input_spent: bad_input,
+                    restriction: None,
+                },
+                &BTreeSet::new(),
+            )
+            .unwrap_err();
+            assert!(matches!(
+                err,
+                EventError::Invalid("mana production lacks the exact priced input")
+            ));
+        }
+        // Dropped tap cost fails closed.
+        let untap_err = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: kaleido,
+                ability: format!("{KALEIDOSTONE_ID}:mana"),
+                paid_tap: false,
+                replaced_bundle: [1, 1, 1, 1, 1, 0],
+                input_spent: Some([0, 0, 0, 0, 0, 5]),
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(untap_err, EventError::Unsupported(_)));
+
+        // Crosis's Attendant without {1} fails closed.
+        let crosis = find_ref(CROSIS_ATTENDANT_ID);
+        let crosis_err = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: crosis,
+                ability: format!("{CROSIS_ATTENDANT_ID}:mana"),
+                paid_tap: false,
+                replaced_bundle: [0, 1, 1, 1, 0, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            crosis_err,
+            EventError::Invalid("mana production lacks the exact priced input")
+        ));
+
+        // Wild Cantor rejects spurious input or tap flag.
+        let cantor = find_ref(WILD_CANTOR_ID);
+        let cantor_input_err = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: cantor,
+                ability: format!("{WILD_CANTOR_ID}:mana"),
+                paid_tap: false,
+                replaced_bundle: [0, 0, 0, 0, 1, 0],
+                input_spent: Some([0, 0, 0, 0, 0, 1]),
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            cantor_input_err,
+            EventError::Invalid("mana production lacks the exact priced input")
+        ));
+        let cantor_tap_err = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: cantor,
+                ability: format!("{WILD_CANTOR_ID}:mana"),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 0, 0, 1, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(cantor_tap_err, EventError::Unsupported(_)));
+
+        // Non-zero life payment and non-token lands stay rejected.
+        let life_rock = find_ref(LIFE_SAC_ROCK_ID);
+        let life_err = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: life_rock,
+                ability: format!("{LIFE_SAC_ROCK_ID}:mana"),
+                paid_tap: true,
+                replaced_bundle: [1, 0, 0, 0, 0, 0],
+                input_spent: Some([0, 0, 0, 0, 0, 1]),
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            life_err,
+            EventError::Unsupported("unrepresented sacrificial mana production")
+        ));
+
+        let sac_land = find_ref(SAC_LAND_ID);
+        let land_err = prepare_mana_production(
+            &state,
+            &catalog,
+            &ManaProductionProposal {
+                actor: SeatId(0),
+                source: sac_land,
+                ability: format!("{SAC_LAND_ID}:mana"),
+                paid_tap: true,
+                replaced_bundle: [0, 0, 2, 0, 0, 0],
+                input_spent: None,
+                restriction: None,
+            },
+            &BTreeSet::new(),
+        )
+        .unwrap_err();
+        assert!(matches!(
+            land_err,
+            EventError::Unsupported("unrepresented sacrificial mana production")
+        ));
+    }
+
+    #[test]
+    fn sacrifice_mana_v6_gate_rejects_pre_v6_catalog() {
+        use crate::game::artifacts::{CapabilityProfile, ManaCost};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let generic = |n: u16| ManaCost {
+            generic: n,
+            colored: [0; 6],
+        };
+        let any_color = || {
+            ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL[..5].to_vec()))
+        };
+
+        let cases = [
+            (
+                "00000000-0000-0000-0000-000000000401",
+                "Golden Egg",
+                vec![CardType::Artifact],
+                vec!["Food"],
+                None,
+                None,
+                Vec::new(),
+                Vec::new(),
+                Some(generic(2)),
+                generic(1),
+                true,
+                any_color(),
+                Some([0, 0, 0, 0, 0, 1]),
+                [1, 0, 0, 0, 0, 0],
+            ),
+            (
+                "00000000-0000-0000-0000-000000000402",
+                "Wild Cantor",
+                vec![CardType::Creature],
+                vec!["Human", "Druid"],
+                Some(1),
+                Some(1),
+                vec![ManaColor::Red],
+                vec![ManaColor::Red],
+                Some(ManaCost {
+                    generic: 0,
+                    colored: [0, 0, 0, 1, 0, 0],
+                }),
+                generic(0),
+                false,
+                any_color(),
+                None,
+                [0, 0, 0, 0, 1, 0],
+            ),
+            (
+                "00000000-0000-0000-0000-000000000403",
+                "Crosis's Attendant",
+                vec![CardType::Artifact, CardType::Creature],
+                vec!["Golem"],
+                Some(3),
+                Some(3),
+                Vec::new(),
+                vec![ManaColor::Blue, ManaColor::Black, ManaColor::Red],
+                Some(generic(5)),
+                generic(1),
+                false,
+                ManaOutput::FixedBundle([0, 1, 1, 1, 0, 0]),
+                Some([0, 0, 0, 0, 0, 1]),
+                [0, 1, 1, 1, 0, 0],
+            ),
+        ];
+
+        for (
+            def_id,
+            name,
+            card_types,
+            subtypes,
+            power,
+            toughness,
+            colors,
+            color_identity,
+            mana_cost,
+            ability_mana,
+            paid_tap,
+            output,
+            input_spent,
+            bundle,
+        ) in cases
+        {
+            let card = sacrifice_mana_card(
+                def_id,
+                name,
+                card_types,
+                subtypes,
+                power,
+                toughness,
+                colors,
+                color_identity,
+                mana_cost,
+                ability_mana,
+                paid_tap,
+                0,
+                output,
+            );
+            let catalog_v5 =
+                Catalog::from_lowered_card(card, Vec::new(), 5, CapabilityProfile::CommanderReview)
+                    .unwrap();
+            let state = State::from_fixture(
+                &catalog_v5,
+                Fixture {
+                    game_id: format!("pre-v6-sac-mana-{name}"),
+                    seed: 13,
+                    first_player: SeatId(0),
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "P0".into(),
+                            life: 40,
+                        },
+                        FixturePlayer {
+                            label: "P1".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards: vec![FixtureCard {
+                        definition: def_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    }],
+                },
+            )
+            .unwrap();
+            let source = state
+                .objects_in(SeatId(0), Zone::Battlefield)
+                .iter()
+                .map(|&id| state.card(id).unwrap())
+                .find(|card| card.definition == def_id)
+                .unwrap()
+                .reference();
+            let err = prepare_mana_production(
+                &state,
+                &catalog_v5,
+                &ManaProductionProposal {
+                    actor: SeatId(0),
+                    source,
+                    ability: format!("{def_id}:mana"),
+                    paid_tap,
+                    replaced_bundle: bundle,
+                    input_spent,
+                    restriction: None,
+                },
+                &BTreeSet::new(),
+            )
+            .unwrap_err();
+            assert!(matches!(
+                err,
+                EventError::Unsupported("unrepresented sacrificial mana production")
+            ));
+        }
     }
 }

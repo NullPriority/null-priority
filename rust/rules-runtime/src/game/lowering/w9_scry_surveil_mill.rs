@@ -391,14 +391,39 @@ pub fn lower_mill(
         return Err(err("mill lacks zone.mill.fixed capability"));
     }
     if map.contains_key("followup") {
+        if ctx.schema_version >= 6 {
+            let _ = super::w8_inst_mill_draw_life::parse_mill_spec(ctx.schema_version, map)
+                .map_err(|e| {
+                    err(format!(
+                        "mill with `followup` is unrepresented on LibraryInstruction::Mill (missing committed-mill followup variant; v6 spec validation: {e})"
+                    ))
+                })?;
+        }
         return Err(err(
             "mill with `followup` is unrepresented on LibraryInstruction::Mill (missing committed-mill followup variant)",
         ));
     }
     if map.contains_key("players") {
+        if ctx.schema_version >= 6 {
+            let _ = super::w8_inst_mill_draw_life::parse_mill_spec(ctx.schema_version, map)
+                .map_err(|e| {
+                    err(format!(
+                        "mill with `players` (multi-target `$targets`) is unrepresented: MillPlayer only supports Controller, Target {{ slot: 0 }}, AllActive, and Opponents ({e})"
+                    ))
+                })?;
+        }
         return Err(err(
             "mill with `players` (multi-target `$targets`) is unrepresented: MillPlayer only supports Controller, Target { slot: 0 }, AllActive, and Opponents",
         ));
+    }
+    if ctx.schema_version >= 6 && map.get("count").is_some_and(Value::is_object) {
+        let _ = super::w8_inst_mill_draw_life::parse_mill_spec(ctx.schema_version, map).map_err(
+            |e| {
+                err(format!(
+                    "`mill` dynamic count is unrepresented: `LibraryInstruction::Mill` has a fixed u16 count ({e})"
+                ))
+            },
+        )?;
     }
     let count = parse_count_or_dynamic_gap(map, "mill", "LibraryInstruction::Mill")?;
     if exact_keys(map, &["op", "player", "count"]) {
@@ -425,6 +450,14 @@ pub fn lower_mill(
                 ));
             }
             _ => {
+                if ctx.schema_version >= 6 {
+                    let spec =
+                        super::w8_inst_mill_draw_life::parse_mill_spec(ctx.schema_version, map)?;
+                    return Err(err(format!(
+                        "mill target binding (`{:?}`) is outside the closed LibraryInstruction::Mill contract",
+                        spec.target
+                    )));
+                }
                 return Err(err(
                     "mill shape or target binding is outside the closed LibraryInstruction contract",
                 ));
@@ -513,13 +546,48 @@ pub fn lower_fixed_library_selection(
         ),
     ] {
         if map.contains_key(field) {
+            if ctx.schema_version >= 6 {
+                let _ = super::w8_lib_impulsive::parse_fixed_library_selection(
+                    map,
+                    ctx.schema_version,
+                )
+                .map_err(|e| err(format!("{reason} (v6 spec validation: {e})")))?;
+            }
             return Err(err(reason));
         }
     }
 
-    require_exact_keys(map, FIXED_LIBRARY_SELECTION_KEYS, "fixed_library_selection")?;
+    if let Err(key_err) =
+        require_exact_keys(map, FIXED_LIBRARY_SELECTION_KEYS, "fixed_library_selection")
+    {
+        if ctx.schema_version >= 6 {
+            let spec =
+                super::w8_lib_impulsive::parse_fixed_library_selection(map, ctx.schema_version)?;
+            let detail = match spec {
+                super::w8_lib_impulsive::FixedLibrarySelectionSpec::Selection(core) => format!(
+                    "fixed_library_selection v6 extended shape (schema_version={:?}, policy={:?}, selected_destination={:?}, remainder_destination={:?}) is unrepresented on LibrarySelection",
+                    core.schema_version,
+                    core.selection_policy,
+                    core.selected_destination,
+                    core.remainder_destination
+                ),
+                super::w8_lib_impulsive::FixedLibrarySelectionSpec::TopReveal(top) => format!(
+                    "fixed_library_selection top-reveal variant (schema_version={}, player={}) is unrepresented on LibrarySelection",
+                    top.schema_version, top.player
+                ),
+            };
+            return Err(err(detail));
+        }
+        return Err(key_err);
+    }
     if str_field(map, "player") != Some("$controller") {
-        return Err(err("fixed_library_selection requires `$controller`"));
+        if ctx.schema_version >= 6 {
+            let _ =
+                super::w8_lib_impulsive::parse_fixed_library_selection(map, ctx.schema_version)?;
+        }
+        return Err(err(
+            "fixed_library_selection requires `$controller` (non-controller player is unrepresented on LibrarySelection)",
+        ));
     }
 
     let look_count = as_positive_u16(&map["look_count"])
@@ -538,6 +606,12 @@ pub fn lower_fixed_library_selection(
         Some("library_bottom") => LibraryRestDestination::Bottom,
         Some("graveyard") if ctx.schema_version >= 6 => LibraryRestDestination::Graveyard,
         Some(other) => {
+            if ctx.schema_version >= 6 {
+                let _ = super::w8_lib_impulsive::parse_fixed_library_selection(
+                    map,
+                    ctx.schema_version,
+                )?;
+            }
             return Err(err(format!(
                 "fixed_library_selection unsupported remainder_destination `{other}`"
             )));
@@ -652,16 +726,34 @@ pub fn lower_fixed_library_selection(
             }
         }
         "all_matching" => {
+            if ctx.schema_version >= 6 {
+                let _ = super::w8_lib_impulsive::parse_fixed_library_selection(
+                    map,
+                    ctx.schema_version,
+                )?;
+            }
             return Err(err(
                 "fixed_library_selection `all_matching` is unrepresented: TopFilteredToHandAndRest allows choosing minimum..=maximum rather than forcing all matching cards",
             ));
         }
         "optional_slots" => {
+            if ctx.schema_version >= 6 {
+                let _ = super::w8_lib_impulsive::parse_fixed_library_selection(
+                    map,
+                    ctx.schema_version,
+                )?;
+            }
             return Err(err(
                 "fixed_library_selection `optional_slots` is unrepresented: distinct per-predicate-group slots have no LibrarySelection variant",
             ));
         }
         other => {
+            if ctx.schema_version >= 6 {
+                let _ = super::w8_lib_impulsive::parse_fixed_library_selection(
+                    map,
+                    ctx.schema_version,
+                )?;
+            }
             return Err(err(format!(
                 "fixed_library_selection unsupported selection_policy `{other}`"
             )));
@@ -890,28 +982,159 @@ pub fn lower_shuffle(
 }
 
 /// Fail-closed stub for `exile_top` / `exile_top_library_card`.
+///
+/// In schema v6+, `exile_top_library_card` shapes are strictly validated via
+/// [`super::w8_lib_impulsive::parse_exile_top_library_card`] before failing
+/// closed on the missing permanent/linked `LibraryInstruction::ExileTop` variant.
 pub fn lower_exile_top(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let op = str_field(map, "op").unwrap_or("exile_top");
+    if ctx.schema_version >= 6 && op == super::w8_lib_impulsive::OP_EXILE_TOP_LIBRARY_CARD {
+        let spec =
+            super::w8_lib_impulsive::parse_exile_top_library_card(map, ctx.schema_version)?;
+        let shape = match spec {
+            super::w8_lib_impulsive::ExileTopLibraryCardSpec::Plain { .. } => "plain",
+            super::w8_lib_impulsive::ExileTopLibraryCardSpec::LinkedExilePlay { .. } => {
+                "linked_exile_play"
+            }
+            super::w8_lib_impulsive::ExileTopLibraryCardSpec::PlayUntilNextExile { .. } => {
+                "play_until_next_exile"
+            }
+            super::w8_lib_impulsive::ExileTopLibraryCardSpec::LinkedColorCastExile { .. } => {
+                "linked_color_cast_exile"
+            }
+            super::w8_lib_impulsive::ExileTopLibraryCardSpec::SharedTurnExile { .. } => {
+                "shared_turn_exile"
+            }
+            super::w8_lib_impulsive::ExileTopLibraryCardSpec::LinkedLandfallPlay { .. } => {
+                "linked_landfall_play"
+            }
+        };
+        return Err(err(format!(
+            "opcode `{op}` (`{shape}`) is unrepresented: no permanent or linked LibraryInstruction::ExileTop variant without cast permission"
+        )));
+    }
     Err(err(format!(
         "opcode `{op}` is unrepresented: no permanent LibraryInstruction::ExileTop variant without cast permission"
     )))
 }
 
 /// Fail-closed stub for `reveal_until` / `reveal_until_library_selection`.
+///
+/// In schema v6+, `reveal_until_library_selection` shapes are strictly
+/// validated via [`super::w8_lib_impulsive::parse_reveal_until_library_selection`]
+/// before failing closed on the missing `LibrarySelection::RevealUntil` variant.
 pub fn lower_reveal_until(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let op = str_field(map, "op").unwrap_or("reveal_until");
+    if ctx.schema_version >= 6 && op == super::w8_lib_impulsive::OP_REVEAL_UNTIL_LIBRARY_SELECTION
+    {
+        let spec = super::w8_lib_impulsive::parse_reveal_until_library_selection(
+            map,
+            ctx.schema_version,
+        )?;
+        let shape = match spec {
+            super::w8_lib_impulsive::RevealUntilLibrarySelectionSpec::Standard { .. } => {
+                "standard"
+            }
+            super::w8_lib_impulsive::RevealUntilLibrarySelectionSpec::ExileCount { .. } => {
+                "exile_count"
+            }
+            super::w8_lib_impulsive::RevealUntilLibrarySelectionSpec::Bare { .. } => "bare",
+            super::w8_lib_impulsive::RevealUntilLibrarySelectionSpec::GroupedAssimilation {
+                ..
+            } => "grouped_assimilation",
+        };
+        return Err(err(format!(
+            "opcode `{op}` (`{shape}`) is unrepresented: missing LibrarySelection::RevealUntil variant"
+        )));
+    }
     Err(err(format!(
         "opcode `{op}` is unrepresented: missing LibrarySelection::RevealUntil variant"
+    )))
+}
+
+/// Fail-closed schema-v6 validator for `variable_library_selection`.
+pub fn lower_variable_library_selection(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let spec =
+        super::w8_lib_impulsive::parse_variable_library_selection(map, ctx.schema_version)?;
+    Err(err(format!(
+        "opcode `variable_library_selection` (`{}` / {:?}) is unrepresented: LibrarySelection only supports fixed u16 look counts",
+        spec.look_count.kind, spec.selection_policy
+    )))
+}
+
+/// Fail-closed schema-v6 validator for `discard_hands_then_draw`.
+pub fn lower_discard_hands_then_draw(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let spec = super::w8_lib_impulsive::parse_discard_hands_then_draw(map, ctx.schema_version)?;
+    let variant = match spec {
+        super::w8_lib_impulsive::DiscardHandsThenDrawSpec::Standard { .. } => "standard",
+        super::w8_lib_impulsive::DiscardHandsThenDrawSpec::PromptedCount { .. } => "prompted_count",
+    };
+    Err(err(format!(
+        "opcode `discard_hands_then_draw` (`{variant}`) is unrepresented: Operation::DiscardHands only discards without drawing"
+    )))
+}
+
+/// Fail-closed schema-v6 validator for `exile_fixed_library_tops_and_cast`.
+pub fn lower_exile_fixed_library_tops_and_cast(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let spec =
+        super::w8_lib_impulsive::parse_exile_fixed_library_tops_and_cast(map, ctx.schema_version)?;
+    Err(err(format!(
+        "opcode `exile_fixed_library_tops_and_cast` (scope `{}`) is unrepresented: LibraryInstruction::ExileTopAndPermit permits all exiled cards rather than chosen/linked/multi-library subsets",
+        spec.scope
+    )))
+}
+
+/// Fail-closed schema-v6 validator for `choose_owner_library_position`.
+pub fn lower_choose_owner_library_position(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let spec =
+        super::w8_lib_impulsive::parse_choose_owner_library_position(map, ctx.schema_version)?;
+    Err(err(format!(
+        "opcode `choose_owner_library_position` (card `{}`, owner index {}) is unrepresented: Operation::MoveToOwnerLibrary requires a fixed LibraryPosition",
+        spec.card, spec.player.index
+    )))
+}
+
+/// Fail-closed schema-v6 validator for `discover`.
+pub fn lower_discover(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let spec = super::w8_lib_impulsive::parse_discover(map, ctx.schema_version)?;
+    Err(err(format!(
+        "opcode `discover` (schema_version {}) is unrepresented: no Operation::Discover or LibraryInstruction::Discover variant exists",
+        spec.schema_version
     )))
 }
 
@@ -1841,5 +2064,162 @@ mod tests {
                 "unexpected error for schema_version {sv}: {msg}"
             );
         }
+    }
+
+    #[test]
+    fn wave8m_v6_wired_validators_fail_closed_with_exact_diagnostics() {
+        let mut derivs = Vec::new();
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["zone.mill.fixed", "library.select.fixed_controller"],
+            vec![],
+        );
+        let v6_base = LoweringContext::new(&rec, &prog, 6);
+        let v6_ctx = v6_base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let v5_base = LoweringContext::new(&rec, &prog, 5);
+        let v5_ctx = v5_base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+
+        let exile_top = json!({
+            "op": "exile_top_library_card",
+            "player": "$context.target",
+            "linked_exile_play": {
+                "schema_version": 1,
+                "binding_id": "ability-exile:cd3bdabc61de178c12ef4f06",
+                "mode": "combat_damage_player_top"
+            }
+        });
+        assert!(
+            lower_exile_top(&v6_ctx, exile_top.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("linked_exile_play")
+        );
+
+        let reveal_until = json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{"types_any": ["land"]}]],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        assert!(
+            lower_reveal_until(&v6_ctx, reveal_until.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("standard")
+        );
+
+        let var_sel = json!({
+            "op": "variable_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "look_count": { "kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1 },
+            "minimum": 0,
+            "maximum": "all_looked",
+            "predicate_groups": [],
+            "public_reveal": false,
+            "selected_reveal": false,
+            "selection_policy": "up_to_any",
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        });
+        assert!(
+            lower_variable_library_selection(&v5_ctx, var_sel.as_object().unwrap(), &[], &mut derivs)
+                .is_err()
+        );
+        assert!(
+            lower_variable_library_selection(&v6_ctx, var_sel.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("cast_x_effect_amount")
+        );
+
+        let wheel = json!({
+            "op": "discard_hands_then_draw",
+            "schema_version": 1,
+            "actor": "$controller",
+            "players": "all",
+            "reduction": "greatest",
+            "offset": 0
+        });
+        assert!(
+            lower_discard_hands_then_draw(&v6_ctx, wheel.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("DiscardHands")
+        );
+
+        let chosen_imp = json!({
+            "op": "exile_fixed_library_tops_and_cast",
+            "schema_version": 2,
+            "player": "$controller",
+            "scope": "controller_chosen_impulse",
+            "count": 2,
+            "duration": "until_end_of_next_turn"
+        });
+        assert!(
+            lower_exile_fixed_library_tops_and_cast(
+                &v6_ctx,
+                chosen_imp.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message
+            .contains("controller_chosen_impulse")
+        );
+
+        let lib_pos = json!({
+            "op": "choose_owner_library_position",
+            "schema_version": 1,
+            "card": "$target.0",
+            "player": {
+                "schema_version": 1,
+                "kind": "target_owner_information",
+                "index": 0
+            }
+        });
+        assert!(
+            lower_choose_owner_library_position(
+                &v6_ctx,
+                lib_pos.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message
+            .contains("MoveToOwnerLibrary")
+        );
+
+        let disc = json!({
+            "op": "discover",
+            "schema_version": 1,
+            "player": "$controller",
+            "amount": 4
+        });
+        assert!(
+            lower_discover(&v6_ctx, disc.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("discover")
+        );
+
+        let curr_ctrl_mill = json!({
+            "op": "mill",
+            "player": "$target.current_controller.0",
+            "count": 3
+        });
+        assert!(
+            lower_mill(&v6_ctx, curr_ctrl_mill.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("TargetCurrentController0")
+        );
     }
 }

@@ -70,6 +70,7 @@ pub use target_reveal::EffectResultReceipt;
 pub(crate) use target_reveal::validate_previous_result;
 mod tokens;
 mod turn_result;
+pub(crate) mod w8_attached_ops;
 pub mod w9_battle_siege;
 pub mod w9_cast_rules;
 pub mod w9_copy_transform;
@@ -1489,6 +1490,38 @@ fn explore_source(
     Ok(true)
 }
 
+fn verified_graveyard_exile_source(state: &State, entry: &StackEntry) -> Option<ObjectRef> {
+    let source = entry.object.source?;
+    let paid = entry.paid_cost.as_ref()?;
+    if paid.payer != entry.object.controller
+        || entry.object.program.ability.as_deref() != Some(paid.ability.as_str())
+        || paid.announced_source != source
+    {
+        return None;
+    }
+    let payment = paid.departure_for_source()?;
+    if payment.object != source {
+        return None;
+    }
+    let receipt = events::paid_departure(
+        state,
+        source,
+        payment.departure_event,
+        paid.payer,
+        &paid.ability,
+        payment.slot,
+        events::PaidDepartureKind::Exile,
+    )
+    .ok()?;
+    let expected_arrival = source.incarnation.checked_add(1)?;
+    (receipt.before.object == source
+        && receipt.before.origin == Zone::Graveyard
+        && receipt.destination == Zone::Exile
+        && receipt.arrival.id == source.id
+        && receipt.arrival.incarnation == expected_arrival)
+        .then_some(source)
+}
+
 fn create_token_copy(
     state: &mut State,
     catalog: &Catalog,
@@ -1509,10 +1542,13 @@ fn create_token_copy(
     }
     let source = match origin {
         CopySpecOrigin::Source => {
-            let Some(live) = bindings::live_battlefield_source(state, entry) else {
+            if let Some(live) = bindings::live_battlefield_source(state, entry) {
+                live
+            } else if let Some(departed) = verified_graveyard_exile_source(state, entry) {
+                departed
+            } else {
                 return Ok(completed(false));
-            };
-            live
+            }
         }
         CopySpecOrigin::Target | CopySpecOrigin::GraveyardTarget => {
             let Some(bound) =

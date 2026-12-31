@@ -58,9 +58,56 @@ struct MultiFaceTokenAddress<'a> {
     path: &'a InstructionPath,
 }
 
+#[allow(dead_code)]
+#[derive(Serialize)]
+struct ModalTokenAddress<'a> {
+    kind: &'static str,
+    ability: &'a str,
+    mode_index: usize,
+    path: &'a InstructionPath,
+}
+
+#[allow(dead_code)]
+#[derive(Serialize)]
+struct MultiFaceModalTokenAddress<'a> {
+    kind: &'static str,
+    ability: &'a str,
+    face: DerivativeFace,
+    mode_index: usize,
+    path: &'a InstructionPath,
+}
+
+/// Parsed structural form of an authored derivative token identifier.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ParsedDerivativeId<'a> {
+    Flat {
+        ability: &'a str,
+        face: DerivativeFace,
+        root: usize,
+    },
+    NestedV4 {
+        digest: &'a str,
+    },
+    MultiFaceV6 {
+        digest: &'a str,
+    },
+    ModalV6 {
+        digest: &'a str,
+    },
+}
+
 fn parse_canonical_usize(raw: &str) -> Option<usize> {
     let value: usize = raw.parse().ok()?;
     (value.to_string() == raw).then_some(value)
+}
+
+#[allow(dead_code)]
+fn is_canonical_sha256_hex(raw: &str) -> bool {
+    raw.len() == 64
+        && raw
+            .bytes()
+            .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
 }
 
 pub(crate) fn derivative_id(
@@ -97,6 +144,84 @@ pub(super) fn derivative_id_for_face(
         path,
     };
     Ok(format!("token:v6:{}", fingerprint(&address, "")?))
+}
+
+/// Build the canonical v6 modal derivative identifier for an instruction path
+/// inside a mode body on the front face (`"token:v6m:<sha256>"`).
+#[allow(dead_code)]
+pub(crate) fn derivative_id_for_mode(
+    ability: &str,
+    mode_index: usize,
+    path: &InstructionPath,
+) -> Result<String, ArtifactError> {
+    derivative_id_for_face_and_mode(ability, DerivativeFace::Front, mode_index, path)
+}
+
+/// Build the canonical v6 modal derivative identifier for an instruction path
+/// inside a mode body on the given card face (`"token:v6m:<sha256>"`).
+#[allow(dead_code)]
+pub(super) fn derivative_id_for_face_and_mode(
+    ability: &str,
+    face: DerivativeFace,
+    mode_index: usize,
+    path: &InstructionPath,
+) -> Result<String, ArtifactError> {
+    if face == DerivativeFace::Front {
+        let address = ModalTokenAddress {
+            kind: "native-modal-token-v6",
+            ability,
+            mode_index,
+            path,
+        };
+        return Ok(format!("token:v6m:{}", fingerprint(&address, "")?));
+    }
+    let address = MultiFaceModalTokenAddress {
+        kind: "native-multiface-modal-token-v6",
+        ability,
+        face,
+        mode_index,
+        path,
+    };
+    Ok(format!("token:v6m:{}", fingerprint(&address, "")?))
+}
+
+/// Parse an authored derivative identifier into its namespace variant without
+/// falling through from malformed digest-addressed forms into flat parsing.
+#[allow(dead_code)]
+pub(super) fn parse_derivative_id(id: &str) -> Option<ParsedDerivativeId<'_>> {
+    let body = id.strip_prefix("token:")?;
+    if let Some(digest) = body.strip_prefix("v6m:") {
+        return is_canonical_sha256_hex(digest).then_some(ParsedDerivativeId::ModalV6 { digest });
+    }
+    if let Some(digest) = body.strip_prefix("v6:") {
+        return is_canonical_sha256_hex(digest)
+            .then_some(ParsedDerivativeId::MultiFaceV6 { digest });
+    }
+    if let Some(digest) = body.strip_prefix("v4:") {
+        return is_canonical_sha256_hex(digest).then_some(ParsedDerivativeId::NestedV4 { digest });
+    }
+    let (prefix, index_raw) = body.rsplit_once(':')?;
+    if prefix.is_empty() {
+        return None;
+    }
+    let root = parse_canonical_usize(index_raw)?;
+    if let Some((ability, face_raw)) = prefix.rsplit_once(':') {
+        if let Some(face) = DerivativeFace::parse(face_raw) {
+            if face == DerivativeFace::Front || ability.is_empty() {
+                return None;
+            }
+            return Some(ParsedDerivativeId::Flat {
+                ability,
+                face,
+                root,
+            });
+        }
+    }
+    Some(ParsedDerivativeId::Flat {
+        ability: prefix,
+        face: DerivativeFace::Front,
+        root,
+    })
 }
 
 pub(super) fn parse_flat_derivative_index(id: &str, ability: &str) -> Option<usize> {
@@ -158,6 +283,61 @@ pub(super) fn require_derivative_path_for_face(
         return Err(invalid());
     }
     Ok(path)
+}
+
+/// Validate a v6 modal derivative identifier against its authored parent ability,
+/// mode index, schema version, and instruction path.
+#[allow(dead_code)]
+pub(super) fn require_derivative_path_for_mode(
+    id: &str,
+    ability: &str,
+    mode_index: usize,
+    schema_version: u16,
+    path: Option<&InstructionPath>,
+) -> Result<InstructionPath, ArtifactError> {
+    require_derivative_path_for_face_and_mode(
+        id,
+        ability,
+        DerivativeFace::Front,
+        mode_index,
+        schema_version,
+        path,
+    )
+}
+
+/// Validate a v6 modal derivative identifier against its authored parent ability,
+/// card face, mode index, schema version, and instruction path.
+#[allow(dead_code)]
+pub(super) fn require_derivative_path_for_face_and_mode(
+    id: &str,
+    ability: &str,
+    face: DerivativeFace,
+    mode_index: usize,
+    schema_version: u16,
+    path: Option<&InstructionPath>,
+) -> Result<InstructionPath, ArtifactError> {
+    let invalid = || {
+        ArtifactError::new(format!(
+            "Token {id}: invalid authored parent instruction address"
+        ))
+    };
+    if schema_version < 6 {
+        return Err(invalid());
+    }
+    if !matches!(
+        parse_derivative_id(id),
+        Some(ParsedDerivativeId::ModalV6 { .. })
+    ) {
+        return Err(invalid());
+    }
+    let path = path.ok_or_else(invalid)?;
+    if path.children().len() > super::instruction_path::MAX_CHILD_DEPTH {
+        return Err(invalid());
+    }
+    if derivative_id_for_face_and_mode(ability, face, mode_index, path)? != id {
+        return Err(invalid());
+    }
+    Ok(path.clone())
 }
 
 #[cfg(test)]
@@ -244,5 +424,306 @@ mod tests {
         );
         assert!(DerivativeFace::parse("front") == Some(DerivativeFace::Front));
         assert!(DerivativeFace::parse("invalid").is_none());
+    }
+
+    #[test]
+    fn modal_derivative_addresses_round_trip_and_parse_v6m() {
+        let flat = InstructionPath::flat(1).unwrap();
+        let flat_modal_id = derivative_id_for_mode(ABILITY, 0, &flat).unwrap();
+        let flat_digest = flat_modal_id.strip_prefix("token:v6m:").unwrap();
+        assert_eq!(flat_digest.len(), 64);
+        assert_eq!(
+            parse_derivative_id(&flat_modal_id),
+            Some(ParsedDerivativeId::ModalV6 {
+                digest: flat_digest
+            })
+        );
+        assert!(parse_flat_derivative_index(&flat_modal_id, ABILITY).is_none());
+        assert!(parse_flat_derivative_index_with_face(&flat_modal_id, ABILITY).is_none());
+        assert_eq!(
+            require_derivative_path_for_mode(&flat_modal_id, ABILITY, 0, 6, Some(&flat)).unwrap(),
+            flat
+        );
+        assert!(require_derivative_path_for_mode(&flat_modal_id, ABILITY, 0, 6, None).is_err());
+
+        let nested = flat.child(InstructionBranch::Sequence, 2).unwrap();
+        let nested_modal_id = derivative_id_for_mode(ABILITY, 1, &nested).unwrap();
+        let nested_digest = nested_modal_id.strip_prefix("token:v6m:").unwrap();
+        assert_eq!(
+            parse_derivative_id(&nested_modal_id),
+            Some(ParsedDerivativeId::ModalV6 {
+                digest: nested_digest
+            })
+        );
+        assert_eq!(
+            require_derivative_path_for_mode(&nested_modal_id, ABILITY, 1, 6, Some(&nested))
+                .unwrap(),
+            nested
+        );
+
+        let back_modal_id =
+            derivative_id_for_face_and_mode(ABILITY, DerivativeFace::Back, 0, &nested).unwrap();
+        let back_digest = back_modal_id.strip_prefix("token:v6m:").unwrap();
+        assert_eq!(
+            parse_derivative_id(&back_modal_id),
+            Some(ParsedDerivativeId::ModalV6 {
+                digest: back_digest
+            })
+        );
+        assert_eq!(
+            require_derivative_path_for_face_and_mode(
+                &back_modal_id,
+                ABILITY,
+                DerivativeFace::Back,
+                0,
+                6,
+                Some(&nested),
+            )
+            .unwrap(),
+            nested
+        );
+
+        // Verify parse_derivative_id preserves existing address forms too.
+        let front_flat = derivative_id(ABILITY, &flat).unwrap();
+        assert_eq!(
+            parse_derivative_id(&front_flat),
+            Some(ParsedDerivativeId::Flat {
+                ability: ABILITY,
+                face: DerivativeFace::Front,
+                root: 1,
+            })
+        );
+        let back_flat = derivative_id_for_face(ABILITY, DerivativeFace::Back, &flat).unwrap();
+        assert_eq!(
+            parse_derivative_id(&back_flat),
+            Some(ParsedDerivativeId::Flat {
+                ability: ABILITY,
+                face: DerivativeFace::Back,
+                root: 1,
+            })
+        );
+        assert!(parse_derivative_id("token:card:resolve:0:front:1").is_none());
+        let nested_v4 = derivative_id(ABILITY, &nested).unwrap();
+        assert_eq!(
+            parse_derivative_id(&nested_v4),
+            Some(ParsedDerivativeId::NestedV4 {
+                digest: nested_v4.strip_prefix("token:v4:").unwrap()
+            })
+        );
+        let back_v6 = derivative_id_for_face(ABILITY, DerivativeFace::Back, &nested).unwrap();
+        assert_eq!(
+            parse_derivative_id(&back_v6),
+            Some(ParsedDerivativeId::MultiFaceV6 {
+                digest: back_v6.strip_prefix("token:v6:").unwrap()
+            })
+        );
+    }
+
+    #[test]
+    fn modal_derivative_namespaces_do_not_collide() {
+        use std::collections::BTreeSet;
+
+        let flat = InstructionPath::flat(0).unwrap();
+        let nested = flat.child(InstructionBranch::Then, 0).unwrap();
+
+        let front_flat_m0 = derivative_id_for_mode(ABILITY, 0, &flat).unwrap();
+        let front_flat_m1 = derivative_id_for_mode(ABILITY, 1, &flat).unwrap();
+        let front_flat_m2 = derivative_id_for_mode(ABILITY, 2, &flat).unwrap();
+        let front_nested_m0 = derivative_id_for_mode(ABILITY, 0, &nested).unwrap();
+        let front_nested_m1 = derivative_id_for_mode(ABILITY, 1, &nested).unwrap();
+        let other_ability_m0 = derivative_id_for_mode("card:resolve:1", 0, &flat).unwrap();
+
+        let back_flat_m0 =
+            derivative_id_for_face_and_mode(ABILITY, DerivativeFace::Back, 0, &flat).unwrap();
+        let transform_flat_m0 =
+            derivative_id_for_face_and_mode(ABILITY, DerivativeFace::Transform, 0, &flat).unwrap();
+        let melded_flat_m0 =
+            derivative_id_for_face_and_mode(ABILITY, DerivativeFace::Melded, 0, &flat).unwrap();
+        let adventure_flat_m0 =
+            derivative_id_for_face_and_mode(ABILITY, DerivativeFace::Adventure, 0, &flat).unwrap();
+
+        let non_modal_flat = derivative_id(ABILITY, &flat).unwrap();
+        let non_modal_nested = derivative_id(ABILITY, &nested).unwrap();
+        let non_modal_back_flat =
+            derivative_id_for_face(ABILITY, DerivativeFace::Back, &flat).unwrap();
+        let non_modal_back_nested =
+            derivative_id_for_face(ABILITY, DerivativeFace::Back, &nested).unwrap();
+
+        let all = [
+            &front_flat_m0,
+            &front_flat_m1,
+            &front_flat_m2,
+            &front_nested_m0,
+            &front_nested_m1,
+            &other_ability_m0,
+            &back_flat_m0,
+            &transform_flat_m0,
+            &melded_flat_m0,
+            &adventure_flat_m0,
+            &non_modal_flat,
+            &non_modal_nested,
+            &non_modal_back_flat,
+            &non_modal_back_nested,
+        ];
+        let unique: BTreeSet<&str> = all.iter().map(|id| id.as_str()).collect();
+        assert_eq!(unique.len(), all.len());
+
+        assert!(require_derivative_path_for_mode(&front_flat_m0, ABILITY, 1, 6, Some(&flat)).is_err());
+        assert!(
+            require_derivative_path_for_mode(&front_flat_m0, "card:resolve:1", 0, 6, Some(&flat))
+                .is_err()
+        );
+        assert!(
+            require_derivative_path_for_mode(&front_flat_m0, ABILITY, 0, 6, Some(&nested)).is_err()
+        );
+        assert!(
+            require_derivative_path_for_face_and_mode(
+                &front_flat_m0,
+                ABILITY,
+                DerivativeFace::Back,
+                0,
+                6,
+                Some(&flat),
+            )
+            .is_err()
+        );
+        assert!(
+            require_derivative_path_for_face_and_mode(
+                &back_flat_m0,
+                ABILITY,
+                DerivativeFace::Front,
+                0,
+                6,
+                Some(&flat),
+            )
+            .is_err()
+        );
+        assert!(
+            require_derivative_path_for_face_and_mode(
+                &back_flat_m0,
+                ABILITY,
+                DerivativeFace::Transform,
+                0,
+                6,
+                Some(&flat),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn modal_derivative_addresses_gate_on_v6() {
+        let flat = InstructionPath::flat(0).unwrap();
+        let nested = flat.child(InstructionBranch::Optional, 0).unwrap();
+        let front_flat = derivative_id_for_mode(ABILITY, 0, &flat).unwrap();
+        let front_nested = derivative_id_for_mode(ABILITY, 0, &nested).unwrap();
+        let back_nested =
+            derivative_id_for_face_and_mode(ABILITY, DerivativeFace::Back, 0, &nested).unwrap();
+
+        for version in [0, 1, 3, 4, 5] {
+            assert!(
+                require_derivative_path_for_mode(&front_flat, ABILITY, 0, version, Some(&flat))
+                    .is_err()
+            );
+            assert!(
+                require_derivative_path_for_mode(&front_nested, ABILITY, 0, version, Some(&nested))
+                    .is_err()
+            );
+            assert!(
+                require_derivative_path_for_face_and_mode(
+                    &back_nested,
+                    ABILITY,
+                    DerivativeFace::Back,
+                    0,
+                    version,
+                    Some(&nested),
+                )
+                .is_err()
+            );
+        }
+
+        assert_eq!(
+            require_derivative_path_for_mode(&front_flat, ABILITY, 0, 6, Some(&flat)).unwrap(),
+            flat
+        );
+        assert_eq!(
+            require_derivative_path_for_mode(&front_nested, ABILITY, 0, 7, Some(&nested)).unwrap(),
+            nested
+        );
+        assert_eq!(
+            require_derivative_path_for_face_and_mode(
+                &back_nested,
+                ABILITY,
+                DerivativeFace::Back,
+                0,
+                6,
+                Some(&nested),
+            )
+            .unwrap(),
+            nested
+        );
+    }
+
+    #[test]
+    fn modal_derivative_parser_and_validator_reject_tampered_digests() {
+        let flat = InstructionPath::flat(0).unwrap();
+        let valid_id = derivative_id_for_mode(ABILITY, 0, &flat).unwrap();
+        let valid_digest = valid_id.strip_prefix("token:v6m:").unwrap();
+
+        let flipped_last = if valid_digest.ends_with('0') { '1' } else { '0' };
+        let tampered_hex = format!(
+            "token:v6m:{}{flipped_last}",
+            &valid_digest[..valid_digest.len() - 1]
+        );
+        assert!(matches!(
+            parse_derivative_id(&tampered_hex),
+            Some(ParsedDerivativeId::ModalV6 { .. })
+        ));
+        assert!(
+            require_derivative_path_for_mode(&tampered_hex, ABILITY, 0, 6, Some(&flat)).is_err()
+        );
+
+        let uppercase = format!("token:v6m:{}", valid_digest.to_ascii_uppercase());
+        let truncated = format!("token:v6m:{}", &valid_digest[..63]);
+        let extended = format!("token:v6m:{valid_digest}0");
+        let non_hex = format!("token:v6m:{}g", &valid_digest[..63]);
+        let wrong_prefix_v6 = format!("token:v6:{valid_digest}");
+        let wrong_prefix_v4 = format!("token:v4:{valid_digest}");
+        let short_v4 = "token:v4:123";
+        let short_v6 = "token:v6:123";
+        let empty_v6m = "token:v6m:";
+
+        for rejected_parse in [
+            uppercase.as_str(),
+            truncated.as_str(),
+            extended.as_str(),
+            non_hex.as_str(),
+            short_v4,
+            short_v6,
+            empty_v6m,
+        ] {
+            assert!(
+                parse_derivative_id(rejected_parse).is_none(),
+                "expected parse rejection for {rejected_parse}"
+            );
+            assert!(
+                require_derivative_path_for_mode(rejected_parse, ABILITY, 0, 6, Some(&flat))
+                    .is_err(),
+                "expected validation rejection for {rejected_parse}"
+            );
+        }
+
+        assert!(
+            require_derivative_path_for_mode(&wrong_prefix_v6, ABILITY, 0, 6, Some(&flat)).is_err()
+        );
+        assert!(
+            require_derivative_path_for_mode(&wrong_prefix_v4, ABILITY, 0, 6, Some(&flat)).is_err()
+        );
+
+        let nested = flat.child(InstructionBranch::Then, 0).unwrap();
+        let non_modal_v6 = derivative_id_for_face(ABILITY, DerivativeFace::Back, &nested).unwrap();
+        assert!(
+            require_derivative_path_for_mode(&non_modal_v6, ABILITY, 0, 6, Some(&nested)).is_err()
+        );
     }
 }

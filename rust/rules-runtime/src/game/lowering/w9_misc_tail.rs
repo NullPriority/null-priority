@@ -741,11 +741,6 @@ pub fn lower_endure(
     if ctx.schema_version < 6 {
         return Err(err("endure requires schema version 6+ (ChooseOption)"));
     }
-    if ctx.current_mode.is_some() {
-        return Err(err(
-            "endure derivative identity requires non-modal instruction scope",
-        ));
-    }
     if str_field(map, "op") != Some("endure") {
         return Err(err("expected opcode `endure`"));
     }
@@ -787,14 +782,25 @@ pub fn lower_endure(
         .child(InstructionBranch::OptionBranch { index: 1 }, 0)
         .ok_or_else(|| err("endure nested Spirit token path exceeds supported bounds"))?;
 
-    // Matches `artifacts::derivative_address::derivative_id` byte-for-byte.
-    let address = serde_json::json!({
-        "kind": "native-nested-token-v4",
-        "ability": parent_ability.as_str(),
-        "path": &token_path,
-    });
-    let digest = compute_sha256_canonical(&address)?;
-    let token_id = format!("token:v4:{digest}");
+    // Matches `artifacts::derivative_address::{derivative_id, derivative_id_for_mode}` byte-for-byte.
+    let token_id = if let Some(mode) = ctx.current_mode {
+        let address = serde_json::json!({
+            "kind": "native-modal-token-v6",
+            "ability": parent_ability.as_str(),
+            "mode_index": usize::from(mode),
+            "path": &token_path,
+        });
+        let digest = compute_sha256_canonical(&address)?;
+        format!("token:v6m:{digest}")
+    } else {
+        let address = serde_json::json!({
+            "kind": "native-nested-token-v4",
+            "ability": parent_ability.as_str(),
+            "path": &token_path,
+        });
+        let digest = compute_sha256_canonical(&address)?;
+        format!("token:v4:{digest}")
+    };
 
     let mut token = TokenDefinition {
         id: token_id.clone(),

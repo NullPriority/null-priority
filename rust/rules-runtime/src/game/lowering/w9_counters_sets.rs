@@ -598,7 +598,7 @@ pub fn lower_adapt(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "adapt")?;
     let ab = require_ability(ctx)?;
@@ -611,14 +611,18 @@ pub fn lower_adapt(
             if action != "adapt" {
                 let needed = match action {
                     "monstrosity" => {
-                        "monstrous permanent designation + `Operation::Monstrosity { amount }`"
+                        return super::w8_inst_emblems_choice::lower_monstrosity(
+                            ctx,
+                            map,
+                            targets,
+                            derivatives,
+                        );
                     }
                     "renown" => "renowned permanent designation + `Operation::Renown { amount }`",
-                    "vanishing_upkeep" | "vanishing_sacrifice" => {
-                        "`Operation::RemoveCounters` (time) + sacrifice-on-zero-time-counter semantics"
-                    }
-                    "fading" => {
-                        "`Operation::RemoveCounters` (fade) + sacrifice-when-unable semantics"
+                    "vanishing_upkeep" | "vanishing_sacrifice" | "fading" => {
+                        return super::w8_s01_remaining::lower_fixed_self_counter_remaining(
+                            ctx, map, targets,
+                        );
                     }
                     _ => "dedicated self-counter keyword action `Operation` variant",
                 };
@@ -1032,6 +1036,20 @@ pub fn lower_place_counters_on_targets(
         )
     })?;
     if max_targets != 1 {
+        if max_targets == 2 {
+            let target_schema = ab.target_schema.as_ref().and_then(Value::as_object);
+            let spec = super::w8_counters_multi_ext::validate_multi_target_counters(
+                map,
+                target_schema,
+                ctx.schema_version,
+            )?;
+            return Err(err(format!(
+                "place_counters_on_targets with maximum_targets=2 \
+                 (kind={:?}, amount={:?}, up_to={:?}, support_source_context={}) is unrepresented; \
+                 minimal artifact addition: `Operation::AddCountersToTargets {{ group, kind, count }}`",
+                spec.kind, spec.amount, spec.up_to, spec.support_source_context
+            )));
+        }
         return Err(err(format!(
             "place_counters_on_targets with maximum_targets={max_targets} is unrepresented; \
              minimal artifact addition: `Operation::AddCountersToTargets {{ group, kind, count }}`"
@@ -1054,6 +1072,20 @@ pub fn lower_place_counters_on_targets(
     if let Some(schema) = ab.target_schema.as_ref().and_then(Value::as_object) {
         for opt_field in ["up_to", "count_parameter", "support_source_context"] {
             if schema.contains_key(opt_field) {
+                if opt_field == "up_to" {
+                    let spec =
+                        super::w8_counters_multi_ext::validate_up_to_single_target_counters(
+                            map,
+                            schema,
+                            ctx.schema_version,
+                        )?;
+                    return Err(err(format!(
+                        "place_counters_on_targets with target `up_to` \
+                         (kind={:?}, count={}, up_to={}) cannot be lowered to mandatory `Operation::AddCounters`; \
+                         minimal artifact addition: optional/multi-target `Operation::AddCountersToTargets`",
+                        spec.kind, spec.count, spec.up_to
+                    )));
+                }
                 return Err(err(format!(
                     "place_counters_on_targets with target `{opt_field}` cannot be lowered to mandatory `Operation::AddCounters`; \
                      minimal artifact addition: optional/multi-target `Operation::AddCountersToTargets`"

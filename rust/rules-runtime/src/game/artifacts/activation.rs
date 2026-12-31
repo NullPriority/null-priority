@@ -371,16 +371,25 @@ impl ActivationSpec {
     }
 
     pub fn validate_zone_access(&self, supplemental: Option<&CostSpec>) -> Result<(), &'static str> {
+        let allows_exile_source = matches!(
+            self.access,
+            ActivationAccess::GraveyardOwner | ActivationAccess::OwnGraveyard
+        );
+        let valid_exile = !self.cost.exile_source || allows_exile_source;
         let valid_price = if self.access.is_owner_zone_v6() {
-            self.cost.costs_mana() || self.cost.life_payment > 0
+            self.cost.costs_mana()
+                || self.cost.life_payment > 0
+                || (self.cost.exile_source && allows_exile_source)
         } else {
             self.timing == ActivationTiming::Priority
-                && self.cost.costs_mana()
+                && (self.cost.costs_mana() || (self.cost.exile_source && allows_exile_source))
                 && !self.cost.has_non_mana_payment()
         };
         if valid_price
+            && valid_exile
             && self.result == ActivationResult::Stack
-            && !self.cost.reserves_source()
+            && !self.cost.tap_source
+            && !self.cost.sacrifice_source
             && self.cost.loyalty_delta.is_none()
             && self.cost.crew_power.is_none()
             && self.spend_restriction.is_none()
@@ -1508,5 +1517,195 @@ mod tests {
         };
         assert!(phyrexian_tower.validate(Some(&supplemental_sac)).is_err());
         assert!(mox_opal.validate(Some(&supplemental_sac)).is_err());
+    }
+
+    #[test]
+    fn graveyard_exile_source_validates_on_v6_and_rejects_adjacent_and_prev6_shapes() {
+        use crate::game::artifacts::activation_requirements::ActivationUseLimit;
+        use crate::game::artifacts::cost::ObjectCost;
+
+        let mana_4g = ManaCost {
+            generic: 4,
+            colored: [0, 0, 0, 0, 1, 0],
+        };
+
+        // Positive: GraveyardOwner + mana + exile_source (e.g. Sagu Pummeler, Seasoned Pyromancer).
+        let gy_owner_sorcery = ActivationSpec {
+            access: ActivationAccess::GraveyardOwner,
+            timing: ActivationTiming::Sorcery,
+            cost: ActivationCost {
+                mana: mana_4g,
+                exile_source: true,
+                ..base_cost()
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(gy_owner_sorcery.validate(None).is_ok());
+        assert!(gy_owner_sorcery.cost.requires_v6());
+        assert!(gy_owner_sorcery.requires_v6());
+
+        let gy_owner_priority = ActivationSpec {
+            timing: ActivationTiming::Priority,
+            ..gy_owner_sorcery.clone()
+        };
+        assert!(gy_owner_priority.validate(None).is_ok());
+        assert!(gy_owner_priority.requires_v6());
+
+        let gy_owner_life = ActivationSpec {
+            cost: ActivationCost {
+                life_payment: 2,
+                exile_source: true,
+                ..base_cost()
+            },
+            ..gy_owner_sorcery.clone()
+        };
+        assert!(gy_owner_life.validate(None).is_ok());
+        assert!(gy_owner_life.requires_v6());
+
+        // Positive: Exile-only payable cost (no mana, no life) on GraveyardOwner.
+        let gy_owner_exile_only = ActivationSpec {
+            cost: ActivationCost {
+                exile_source: true,
+                ..base_cost()
+            },
+            ..gy_owner_sorcery.clone()
+        };
+        assert!(gy_owner_exile_only.validate(None).is_ok());
+        assert!(gy_owner_exile_only.requires_v6());
+
+        // Positive + pre-v6 gate: OwnGraveyard without exile_source is pre-v6,
+        // adding exile_source requires schema-v6 via cost.requires_v6().
+        let own_gy_v5 = ActivationSpec {
+            access: ActivationAccess::OwnGraveyard,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                mana: mana_4g,
+                ..base_cost()
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(!own_gy_v5.cost.requires_v6());
+        assert!(!own_gy_v5.requires_v6());
+        assert!(own_gy_v5.validate(None).is_ok());
+
+        let own_gy_exile = ActivationSpec {
+            cost: ActivationCost {
+                mana: mana_4g,
+                exile_source: true,
+                ..base_cost()
+            },
+            ..own_gy_v5.clone()
+        };
+        assert!(own_gy_exile.validate(None).is_ok());
+        assert!(own_gy_exile.cost.requires_v6());
+        assert!(own_gy_exile.requires_v6());
+
+        let own_gy_exile_only = ActivationSpec {
+            cost: ActivationCost {
+                exile_source: true,
+                ..base_cost()
+            },
+            ..own_gy_v5.clone()
+        };
+        assert!(own_gy_exile_only.validate(None).is_ok());
+        assert!(own_gy_exile_only.requires_v6());
+
+        // Adjacent rejects: ExileOwner, CyclingHand, and HandOwner cannot set exile_source.
+        for disallowed in [
+            ActivationAccess::ExileOwner,
+            ActivationAccess::CyclingHand,
+            ActivationAccess::HandOwner,
+        ] {
+            let bad_access = ActivationSpec {
+                access: disallowed,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: mana_4g,
+                    exile_source: true,
+                    ..base_cost()
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: ActivationRequirements::default(),
+            };
+            assert!(bad_access.validate(None).is_err());
+        }
+
+        // Adjacent rejects: OwnGraveyard keeps Priority-only and no life_payment.
+        let own_gy_sorcery = ActivationSpec {
+            timing: ActivationTiming::Sorcery,
+            ..own_gy_exile.clone()
+        };
+        assert!(own_gy_sorcery.validate(None).is_err());
+
+        let own_gy_life = ActivationSpec {
+            cost: ActivationCost {
+                mana: mana_4g,
+                exile_source: true,
+                life_payment: 1,
+                ..base_cost()
+            },
+            ..own_gy_v5
+        };
+        assert!(own_gy_life.validate(None).is_err());
+
+        // Adjacent rejects: incompatible source reservations, mana result, requirements, supplemental.
+        let gy_sac_and_exile = ActivationSpec {
+            cost: ActivationCost {
+                mana: mana_4g,
+                sacrifice_source: true,
+                exile_source: true,
+                ..base_cost()
+            },
+            ..gy_owner_sorcery.clone()
+        };
+        assert!(gy_sac_and_exile.validate(None).is_err());
+
+        let gy_tap_and_exile = ActivationSpec {
+            cost: ActivationCost {
+                mana: mana_4g,
+                tap_source: true,
+                exile_source: true,
+                ..base_cost()
+            },
+            ..gy_owner_sorcery.clone()
+        };
+        assert!(gy_tap_and_exile.validate(None).is_err());
+
+        let gy_exile_mana = ActivationSpec {
+            result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0])),
+            ..gy_owner_sorcery.clone()
+        };
+        assert!(gy_exile_mana.validate(None).is_err());
+
+        let gy_exile_limit = ActivationSpec {
+            requirements: ActivationRequirements {
+                limit: Some(ActivationUseLimit::OncePerTurn),
+                ..ActivationRequirements::default()
+            },
+            ..gy_owner_sorcery.clone()
+        };
+        assert!(gy_exile_limit.validate(None).is_err());
+
+        let supplemental = CostSpec {
+            objects: vec![ObjectCost::Discard],
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        };
+        assert!(gy_owner_sorcery.validate(Some(&supplemental)).is_err());
+
+        // Unpaid non-exile graveyard cost remains rejected.
+        let unpaid = ActivationSpec {
+            cost: base_cost(),
+            ..gy_owner_sorcery
+        };
+        assert!(unpaid.validate(None).is_err());
     }
 }

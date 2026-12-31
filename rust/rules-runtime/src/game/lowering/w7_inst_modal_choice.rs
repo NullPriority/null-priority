@@ -727,14 +727,19 @@ pub(super) fn lower_apply_if_public_condition_w7(
 /// Explicit fail-closed handler for unsupported Wave 7M opcodes with exact
 /// missing runtime variant diagnostics.
 pub(super) fn lower_unsupported_modal_choice_opcode(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     match str_field(map, "op") {
         Some("choose_creature_type") => {
-            missing_variant("choose_creature_type", "Operation::ChooseCreatureType")
+            super::w8_inst_emblems_choice::lower_choose_creature_type(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            )
         }
         Some("choose_target_basic_land_type") => missing_variant(
             "choose_target_basic_land_type",

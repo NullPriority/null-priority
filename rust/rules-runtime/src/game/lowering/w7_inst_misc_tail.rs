@@ -431,15 +431,47 @@ pub(super) fn lower_move_if_in_zone(
     ))
 }
 
+/// Validate CR 702.99a `encode_cipher` (`schema_version >= 6`, exact key `["op"]`,
+/// no announced targets) matching `w8_inst_control_ext::parse_encode_cipher_v6`,
+/// then fail closed until `Operation::EncodeCipher` exists in `artifacts/instruction.rs`.
+pub(super) fn lower_encode_cipher(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("encode_cipher requires schema version 6+"));
+    }
+    if str_field(map, "op") != Some("encode_cipher") {
+        return Err(err("expected opcode `encode_cipher`"));
+    }
+    if !targets.is_empty() {
+        return Err(err("encode_cipher does not accept announced targets"));
+    }
+    require_exact_keys(map, &["op"], "encode_cipher")?;
+    let gap = W7_MISC_TAIL_GAP_REPORT
+        .iter()
+        .find(|g| g.opcode == "encode_cipher")
+        .expect("encode_cipher gap entry present");
+    Err(err(format!(
+        "unsupported w7_inst_misc_tail opcode `encode_cipher` (packet[{}], dist={}, solo={}, ex={}): {}",
+        gap.packet_index, gap.dist, gap.solo, gap.example, gap.blocker
+    )))
+}
+
 /// Fail closed with an explicit ranked-gap diagnostic for the remaining 12
 /// unrepresented opcodes in `w7_inst_misc_tail.json`.
 pub(super) fn lower_inst_misc_tail_fail_closed(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let op = str_field(map, "op").unwrap_or("<missing>");
+    if op == "encode_cipher" {
+        return lower_encode_cipher(ctx, map, targets, derivatives);
+    }
     if let Some(gap) = W7_MISC_TAIL_GAP_REPORT.iter().find(|g| g.opcode == op) {
         return Err(err(format!(
             "unsupported w7_inst_misc_tail opcode `{op}` (packet[{}], dist={}, solo={}, ex={}): {}",
@@ -665,5 +697,34 @@ mod tests {
             lower_inst_misc_tail_fail_closed(&ctx, as_map(&payload), &[], &mut derivs).unwrap_err();
         assert!(error.message.contains("connive"));
         assert!(error.message.contains("Operation::Connive"));
+    }
+
+    #[test]
+    fn encode_cipher_validates_v6_exact_keys_and_fails_closed() {
+        let payload = json!({ "op": "encode_cipher" });
+        let (rec, prog) = make_ctx_data(vec![payload.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        let err_v6 =
+            lower_inst_misc_tail_fail_closed(&ctx, as_map(&payload), &[], &mut derivs).unwrap_err();
+        assert!(err_v6.message.contains("encode_cipher"));
+        assert!(err_v6.message.contains("Operation::EncodeCipher"));
+
+        let extra = json!({ "op": "encode_cipher", "extra": 1 });
+        let err_extra =
+            lower_encode_cipher(&ctx, as_map(&extra), &[], &mut derivs).unwrap_err();
+        assert!(err_extra.message.contains("extra"));
+
+        let err_targets =
+            lower_encode_cipher(&ctx, as_map(&payload), &[TargetRequirement::Player], &mut derivs)
+                .unwrap_err();
+        assert!(err_targets.message.contains("targets"));
+
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let err_v5 = lower_encode_cipher(&ctx_v5, as_map(&payload), &[], &mut derivs).unwrap_err();
+        assert!(err_v5.message.contains("schema version 6+"));
     }
 }

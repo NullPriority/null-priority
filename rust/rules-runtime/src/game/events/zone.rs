@@ -108,7 +108,7 @@ pub enum ZoneChoiceKind {
         amount: u32,
     },
     EntryColor {
-        colors: [ManaColor; 5],
+        colors: Vec<ManaColor>,
     },
     EntrySiegeMode,
     EntryCreatureType {
@@ -141,6 +141,28 @@ impl ZoneChoiceKind {
         matches!(self, Self::CommanderDestination)
     }
 
+    pub(crate) fn has_valid_entry_colors(colors: &[ManaColor]) -> bool {
+        if colors.is_empty() || colors.len() > 5 {
+            return false;
+        }
+        let mut seen = [false; 5];
+        for &color in colors {
+            let index = match color {
+                ManaColor::White => 0,
+                ManaColor::Blue => 1,
+                ManaColor::Black => 2,
+                ManaColor::Red => 3,
+                ManaColor::Green => 4,
+                ManaColor::Colorless => return false,
+            };
+            if seen[index] {
+                return false;
+            }
+            seen[index] = true;
+        }
+        true
+    }
+
     fn accepts(&self, selection: &ZoneSelection) -> bool {
         match (self, selection) {
             (Self::CommanderDestination, ZoneSelection::Normal | ZoneSelection::Command)
@@ -148,7 +170,7 @@ impl ZoneChoiceKind {
                 true
             }
             (Self::EntryColor { colors }, ZoneSelection::ChooseColor { color }) => {
-                colors.contains(color)
+                Self::has_valid_entry_colors(colors) && colors.contains(color)
             }
             (Self::EntrySiegeMode, ZoneSelection::ChooseSiegeMode { .. }) => true,
             (
@@ -618,6 +640,13 @@ impl ZoneBasis {
                         })
                 });
                 for (ability, kind) in choices {
+                    if let ZoneChoiceKind::EntryColor { colors } = &kind
+                        && !ZoneChoiceKind::has_valid_entry_colors(colors)
+                    {
+                        return Err(EventError::Invalid(
+                            "entry color choice must contain 1 to 5 distinct WUBRG colors",
+                        ));
+                    }
                     let actor = if matches!(kind, ZoneChoiceKind::EntryTribute { .. }) {
                         if let Some(opponent) = chosen_opponent {
                             opponent
@@ -2595,6 +2624,74 @@ mod tests {
         assert!(tribute.accepts(&ZoneSelection::EnterWithCounters));
         assert!(tribute.accepts(&ZoneSelection::DeclineEntryCounters));
         assert!(!tribute.accepts(&ZoneSelection::EnterTapped));
+    }
+
+    #[test]
+    fn entry_color_choice_validates_wubrg_subsets_and_serde_compat() {
+        let five = ZoneChoiceKind::EntryColor {
+            colors: vec![
+                ManaColor::White,
+                ManaColor::Blue,
+                ManaColor::Black,
+                ManaColor::Red,
+                ManaColor::Green,
+            ],
+        };
+        assert!(five.accepts(&ZoneSelection::ChooseColor {
+            color: ManaColor::Blue,
+        }));
+        assert!(!five.accepts(&ZoneSelection::ChooseColor {
+            color: ManaColor::Colorless,
+        }));
+
+        // Legacy 5-color serialized shape remains byte-for-byte compatible.
+        let legacy_json = serde_json::json!({
+            "entry_color": {
+                "colors": ["white", "blue", "black", "red", "green"]
+            }
+        });
+        let decoded: ZoneChoiceKind = serde_json::from_value(legacy_json.clone()).unwrap();
+        assert_eq!(decoded, five);
+        assert_eq!(serde_json::to_value(&five).unwrap(), legacy_json);
+
+        // 4-color Thriving-land subset excluding Blue.
+        let four = ZoneChoiceKind::EntryColor {
+            colors: vec![
+                ManaColor::White,
+                ManaColor::Black,
+                ManaColor::Red,
+                ManaColor::Green,
+            ],
+        };
+        assert!(four.accepts(&ZoneSelection::ChooseColor {
+            color: ManaColor::White,
+        }));
+        assert!(!four.accepts(&ZoneSelection::ChooseColor {
+            color: ManaColor::Blue,
+        }));
+        assert!(!four.accepts(&ZoneSelection::ChooseColor {
+            color: ManaColor::Colorless,
+        }));
+
+        // Empty, duplicate, >5, and colorless-containing lists fail closed.
+        for invalid in [
+            vec![],
+            vec![ManaColor::White, ManaColor::White],
+            vec![ManaColor::White, ManaColor::Colorless],
+            vec![
+                ManaColor::White,
+                ManaColor::Blue,
+                ManaColor::Black,
+                ManaColor::Red,
+                ManaColor::Green,
+                ManaColor::White,
+            ],
+        ] {
+            let kind = ZoneChoiceKind::EntryColor { colors: invalid };
+            assert!(!kind.accepts(&ZoneSelection::ChooseColor {
+                color: ManaColor::White,
+            }));
+        }
     }
 
     #[test]

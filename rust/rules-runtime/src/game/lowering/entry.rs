@@ -17,15 +17,16 @@ use super::quantities::{lower_counter_kind, lower_public_query};
 use crate::game::artifacts::AbilityKind;
 use crate::game::artifacts::cost::{KickerEntryCounterSpec, KickerEntryKeyword};
 use crate::game::artifacts::entry::{
-    BasicLandType, CounterReplacementCondition, EntryCounterEffectScope, EntryCounterRelation,
-    EntryCounterTargetKind, EntryRule, IntrinsicCounterType, LandCountMetric,
+    BasicLandType, CounterReplacementCondition, DevourMultiplier, DevourQuality,
+    EntryCounterEffectScope, EntryCounterRelation, EntryCounterTargetKind, EntryRule,
+    IntrinsicCounterType, LandCountMetric,
 };
 use crate::game::artifacts::instruction::CounterKind;
 use crate::game::artifacts::quantity::{
     AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
     ZoneScope,
 };
-use crate::game::artifacts::ObjectPredicate;
+use crate::game::artifacts::{ManaColor, ObjectPredicate};
 
 const MAX_NATIVE_INT: u32 = i32::MAX as u32;
 const MAX_DYNAMIC_COEFFICIENT: u32 = 10;
@@ -38,8 +39,17 @@ const ENTRY_STATE_FIXED_CONDITION_CAPABILITY: &str = "zone.entry.tapped_state.fi
 const ENTRY_REVEAL_HAND_HANDLER_ID: &str = "replacement.zone.entry-reveal-hand.v1";
 const ENTRY_REVEAL_HAND_CAPABILITY: &str = "zone.entry.reveal_hand_or_tapped";
 const ENTRY_DESIGNATION_HANDLER_ID: &str = "replacement.zone.entry-designation.v1";
+const ENTRY_COLOR_EXCLUSION_HANDLER_ID: &str = "replacement.zone.entry-color-exclusion.v2";
 const ENTRY_DESIGNATION_CAPABILITY: &str = "zone.entry.public_designation";
+const ENTRY_COLOR_DESIGNATION_COMPOSITION_CAPABILITY: &str =
+    "zone.entry.color_designation_composition";
 const ENTRY_FACTION_CAPABILITY: &str = "zone.entry.faction_designation";
+const DEVOUR_ENTRY_HANDLER_ID: &str = "replacement.zone.devour-entry.v1";
+const DEVOUR_ENTRY_CAPABILITY: &str = "zone.entry.devour";
+const DEVOUR_ENTRY_COVERAGE: &[&str] = &["typed_devour_entry"];
+const AMPLIFY_ENTRY_HANDLER_ID: &str = "replacement.zone.amplify-entry.v1";
+const AMPLIFY_ENTRY_CAPABILITY: &str = "zone.entry.amplify";
+const AMPLIFY_ENTRY_COVERAGE: &[&str] = &["typed_amplify_entry"];
 const ENTRY_CREATURE_TYPE_OPTIONS_HANDLER_ID: &str =
     "replacement.zone.entry-creature-type-options.v3";
 const ENTRY_CREATURE_TYPE_OPTIONS_CAPABILITY: &str = "zone.entry.limited_creature_type_designation";
@@ -145,6 +155,17 @@ const SELF_ENTRY_COUNTER_KEYS: &[&str] = &[
     "optional",
 ];
 const ENTRY_DESIGNATION_KEYS: &[&str] = &["handler_id", "schema_version", "event", "designation"];
+const ENTRY_COLOR_EXCLUSION_KEYS: &[&str] = &[
+    "handler_id",
+    "schema_version",
+    "event",
+    "designation",
+    "excluded_color",
+];
+const DEVOUR_ENTRY_KEYS: &[&str] = &["handler_id", "schema_version", "event", "devour"];
+const DEVOUR_SPEC_KEYS: &[&str] = &["schema_version", "quality", "multiplier"];
+const AMPLIFY_ENTRY_KEYS: &[&str] = &["handler_id", "schema_version", "event", "amplify"];
+const AMPLIFY_SPEC_KEYS: &[&str] = &["schema_version", "multiplier"];
 const ENTRY_CREATURE_TYPE_OPTIONS_KEYS: &[&str] = &[
     "handler_id",
     "schema_version",
@@ -354,6 +375,30 @@ fn zone_change_handler<'a>(
         return None;
     }
     zone_change_envelope_handler(ability, min_version, schema_version)
+}
+
+fn zone_change_multi_handler<'a>(
+    ability: &'a AbilityIR,
+    min_version: u16,
+    schema_version: u16,
+    expected_len: usize,
+) -> Option<&'a [Value]> {
+    if schema_version < min_version
+        || ability.event != "zone.change"
+        || ability.active_zone != "all"
+        || !ability.effects.is_empty()
+        || ability.event_condition.is_some()
+        || ability.destination.is_some()
+        || ability.target_schema.is_some()
+        || ability.cost_schema.is_some()
+        || ability.trigger_limit.is_some()
+        || !ability.has_coverage("current_ability_fragment_required")
+        || ability.handlers.len() != expected_len
+        || !ability.handlers.iter().all(Value::is_object)
+    {
+        return None;
+    }
+    Some(ability.handlers.as_slice())
 }
 
 fn parse_kicker_entry_keyword(name: &str) -> LoweringResult<KickerEntryKeyword> {
@@ -860,6 +905,135 @@ fn lower_entry_designation(
     }
 }
 
+fn parse_excluded_mana_color(raw: &str) -> LoweringResult<ManaColor> {
+    match raw {
+        "W" => Ok(ManaColor::White),
+        "U" => Ok(ManaColor::Blue),
+        "B" => Ok(ManaColor::Black),
+        "R" => Ok(ManaColor::Red),
+        "G" => Ok(ManaColor::Green),
+        _ => Err(LoweringError::native(format!(
+            "unsupported excluded mana color {raw:?}"
+        ))),
+    }
+}
+
+fn lower_entry_color_exclusion(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "color-excluding entry designation")?;
+    require_capabilities(
+        ability,
+        &[
+            ENTRY_DESIGNATION_CAPABILITY,
+            ENTRY_COLOR_DESIGNATION_COMPOSITION_CAPABILITY,
+        ],
+        "color-excluding entry designation",
+    )?;
+    let map = has_exact_keys(
+        handler,
+        ENTRY_COLOR_EXCLUSION_KEYS,
+        "entry-color-exclusion handler",
+    )?;
+    if exact_u32(
+        &map["schema_version"],
+        "entry-color-exclusion schema_version",
+    )? != 2
+        || map["event"].as_str() != Some("zone.change")
+        || map["designation"].as_str() != Some("color")
+    {
+        return Err(LoweringError::native(
+            "invalid entry-color-exclusion handler version, event, or designation",
+        ));
+    }
+    let excluded =
+        parse_excluded_mana_color(exact_str(&map["excluded_color"], "excluded_color")?)?;
+    validate_entry_rule(EntryRule::ChooseColorExcluding { excluded })
+}
+
+fn lower_devour_entry(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "devour entry replacement")?;
+    if !has_all_coverage(ability, DEVOUR_ENTRY_COVERAGE) {
+        return Err(LoweringError::native(
+            "devour entry replacement lacks required typed_devour_entry coverage",
+        ));
+    }
+    require_capabilities(
+        ability,
+        &[DEVOUR_ENTRY_CAPABILITY],
+        "devour entry replacement",
+    )?;
+    let map = has_exact_keys(handler, DEVOUR_ENTRY_KEYS, "devour entry handler")?;
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("zone.change") {
+        return Err(LoweringError::native(
+            "invalid devour entry handler version or event",
+        ));
+    }
+    let spec = has_exact_keys(&map["devour"], DEVOUR_SPEC_KEYS, "devour entry spec")?;
+    if !is_version_one(&spec["schema_version"]) {
+        return Err(LoweringError::native(
+            "invalid devour entry spec schema_version",
+        ));
+    }
+    let quality = match exact_str(&spec["quality"], "devour quality")? {
+        "creature" => DevourQuality::Creature,
+        "artifact" => DevourQuality::Artifact,
+        "food" => DevourQuality::Food,
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported devour quality {other:?}"
+            )));
+        }
+    };
+    let multiplier = if spec["multiplier"].as_str() == Some("devoured_count") {
+        DevourMultiplier::DevouredCount
+    } else {
+        DevourMultiplier::Fixed(exact_u32(&spec["multiplier"], "devour multiplier")?)
+    };
+    validate_entry_rule(EntryRule::Devour {
+        quality,
+        multiplier,
+    })
+}
+
+fn lower_amplify_entry(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    handler: &Value,
+) -> LoweringResult<EntryRule> {
+    ctx.require_version(6, "amplify entry replacement")?;
+    if !has_all_coverage(ability, AMPLIFY_ENTRY_COVERAGE) {
+        return Err(LoweringError::native(
+            "amplify entry replacement lacks required typed_amplify_entry coverage",
+        ));
+    }
+    require_capabilities(
+        ability,
+        &[AMPLIFY_ENTRY_CAPABILITY],
+        "amplify entry replacement",
+    )?;
+    let map = has_exact_keys(handler, AMPLIFY_ENTRY_KEYS, "amplify entry handler")?;
+    if !is_version_one(&map["schema_version"]) || map["event"].as_str() != Some("zone.change") {
+        return Err(LoweringError::native(
+            "invalid amplify entry handler version or event",
+        ));
+    }
+    let spec = has_exact_keys(&map["amplify"], AMPLIFY_SPEC_KEYS, "amplify entry spec")?;
+    if !is_version_one(&spec["schema_version"]) {
+        return Err(LoweringError::native(
+            "invalid amplify entry spec schema_version",
+        ));
+    }
+    let multiplier = exact_u32(&spec["multiplier"], "amplify multiplier")?;
+    validate_entry_rule(EntryRule::Amplify { multiplier })
+}
+
 fn lower_creature_type_options(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1340,6 +1514,16 @@ fn lower_dynamic_self_entry_counter(
     }
 
     let calculation = exact_str(&spec_obj["calculation"], "dynamic counter calculation")?;
+    if calculation == "fixed_if_at_least" {
+        let validated = super::w8_counters_multi_ext::validate_fixed_if_at_least_self_entry(
+            handler,
+            ctx.schema_version,
+        )?;
+        return Err(LoweringError::native(format!(
+            "dynamic self-entry counter calculation \"fixed_if_at_least\" (source={:?}, counter={:?}, count={}, minimum={}) requires a threshold EntryRule variant",
+            validated.source, validated.kind, validated.count, validated.minimum
+        )));
+    }
     if calculation != "multiply" {
         return Err(LoweringError::native(format!(
             "unsupported dynamic self-entry counter calculation {calculation:?}"
@@ -1854,6 +2038,14 @@ pub fn lower_counter_replacement(
     Ok(Some(AbilityKind::Entry { rule }))
 }
 
+fn reject_read_ahead_entry(handler: &Value, schema_version: u16) -> LoweringResult<EntryRule> {
+    let spec = super::w8_saga_ext::parse_read_ahead_entry_spec(handler, schema_version)?;
+    Err(LoweringError::native(format!(
+        "Read Ahead (CR 702.155 / {}, chapters {:?}) requires an EntryRule player chapter-choice variant",
+        spec.rule_id, spec.chapter_numbers
+    )))
+}
+
 /// Lower a closed V3–V6 `zone.change` self-entry replacement ability into `AbilityKind::Entry`.
 pub fn lower_entry(
     ctx: &LoweringContext<'_>,
@@ -1910,6 +2102,9 @@ pub fn lower_entry(
                     _ => None,
                 }
             }
+            super::saga::READ_AHEAD_HANDLER_ID => {
+                Some(reject_read_ahead_entry(handler, ctx.schema_version)?)
+            }
             _ => None,
         };
         return Ok(rule.map(|rule| AbilityKind::Entry { rule }));
@@ -1925,6 +2120,14 @@ pub fn lower_entry(
         }
         ENTRY_DESIGNATION_HANDLER_ID => lower_entry_designation(ctx, ability, handler)?,
         _ if ctx.schema_version < 6 => None,
+        super::saga::READ_AHEAD_HANDLER_ID => {
+            Some(reject_read_ahead_entry(handler, ctx.schema_version)?)
+        }
+        ENTRY_COLOR_EXCLUSION_HANDLER_ID => {
+            Some(lower_entry_color_exclusion(ctx, ability, handler)?)
+        }
+        DEVOUR_ENTRY_HANDLER_ID => Some(lower_devour_entry(ctx, ability, handler)?),
+        AMPLIFY_ENTRY_HANDLER_ID => Some(lower_amplify_entry(ctx, ability, handler)?),
         ENTRY_STATE_FIXED_CONDITION_HANDLER_ID => {
             Some(lower_entry_state_fixed_condition(ctx, ability, handler)?)
         }
@@ -2016,7 +2219,8 @@ pub fn lower_entry(
 }
 
 /// Lower a closed V3–V6 `zone.change` self-entry replacement ability into one or more
-/// stacked `AbilityKind::Entry` rules (including `self-tapped-counter-entry.v2`).
+/// stacked `AbilityKind::Entry` rules (including `self-tapped-counter-entry.v2` and
+/// tapped + choose-a-color compositions).
 pub(super) fn lower_entry_rules(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -2032,6 +2236,56 @@ pub(super) fn lower_entry_rules(
                     .map(|rule| AbilityKind::Entry { rule })
                     .collect(),
             ));
+        }
+    }
+    if let Some(handlers) = zone_change_multi_handler(ability, 6, ctx.schema_version, 2) {
+        let first_id = handlers[0].get("handler_id").and_then(Value::as_str);
+        let second_id = handlers[1].get("handler_id").and_then(Value::as_str);
+        if first_id == Some(ENTRY_STATE_HANDLER_ID)
+            && second_id == Some(ENTRY_DESIGNATION_HANDLER_ID)
+            && has_all_capabilities(
+                ability,
+                &[
+                    "zone.entry.tapped_state",
+                    ENTRY_DESIGNATION_CAPABILITY,
+                    ENTRY_COLOR_DESIGNATION_COMPOSITION_CAPABILITY,
+                ],
+            )
+        {
+            if let (Some(EntryRule::Tapped), Some(EntryRule::ChooseColor)) = (
+                lower_entry_state(&handlers[0], ctx.schema_version)?,
+                lower_entry_designation(ctx, ability, &handlers[1])?,
+            ) {
+                return Ok(Some(vec![
+                    AbilityKind::Entry {
+                        rule: EntryRule::Tapped,
+                    },
+                    AbilityKind::Entry {
+                        rule: EntryRule::ChooseColor,
+                    },
+                ]));
+            }
+        }
+        if first_id == Some(ENTRY_STATE_HANDLER_ID)
+            && second_id == Some(ENTRY_COLOR_EXCLUSION_HANDLER_ID)
+            && has_all_capabilities(
+                ability,
+                &[
+                    "zone.entry.tapped_state",
+                    ENTRY_DESIGNATION_CAPABILITY,
+                    ENTRY_COLOR_DESIGNATION_COMPOSITION_CAPABILITY,
+                ],
+            )
+        {
+            if let Some(EntryRule::Tapped) = lower_entry_state(&handlers[0], ctx.schema_version)? {
+                let color_rule = lower_entry_color_exclusion(ctx, ability, &handlers[1])?;
+                return Ok(Some(vec![
+                    AbilityKind::Entry {
+                        rule: EntryRule::Tapped,
+                    },
+                    AbilityKind::Entry { rule: color_rule },
+                ]));
+            }
         }
     }
     Ok(lower_entry(ctx, ability)?.map(|kind| vec![kind]))
@@ -3834,5 +4088,375 @@ mod tests {
         );
         head.active_zone = "battlefield".into();
         assert_eq!(lower_entry(&ctx, &head).unwrap(), None);
+    }
+
+    #[test]
+    fn lowers_tapped_choose_color_composition_and_rejects_exclusions_or_v5() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let room_of_refuge = AbilityIR {
+            key: "room".into(),
+            ability_id: "room".into(),
+            event: "zone.change".into(),
+            active_zone: "all".into(),
+            coverage: vec![
+                "generated_oracle_ir".into(),
+                "runtime_static_handler".into(),
+                "current_ability_fragment_required".into(),
+            ],
+            capability_dependencies: vec![
+                "zone.entry.color_designation_composition".into(),
+                ENTRY_DESIGNATION_CAPABILITY.into(),
+                "zone.entry.tapped_state".into(),
+            ],
+            handlers: vec![
+                json!({
+                    "condition": {"controlled_basic_types_any": [], "minimum_opponents": null},
+                    "event": "zone.change",
+                    "handler_id": ENTRY_STATE_HANDLER_ID,
+                    "instruction": {"optional_life": 0, "tapped": true},
+                    "schema_version": 1,
+                    "source_relation": "affected_object",
+                    "subject": {"types_all": []}
+                }),
+                json!({
+                    "designation": "color",
+                    "event": "zone.change",
+                    "handler_id": ENTRY_DESIGNATION_HANDLER_ID,
+                    "schema_version": 1
+                }),
+            ],
+            ..AbilityIR::default()
+        };
+
+        assert_eq!(
+            lower_entry_rules(&ctx, &room_of_refuge).unwrap(),
+            Some(vec![
+                AbilityKind::Entry {
+                    rule: EntryRule::Tapped,
+                },
+                AbilityKind::Entry {
+                    rule: EntryRule::ChooseColor,
+                },
+            ])
+        );
+        // Schema-v6 gated
+        assert_eq!(lower_entry_rules(&ctx_v5, &room_of_refuge).unwrap(), None);
+
+        // Thriving Isle color exclusion now lowers on v6 and stays rejected on v5
+        let mut thriving = room_of_refuge.clone();
+        thriving.handlers[1] = json!({
+            "designation": "color",
+            "event": "zone.change",
+            "excluded_color": "U",
+            "handler_id": ENTRY_COLOR_EXCLUSION_HANDLER_ID,
+            "schema_version": 2
+        });
+        assert_eq!(
+            lower_entry_rules(&ctx, &thriving).unwrap(),
+            Some(vec![
+                AbilityKind::Entry {
+                    rule: EntryRule::Tapped,
+                },
+                AbilityKind::Entry {
+                    rule: EntryRule::ChooseColorExcluding {
+                        excluded: ManaColor::Blue,
+                    },
+                },
+            ])
+        );
+        assert_eq!(lower_entry_rules(&ctx_v5, &thriving).unwrap(), None);
+
+        // Missing composition capability must stay fail-closed
+        let mut missing_cap = room_of_refuge.clone();
+        missing_cap.capability_dependencies = vec![
+            ENTRY_DESIGNATION_CAPABILITY.into(),
+            "zone.entry.tapped_state".into(),
+        ];
+        assert_eq!(lower_entry_rules(&ctx, &missing_cap).unwrap(), None);
+
+        // Non-color designation must stay fail-closed
+        let mut wrong_desig = room_of_refuge.clone();
+        wrong_desig.handlers[1] = json!({
+            "designation": "creature_type",
+            "event": "zone.change",
+            "handler_id": ENTRY_DESIGNATION_HANDLER_ID,
+            "schema_version": 1
+        });
+        assert_eq!(lower_entry_rules(&ctx, &wrong_desig).unwrap(), None);
+
+        // Conditional tapped entry must stay fail-closed in this composition
+        let mut conditional_tap = room_of_refuge;
+        conditional_tap.handlers[0] = json!({
+            "condition": {"controlled_basic_types_any": [], "minimum_opponents": null},
+            "event": "zone.change",
+            "handler_id": ENTRY_STATE_HANDLER_ID,
+            "instruction": {"optional_life": 2, "tapped": true},
+            "schema_version": 1,
+            "source_relation": "affected_object",
+            "subject": {"types_all": ["land"]}
+        });
+        assert_eq!(lower_entry_rules(&ctx, &conditional_tap).unwrap(), None);
+    }
+
+    #[test]
+    fn lowers_color_exclusion_single_and_rejects_invalid_color_or_v5() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let citadel_gate = AbilityIR {
+            key: "citadel".into(),
+            ability_id: "citadel".into(),
+            event: "zone.change".into(),
+            active_zone: "all".into(),
+            coverage: vec![
+                "generated_oracle_ir".into(),
+                "runtime_static_handler".into(),
+                "current_ability_fragment_required".into(),
+            ],
+            capability_dependencies: vec![
+                ENTRY_COLOR_DESIGNATION_COMPOSITION_CAPABILITY.into(),
+                ENTRY_DESIGNATION_CAPABILITY.into(),
+            ],
+            handlers: vec![json!({
+                "designation": "color",
+                "event": "zone.change",
+                "excluded_color": "W",
+                "handler_id": ENTRY_COLOR_EXCLUSION_HANDLER_ID,
+                "schema_version": 2
+            })],
+            ..AbilityIR::default()
+        };
+
+        assert_eq!(
+            lower_entry(&ctx, &citadel_gate).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ChooseColorExcluding {
+                    excluded: ManaColor::White,
+                },
+            })
+        );
+        assert_eq!(lower_entry(&ctx_v5, &citadel_gate).unwrap(), None);
+
+        let mut colorless = citadel_gate.clone();
+        colorless.handlers[0]["excluded_color"] = json!("C");
+        assert!(lower_entry(&ctx, &colorless).is_err());
+
+        let mut missing_cap = citadel_gate;
+        missing_cap.capability_dependencies = vec![ENTRY_DESIGNATION_CAPABILITY.into()];
+        assert!(lower_entry(&ctx, &missing_cap).is_err());
+    }
+
+    #[test]
+    fn lowers_devour_entry_variants_and_rejects_invalid_shapes() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let make = |quality: Value, multiplier: Value| AbilityIR {
+            key: "devour".into(),
+            ability_id: "devour".into(),
+            event: "zone.change".into(),
+            active_zone: "all".into(),
+            coverage: vec![
+                "generated_oracle_ir".into(),
+                "runtime_static_handler".into(),
+                "typed_devour_entry".into(),
+                "current_ability_fragment_required".into(),
+            ],
+            capability_dependencies: vec![
+                COUNTER_QUANTITY_CAPABILITY.into(),
+                DEVOUR_ENTRY_CAPABILITY.into(),
+            ],
+            handlers: vec![json!({
+                "devour": {
+                    "multiplier": multiplier,
+                    "quality": quality,
+                    "schema_version": 1
+                },
+                "event": "zone.change",
+                "handler_id": DEVOUR_ENTRY_HANDLER_ID,
+                "schema_version": 1
+            })],
+            ..AbilityIR::default()
+        };
+
+        assert_eq!(
+            lower_entry(&ctx, &make(json!("creature"), json!(2))).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Devour {
+                    quality: DevourQuality::Creature,
+                    multiplier: DevourMultiplier::Fixed(2),
+                },
+            })
+        );
+        assert_eq!(
+            lower_entry(&ctx, &make(json!("artifact"), json!(1))).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Devour {
+                    quality: DevourQuality::Artifact,
+                    multiplier: DevourMultiplier::Fixed(1),
+                },
+            })
+        );
+        assert_eq!(
+            lower_entry(&ctx, &make(json!("food"), json!(3))).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Devour {
+                    quality: DevourQuality::Food,
+                    multiplier: DevourMultiplier::Fixed(3),
+                },
+            })
+        );
+        assert_eq!(
+            lower_entry(&ctx, &make(json!("creature"), json!("devoured_count"))).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::Devour {
+                    quality: DevourQuality::Creature,
+                    multiplier: DevourMultiplier::DevouredCount,
+                },
+            })
+        );
+        assert_eq!(
+            lower_entry(&ctx_v5, &make(json!("creature"), json!(1))).unwrap(),
+            None
+        );
+
+        // Non-creature devoured_count must fail validation
+        assert!(lower_entry(&ctx, &make(json!("artifact"), json!("devoured_count"))).is_err());
+
+        // Missing typed_devour_entry coverage must fail
+        let mut missing_cov = make(json!("creature"), json!(1));
+        missing_cov.coverage.retain(|c| c != "typed_devour_entry");
+        assert!(lower_entry(&ctx, &missing_cov).is_err());
+
+        // Missing capability must fail
+        let mut missing_cap = make(json!("creature"), json!(1));
+        missing_cap.capability_dependencies = vec![COUNTER_QUANTITY_CAPABILITY.into()];
+        assert!(lower_entry(&ctx, &missing_cap).is_err());
+    }
+
+    #[test]
+    fn lowers_amplify_entry_and_rejects_invalid_shapes() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let make = |multiplier: Value| AbilityIR {
+            key: "amplify".into(),
+            ability_id: "amplify".into(),
+            event: "zone.change".into(),
+            active_zone: "all".into(),
+            coverage: vec![
+                "generated_oracle_ir".into(),
+                "runtime_static_handler".into(),
+                "typed_amplify_entry".into(),
+                "current_ability_fragment_required".into(),
+            ],
+            capability_dependencies: vec![
+                COUNTER_QUANTITY_CAPABILITY.into(),
+                AMPLIFY_ENTRY_CAPABILITY.into(),
+            ],
+            handlers: vec![json!({
+                "amplify": {
+                    "multiplier": multiplier,
+                    "schema_version": 1
+                },
+                "event": "zone.change",
+                "handler_id": AMPLIFY_ENTRY_HANDLER_ID,
+                "schema_version": 1
+            })],
+            ..AbilityIR::default()
+        };
+
+        for m in [0u32, 1, 2, 3] {
+            assert_eq!(
+                lower_entry(&ctx, &make(json!(m))).unwrap(),
+                Some(AbilityKind::Entry {
+                    rule: EntryRule::Amplify { multiplier: m },
+                })
+            );
+        }
+        assert_eq!(lower_entry(&ctx_v5, &make(json!(1))).unwrap(), None);
+
+        let mut missing_cov = make(json!(1));
+        missing_cov.coverage.retain(|c| c != "typed_amplify_entry");
+        assert!(lower_entry(&ctx, &missing_cov).is_err());
+
+        let mut missing_cap = make(json!(1));
+        missing_cap.capability_dependencies = vec![COUNTER_QUANTITY_CAPABILITY.into()];
+        assert!(lower_entry(&ctx, &missing_cap).is_err());
+    }
+
+    #[test]
+    fn wave8m_validates_and_fails_closed_fixed_if_at_least_and_read_ahead() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = test_ctx(&record, &program);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let fixed_if_at_least = zone_ability(
+            json!({
+                "handler_id": DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID,
+                "schema_version": 1,
+                "event": "zone.change",
+                "rule_id": "614.1c",
+                "counter_name": "+1/+1",
+                "amount_spec": {
+                    "value_source": "creatures_died",
+                    "calculation": "fixed_if_at_least",
+                    "coefficient": 4,
+                    "offset": 0,
+                    "minimum": 1,
+                    "quantity": null
+                }
+            }),
+            &[DYNAMIC_SELF_ENTRY_CAPABILITY_ID],
+        );
+        let err = lower_entry(&ctx, &fixed_if_at_least).unwrap_err();
+        assert!(err.message.contains("requires a threshold EntryRule variant"));
+        assert_eq!(lower_entry(&ctx_v5, &fixed_if_at_least).unwrap(), None);
+
+        let mut bad_offset = fixed_if_at_least.clone();
+        bad_offset.handlers[0]["amount_spec"]["offset"] = json!(1);
+        let bad_err = lower_entry(&ctx, &bad_offset).unwrap_err();
+        assert!(bad_err.message.contains("offset: 0"));
+
+        let read_ahead_handler = json!({
+            "handler_id": crate::game::lowering::saga::READ_AHEAD_HANDLER_ID,
+            "schema_version": 1,
+            "event": "zone.change",
+            "rule_id": "714.3b",
+            "counter_name": "lore",
+            "chapter_numbers": [1, 2, 3]
+        });
+        let read_ahead_with_fragment = zone_ability(read_ahead_handler.clone(), &[]);
+        let err = lower_entry(&ctx, &read_ahead_with_fragment).unwrap_err();
+        assert!(
+            err.message
+                .contains("requires an EntryRule player chapter-choice variant")
+        );
+        assert_eq!(lower_entry(&ctx_v5, &read_ahead_with_fragment).unwrap(), None);
+
+        let read_ahead_envelope = keyword_zone_ability(read_ahead_handler.clone(), &[], &[]);
+        let env_err = lower_entry(&ctx, &read_ahead_envelope).unwrap_err();
+        assert!(
+            env_err
+                .message
+                .contains("requires an EntryRule player chapter-choice variant")
+        );
+        assert_eq!(lower_entry(&ctx_v5, &read_ahead_envelope).unwrap(), None);
+
+        let mut bad_counter = read_ahead_with_fragment;
+        bad_counter.handlers[0]["counter_name"] = json!("loyalty");
+        let bad_ra_err = lower_entry(&ctx, &bad_counter).unwrap_err();
+        assert!(bad_ra_err.message.contains("counter_name must equal lore"));
     }
 }

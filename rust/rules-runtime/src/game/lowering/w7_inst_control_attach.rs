@@ -1,5 +1,6 @@
 // W7_HOOKLIST:
-// - `lowering/continuous.rs::lower_conditional_receiver` -> `w7_inst_control_attach::lower_conditional_receiver_state_predicate` (schema v6+ ObjectStatePredicate fields: enchanted, goaded, modified, monstrous, face_down, entered_this_turn; fail-closes attacking/blocking/counter_name)
+// - `lowering/continuous.rs::lower_conditional_receiver` -> `w7_inst_control_attach::lower_conditional_receiver_state_predicate` (schema v6+ ALL ObjectStatePredicate fields: equipped, enchanted, goaded, modified, monstrous, face_down, entered_this_turn, has_any_counter, counter_absence, counter_minimum / counter_name+minimum_counter_count; fail-closes attacking/blocking onto companion helper)
+// - `lowering/continuous.rs::lower_conditional_receiver` -> `w7_inst_control_attach::lower_conditional_receiver_combat_state` (schema v6+ CombatStateFilter::Attacking / Nonattacking / Blocking; fail-closes blocking:false)
 // - `lowering/continuous.rs::lower_type_operation` -> `w7_inst_control_attach::lower_attached_type_operation` (AttachedFormChange::AllCreatureTypes / AddCreatureSubtype / AddCardType / SetCardTypes; fail-closes subtypes/set_types & supertypes/add_types)
 // - `lowering/instructions.rs` OPCODE_TABLE `"schedule_turn_skip"` -> `w7_inst_control_attach::lower_schedule_turn_skip` (strict controller next-turn count 1 -> Operation::SkipNextTurn; fail-closes draw/combat/untap boundaries & target players)
 // - `lowering/instructions.rs::lower_grant_cast_permission` (`additional_land_plays`) -> `w7_inst_control_attach::lower_additional_land_play` (strict controller turn-duration count 1 -> Operation::AdditionalLandPlay; fail-closes targeted spells & non-controller)
@@ -9,6 +10,7 @@
 // - `lowering/instructions.rs` OPCODE_TABLE `"control_next_turn"` -> `w7_inst_control_attach::lower_control_next_turn` (fail-closed pending Operation::ControlNextTurn)
 // - `lowering/move_ops.rs` (`card.kind == "source_attachment"`) -> `w7_inst_control_attach::lower_move_source_attachment` (fail-closed pending Operation::MoveAttachedToOwnerZone)
 // - `lowering/quantities.rs::parse_turn_metric` -> `w7_inst_control_attach::unrepresented_control_attach_turn_metric` (explicit diagnostics for 7 missing TurnMetric variants)
+// - Wave 8M v6+ delegators: `lower_attached_characteristic_descriptor_v6`, `lower_source_base_stat_override_v6`, `audit_earlier_stage_creature_predicate_v6`, `classify_completed_fact_recipient_v6` (`w8_mod_base_stats`) and `is_source_attachment_card_v6`, `lower_source_attachment_card_v6` (`w8_source_attachment`); `w8_inst_control_ext` is unregistered and lacks existing `artifacts/` variants so it is not imported.
 // - Gap report table: `w7_inst_control_attach::CONTROL_ATTACH_GAP_REPORT` (all 23 packet items from `w7_inst_control_attach.json`)
 
 //! Wave 7M standalone lowering helpers and gap audit for `w7_inst_control_attach`
@@ -29,11 +31,20 @@ use serde_json::{Map, Value};
 use crate::game::artifacts::action_targets::TargetRequirement;
 use crate::game::artifacts::continuous::AttachedFormChange;
 use crate::game::artifacts::instruction::{Operation, RecipientRef};
-use crate::game::artifacts::object_predicate::ObjectStatePredicate;
+use crate::game::artifacts::object_predicate::{
+    CombatStateFilter, CounterMinimumFilter, ObjectStatePredicate,
+};
 use crate::game::artifacts::TokenDefinition;
+use crate::game::state::Zone;
 
-use super::context::{exact_str, LoweringContext, LoweringError, LoweringResult};
-use super::predicates::parse_card_type;
+use super::context::{
+    exact_bool, exact_str, exact_u32, LoweringContext, LoweringError, LoweringResult,
+};
+use super::predicates::{normalize_counter_name, parse_card_type};
+use super::w8_mod_base_stats::{
+    AttachedCharacteristicSpec, AttachmentSourceForm, BaseStatOverrideSpec,
+    CompletedFactRecipientSpec, EarlierStagePredicateAudit,
+};
 
 /// Structured gap row for the 23 items in `w7_inst_control_attach.json`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -55,8 +66,8 @@ pub const CONTROL_ATTACH_GAP_REPORT: &[ControlAttachGap] = &[
         owner: "lowering/instructions.rs",
         reason: "unrepresented stable attachment condition on recipient",
         example: "Weakstone",
-        status: "partial_existing_fields_lowered",
-        blocker: "ObjectStatePredicate lacks attacking, blocking, and named counter_name/minimum_counter_count fields; enchanted/goaded/modified/monstrous/face_down/entered_this_turn are lowered here on v6+",
+        status: "existing_fields_lowered_v6",
+        blocker: "All ObjectStatePredicate fields (equipped, enchanted, goaded, modified, monstrous, face_down, entered_this_turn, has_any_counter, counter_absence, counter_minimum / counter_name+minimum_counter_count) are lowered on v6+; attacking/blocking:true map via CombatStateFilter, while blocking:false lacks Nonblocking",
     },
     ControlAttachGap {
         dist: 38,
@@ -292,11 +303,13 @@ fn as_u16(value: &Value) -> Option<u16> {
 /// Strictly lowers a continuous recipient `state_predicate` onto the existing
 /// [`ObjectStatePredicate`] fields on schema v6+.
 ///
-/// Supports: `enchanted`, `goaded`, `modified`, `monstrous`, `face_down`,
-/// `entered_this_turn: true`, and `minimum_total_counter_count == 1`.
-/// Rejects unrepresented fields (`attacking`, `blocking`, named
-/// `counter_name` / `minimum_counter_count`, `equipped`, `tapped`, or unknown
-/// keys) so callers handle `equipped`/`tapped` explicitly or fail closed.
+/// Supports: `equipped`, `enchanted`, `goaded`, `modified`, `monstrous`,
+/// `face_down`, `entered_this_turn: true`, `has_any_counter`,
+/// `minimum_total_counter_count == 1`, `counter_absence`, `counter_minimum`,
+/// and the `counter_name` + `minimum_counter_count` pair.
+/// Rejects `attacking` and `blocking` (route those through
+/// [`lower_conditional_receiver_combat_state`] onto
+/// `ObjectPredicate::combat_state`) and any unknown or contradictory field.
 pub(super) fn lower_conditional_receiver_state_predicate(
     state: &Map<String, Value>,
     schema_version: u16,
@@ -319,76 +332,72 @@ pub(super) fn lower_conditional_receiver_state_predicate(
         counter_minimum: None,
     };
 
+    let mut min_total_one = false;
+    let mut raw_counter_min: Option<&Value> = None;
+    let mut raw_counter_name: Option<&Value> = None;
+    let mut raw_min_counter_count: Option<&Value> = None;
+
     for (key, value) in state {
         if value.is_null() {
             continue;
         }
         match key.as_str() {
+            "equipped" => {
+                out.equipped = Some(exact_bool(value, "state_predicate.equipped")?);
+            }
             "enchanted" => {
-                out.enchanted = Some(
-                    value
-                        .as_bool()
-                        .ok_or_else(|| err("state_predicate.enchanted must be a boolean"))?,
-                );
+                out.enchanted = Some(exact_bool(value, "state_predicate.enchanted")?);
             }
             "goaded" => {
-                out.goaded = Some(
-                    value
-                        .as_bool()
-                        .ok_or_else(|| err("state_predicate.goaded must be a boolean"))?,
-                );
+                out.goaded = Some(exact_bool(value, "state_predicate.goaded")?);
             }
             "modified" => {
-                out.modified = Some(
-                    value
-                        .as_bool()
-                        .ok_or_else(|| err("state_predicate.modified must be a boolean"))?,
-                );
+                out.modified = Some(exact_bool(value, "state_predicate.modified")?);
             }
             "monstrous" => {
-                out.monstrous = Some(
-                    value
-                        .as_bool()
-                        .ok_or_else(|| err("state_predicate.monstrous must be a boolean"))?,
-                );
+                out.monstrous = Some(exact_bool(value, "state_predicate.monstrous")?);
             }
             "face_down" => {
-                out.face_down = Some(
-                    value
-                        .as_bool()
-                        .ok_or_else(|| err("state_predicate.face_down must be a boolean"))?,
-                );
+                out.face_down = Some(exact_bool(value, "state_predicate.face_down")?);
             }
             "entered_this_turn" => {
-                let b = value
-                    .as_bool()
-                    .ok_or_else(|| err("state_predicate.entered_this_turn must be a boolean"))?;
-                if b {
+                if exact_bool(value, "state_predicate.entered_this_turn")? {
                     out.entered_this_turn = Some(true);
                 }
             }
+            "has_any_counter" => {
+                out.has_any_counter = Some(exact_bool(value, "state_predicate.has_any_counter")?);
+            }
             "minimum_total_counter_count" => {
-                if value.as_u64() == Some(1) {
-                    out.has_any_counter = Some(true);
+                if exact_u32(value, "state_predicate.minimum_total_counter_count")? == 1 {
+                    min_total_one = true;
                 } else {
                     return Err(err(
                         "unrepresented stable attachment condition on recipient (minimum_total_counter_count)",
                     ));
                 }
             }
+            "counter_absence" => {
+                let raw = exact_str(value, "state_predicate.counter_absence")?;
+                out.counter_absence = Some(normalize_counter_name(raw)?);
+            }
+            "counter_minimum" => {
+                raw_counter_min = Some(value);
+            }
+            "counter_name" => {
+                raw_counter_name = Some(value);
+            }
+            "minimum_counter_count" => {
+                raw_min_counter_count = Some(value);
+            }
             "attacking" => {
                 return Err(err(
-                    "unrepresented stable attachment condition on recipient (`attacking` missing on ObjectStatePredicate)",
+                    "unrepresented stable attachment condition on recipient (`attacking` belongs on ObjectPredicate::combat_state via CombatStateFilter)",
                 ));
             }
             "blocking" => {
                 return Err(err(
-                    "unrepresented stable attachment condition on recipient (`blocking` missing on ObjectStatePredicate)",
-                ));
-            }
-            "counter_name" | "minimum_counter_count" => {
-                return Err(err(
-                    "unrepresented stable attachment condition on recipient (named counter minimum requires CounterMinimumFilter)",
+                    "unrepresented stable attachment condition on recipient (`blocking` belongs on ObjectPredicate::combat_state via CombatStateFilter)",
                 ));
             }
             other => {
@@ -399,12 +408,95 @@ pub(super) fn lower_conditional_receiver_state_predicate(
         }
     }
 
-    if out.is_empty() {
+    if min_total_one {
+        if out.has_any_counter == Some(false) {
+            return Err(err(
+                "contradictory has_any_counter=false and minimum_total_counter_count=1 in state_predicate",
+            ));
+        }
+        out.has_any_counter = Some(true);
+    }
+
+    out.counter_minimum = if let Some(cm) = raw_counter_min {
+        if raw_counter_name.is_some() || raw_min_counter_count.is_some() {
+            return Err(err(
+                "state_predicate cannot combine counter_minimum with counter_name/minimum_counter_count",
+            ));
+        }
+        let cm_map = cm
+            .as_object()
+            .ok_or_else(|| err("state_predicate.counter_minimum must be a mapping"))?;
+        require_exact_keys(
+            cm_map,
+            &["counter_name", "minimum"],
+            "state_predicate.counter_minimum",
+        )?;
+        let counter_name =
+            normalize_counter_name(exact_str(&cm_map["counter_name"], "counter_minimum.counter_name")?)?;
+        let minimum = exact_u32(&cm_map["minimum"], "counter_minimum.minimum")?;
+        Some(CounterMinimumFilter {
+            counter_name,
+            minimum,
+        })
+    } else if raw_counter_name.is_some() || raw_min_counter_count.is_some() {
+        let name_val = raw_counter_name.ok_or_else(|| {
+            err("state_predicate minimum_counter_count requires counter_name")
+        })?;
+        let min_val = raw_min_counter_count.ok_or_else(|| {
+            err("state_predicate counter_name requires minimum_counter_count")
+        })?;
+        let counter_name =
+            normalize_counter_name(exact_str(name_val, "state_predicate.counter_name")?)?;
+        let minimum = exact_u32(min_val, "state_predicate.minimum_counter_count")?;
+        Some(CounterMinimumFilter {
+            counter_name,
+            minimum,
+        })
+    } else {
+        None
+    };
+
+    out.validate(&[Zone::Battlefield])
+        .map_err(|e| err(e.to_string()))?;
+    Ok(out)
+}
+
+/// Strictly lowers recipient `attacking` / `blocking` boolean fields from a
+/// `state_predicate` onto the existing [`CombatStateFilter`] enum on schema v6+.
+///
+/// Rejects `blocking: false` because [`CombatStateFilter`] has no `Nonblocking`
+/// variant, and rejects combining `attacking` and `blocking` simultaneously.
+/// Callers remain responsible for validating any non-combat keys in `state` via
+/// [`lower_conditional_receiver_state_predicate`] or rejecting unknown keys.
+pub(super) fn lower_conditional_receiver_combat_state(
+    state: &Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<Option<CombatStateFilter>> {
+    if schema_version < 6 {
         return Err(err(
-            "recipient state_predicate carries no active supported condition",
+            "recipient state_predicate combat_state lowering requires schema version 6+",
         ));
     }
-    Ok(out)
+    let attacking = match state.get("attacking").filter(|v| !v.is_null()) {
+        Some(v) => Some(exact_bool(v, "state_predicate.attacking")?),
+        None => None,
+    };
+    let blocking = match state.get("blocking").filter(|v| !v.is_null()) {
+        Some(v) => Some(exact_bool(v, "state_predicate.blocking")?),
+        None => None,
+    };
+    match (attacking, blocking) {
+        (None, None) => Ok(None),
+        (Some(true), None) => Ok(Some(CombatStateFilter::Attacking)),
+        (Some(false), None) => Ok(Some(CombatStateFilter::Nonattacking)),
+        (None, Some(true)) => Ok(Some(CombatStateFilter::Blocking)),
+        (None, Some(false)) => Err(err(
+            "unrepresented combat state `blocking: false`: CombatStateFilter lacks Nonblocking variant",
+        )),
+        (Some(_), Some(_)) => Err(err(
+            "unrepresented combined `attacking` and `blocking` combat state filter",
+        )),
+    }
 }
 
 /// Strictly lowers an attached `type_operations` entry onto existing
@@ -717,6 +809,83 @@ pub(super) fn unrepresented_control_attach_turn_metric(name: &str) -> Option<Low
     )))
 }
 
+// ---------------------------------------------------------------------------
+// Wave 8M schema-v6-gated delegators into registered W8 submodules
+// ---------------------------------------------------------------------------
+
+/// Schema-v6-gated delegator for non-printed attached characteristic descriptors
+/// (`continuous.attached.fixed-characteristics.v1`).
+pub(super) fn lower_attached_characteristic_descriptor_v6(
+    ctx: &LoweringContext<'_>,
+    handler: &Value,
+    source_form: AttachmentSourceForm,
+) -> LoweringResult<AttachedCharacteristicSpec> {
+    super::w8_mod_base_stats::validate_attached_characteristic_handler(
+        ctx.schema_version,
+        handler,
+        source_form,
+    )
+}
+
+/// Schema-v6-gated delegator for `apply_source_characteristics_until_end_of_turn`
+/// `base_power` / `base_toughness` override parsing.
+pub(super) fn lower_source_base_stat_override_v6(
+    ctx: &LoweringContext<'_>,
+    instruction: &Value,
+) -> LoweringResult<BaseStatOverrideSpec> {
+    super::w8_mod_base_stats::parse_source_base_stat_override(ctx.schema_version, instruction)
+}
+
+/// Schema-v6-gated delegator auditing whether a recipient predicate can be
+/// narrowed losslessly to `Creature` before Layer 7c.
+pub(super) fn audit_earlier_stage_creature_predicate_v6(
+    ctx: &LoweringContext<'_>,
+    predicate: &Value,
+    is_pure_pt_modifier: bool,
+) -> LoweringResult<EarlierStagePredicateAudit> {
+    super::w8_mod_base_stats::audit_earlier_stage_creature_predicate(
+        ctx.schema_version,
+        predicate,
+        is_pure_pt_modifier,
+    )
+}
+
+/// Schema-v6-gated delegator classifying Layer 6 completed-characteristic
+/// dependencies on live continuous recipients.
+pub(super) fn classify_completed_fact_recipient_v6(
+    ctx: &LoweringContext<'_>,
+    handler: &Value,
+) -> LoweringResult<CompletedFactRecipientSpec> {
+    super::w8_mod_base_stats::classify_completed_fact_recipient(ctx.schema_version, handler)
+}
+
+/// Fast predicate delegating `card.kind == "source_attachment"` detection to
+/// `w8_source_attachment`.
+pub(super) fn is_source_attachment_card_v6(map: &Map<String, Value>) -> bool {
+    super::w8_source_attachment::is_source_attachment_card(map)
+}
+
+/// Schema-v6-gated fail-closed delegator for the 6 Wave 8 `source_attachment`
+/// opcodes pending `Operation::*Attached` variants in `artifacts/instruction.rs`.
+pub(super) fn lower_source_attachment_card_v6(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "source_attachment `card` instruction requires schema_version >= 6",
+        ));
+    }
+    super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+        ctx,
+        map,
+        targets,
+        derivatives,
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -780,43 +949,117 @@ mod tests {
     #[test]
     fn receiver_state_predicate_accepts_existing_fields_and_rejects_missing() {
         let ok_val = json!({
+            "equipped": true,
             "enchanted": true,
+            "goaded": false,
             "modified": true,
+            "monstrous": false,
             "face_down": false,
             "entered_this_turn": true,
             "minimum_total_counter_count": 1,
+            "counter_absence": " Stun ",
+            "counter_name": "+1/+1",
+            "minimum_counter_count": 2,
             "attacking": null
         });
         let sp = lower_conditional_receiver_state_predicate(as_map(&ok_val), 6).unwrap();
+        assert_eq!(sp.equipped, Some(true));
         assert_eq!(sp.enchanted, Some(true));
+        assert_eq!(sp.goaded, Some(false));
         assert_eq!(sp.modified, Some(true));
+        assert_eq!(sp.monstrous, Some(false));
         assert_eq!(sp.face_down, Some(false));
         assert_eq!(sp.entered_this_turn, Some(true));
         assert_eq!(sp.has_any_counter, Some(true));
+        assert_eq!(sp.counter_absence.as_deref(), Some("stun"));
+        assert_eq!(
+            sp.counter_minimum,
+            Some(CounterMinimumFilter {
+                counter_name: "+1/+1".to_string(),
+                minimum: 2,
+            })
+        );
+
+        let cm_obj = json!({
+            "counter_minimum": { "counter_name": "Loyalty", "minimum": 3 }
+        });
+        assert_eq!(
+            lower_conditional_receiver_state_predicate(as_map(&cm_obj), 6)
+                .unwrap()
+                .counter_minimum,
+            Some(CounterMinimumFilter {
+                counter_name: "loyalty".to_string(),
+                minimum: 3,
+            })
+        );
 
         // Schema < 6 rejected.
         assert!(lower_conditional_receiver_state_predicate(as_map(&ok_val), 5).is_err());
 
-        // Weakstone (`attacking: true`) fails closed.
+        // `attacking` / `blocking` are rejected here (routed to CombatStateFilter).
         let attacking = json!({ "attacking": true });
         assert!(lower_conditional_receiver_state_predicate(as_map(&attacking), 6)
             .unwrap_err()
             .to_string()
-            .contains("attacking"));
-
-        // `blocking: true` fails closed.
+            .contains("CombatStateFilter"));
         let blocking = json!({ "blocking": true });
         assert!(lower_conditional_receiver_state_predicate(as_map(&blocking), 6)
             .unwrap_err()
             .to_string()
-            .contains("blocking"));
+            .contains("CombatStateFilter"));
 
-        // Named counter minimum fails closed.
-        let counter_min = json!({ "counter_name": "+1/+1", "minimum_counter_count": 1 });
-        assert!(lower_conditional_receiver_state_predicate(as_map(&counter_min), 6)
+        // Incomplete / conflicting counter constraints fail closed.
+        let lone_name = json!({ "counter_name": "+1/+1" });
+        assert!(lower_conditional_receiver_state_predicate(as_map(&lone_name), 6).is_err());
+        let conflict_any = json!({
+            "has_any_counter": false,
+            "minimum_total_counter_count": 1
+        });
+        assert!(lower_conditional_receiver_state_predicate(as_map(&conflict_any), 6).is_err());
+        let conflict_abs = json!({
+            "counter_absence": "+1/+1",
+            "counter_name": "+1/+1",
+            "minimum_counter_count": 1
+        });
+        assert!(lower_conditional_receiver_state_predicate(as_map(&conflict_abs), 6).is_err());
+        let conflict_both = json!({
+            "counter_minimum": { "counter_name": "+1/+1", "minimum": 1 },
+            "counter_name": "+1/+1",
+            "minimum_counter_count": 1
+        });
+        assert!(lower_conditional_receiver_state_predicate(as_map(&conflict_both), 6).is_err());
+    }
+
+    #[test]
+    fn receiver_combat_state_accepts_existing_filters_and_rejects_nonblocking() {
+        let atk = json!({ "attacking": true });
+        assert_eq!(
+            lower_conditional_receiver_combat_state(as_map(&atk), 6).unwrap(),
+            Some(CombatStateFilter::Attacking)
+        );
+        let non_atk = json!({ "attacking": false });
+        assert_eq!(
+            lower_conditional_receiver_combat_state(as_map(&non_atk), 6).unwrap(),
+            Some(CombatStateFilter::Nonattacking)
+        );
+        let blk = json!({ "blocking": true });
+        assert_eq!(
+            lower_conditional_receiver_combat_state(as_map(&blk), 6).unwrap(),
+            Some(CombatStateFilter::Blocking)
+        );
+        let none = json!({ "enchanted": true });
+        assert_eq!(
+            lower_conditional_receiver_combat_state(as_map(&none), 6).unwrap(),
+            None
+        );
+        let non_blk = json!({ "blocking": false });
+        assert!(lower_conditional_receiver_combat_state(as_map(&non_blk), 6)
             .unwrap_err()
             .to_string()
-            .contains("CounterMinimumFilter"));
+            .contains("Nonblocking"));
+        let both = json!({ "attacking": true, "blocking": true });
+        assert!(lower_conditional_receiver_combat_state(as_map(&both), 6).is_err());
+        assert!(lower_conditional_receiver_combat_state(as_map(&atk), 5).is_err());
     }
 
     #[test]
@@ -1059,5 +1302,117 @@ mod tests {
             assert!(unrepresented_control_attach_turn_metric(name).is_some());
         }
         assert!(unrepresented_control_attach_turn_metric("spells_cast_this_turn").is_none());
+    }
+
+    #[test]
+    fn w8_mod_base_stats_and_source_attachment_delegators_gate_v6() {
+        let (rec, prog) = make_ctx_data("activate", "battlefield", &[], vec![]);
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap();
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap();
+        let mut derivs = Vec::new();
+
+        let attached_handler = json!({
+            "handler_id": super::super::w8_mod_base_stats::HANDLER_ATTACHED_FIXED,
+            "schema_version": 1,
+            "event": "characteristics.evaluate",
+            "condition": null,
+            "modifier": {
+                "add_abilities": [],
+                "add_ability_fragments": [],
+                "add_rules_text": null,
+                "base_power": 1,
+                "base_toughness": 1,
+                "color_operations": [],
+                "power": 0,
+                "quantity": null,
+                "quantity_power": null,
+                "quantity_toughness": null,
+                "remove_abilities": [],
+                "remove_all_abilities": false,
+                "toughness": 0,
+                "type_operations": []
+            }
+        });
+        assert!(lower_attached_characteristic_descriptor_v6(
+            &ctx_v5,
+            &attached_handler,
+            AttachmentSourceForm::RoleAuraToken,
+        )
+        .is_err());
+        assert!(lower_attached_characteristic_descriptor_v6(
+            &ctx_v6,
+            &attached_handler,
+            AttachmentSourceForm::RoleAuraToken,
+        )
+        .unwrap()
+        .sets_base_pt());
+
+        let base_stat_op = json!({
+            "op": super::super::w8_mod_base_stats::OP_APPLY_SOURCE_CHARS_EOT,
+            "card": "$source",
+            "base_power": 4,
+            "base_toughness": 4,
+            "power": 0,
+            "toughness": 0,
+            "set_card_types": ["creature"],
+            "set_subtypes": ["elemental"],
+            "set_colors": [],
+            "keywords": ["flying"]
+        });
+        assert!(lower_source_base_stat_override_v6(&ctx_v5, &base_stat_op).is_err());
+        assert!(lower_source_base_stat_override_v6(&ctx_v6, &base_stat_op)
+            .unwrap()
+            .grants_creature_type());
+
+        let pred = json!({ "subtypes_all": ["elf"] });
+        assert!(audit_earlier_stage_creature_predicate_v6(&ctx_v5, &pred, true).is_err());
+        assert_eq!(
+            audit_earlier_stage_creature_predicate_v6(&ctx_v6, &pred, true)
+                .unwrap()
+                .kind,
+            super::super::w8_mod_base_stats::EarlierStagePredicateKind::LosslessSubtypeNarrowing
+        );
+
+        let completed_handler = json!({
+            "handler_id": super::super::w8_mod_base_stats::HANDLER_ANTHEM_V2,
+            "schema_version": 1,
+            "event": "characteristics.evaluate",
+            "condition": { "predicate": { "keywords_all": ["flying"] } },
+            "modifier": {}
+        });
+        assert!(classify_completed_fact_recipient_v6(&ctx_v5, &completed_handler).is_err());
+        assert!(classify_completed_fact_recipient_v6(&ctx_v6, &completed_handler)
+            .unwrap()
+            .requires_layer6_snapshot);
+
+        let tap_attached = json!({
+            "op": "tap",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "enchanted_object",
+                "required_card_type": "permanent",
+                "schema_version": 2
+            }
+        });
+        assert!(is_source_attachment_card_v6(as_map(&tap_attached)));
+        assert!(!is_source_attachment_card_v6(as_map(&base_stat_op)));
+        assert!(lower_source_attachment_card_v6(
+            &ctx_v5,
+            as_map(&tap_attached),
+            &[],
+            &mut derivs
+        )
+        .is_err());
+        assert!(lower_source_attachment_card_v6(
+            &ctx_v6,
+            as_map(&tap_attached),
+            &[],
+            &mut derivs
+        )
+        .unwrap_err()
+        .to_string()
+        .contains("Operation::TapAttached"));
     }
 }

@@ -1,7 +1,7 @@
 //! Closed instructions applied to a permanent as it enters (or replaces a discard).
 
 use super::quantity::{AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, TurnMetric, ZoneScope};
-use super::{CardDefinition, CardType, CounterKind, ManaCost, ObjectPredicate};
+use super::{CardDefinition, CardType, CounterKind, ManaColor, ManaCost, ObjectPredicate};
 use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
@@ -231,6 +231,23 @@ impl CounterReplacementCondition {
     }
 }
 
+/// Closed devour target quality mirroring `quorune/devour.py::DevourQuality`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DevourQuality {
+    Creature,
+    Artifact,
+    Food,
+}
+
+/// Closed devour counter multiplier mirroring `quorune/devour.py::DevourSpec.multiplier`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DevourMultiplier {
+    Fixed(u32),
+    DevouredCount,
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EntryRule {
@@ -277,6 +294,13 @@ pub enum EntryRule {
     Tribute {
         amount: u32,
         link_id: String,
+    },
+    Devour {
+        quality: DevourQuality,
+        multiplier: DevourMultiplier,
+    },
+    Amplify {
+        multiplier: u32,
     },
     OpponentDiscardToBattlefield {
         #[serde(default)]
@@ -336,6 +360,9 @@ pub enum EntryRule {
         type_directed_counters: bool,
     },
     ChooseColor,
+    ChooseColorExcluding {
+        excluded: ManaColor,
+    },
     ChooseCreatureType {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         options: Vec<String>,
@@ -428,13 +455,15 @@ impl EntryRule {
             | Self::IfMultikickedCounters { .. }
             | Self::OptionalCounters { .. }
             | Self::Riot { .. }
-            | Self::Tribute { .. } => EntryAxis::Counters,
+            | Self::Tribute { .. }
+            | Self::Devour { .. }
+            | Self::Amplify { .. } => EntryAxis::Counters,
             Self::IntrinsicCounter { .. } => EntryAxis::IntrinsicCounters,
             Self::OpponentDiscardToBattlefield { .. } | Self::MadnessDiscard { .. } => {
                 EntryAxis::ZoneDestination
             }
             Self::EntersAsCopy { .. } => EntryAxis::Copy,
-            Self::ChooseColor => EntryAxis::Color,
+            Self::ChooseColor | Self::ChooseColorExcluding { .. } => EntryAxis::Color,
             Self::ChooseCreatureType { .. } => EntryAxis::CreatureType,
             Self::ChoosePlayer { .. } | Self::ChooseOpponent { .. } => EntryAxis::PlayerChoice,
             Self::ChooseSiegeMode => EntryAxis::SiegeMode,
@@ -460,12 +489,15 @@ impl EntryRule {
             | Self::OptionalCounters { .. }
             | Self::Riot { .. }
             | Self::Tribute { .. }
+            | Self::Devour { .. }
+            | Self::Amplify { .. }
             | Self::OpponentDiscardToBattlefield { .. }
             | Self::MadnessDiscard { .. }
             | Self::TappedUnlessControlledBasicTypes { .. }
             | Self::TappedUnlessRevealFromHand { .. }
             | Self::TappedUnlessControlledLandCount { .. }
             | Self::EntersAsCopy { .. }
+            | Self::ChooseColorExcluding { .. }
             | Self::ChooseCreatureType { .. }
             | Self::ChoosePlayer { .. }
             | Self::ChooseOpponent { .. }
@@ -523,6 +555,7 @@ impl EntryRule {
         matches!(
             self,
             Self::ChooseColor
+                | Self::ChooseColorExcluding { .. }
                 | Self::ChooseCreatureType { .. }
                 | Self::ChoosePlayer { .. }
                 | Self::ChooseOpponent { .. }
@@ -601,6 +634,8 @@ impl EntryRule {
             | Self::OptionalCounters { .. }
             | Self::Riot { .. }
             | Self::Tribute { .. }
+            | Self::Devour { .. }
+            | Self::Amplify { .. }
                 if definition.has_type(CardType::Instant)
                     || definition.has_type(CardType::Sorcery) =>
             {
@@ -616,6 +651,14 @@ impl EntryRule {
     pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::Tapped | Self::ChooseColor => Ok(()),
+            Self::ChooseColorExcluding { excluded } => {
+                if *excluded == ManaColor::Colorless {
+                    return Err(invalid_artifact(
+                        "color-excluding entry choice must exclude a real color",
+                    ));
+                }
+                Ok(())
+            }
             Self::PlusOneCounters { amount } | Self::Counters { amount, .. } => {
                 if !is_bounded_positive(*amount) {
                     return Err(invalid_artifact(
@@ -730,6 +773,35 @@ impl EntryRule {
                 if link_id.is_empty() || link_id.trim() != link_id {
                     return Err(invalid_artifact(
                         "tribute link_id must be nonempty and trimmed",
+                    ));
+                }
+                Ok(())
+            }
+            Self::Devour {
+                quality,
+                multiplier,
+            } => match multiplier {
+                DevourMultiplier::Fixed(amount) => {
+                    if *amount > MAX_ENTRY_AMOUNT {
+                        return Err(invalid_artifact(
+                            "devour multiplier exceeds native bounds",
+                        ));
+                    }
+                    Ok(())
+                }
+                DevourMultiplier::DevouredCount => {
+                    if *quality != DevourQuality::Creature {
+                        return Err(invalid_artifact(
+                            "devoured-count devour multiplier requires creature quality",
+                        ));
+                    }
+                    Ok(())
+                }
+            },
+            Self::Amplify { multiplier } => {
+                if *multiplier > MAX_ENTRY_AMOUNT {
+                    return Err(invalid_artifact(
+                        "amplify multiplier exceeds native bounds",
                     ));
                 }
                 Ok(())
@@ -1016,7 +1088,6 @@ pub fn kicker_entry_keyword_counter(
 mod tests {
     use super::*;
     use crate::game::artifacts::quantity::{QueryQuantity, QueryReduction};
-    use crate::game::artifacts::ManaColor;
     use crate::game::state::Zone;
 
     fn battlefield_predicate() -> ObjectPredicate {
@@ -1614,5 +1685,165 @@ mod tests {
             let rule = make_rule(QueryDomain::TurnHistory(metric), ObjectPredicate::default());
             assert!(rule.validate().is_err(), "expected err for {metric:?}");
         }
+    }
+
+    #[test]
+    fn validates_and_roundtrips_color_exclusion_devour_and_amplify() {
+        // ChooseColor stays v5-compatible while ChooseColorExcluding is v6-gated.
+        assert!(!EntryRule::ChooseColor.requires_v6());
+        assert!(EntryRule::ChooseColor.is_designation_choice());
+
+        for excluded in [
+            ManaColor::White,
+            ManaColor::Blue,
+            ManaColor::Black,
+            ManaColor::Red,
+            ManaColor::Green,
+        ] {
+            let rule = EntryRule::ChooseColorExcluding { excluded };
+            assert!(rule.validate().is_ok());
+            assert!(rule.requires_v6());
+            assert!(rule.requires_entry_choice_carrier());
+            assert!(rule.is_designation_choice());
+            assert_eq!(rule.stacking_axis(), EntryAxis::Color);
+            assert_eq!(rule.fixed_counter(), None);
+            let wire = serde_json::to_string(&rule).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), rule);
+        }
+        assert!(
+            EntryRule::ChooseColorExcluding {
+                excluded: ManaColor::Colorless,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<EntryRule>(
+                r#"{"kind":"choose_color_excluding","excluded":"red","extra":true}"#
+            )
+            .is_err()
+        );
+
+        let make_def = |id: &str, name: &str, card_type: CardType| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![card_type],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: Vec::new(),
+            source: crate::game::artifacts::CardProvenance {
+                oracle_source_hash: "0".into(),
+                rulings_source_hash: "0".into(),
+                card_program_fingerprint: "0".into(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let instant_def = make_def("inst", "Instant", CardType::Instant);
+        let creature_def = make_def("cr", "Creature", CardType::Creature);
+
+        for devour in [
+            EntryRule::Devour {
+                quality: DevourQuality::Creature,
+                multiplier: DevourMultiplier::Fixed(0),
+            },
+            EntryRule::Devour {
+                quality: DevourQuality::Creature,
+                multiplier: DevourMultiplier::Fixed(1),
+            },
+            EntryRule::Devour {
+                quality: DevourQuality::Creature,
+                multiplier: DevourMultiplier::Fixed(2),
+            },
+            EntryRule::Devour {
+                quality: DevourQuality::Creature,
+                multiplier: DevourMultiplier::Fixed(3),
+            },
+            EntryRule::Devour {
+                quality: DevourQuality::Artifact,
+                multiplier: DevourMultiplier::Fixed(1),
+            },
+            EntryRule::Devour {
+                quality: DevourQuality::Food,
+                multiplier: DevourMultiplier::Fixed(3),
+            },
+            EntryRule::Devour {
+                quality: DevourQuality::Creature,
+                multiplier: DevourMultiplier::DevouredCount,
+            },
+        ] {
+            assert!(devour.validate().is_ok());
+            assert!(devour.validate_for_definition(&creature_def).is_ok());
+            assert!(devour.validate_for_definition(&instant_def).is_err());
+            assert!(devour.requires_v6());
+            assert!(devour.requires_entry_choice_carrier());
+            assert!(!devour.is_designation_choice());
+            assert_eq!(devour.stacking_axis(), EntryAxis::Counters);
+            assert_eq!(devour.fixed_counter(), None);
+            let wire = serde_json::to_string(&devour).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), devour);
+        }
+        assert!(
+            EntryRule::Devour {
+                quality: DevourQuality::Artifact,
+                multiplier: DevourMultiplier::DevouredCount,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::Devour {
+                quality: DevourQuality::Food,
+                multiplier: DevourMultiplier::DevouredCount,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EntryRule::Devour {
+                quality: DevourQuality::Creature,
+                multiplier: DevourMultiplier::Fixed(u32::MAX),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<EntryRule>(
+                r#"{"kind":"devour","quality":"creature","multiplier":"devoured_count","extra":1}"#
+            )
+            .is_err()
+        );
+
+        for multiplier in [0, 1, 2, 3] {
+            let amplify = EntryRule::Amplify { multiplier };
+            assert!(amplify.validate().is_ok());
+            assert!(amplify.validate_for_definition(&creature_def).is_ok());
+            assert!(amplify.validate_for_definition(&instant_def).is_err());
+            assert!(amplify.requires_v6());
+            assert!(amplify.requires_entry_choice_carrier());
+            assert!(!amplify.is_designation_choice());
+            assert_eq!(amplify.stacking_axis(), EntryAxis::Counters);
+            assert_eq!(amplify.fixed_counter(), None);
+            let wire = serde_json::to_string(&amplify).unwrap();
+            assert_eq!(serde_json::from_str::<EntryRule>(&wire).unwrap(), amplify);
+        }
+        assert!(EntryRule::Amplify { multiplier: u32::MAX }.validate().is_err());
+        assert!(
+            serde_json::from_str::<EntryRule>(
+                r#"{"kind":"amplify","multiplier":2,"extra":true}"#
+            )
+            .is_err()
+        );
     }
 }

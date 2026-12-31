@@ -1,6 +1,6 @@
 //! Native priority legality and commitment for casting, land plays and activations.
 
-mod activation;
+pub(crate) mod activation;
 mod activation_requirements;
 mod cast_costs;
 mod cast_paths;
@@ -57,9 +57,9 @@ use super::artifacts::cost::{
 use super::artifacts::selected_cost::SelectedCost;
 use super::artifacts::{AbilityKind, ActivationResult, CardDefinition, Catalog, TargetRequirement};
 use super::events::{
-    DepartureCause, DepartureDemand, EventKind, PaidDepartureKind, ZoneArrival, ZoneDraft,
-    ZoneProgress, ZoneProposal, commit_permitted_zone_change, commit_zone_change, move_zone,
-    move_zones_for_cost, prepare_zone_change,
+    DepartureCause, DepartureDemand, EventId, EventKind, PaidDepartureKind, ZoneArrival,
+    ZoneDraft, ZoneProgress, ZoneProposal, can_pay_life, commit_permitted_zone_change,
+    commit_zone_change, move_zone, move_zones_for_cost, pay_life_with_event, prepare_zone_change,
 };
 use super::layers::CharacteristicRead;
 use super::scheduler::{ProgramRef, ProvisionalCast, StackKind, StackObject, begin_cast_placement};
@@ -298,6 +298,143 @@ fn escape_exile_term(card_def: &CardDefinition) -> Option<SelectedCost> {
         } => permission.escape_exile_term(),
         _ => None,
     })
+}
+
+fn flashback_life_payment(card_def: &CardDefinition, method: CastMethod) -> u32 {
+    if method != CastMethod::Flashback {
+        return 0;
+    }
+    card_def
+        .abilities
+        .iter()
+        .find_map(|def| match &def.kind {
+            AbilityKind::CastPermission {
+                permission: permission @ CastPermission::Flashback { .. },
+            } => Some(permission.flashback_life_payment()),
+            _ => None,
+        })
+        .unwrap_or(0)
+}
+
+fn expected_flashback_life_total(
+    catalog: &Catalog,
+    cost: Option<&CostSpec>,
+    declaration: &CostDeclaration,
+    flashback_life: u32,
+) -> Result<u32, Error> {
+    if flashback_life == 0 {
+        return Ok(0);
+    }
+    if catalog.schema_version() < 6 {
+        return Err(reject("Flashback life payment requires schema version 6"));
+    }
+    if flashback_life > i32::MAX as u32 {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "Flashback life payment exceeds i32 range",
+        ));
+    }
+    let ability_fixed_life = match cost {
+        Some(spec) => {
+            let fixed = spec.checked_life_payment_total()?;
+            if spec
+                .objects
+                .iter()
+                .any(|term| matches!(term, ObjectCost::LifePayment { .. }))
+                || fixed > 0
+            {
+                return Err(reject(
+                    "Fixed life payment additional costs for spells are not yet wired",
+                ));
+            }
+            fixed
+        }
+        None => 0,
+    };
+    let announced_x_life_count = cost.map_or(0usize, |spec| {
+        spec.objects
+            .iter()
+            .filter(|term| matches!(term, ObjectCost::AnnouncedXLife))
+            .count()
+    });
+    let ability_x_life = if announced_x_life_count > 0 {
+        let announced_x = declaration
+            .announced_x
+            .ok_or_else(|| reject("Announced X life payment requires the declared X value"))?;
+        if announced_x > i32::MAX as u32 {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Announced X life payment exceeds i32 range",
+            ));
+        }
+        let count = u32::try_from(announced_x_life_count).map_err(|_| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "AnnouncedXLife cost count overflow",
+            )
+        })?;
+        announced_x.checked_mul(count).ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "AnnouncedXLife life payment total overflow",
+            )
+        })?
+    } else {
+        0
+    };
+    let total = flashback_life
+        .checked_add(ability_fixed_life)
+        .and_then(|sum| sum.checked_add(ability_x_life))
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "Combined Flashback life payment total overflow",
+            )
+        })?;
+    if total > i32::MAX as u32 {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "Combined Flashback life payment total exceeds i32 range",
+        ));
+    }
+    Ok(total)
+}
+
+fn commit_flashback_life_payment(
+    state: &mut State,
+    catalog: &Catalog,
+    actor: SeatId,
+    spell: ObjectRef,
+    total: u32,
+) -> Result<EventId, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(reject("Flashback life payment requires schema version 6"));
+    }
+    if total == 0 || total > i32::MAX as u32 {
+        return Err(Error::new(
+            ErrorCode::InvalidState,
+            "Flashback life payment must be a positive i32 amount",
+        ));
+    }
+    let card = state
+        .object(spell)
+        .map_err(|_| reject("Life payment source is stale"))?;
+    if card.zone != Zone::Stack || card.controller != actor {
+        return Err(reject(
+            "Flashback life payment requires the live stack object controlled by the payer",
+        ));
+    }
+    if !can_pay_life(state, actor, total).map_err(Error::from)? {
+        return Err(reject("Insufficient life to pay the Flashback life cost"));
+    }
+    pay_life_with_event(state, catalog, actor, total, None, None)
+        .map_err(Error::from)?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::InvalidState,
+                "Positive Flashback life payment did not emit a committed event",
+            )
+        })
 }
 
 fn escape_exile_slot_id(spec: Option<&CostSpec>) -> Result<CostSlotId, Error> {
@@ -803,7 +940,12 @@ pub(crate) fn priority_offers(
         if state.synthetic_token_form(card.reference()).is_some() {
             continue;
         }
-        for ability in &definition(catalog, card)?.abilities {
+        let synthesized = activation::synthesized_intrinsic_mana_abilities(&frame, card)?;
+        for ability in definition(catalog, card)?
+            .abilities
+            .iter()
+            .chain(synthesized.iter())
+        {
             if let Some(choices) =
                 activation::offer_choices(&frame, player, context, card, ability, &funding)?
             {
@@ -1026,6 +1168,21 @@ fn cast(
         &fuel,
     )?
     .plan(selection)?;
+    let flashback_life = flashback_life_payment(definition, quote.path.method);
+    let flashback_life_total = if flashback_life > 0 {
+        let total = expected_flashback_life_total(
+            catalog,
+            quote.ability.costs.as_ref(),
+            &declaration,
+            flashback_life,
+        )?;
+        if !can_pay_life(state, actor, total).map_err(Error::from)? {
+            return Err(reject("Insufficient life to pay the Flashback life cost"));
+        }
+        Some(total)
+    } else {
+        None
+    };
 
     state.clear_mana_reversibility(actor).map_err(Error::from)?;
     let movement =
@@ -1179,14 +1336,20 @@ fn cast(
         )?
     };
     objects.sort_by_key(|paid| (paid.slot, paid.occurrence));
-    let life_events = object_payment::commit_life_payments(
-        state,
-        catalog,
-        actor,
-        spell,
-        quote.ability,
-        &declaration,
-    )?;
+    let life_events = if let Some(total) = flashback_life_total {
+        vec![commit_flashback_life_payment(
+            state, catalog, actor, spell, total,
+        )?]
+    } else {
+        object_payment::commit_life_payments(
+            state,
+            catalog,
+            actor,
+            spell,
+            quote.ability,
+            &declaration,
+        )?
+    };
     let activation_price = match life_events.as_slice() {
         [] => None,
         [event] => Some(PaidActivationPrice {
@@ -1886,5 +2049,494 @@ mod announced_x_life_tests {
                 EventKind::LifeChanged { .. } | EventKind::LifeLost { .. }
             ))
         );
+    }
+}
+
+#[cfg(test)]
+mod intrinsic_mana_offer_tests {
+    use super::*;
+    use crate::game::artifacts::continuous::{
+        AttachedFormChange, ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
+    };
+    use crate::game::artifacts::activation::{ActivationCost, ActivationSpec};
+    use crate::game::artifacts::activation_requirements::ActivationRequirements;
+    use crate::game::artifacts::entry::BasicLandType;
+    use crate::game::artifacts::object_predicate::ObjectPredicate;
+    use crate::game::artifacts::{
+        ActivationAccess, ActivationResult, ActivationTiming, CardProvenance, CardType, ManaCost,
+        ManaOutput, fixture_ability, fixture_catalog_v6,
+    };
+    use crate::game::layers::Modifier;
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    #[test]
+    fn priority_offers_chains_synthesized_intrinsic_mana_and_activates_island() {
+        let pin = "2".repeat(64);
+        let prov = || CardProvenance {
+            oracle_source_hash: pin.clone(),
+            rulings_source_hash: pin.clone(),
+            card_program_fingerprint: pin.clone(),
+            commander_legal: true,
+        };
+        let wastes_id = "00000000-0000-0000-0000-000000000201";
+        let stormtide_id = "00000000-0000-0000-0000-000000000202";
+        let wastes_def = CardDefinition {
+            id: wastes_id.into(),
+            name: "Wastes Fixture".into(),
+            card_types: vec![CardType::Land],
+            legendary: false,
+            basic: true,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{wastes_id}:mana"),
+                AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let stormtide_def = CardDefinition {
+            id: stormtide_id.into(),
+            name: "Stormtide Fixture".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: vec!["Leviathan".into()],
+            power: Some(8),
+            toughness: Some(8),
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(
+                    format!("{stormtide_id}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                fixture_ability(
+                    format!("{stormtide_id}:static:front:n1"),
+                AbilityKind::QualifiedContinuous {
+                    modifier: QualifiedContinuousModifier {
+                        base: ContinuousModifier {
+                            recipients: RecipientBinding::Battlefield {
+                                predicate: ObjectPredicate {
+                                    zones: vec![Zone::Battlefield],
+                                    types_all: vec![CardType::Land],
+                                    ..ObjectPredicate::default()
+                                },
+                            },
+                            modifier: Modifier {
+                                power: 0,
+                                toughness: 0,
+                                keywords: Vec::new(),
+                            },
+                        },
+                        condition: None,
+                        quantity: None,
+                        exclude_recipient_from_quantity: false,
+                        recipient_quantity: None,
+                        protection: Vec::new(),
+                        declaration_rules: Vec::new(),
+                        form: None,
+                        form_changes: vec![AttachedFormChange::AddBasicLandTypes {
+                            basic_types: vec![BasicLandType::Island],
+                        }],
+                        hexproof_from: Vec::new(),
+                        hexproof_from_qualities: Vec::new(),
+                        granted_abilities: Vec::new(),
+                        all_creature_types: false,
+                        leveler_bands: None,
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6(vec![wastes_def, stormtide_def]).expect("v6 catalog");
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "intrinsic-mana-offer-test".into(),
+                seed: 11,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: wastes_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: stormtide_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .expect("fixture state");
+        let ctx = PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        };
+        let expected_id = activation::intrinsic_mana_ability_id(wastes_id, BasicLandType::Island);
+        let offers = priority_offers(&state, &catalog, &SeatId(0), ctx).expect("offers");
+        let offer = offers
+            .iter()
+            .find(|offer| {
+                matches!(
+                    &offer.action,
+                    Action::Activate { ability, .. } if ability == &expected_id
+                )
+            })
+            .expect("synthesized Island mana offer");
+        let wastes_ref = match offer.action {
+            Action::Activate { source, .. } => source,
+            _ => unreachable!(),
+        };
+        apply_priority_offer(
+            &mut state,
+            &catalog,
+            &SeatId(0),
+            ctx,
+            offer,
+            &Selection {
+                choices: Vec::new(),
+            },
+        )
+        .expect("activate synthesized Island");
+        assert!(state.object(wastes_ref).unwrap().tapped);
+        assert_eq!(state.player(SeatId(0)).unwrap().mana, [0, 1, 0, 0, 0, 0]);
+    }
+}
+
+#[cfg(test)]
+mod flashback_life_payment_tests {
+    use super::*;
+    use crate::game::artifacts::{
+        AbilityDefinition, CapabilityProfile, CardProvenance, CardType, ManaColor, ManaCost,
+        Operation, fixture_catalog_v6,
+    };
+    use crate::game::events::{event_at, events_after, tail};
+    use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+    fn flashback_card(id: &str, life_payment: u32, cost: Option<CostSpec>) -> CardDefinition {
+        let pin = "4".repeat(64);
+        CardDefinition {
+            id: id.into(),
+            name: "Deep Analysis Fixture".into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 3,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: format!("{id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: vec![Operation::Draw { amount: 1 }],
+                    costs: cost,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{id}:flashback"),
+                    kind: AbilityKind::CastPermission {
+                        permission: CastPermission::Flashback {
+                            mana: ManaCost {
+                                generic: 1,
+                                colored: [0, 1, 0, 0, 0, 0],
+                            },
+                            life_payment,
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn flashback_state(catalog: &Catalog, card_id: &str, life: i32, zone: Zone) -> (State, ObjectRef) {
+        let state = State::from_fixture(
+            catalog,
+            Fixture {
+                game_id: "flashback-life-payment-test".into(),
+                seed: 9,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: card_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .expect("fixture state");
+        let obj_id = state.objects_in(SeatId(0), zone)[0];
+        let obj_ref = state.card(obj_id).expect("fixture card").reference();
+        (state, obj_ref)
+    }
+
+    #[test]
+    fn flashback_life_payment_extracts_and_validates_totals() {
+        let free_id = "00000000-0000-0000-0000-000000000401";
+        let paid_id = "00000000-0000-0000-0000-000000000402";
+        let free_def = flashback_card(free_id, 0, None);
+        let paid_def = flashback_card(paid_id, 3, None);
+        let v5_catalog = Catalog::from_lowered_card(
+            free_def.clone(),
+            Vec::new(),
+            5,
+            CapabilityProfile::CommanderReview,
+        )
+        .expect("v5 catalog");
+        let v6_catalog = fixture_catalog_v6(vec![paid_def.clone()]).expect("v6 catalog");
+        let decl = CostDeclaration {
+            cast_method: CastMethod::Flashback,
+            ..CostDeclaration::default()
+        };
+
+        assert_eq!(flashback_life_payment(&free_def, CastMethod::Flashback), 0);
+        assert_eq!(flashback_life_payment(&paid_def, CastMethod::Flashback), 3);
+        assert_eq!(flashback_life_payment(&paid_def, CastMethod::Printed), 0);
+
+        assert_eq!(
+            expected_flashback_life_total(&v5_catalog, None, &decl, 0).unwrap(),
+            0
+        );
+        assert!(expected_flashback_life_total(&v5_catalog, None, &decl, 3).is_err());
+        assert_eq!(
+            expected_flashback_life_total(&v6_catalog, None, &decl, 3).unwrap(),
+            3
+        );
+        assert!(expected_flashback_life_total(&v6_catalog, None, &decl, i32::MAX as u32 + 1).is_err());
+
+        let x_spec = CostSpec {
+            objects: vec![ObjectCost::AnnouncedXLife],
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        };
+        assert!(expected_flashback_life_total(&v6_catalog, Some(&x_spec), &decl, 3).is_err());
+        let x_decl = CostDeclaration {
+            announced_x: Some(2),
+            ..decl.clone()
+        };
+        assert_eq!(
+            expected_flashback_life_total(&v6_catalog, Some(&x_spec), &x_decl, 3).unwrap(),
+            5
+        );
+        let overflow_decl = CostDeclaration {
+            announced_x: Some(i32::MAX as u32),
+            ..decl.clone()
+        };
+        assert!(
+            expected_flashback_life_total(&v6_catalog, Some(&x_spec), &overflow_decl, 3).is_err()
+        );
+
+        let fixed_spec = CostSpec {
+            objects: vec![ObjectCost::LifePayment { amount: 1 }],
+            ..x_spec
+        };
+        assert!(expected_flashback_life_total(&v6_catalog, Some(&fixed_spec), &decl, 3).is_err());
+    }
+
+    #[test]
+    fn commit_flashback_life_payment_emits_life_changed_and_fails_closed() {
+        let free_id = "00000000-0000-0000-0000-000000000403";
+        let paid_id = "00000000-0000-0000-0000-000000000404";
+        let v5_catalog = Catalog::from_lowered_card(
+            flashback_card(free_id, 0, None),
+            Vec::new(),
+            5,
+            CapabilityProfile::CommanderReview,
+        )
+        .expect("v5");
+        let v6_catalog = fixture_catalog_v6(vec![flashback_card(paid_id, 3, None)]).expect("v6");
+
+        // Rejects non-stack zone, schema < v6, zero/overflow, and insufficient life atomically.
+        let (mut gy_state, gy_ref) = flashback_state(&v6_catalog, paid_id, 20, Zone::Graveyard);
+        let gy_cursor = tail(&gy_state);
+        assert!(
+            commit_flashback_life_payment(&mut gy_state, &v6_catalog, SeatId(0), gy_ref, 3)
+                .is_err()
+        );
+        assert_eq!(gy_state.player(SeatId(0)).unwrap().life, 20);
+        assert!(events_after(&gy_state, gy_cursor).is_empty());
+
+        let (mut state, source) = flashback_state(&v6_catalog, paid_id, 20, Zone::Graveyard);
+        let movement =
+            ZoneProposal::for_object(&state, source, Zone::Stack, Some(SeatId(0))).unwrap();
+        let arrival = move_zone(&mut state, &v6_catalog, movement).expect("move to stack");
+        let spell = arrival.object;
+
+        let cursor = tail(&state);
+        assert!(commit_flashback_life_payment(&mut state, &v5_catalog, SeatId(0), spell, 3).is_err());
+        assert!(commit_flashback_life_payment(&mut state, &v6_catalog, SeatId(0), spell, 0).is_err());
+        assert!(
+            commit_flashback_life_payment(
+                &mut state,
+                &v6_catalog,
+                SeatId(0),
+                spell,
+                i32::MAX as u32 + 1
+            )
+            .is_err()
+        );
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 20);
+        assert!(events_after(&state, cursor).is_empty());
+
+        // Succeeds under v6, deducts 3 life, and seals a nonzero LifeChanged event.
+        let event_id =
+            commit_flashback_life_payment(&mut state, &v6_catalog, SeatId(0), spell, 3)
+                .expect("commit flashback life");
+        assert_ne!(event_id.0, 0);
+        assert_eq!(state.player(SeatId(0)).unwrap().life, 17);
+        assert!(matches!(
+            event_at(&state, event_id).map(|row| &row.kind),
+            Some(EventKind::LifeChanged {
+                seat: SeatId(0),
+                delta: -3,
+            })
+        ));
+        let decl = CostDeclaration {
+            cast_method: CastMethod::Flashback,
+            ..CostDeclaration::default()
+        };
+        let paid = seal_paid_cost_receipt(
+            SeatId(0),
+            source,
+            format!("{paid_id}:spell"),
+            decl,
+            [0, 1, 0, 0, 0, 1],
+            Vec::new(),
+            Some(Zone::Graveyard),
+            false,
+            Vec::new(),
+            Some(PaidActivationPrice {
+                option: PriceOptionId(0),
+                life_payment: Some(event_id),
+            }),
+            None,
+            None,
+        )
+        .expect("seal flashback paid cost receipt");
+        assert_eq!(
+            paid.activation_price.and_then(|price| price.life_payment),
+            Some(event_id)
+        );
+        assert_eq!(paid.validate_life_payment_receipt(None).unwrap(), 0);
+
+        // Insufficient life fails closed with zero mutation.
+        let (mut low_state, low_source) = flashback_state(&v6_catalog, paid_id, 2, Zone::Graveyard);
+        let low_move =
+            ZoneProposal::for_object(&low_state, low_source, Zone::Stack, Some(SeatId(0))).unwrap();
+        let low_spell = move_zone(&mut low_state, &v6_catalog, low_move)
+            .expect("move to stack")
+            .object;
+        let low_cursor = tail(&low_state);
+        assert!(
+            commit_flashback_life_payment(&mut low_state, &v6_catalog, SeatId(0), low_spell, 3)
+                .is_err()
+        );
+        assert_eq!(low_state.player(SeatId(0)).unwrap().life, 2);
+        assert!(events_after(&low_state, low_cursor).is_empty());
     }
 }

@@ -1,5 +1,6 @@
 //! Closed attachment operands normalized from trusted CardProgram V2.
 
+use super::derivative_address::DerivativeFace;
 use super::object_predicate::MAX_ANY_OF_BRANCHES;
 use super::registration::is_trimmed_no_control;
 use super::{AbilityId, CardType, ControllerRelation, ObjectPredicate, TargetRequirement};
@@ -37,15 +38,23 @@ pub struct AuraEnchant {
 }
 
 impl AuraEnchant {
-    pub fn validate(&self, card_id: &str) -> Result<(), Error> {
-        let source_node = self
+    fn parse_source_face(&self, card_id: &str) -> Option<DerivativeFace> {
+        let right = self
             .ability
-            .strip_prefix(card_id)
-            .and_then(|right| right.strip_prefix(":static:front:n"))
-            .is_some_and(|line| {
-                line.parse::<u32>()
-                    .is_ok_and(|number| number > 0 && number.to_string() == line)
-            });
+            .strip_prefix(card_id)?
+            .strip_prefix(":static:")?;
+        let (face_id, line) = right.split_once(":n")?;
+        let valid_line = line
+            .parse::<u32>()
+            .is_ok_and(|number| number > 0 && number.to_string() == line);
+        if !valid_line {
+            return None;
+        }
+        DerivativeFace::parse(face_id)
+    }
+
+    pub fn validate(&self, card_id: &str) -> Result<(), Error> {
+        let source_face = self.parse_source_face(card_id);
         let canonical = match (&self.predicate, self.player) {
             (Some(predicate), None) => {
                 predicate.validate()?;
@@ -54,7 +63,7 @@ impl AuraEnchant {
             (None, Some(PlayerEnchant::Any | PlayerEnchant::Opponent)) => true,
             _ => false,
         };
-        if !source_node || !canonical {
+        if source_face.is_none() || !canonical {
             return Err(Error::new(
                 ErrorCode::InvalidArtifact,
                 "Aura requires one source-bound Enchant permanent, subtype, or player operand",
@@ -66,6 +75,9 @@ impl AuraEnchant {
     /// Called after verification of the declared pack format and digest.
     pub fn validate_for_pack(&self, card_id: &str, version: u16) -> Result<(), Error> {
         self.validate(card_id)?;
+        let face_requires_v6 = self
+            .parse_source_face(card_id)
+            .is_some_and(DerivativeFace::requires_v6);
         if version < 3
             || (version < 4
                 && self
@@ -73,7 +85,8 @@ impl AuraEnchant {
                     .as_ref()
                     .is_some_and(|rule| rule.types_all == [CardType::Land]))
             || (version < 6
-                && (self.player.is_some()
+                && (face_requires_v6
+                    || self.player.is_some()
                     || self.predicate.as_ref().is_some_and(requires_v6_enchant)))
         {
             return Err(Error::new(
@@ -128,7 +141,6 @@ fn has_only_aura_enchant_fields(predicate: &ObjectPredicate) -> bool {
         && predicate.legendary.is_none()
         && predicate.kindred.is_empty()
         && predicate.subtypes_all.is_empty()
-        && predicate.supertypes_none.is_empty()
         && predicate.colors_all.is_empty()
         && predicate.colorless.is_none()
         && predicate.minimum_color_count.is_none()
@@ -171,6 +183,7 @@ fn is_canonical_any_of_branch(branch: &ObjectPredicate) -> bool {
         && all_admitted_types(&branch.types_all)
         && branch.subtypes_any.len() <= 1
         && has_valid_subtypes_and_supertypes(branch)
+        && branch.supertypes_none.is_empty()
         && (!branch.types_all.is_empty()
             || !branch.subtypes_any.is_empty()
             || !branch.subtypes_none.is_empty()
@@ -186,6 +199,11 @@ fn is_canonical_object_enchant(predicate: &ObjectPredicate) -> bool {
         || !all_admitted_types(&predicate.types_any)
         || !all_admitted_types(&predicate.types_none)
         || !has_valid_subtypes_and_supertypes(predicate)
+    {
+        return false;
+    }
+    if !predicate.supertypes_none.is_empty()
+        && predicate.supertypes_none.as_slice() != ["basic"]
     {
         return false;
     }
@@ -207,6 +225,7 @@ fn is_canonical_object_enchant(predicate: &ObjectPredicate) -> bool {
             && predicate.subtypes_any.is_empty()
             && predicate.subtypes_none.is_empty()
             && predicate.supertypes_all.is_empty()
+            && predicate.supertypes_none.is_empty()
             && predicate.colors_any.is_empty()
             && predicate.colors_none.is_empty()
             && predicate.tapped.is_none()
@@ -223,6 +242,7 @@ fn requires_v6_enchant(predicate: &ObjectPredicate) -> bool {
         || !predicate.types_none.is_empty()
         || !predicate.subtypes_none.is_empty()
         || !predicate.supertypes_all.is_empty()
+        || !predicate.supertypes_none.is_empty()
         || !predicate.colors_any.is_empty()
         || !predicate.colors_none.is_empty()
         || !predicate.keywords_none.is_empty()
@@ -856,5 +876,94 @@ mod tests {
             None,
         );
         assert!(branch_with_state_pred.validate(CARD_ID).is_err());
+    }
+
+    #[test]
+    fn nonbasic_supertypes_none_and_multiface_aura_ids_gate_on_v6() {
+        // Uncontrolled Infestation: Enchant nonbasic land.
+        let nonbasic_land = aura(
+            Some(ObjectPredicate {
+                supertypes_none: vec!["basic".into()],
+                ..enchant_predicate(CardType::Land, ControllerRelation::Any, true)
+            }),
+            None,
+        );
+        assert!(nonbasic_land.validate(CARD_ID).is_ok());
+        assert!(nonbasic_land.validate_for_pack(CARD_ID, 5).is_err());
+        assert!(nonbasic_land.validate_for_pack(CARD_ID, 6).is_ok());
+
+        // Adjacent rejects: other supertype exclusions, extra entry, wrong case, and any_of usage.
+        for bad_supertypes in [
+            vec!["legendary".into()],
+            vec!["basic".into(), "snow".into()],
+            vec!["Basic".into()],
+        ] {
+            let bad = aura(
+                Some(ObjectPredicate {
+                    supertypes_none: bad_supertypes,
+                    ..enchant_predicate(CardType::Land, ControllerRelation::Any, true)
+                }),
+                None,
+            );
+            assert!(bad.validate(CARD_ID).is_err());
+        }
+
+        let any_of_with_nonbasic = aura(
+            Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                exclude_source: true,
+                supertypes_none: vec!["basic".into()],
+                any_of: vec![
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Land],
+                        ..ObjectPredicate::default()
+                    },
+                    ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        types_all: vec![CardType::Artifact],
+                        ..ObjectPredicate::default()
+                    },
+                ],
+                ..ObjectPredicate::default()
+            }),
+            None,
+        );
+        assert!(any_of_with_nonbasic.validate(CARD_ID).is_err());
+
+        // Skin Invasion // Skin Shedder: non-front face IDs are admitted on v6 only.
+        for face in ["back", "transform", "melded", "adventure"] {
+            let spec = AuraEnchant {
+                ability: format!("{CARD_ID}:static:{face}:n1"),
+                predicate: Some(enchant_predicate(
+                    CardType::Creature,
+                    ControllerRelation::Any,
+                    true,
+                )),
+                player: None,
+            };
+            assert!(spec.validate(CARD_ID).is_ok());
+            assert!(spec.validate_for_pack(CARD_ID, 5).is_err());
+            assert!(spec.validate_for_pack(CARD_ID, 6).is_ok());
+        }
+
+        for bad_ability in [
+            format!("{CARD_ID}:static:unknown:n1"),
+            format!("{CARD_ID}:static:back:n0"),
+            format!("{CARD_ID}:static:back:n01"),
+            format!("{CARD_ID}:static:front:extra:n1"),
+            format!("{CARD_ID}:static:back:n1:extra"),
+        ] {
+            let bad = AuraEnchant {
+                ability: bad_ability,
+                predicate: Some(enchant_predicate(
+                    CardType::Creature,
+                    ControllerRelation::Any,
+                    true,
+                )),
+                player: None,
+            };
+            assert!(bad.validate(CARD_ID).is_err());
+        }
     }
 }

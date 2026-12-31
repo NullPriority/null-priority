@@ -455,7 +455,8 @@ pub(super) fn lower_linked_exile_setup(
                 if !targets.iter().all(|t| {
                     matches!(t, TargetRequirement::Object { predicate }
                         if predicate.zones == [Zone::Battlefield]
-                            && predicate.types_all.contains(&CardType::Land))
+                            && (predicate.types_all.contains(&CardType::Land)
+                                || predicate.types_any.as_slice() == [CardType::Land]))
                 }) {
                     return Err(err(
                         "linked_exile_return `batch_departure_scope: \"two_target_lands\"` requires land targets",
@@ -1025,6 +1026,61 @@ mod tests {
                 subject: LinkedExileSubject::Targets { slots: vec![0, 1] },
             }
         );
+    }
+
+    #[test]
+    fn lowers_batch_departure_two_target_lands_types_any_and_rejects_multi_type() {
+        let effect = exile_node(
+            "ability-exile:petradon",
+            "$targets",
+            json!({
+                "batch_departure_scope": "two_target_lands",
+                "controller": "owner",
+                "entry_counters": [],
+                "keywords": [],
+                "schema_version": 7,
+                "tapped": false,
+                "timing": "linked_ability",
+            }),
+        );
+        let land_any = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Land],
+                ..Default::default()
+            },
+        };
+        let op = lower_with(
+            6,
+            "permanent.enter.self",
+            "battlefield",
+            effect.clone(),
+            &[land_any.clone(), land_any.clone()],
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                subject: LinkedExileSubject::Targets { slots: vec![0, 1] },
+            }
+        );
+
+        let land_or_creature = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Land, CardType::Creature],
+                ..Default::default()
+            },
+        };
+        assert!(lower_with(
+            6,
+            "permanent.enter.self",
+            "battlefield",
+            effect,
+            &[land_any, land_or_creature],
+        )
+        .is_err());
     }
 
     #[test]

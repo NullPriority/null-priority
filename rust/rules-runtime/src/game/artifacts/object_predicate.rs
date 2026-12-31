@@ -19,6 +19,18 @@ pub enum ControllerRelation {
     Opponent,
 }
 
+/// Dynamic seat binding for `ObjectPredicate::controller_seat` (v6).
+///
+/// Kept separate from `ControllerRelation` and `SeatRelation` so existing
+/// exhaustive matches over those enums remain intact.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ControllerSeatBinding {
+    DefendingPlayer,
+    TargetPlayer,
+    ContextPlayer,
+}
+
 impl ControllerRelation {
     pub const fn matches(self, context_controller: SeatId, actual_controller: SeatId) -> bool {
         match self {
@@ -347,6 +359,8 @@ pub struct ObjectPredicate {
     pub zones: Vec<Zone>,
     pub controller: ControllerRelation,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub controller_seat: Option<ControllerSeatBinding>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub owner: Option<SeatRelation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub excluded_controllers: Vec<SeatRelation>,
@@ -407,6 +421,8 @@ pub struct ObjectPredicate {
     pub is_source: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exclude_attached_object: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub is_source_attached_object: Option<bool>,
 }
 
 fn is_normalized_token(value: &str) -> bool {
@@ -453,9 +469,38 @@ impl ObjectPredicate {
             ));
         }
 
+        if self.controller_seat.is_some() && self.controller != ControllerRelation::Any {
+            return Err(invalid_predicate(
+                "controller_seat conflicts with non-any controller relation in object predicate",
+            ));
+        }
+        if self.controller_seat == Some(ControllerSeatBinding::TargetPlayer)
+            && self
+                .excluded_controllers
+                .contains(&SeatRelation::TargetPlayer)
+        {
+            return Err(invalid_predicate(
+                "controller_seat=target_player conflicts with excluded_controllers in object predicate",
+            ));
+        }
         if self.is_source && self.exclude_source {
             return Err(invalid_predicate(
                 "is_source conflicts with exclude_source in object predicate",
+            ));
+        }
+        if self.is_source_attached_object.is_some() && !self.zones.contains(&Zone::Battlefield) {
+            return Err(invalid_predicate(
+                "is_source_attached_object requires the battlefield zone scope",
+            ));
+        }
+        if self.is_source_attached_object == Some(true) && self.exclude_attached_object {
+            return Err(invalid_predicate(
+                "is_source_attached_object conflicts with exclude_attached_object in object predicate",
+            ));
+        }
+        if self.is_source_attached_object == Some(true) && self.is_source {
+            return Err(invalid_predicate(
+                "is_source_attached_object conflicts with is_source in object predicate",
             ));
         }
         if !unique(&self.types_all)
@@ -618,7 +663,8 @@ impl ObjectPredicate {
     }
 
     pub fn requires_v6(&self) -> bool {
-        self.owner.is_some()
+        self.controller_seat.is_some()
+            || self.owner.is_some()
             || !self.excluded_controllers.is_empty()
             || self.types_all.contains(&CardType::Kindred)
             || self.types_any.contains(&CardType::Kindred)
@@ -645,6 +691,7 @@ impl ObjectPredicate {
             || !self.any_of.is_empty()
             || self.is_source
             || self.exclude_attached_object
+            || self.is_source_attached_object.is_some()
     }
 
     pub fn needs_completed_facts(&self) -> bool {
@@ -669,7 +716,10 @@ impl ObjectPredicate {
             return false;
         }
         // Fail closed until `PredicateSubject` carries attachment/combat facts.
-        if self.exclude_attached_object || self.combat_state.is_some() {
+        if self.exclude_attached_object
+            || self.is_source_attached_object.is_some()
+            || self.combat_state.is_some()
+        {
             return false;
         }
         if !self
@@ -677,6 +727,19 @@ impl ObjectPredicate {
             .matches(context.controller, subject.controller)
         {
             return false;
+        }
+        if let Some(binding) = self.controller_seat {
+            let matched = match binding {
+                ControllerSeatBinding::TargetPlayer => {
+                    context.target_player == Some(subject.controller)
+                }
+                ControllerSeatBinding::ContextPlayer => subject.controller == context.controller,
+                // Fail closed until `PredicateMatchContext` carries `defending_player`.
+                ControllerSeatBinding::DefendingPlayer => false,
+            };
+            if !matched {
+                return false;
+            }
         }
         if let Some(owner_rel) = self.owner
             && !subject.owner.is_some_and(|owner| {
@@ -960,6 +1023,7 @@ mod tests {
         let encoded = serde_json::to_value(&parsed).unwrap();
         let obj = encoded.as_object().unwrap();
         for omitted in [
+            "controller_seat",
             "owner",
             "excluded_controllers",
             "kindred",
@@ -982,6 +1046,7 @@ mod tests {
             "any_of",
             "is_source",
             "exclude_attached_object",
+            "is_source_attached_object",
         ] {
             assert!(!obj.contains_key(omitted), "{omitted} should be omitted");
         }
@@ -1620,5 +1685,200 @@ mod tests {
         assert!(!ally_union.matches(&other_subject, ctx_with_source));
         assert!(!ally_union.matches(&self_subject, ctx_no_source));
         assert!(ally_union.matches(&ally_subject, ctx_no_source));
+    }
+
+    #[test]
+    fn controller_seat_validates_requires_v6_roundtrips_and_matches() {
+        for (binding, expected_wire) in [
+            (ControllerSeatBinding::DefendingPlayer, "defending_player"),
+            (ControllerSeatBinding::TargetPlayer, "target_player"),
+            (ControllerSeatBinding::ContextPlayer, "context_player"),
+        ] {
+            let pred = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller_seat: Some(binding),
+                ..ObjectPredicate::default()
+            };
+            assert!(pred.validate().is_ok());
+            assert!(pred.requires_v6());
+            assert!(!pred.requires_v4());
+            assert!(!pred.requires_v5());
+            let encoded = serde_json::to_value(&pred).unwrap();
+            assert_eq!(encoded["controller_seat"], expected_wire);
+            let decoded: ObjectPredicate = serde_json::from_value(encoded).unwrap();
+            assert_eq!(decoded, pred);
+        }
+
+        let conflict_controller = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::Opponent,
+            controller_seat: Some(ControllerSeatBinding::TargetPlayer),
+            ..ObjectPredicate::default()
+        };
+        assert!(conflict_controller.validate().is_err());
+
+        let conflict_excluded = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller_seat: Some(ControllerSeatBinding::TargetPlayer),
+            excluded_controllers: vec![SeatRelation::TargetPlayer],
+            ..ObjectPredicate::default()
+        };
+        assert!(conflict_excluded.validate().is_err());
+
+        let subject_seat1 = PredicateSubject {
+            reference: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            zone: Zone::Battlefield,
+            controller: SeatId(1),
+            owner: Some(SeatId(1)),
+            types: &[CardType::Creature],
+            is_kindred: false,
+            subtypes: &[],
+            supertypes: &[],
+            colors: &[],
+            keywords: &[],
+            legendary: false,
+            commander: Some(false),
+            token: Some(false),
+            tapped: Some(false),
+            phased_out: Some(false),
+            known_to_actor: Some(true),
+            power: Some(2),
+            mana_value: Some(2),
+            state: ObjectStateFacts::default(),
+        };
+        let ctx_target1 = PredicateMatchContext {
+            controller: SeatId(0),
+            source: None,
+            source_owner: Some(SeatId(0)),
+            target_player: Some(SeatId(1)),
+        };
+        let ctx_target0 = PredicateMatchContext {
+            controller: SeatId(0),
+            source: None,
+            source_owner: Some(SeatId(0)),
+            target_player: Some(SeatId(0)),
+        };
+
+        let target_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller_seat: Some(ControllerSeatBinding::TargetPlayer),
+            ..ObjectPredicate::default()
+        };
+        assert!(target_pred.matches(&subject_seat1, ctx_target1));
+        assert!(!target_pred.matches(&subject_seat1, ctx_target0));
+
+        let ctx_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller_seat: Some(ControllerSeatBinding::ContextPlayer),
+            ..ObjectPredicate::default()
+        };
+        assert!(!ctx_pred.matches(&subject_seat1, ctx_target1));
+        let subject_seat0 = PredicateSubject {
+            controller: SeatId(0),
+            ..subject_seat1
+        };
+        assert!(ctx_pred.matches(&subject_seat0, ctx_target1));
+
+        // DefendingPlayer fails closed until `PredicateMatchContext` carries `defending_player`.
+        let defending_pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller_seat: Some(ControllerSeatBinding::DefendingPlayer),
+            ..ObjectPredicate::default()
+        };
+        assert!(!defending_pred.matches(&subject_seat1, ctx_target1));
+    }
+
+    #[test]
+    fn is_source_attached_object_validates_requires_v6_roundtrips_and_fails_closed() {
+        for flag in [true, false] {
+            let pred = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                is_source_attached_object: Some(flag),
+                ..ObjectPredicate::default()
+            };
+            assert!(pred.validate().is_ok());
+            assert!(pred.requires_v6());
+            assert!(!pred.requires_v4());
+            assert!(!pred.requires_v5());
+            let encoded = serde_json::to_value(&pred).unwrap();
+            assert_eq!(encoded["is_source_attached_object"], flag);
+            let decoded: ObjectPredicate = serde_json::from_value(encoded).unwrap();
+            assert_eq!(decoded, pred);
+        }
+
+        let wrong_zone = ObjectPredicate {
+            zones: vec![Zone::Graveyard],
+            is_source_attached_object: Some(true),
+            ..ObjectPredicate::default()
+        };
+        assert!(wrong_zone.validate().is_err());
+
+        let conflict_exclude = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            exclude_attached_object: true,
+            is_source_attached_object: Some(true),
+            ..ObjectPredicate::default()
+        };
+        assert!(conflict_exclude.validate().is_err());
+
+        let conflict_is_source = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            is_source: true,
+            is_source_attached_object: Some(true),
+            ..ObjectPredicate::default()
+        };
+        assert!(conflict_is_source.validate().is_err());
+
+        // `Some(false)` is compatible with `exclude_attached_object: true`.
+        let compatible_false = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            exclude_attached_object: true,
+            is_source_attached_object: Some(false),
+            ..ObjectPredicate::default()
+        };
+        assert!(compatible_false.validate().is_ok());
+
+        let subject = PredicateSubject {
+            reference: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+            zone: Zone::Battlefield,
+            controller: SeatId(0),
+            owner: Some(SeatId(0)),
+            types: &[CardType::Creature],
+            is_kindred: false,
+            subtypes: &[],
+            supertypes: &[],
+            colors: &[],
+            keywords: &[],
+            legendary: false,
+            commander: Some(false),
+            token: Some(false),
+            tapped: Some(false),
+            phased_out: Some(false),
+            known_to_actor: Some(true),
+            power: Some(2),
+            mana_value: Some(2),
+            state: ObjectStateFacts::default(),
+        };
+        let ctx = PredicateMatchContext {
+            controller: SeatId(0),
+            source: Some(ObjectRef {
+                id: ObjectId(2),
+                incarnation: 1,
+            }),
+            source_owner: Some(SeatId(0)),
+            target_player: None,
+        };
+        let pred = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            is_source_attached_object: Some(true),
+            ..ObjectPredicate::default()
+        };
+        assert!(!pred.matches(&subject, ctx));
     }
 }

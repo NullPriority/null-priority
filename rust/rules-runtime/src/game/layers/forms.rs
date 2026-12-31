@@ -312,9 +312,10 @@ pub fn apply_color_remove(colors: &mut Vec<ManaColor>, removed: &[ManaColor]) {
     colors.retain(|color| !removed.contains(color));
 }
 
+#[derive(Clone, Copy)]
 enum FormEdit<'a> {
     Attached(&'a AttachedFormChange),
-    GlobalLandType {
+    GlobalForm {
         controller: SeatId,
         source: ObjectRef,
         predicate: &'a ObjectPredicate,
@@ -323,44 +324,76 @@ enum FormEdit<'a> {
     RemoveCreature,
 }
 
-fn apply_attached_form_change<'a>(
+fn is_global_form_change(change: &AttachedFormChange) -> bool {
+    matches!(
+        change,
+        AttachedFormChange::AddCardType { .. }
+            | AttachedFormChange::SetCardTypes { .. }
+            | AttachedFormChange::AddColor { .. }
+            | AttachedFormChange::SetColors { .. }
+            | AttachedFormChange::AddCreatureSubtype { .. }
+            | AttachedFormChange::AllCreatureTypes
+            | AttachedFormChange::RemoveAllAbilities
+            | AttachedFormChange::RemoveKeywords { .. }
+            | AttachedFormChange::AddBasicLandTypes { .. }
+    )
+}
+
+fn form_change_applies_in_layer(change: &AttachedFormChange, layer: u8) -> bool {
+    match (layer, change) {
+        (
+            4,
+            AttachedFormChange::CreatureForm { .. }
+            | AttachedFormChange::AddCreatureSubtype { .. }
+            | AttachedFormChange::AddCardType { .. }
+            | AttachedFormChange::SetCardTypes { .. }
+            | AttachedFormChange::AllCreatureTypes
+            | AttachedFormChange::AddBasicLandTypes { .. },
+        ) => true,
+        (
+            5,
+            AttachedFormChange::CreatureForm { color: Some(_), .. }
+            | AttachedFormChange::AddColor { .. }
+            | AttachedFormChange::SetColors { .. },
+        ) => true,
+        (
+            6,
+            AttachedFormChange::CreatureForm { .. }
+            | AttachedFormChange::RemoveAllAbilities
+            | AttachedFormChange::RemoveKeywords { .. },
+        ) => true,
+        (
+            7,
+            AttachedFormChange::CreatureForm { .. }
+            | AttachedFormChange::SetBasePowerToughness { .. },
+        ) => true,
+        _ => false,
+    }
+}
+
+fn apply_attached_form_change_in_layer<'a>(
     facts: &mut EarlyFacts<'a>,
     timestamp: u64,
     change: &'a AttachedFormChange,
+    layer: u8,
 ) -> Result<(), Error> {
-    match change {
-        AttachedFormChange::CreatureForm {
-            subtype,
-            color,
-            base_power,
-            base_toughness,
-        } => {
+    match (layer, change) {
+        (4, AttachedFormChange::CreatureForm { subtype, .. }) => {
             facts.types = Cow::Borrowed(&[CardType::Creature]);
             facts.subtypes = Cow::Borrowed(std::slice::from_ref(subtype));
             facts.all_creature_types = false;
-            if let Some(color) = color {
-                facts.colors = Cow::Borrowed(std::slice::from_ref(color));
-            }
-            facts.base_override = Some((*base_power, *base_toughness));
-            facts.ability_loss_at = Some(timestamp);
         }
-        AttachedFormChange::AddCreatureSubtype { subtype } => {
+        (4, AttachedFormChange::AddCreatureSubtype { subtype }) => {
             if facts.types.contains(&CardType::Creature)
                 || facts.types.contains(&CardType::Kindred)
             {
                 apply_subtype_add(facts.subtypes.to_mut(), std::slice::from_ref(subtype));
             }
         }
-        AttachedFormChange::AddColor { color } => {
-            apply_color_add(facts.colors.to_mut(), std::slice::from_ref(color))?;
-        }
-        AttachedFormChange::SetColors { colors } => {
-            apply_color_set(facts.colors.to_mut(), colors)?;
-        }
-        AttachedFormChange::AddCardType { card_type } => {
+        (4, AttachedFormChange::AddCardType { card_type }) => {
             apply_type_add(facts.types.to_mut(), std::slice::from_ref(card_type));
         }
-        AttachedFormChange::SetCardTypes { card_types } => {
+        (4, AttachedFormChange::SetCardTypes { card_types }) => {
             apply_type_set(facts.types.to_mut(), card_types);
             if !facts.types.contains(&CardType::Creature)
                 && !facts.types.contains(&CardType::Kindred)
@@ -368,27 +401,62 @@ fn apply_attached_form_change<'a>(
                 facts.all_creature_types = false;
             }
         }
-        AttachedFormChange::RemoveAllAbilities => {
-            facts.ability_loss_at = Some(timestamp);
+        (4, AttachedFormChange::AllCreatureTypes) => {
+            if facts.types.contains(&CardType::Creature)
+                || facts.types.contains(&CardType::Kindred)
+            {
+                facts.all_creature_types = true;
+            }
         }
-        AttachedFormChange::RemoveKeywords { keywords } => {
-            facts.removed_keywords.push((timestamp, keywords.as_slice()));
-        }
-        AttachedFormChange::SetBasePowerToughness {
-            base_power,
-            base_toughness,
-        } => {
-            facts.base_override = Some((*base_power, *base_toughness));
-        }
-        AttachedFormChange::AllCreatureTypes => {
-            facts.all_creature_types = true;
-        }
-        AttachedFormChange::AddBasicLandTypes { basic_types } => {
+        (4, AttachedFormChange::AddBasicLandTypes { basic_types }) => {
             for &basic_type in basic_types {
                 let subtype = basic_type.as_str().to_string();
                 apply_subtype_add(facts.subtypes.to_mut(), std::slice::from_ref(&subtype));
             }
         }
+        (
+            5,
+            AttachedFormChange::CreatureForm {
+                color: Some(color), ..
+            },
+        ) => {
+            facts.colors = Cow::Borrowed(std::slice::from_ref(color));
+        }
+        (5, AttachedFormChange::AddColor { color }) => {
+            apply_color_add(facts.colors.to_mut(), std::slice::from_ref(color))?;
+        }
+        (5, AttachedFormChange::SetColors { colors }) => {
+            apply_color_set(facts.colors.to_mut(), colors)?;
+        }
+        (6, AttachedFormChange::CreatureForm { .. })
+        | (6, AttachedFormChange::RemoveAllAbilities) => {
+            facts.ability_loss_at = Some(
+                facts
+                    .ability_loss_at
+                    .map_or(timestamp, |prev| prev.max(timestamp)),
+            );
+        }
+        (6, AttachedFormChange::RemoveKeywords { keywords }) => {
+            facts.removed_keywords.push((timestamp, keywords.as_slice()));
+        }
+        (
+            7,
+            AttachedFormChange::CreatureForm {
+                base_power,
+                base_toughness,
+                ..
+            },
+        )
+        | (
+            7,
+            AttachedFormChange::SetBasePowerToughness {
+                base_power,
+                base_toughness,
+            },
+        ) => {
+            facts.base_override = Some((*base_power, *base_toughness));
+        }
+        _ => {}
     }
     Ok(())
 }
@@ -405,7 +473,7 @@ fn early_facts_inner<'a>(
     state: &State,
     catalog: &'a Catalog,
     card: &Card,
-    apply_global_land_types: bool,
+    apply_global_forms: bool,
 ) -> Result<EarlyFacts<'a>, Error> {
     let reference = card.reference();
     let mut facts = if card.face_down {
@@ -557,7 +625,7 @@ fn early_facts_inner<'a>(
             }
         }
     }
-    if apply_global_land_types {
+    if apply_global_forms {
         for source in state
             .battlefield()
             .filter(|source| !source.phased_out && !source.face_down)
@@ -581,16 +649,14 @@ fn early_facts_inner<'a>(
                 if modifier.condition.is_some()
                     || modifier.quantity.is_some()
                     || modifier.recipient_quantity.is_some()
-                    || !modifier
-                        .form_changes
-                        .iter()
-                        .any(AttachedFormChange::adds_basic_land_types)
+                    || modifier.form_changes.is_empty()
+                    || !modifier.form_changes.iter().all(is_global_form_change)
                 {
                     return;
                 }
                 edits.push((
                     timestamp,
-                    FormEdit::GlobalLandType {
+                    FormEdit::GlobalForm {
                         controller,
                         source: source_ref,
                         predicate,
@@ -617,45 +683,64 @@ fn early_facts_inner<'a>(
         }
     }
     edits.sort_by_key(|(timestamp, _)| *timestamp);
-    for (timestamp, edit) in edits {
-        match edit {
-            FormEdit::Attached(change) => {
-                apply_attached_form_change(&mut facts, timestamp, change)?;
-            }
-            FormEdit::GlobalLandType {
-                controller,
-                source,
-                predicate,
-                changes,
-            } => {
-                let matches = PredicateFacts::before_modifiers(card, &facts).matches(
-                    predicate,
-                    MatchContext {
-                        controller,
-                        source: Some(source),
-                    },
-                );
-                if matches {
-                    for change in changes {
-                        apply_attached_form_change(&mut facts, timestamp, change)?;
+    // Apply Layer 4 -> Layer 5 -> Layer 6 -> Layer 7b in timestamp order within each layer,
+    // persisting matches across layers per CR 613.6 when an earlier layer modifies the object.
+    let mut global_matched = vec![false; edits.len()];
+    for layer in [4u8, 5u8, 6u8, 7u8] {
+        for (idx, &(timestamp, edit)) in edits.iter().enumerate() {
+            match edit {
+                FormEdit::Attached(change) => {
+                    if form_change_applies_in_layer(change, layer) {
+                        apply_attached_form_change_in_layer(&mut facts, timestamp, change, layer)?;
                     }
                 }
-            }
-            FormEdit::RemoveCreature => {
-                if facts.types.contains(&CardType::Creature) {
-                    facts
-                        .types
-                        .to_mut()
-                        .retain(|kind| *kind != CardType::Creature);
-                    if !facts.types.contains(&CardType::Kindred) {
-                        facts.all_creature_types = false;
+                FormEdit::GlobalForm {
+                    controller,
+                    source,
+                    predicate,
+                    changes,
+                } => {
+                    if !changes
+                        .iter()
+                        .any(|change| form_change_applies_in_layer(change, layer))
+                    {
+                        continue;
                     }
-                    let remains_equipment = facts.types.contains(&CardType::Artifact);
-                    let remains_kindred = facts.types.contains(&CardType::Kindred);
-                    facts.subtypes.to_mut().retain(|subtype| {
-                        remains_kindred
-                            || (remains_equipment && subtype.eq_ignore_ascii_case("equipment"))
-                    });
+                    let matches = global_matched[idx]
+                        || PredicateFacts::before_modifiers(card, &facts).matches(
+                            predicate,
+                            MatchContext {
+                                controller,
+                                source: Some(source),
+                            },
+                        );
+                    if matches {
+                        global_matched[idx] = true;
+                        for change in changes {
+                            if form_change_applies_in_layer(change, layer) {
+                                apply_attached_form_change_in_layer(
+                                    &mut facts, timestamp, change, layer,
+                                )?;
+                            }
+                        }
+                    }
+                }
+                FormEdit::RemoveCreature => {
+                    if layer == 4 && facts.types.contains(&CardType::Creature) {
+                        facts
+                            .types
+                            .to_mut()
+                            .retain(|kind| *kind != CardType::Creature);
+                        if !facts.types.contains(&CardType::Kindred) {
+                            facts.all_creature_types = false;
+                        }
+                        let remains_equipment = facts.types.contains(&CardType::Artifact);
+                        let remains_kindred = facts.types.contains(&CardType::Kindred);
+                        facts.subtypes.to_mut().retain(|subtype| {
+                            remains_kindred
+                                || (remains_equipment && subtype.eq_ignore_ascii_case("equipment"))
+                        });
+                    }
                 }
             }
         }
@@ -1799,5 +1884,677 @@ mod tests {
         assert!(has_subtype(&b_land_facts, "mountain"));
         assert!(!has_subtype(&b_land_facts, "forest"));
         assert!(!has_subtype(&b_land_facts, "plains"));
+    }
+
+    fn test_global_form_ability(
+        id: &str,
+        predicate: ObjectPredicate,
+        form_changes: Vec<AttachedFormChange>,
+        condition: Option<crate::game::artifacts::quantity::PublicCondition>,
+    ) -> crate::game::artifacts::AbilityDefinition {
+        use crate::game::artifacts::{AbilityDefinition, ContinuousModifier};
+        use crate::game::layers::Modifier;
+        AbilityDefinition {
+            id: id.into(),
+            kind: AbilityKind::QualifiedContinuous {
+                modifier: QualifiedContinuousModifier {
+                    base: ContinuousModifier {
+                        recipients: RecipientBinding::Battlefield { predicate },
+                        modifier: Modifier {
+                            power: 0,
+                            toughness: 0,
+                            keywords: Vec::new(),
+                        },
+                    },
+                    condition,
+                    quantity: None,
+                    exclude_recipient_from_quantity: false,
+                    recipient_quantity: None,
+                    protection: Vec::new(),
+                    declaration_rules: Vec::new(),
+                    form: None,
+                    form_changes,
+                    hexproof_from: Vec::new(),
+                    hexproof_from_qualities: Vec::new(),
+                    granted_abilities: Vec::new(),
+                    all_creature_types: false,
+                    leveler_bands: None,
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    fn test_creature_predicate() -> ObjectPredicate {
+        ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_all: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        }
+    }
+
+    #[test]
+    fn global_form_changes_apply_layer_4_5_6_and_cr_613_6() {
+        use crate::game::artifacts::object_predicate::ControllerRelation;
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::layers::current_characteristics;
+        use crate::game::state::{GameConfig, SeatId};
+
+        let mut zombie_silencer = copy_test_def(
+            "94000000-0000-0000-0000-000000000001",
+            "Zombie Silencer",
+            vec![CardType::Enchantment],
+            false,
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        );
+        zombie_silencer.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000001:static:front:n1",
+            ObjectPredicate {
+                subtypes_any: vec!["zombie".into()],
+                ..test_creature_predicate()
+            },
+            vec![AttachedFormChange::RemoveAllAbilities],
+            None,
+        ));
+
+        let mut dralnu_crusade = copy_test_def(
+            "94000000-0000-0000-0000-000000000002",
+            "Dralnu's Crusade",
+            vec![CardType::Enchantment],
+            false,
+            Vec::new(),
+            vec![ManaColor::Black, ManaColor::Red],
+            None,
+            None,
+        );
+        dralnu_crusade.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000002:static:front:n1",
+            ObjectPredicate {
+                subtypes_any: vec!["goblin".into()],
+                ..test_creature_predicate()
+            },
+            vec![
+                AttachedFormChange::AddCreatureSubtype {
+                    subtype: "zombie".into(),
+                },
+                AttachedFormChange::AddColor {
+                    color: ManaColor::Black,
+                },
+            ],
+            None,
+        ));
+
+        let mut maskwood = copy_test_def(
+            "94000000-0000-0000-0000-000000000003",
+            "Maskwood Nexus",
+            vec![CardType::Artifact],
+            false,
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        );
+        maskwood.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000003:static:front:n1",
+            ObjectPredicate {
+                controller: ControllerRelation::ContextController,
+                ..test_creature_predicate()
+            },
+            vec![AttachedFormChange::AllCreatureTypes],
+            None,
+        ));
+
+        let mut keyword_stripper = copy_test_def(
+            "94000000-0000-0000-0000-000000000004",
+            "Grounded Aura",
+            vec![CardType::Enchantment],
+            false,
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        );
+        keyword_stripper.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000004:static:front:n1",
+            test_creature_predicate(),
+            vec![AttachedFormChange::RemoveKeywords {
+                keywords: vec![Keyword::Flying],
+            }],
+            None,
+        ));
+
+        let mut goblin = copy_test_def(
+            "94000000-0000-0000-0000-000000000005",
+            "Sky Goblin",
+            vec![CardType::Creature],
+            false,
+            vec!["Goblin"],
+            vec![ManaColor::Red],
+            Some(1),
+            Some(1),
+        );
+        goblin.keywords = vec![Keyword::Flying, Keyword::Trample];
+
+        let mut elf = copy_test_def(
+            "94000000-0000-0000-0000-000000000006",
+            "Sky Elf",
+            vec![CardType::Creature],
+            false,
+            vec!["Elf"],
+            vec![ManaColor::Green],
+            Some(2),
+            Some(2),
+        );
+        elf.keywords = vec![Keyword::Flying, Keyword::Trample];
+
+        let mut lattice_set = copy_test_def(
+            "94000000-0000-0000-0000-000000000007",
+            "Artifact Shift",
+            vec![CardType::Artifact],
+            false,
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        );
+        lattice_set.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000007:static:front:n1",
+            test_creature_predicate(),
+            vec![
+                AttachedFormChange::SetCardTypes {
+                    card_types: vec![CardType::Artifact],
+                },
+                AttachedFormChange::SetColors { colors: Vec::new() },
+            ],
+            None,
+        ));
+
+        let mut changeling = copy_test_def(
+            "94000000-0000-0000-0000-000000000008",
+            "Shapeshifter",
+            vec![CardType::Creature],
+            false,
+            Vec::new(),
+            vec![ManaColor::Blue],
+            Some(2),
+            Some(2),
+        );
+        changeling.keywords = vec![Keyword::Changeling];
+
+        let mut thran_lens = copy_test_def(
+            "94000000-0000-0000-0000-000000000009",
+            "Thran Lens",
+            vec![CardType::Artifact],
+            false,
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        );
+        thran_lens.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000009:static:front:n1",
+            test_creature_predicate(),
+            vec![AttachedFormChange::SetColors { colors: Vec::new() }],
+            None,
+        ));
+
+        let mut blue_grant = copy_test_def(
+            "94000000-0000-0000-0000-000000000010",
+            "Blue Wash",
+            vec![CardType::Enchantment],
+            false,
+            Vec::new(),
+            vec![ManaColor::Blue],
+            None,
+            None,
+        );
+        blue_grant.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000010:static:front:n1",
+            test_creature_predicate(),
+            vec![AttachedFormChange::AddColor {
+                color: ManaColor::Blue,
+            }],
+            None,
+        ));
+
+        let catalog = fixture_catalog_v6(vec![
+            zombie_silencer,
+            dralnu_crusade,
+            maskwood,
+            keyword_stripper,
+            goblin,
+            elf,
+            lattice_set,
+            changeling,
+            thran_lens,
+            blue_grant,
+        ])
+        .unwrap();
+
+        // Scenario 1: Layer 4 -> Layer 5 -> Layer 6 ordering with earlier Zombie Silencer.
+        let mut state = State::empty(
+            "forms-global-layers".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let silencer = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000001", SeatId(0));
+        let _crusade = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000002", SeatId(0));
+        let _maskwood = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000003", SeatId(0));
+        let a_goblin = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000005", SeatId(0));
+        let a_elf = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000006", SeatId(0));
+        let b_elf = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000006", SeatId(1));
+
+        let silencer_ts = state.object(silencer).unwrap().timestamp;
+        let goblin_early = early_facts(&state, &catalog, state.object(a_goblin).unwrap()).unwrap();
+        assert!(goblin_early.has_subtype("Goblin"));
+        assert!(goblin_early.has_subtype("zombie"));
+        assert!(goblin_early.colors.contains(&ManaColor::Red));
+        assert!(goblin_early.colors.contains(&ManaColor::Black));
+        assert_eq!(goblin_early.ability_loss_at, Some(silencer_ts));
+
+        let goblin_facts = current_characteristics(&state, &catalog, a_goblin)
+            .unwrap()
+            .unwrap();
+        assert!(!goblin_facts.keywords.contains(&Keyword::Flying));
+        assert!(!goblin_facts.keywords.contains(&Keyword::Trample));
+
+        // Controlled Elf gains all_creature_types in Layer 4, then matches Crusade (L5) and Silencer (L6).
+        let a_elf_early = early_facts(&state, &catalog, state.object(a_elf).unwrap()).unwrap();
+        assert!(a_elf_early.all_creature_types);
+        assert!(a_elf_early.colors.contains(&ManaColor::Green));
+        assert!(a_elf_early.colors.contains(&ManaColor::Black));
+        assert_eq!(a_elf_early.ability_loss_at, Some(silencer_ts));
+
+        // Opponent Elf is unaffected by A's Maskwood, Crusade, or Zombie Silencer.
+        let b_elf_facts = current_characteristics(&state, &catalog, b_elf)
+            .unwrap()
+            .unwrap();
+        assert!(!b_elf_facts.all_creature_types);
+        assert_eq!(b_elf_facts.colors, vec![ManaColor::Green]);
+        assert!(b_elf_facts.keywords.contains(&Keyword::Flying));
+        assert!(b_elf_facts.keywords.contains(&Keyword::Trample));
+
+        // Scenario 2: RemoveKeywords removes only targeted keyword.
+        let mut kw_state = State::empty(
+            "forms-global-remove-kw".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let _stripper = insert_bf_card(&mut kw_state, "94000000-0000-0000-0000-000000000004", SeatId(0));
+        let kw_elf = insert_bf_card(&mut kw_state, "94000000-0000-0000-0000-000000000006", SeatId(0));
+        let kw_facts = current_characteristics(&kw_state, &catalog, kw_elf)
+            .unwrap()
+            .unwrap();
+        assert!(!kw_facts.keywords.contains(&Keyword::Flying));
+        assert!(kw_facts.keywords.contains(&Keyword::Trample));
+
+        // Scenario 3: SetCardTypes([Artifact]) + SetColors([]) persists across L4 -> L5 (CR 613.6)
+        // and clears all_creature_types when Creature/Kindred are removed.
+        let mut cr_state = State::empty(
+            "forms-global-cr613-6".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let _shift = insert_bf_card(&mut cr_state, "94000000-0000-0000-0000-000000000007", SeatId(0));
+        let sh = insert_bf_card(&mut cr_state, "94000000-0000-0000-0000-000000000008", SeatId(0));
+        let sh_facts = current_characteristics(&cr_state, &catalog, sh)
+            .unwrap()
+            .unwrap();
+        assert_eq!(sh_facts.types, vec![CardType::Artifact]);
+        assert!(!sh_facts.all_creature_types);
+        assert!(sh_facts.colors.is_empty());
+
+        // Scenario 4: Layer 5 timestamp ordering between SetColors([]) and AddColor(Blue).
+        let mut l5_lens_first = State::empty(
+            "forms-global-l5-lens-first".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let _lens1 = insert_bf_card(&mut l5_lens_first, "94000000-0000-0000-0000-000000000009", SeatId(0));
+        let _wash1 = insert_bf_card(&mut l5_lens_first, "94000000-0000-0000-0000-000000000010", SeatId(0));
+        let elf1 = insert_bf_card(&mut l5_lens_first, "94000000-0000-0000-0000-000000000006", SeatId(0));
+        let elf1_early = early_facts(&l5_lens_first, &catalog, l5_lens_first.object(elf1).unwrap()).unwrap();
+        assert_eq!(elf1_early.colors.as_ref(), &[ManaColor::Blue][..]);
+
+        let mut l5_wash_first = State::empty(
+            "forms-global-l5-wash-first".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let _wash2 = insert_bf_card(&mut l5_wash_first, "94000000-0000-0000-0000-000000000010", SeatId(0));
+        let _lens2 = insert_bf_card(&mut l5_wash_first, "94000000-0000-0000-0000-000000000009", SeatId(0));
+        let elf2 = insert_bf_card(&mut l5_wash_first, "94000000-0000-0000-0000-000000000006", SeatId(0));
+        let elf2_early = early_facts(&l5_wash_first, &catalog, l5_wash_first.object(elf2).unwrap()).unwrap();
+        assert!(elf2_early.colors.is_empty());
+    }
+
+    #[test]
+    fn global_form_changes_reject_unsupported_shapes_and_non_creature_subtypes() {
+        use crate::game::artifacts::quantity::{ConditionSubject, PublicCondition};
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::{GameConfig, SeatId};
+
+        assert!(!is_global_form_change(&AttachedFormChange::SetBasePowerToughness {
+            base_power: 1,
+            base_toughness: 1,
+        }));
+        assert!(!is_global_form_change(&AttachedFormChange::CreatureForm {
+            subtype: "elk".into(),
+            color: Some(ManaColor::Green),
+            base_power: 3,
+            base_toughness: 3,
+        }));
+        for allowed in [
+            AttachedFormChange::AddCardType {
+                card_type: CardType::Artifact,
+            },
+            AttachedFormChange::SetCardTypes {
+                card_types: vec![CardType::Enchantment],
+            },
+            AttachedFormChange::AddColor {
+                color: ManaColor::Black,
+            },
+            AttachedFormChange::SetColors { colors: Vec::new() },
+            AttachedFormChange::AddCreatureSubtype {
+                subtype: "zombie".into(),
+            },
+            AttachedFormChange::AllCreatureTypes,
+            AttachedFormChange::RemoveAllAbilities,
+            AttachedFormChange::RemoveKeywords {
+                keywords: vec![Keyword::Flying],
+            },
+        ] {
+            assert!(is_global_form_change(&allowed));
+        }
+
+        // CR 205.3m: AddCreatureSubtype and AllCreatureTypes never apply to non-creature/non-kindred objects.
+        let artifact_def = copy_test_def(
+            "94000000-0000-0000-0000-000000000020",
+            "Plain Relic",
+            vec![CardType::Artifact],
+            false,
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        );
+        let add_zombie = AttachedFormChange::AddCreatureSubtype {
+            subtype: "zombie".into(),
+        };
+        let all_types = AttachedFormChange::AllCreatureTypes;
+        let mut artifact_early = EarlyFacts::printed(&artifact_def);
+        apply_attached_form_change_in_layer(&mut artifact_early, 1, &add_zombie, 4).unwrap();
+        apply_attached_form_change_in_layer(&mut artifact_early, 2, &all_types, 4).unwrap();
+        assert!(!artifact_early.has_subtype("zombie"));
+        assert!(!artifact_early.all_creature_types);
+
+        // Global modifier containing SetBasePowerToughness or a condition is skipped by push_global.
+        let mut mixed_pt = copy_test_def(
+            "94000000-0000-0000-0000-000000000021",
+            "Mixed PT",
+            vec![CardType::Enchantment],
+            false,
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        );
+        mixed_pt.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000021:static:front:n1",
+            test_creature_predicate(),
+            vec![
+                AttachedFormChange::AddCardType {
+                    card_type: CardType::Artifact,
+                },
+                AttachedFormChange::SetBasePowerToughness {
+                    base_power: 9,
+                    base_toughness: 9,
+                },
+            ],
+            None,
+        ));
+
+        let mut conditional = copy_test_def(
+            "94000000-0000-0000-0000-000000000022",
+            "Conditional Form",
+            vec![CardType::Enchantment],
+            false,
+            Vec::new(),
+            Vec::new(),
+            None,
+            None,
+        );
+        conditional.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000022:static:front:n1",
+            test_creature_predicate(),
+            vec![AttachedFormChange::AddCardType {
+                card_type: CardType::Enchantment,
+            }],
+            Some(PublicCondition::ObjectMatches {
+                subject: ConditionSubject::Source,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
+            }),
+        ));
+
+        let bear = copy_test_def(
+            "94000000-0000-0000-0000-000000000023",
+            "Grizzly",
+            vec![CardType::Creature],
+            false,
+            vec!["Bear"],
+            vec![ManaColor::Green],
+            Some(2),
+            Some(2),
+        );
+
+        let catalog = fixture_catalog_v6(vec![mixed_pt, conditional, bear]).unwrap();
+        let mut state = State::empty(
+            "forms-global-reject".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let _mixed = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000021", SeatId(0));
+        let _cond = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000022", SeatId(0));
+        let bear_ref = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000023", SeatId(0));
+        let bear_early = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
+        assert!(!bear_early.has_type(CardType::Artifact));
+        assert!(!bear_early.has_type(CardType::Enchantment));
+        assert_eq!(bear_early.base_override, None);
+    }
+
+    #[test]
+    fn global_form_changes_stop_when_source_loses_abilities_or_phases_out() {
+        use crate::game::artifacts::{
+            AbilityDefinition, AuraEnchant, CardProvenance, ContinuousModifier,
+            fixture_catalog_v6,
+        };
+        use crate::game::layers::Modifier;
+        use crate::game::state::{GameConfig, SeatId};
+
+        let mut enchant_creatures = copy_test_def(
+            "94000000-0000-0000-0000-000000000030",
+            "Global Enchant",
+            vec![CardType::Enchantment],
+            false,
+            Vec::new(),
+            vec![ManaColor::White],
+            None,
+            None,
+        );
+        enchant_creatures.abilities.push(test_global_form_ability(
+            "94000000-0000-0000-0000-000000000030:static:front:n1",
+            test_creature_predicate(),
+            vec![
+                AttachedFormChange::AddCardType {
+                    card_type: CardType::Enchantment,
+                },
+                AttachedFormChange::SetColors { colors: Vec::new() },
+            ],
+            None,
+        ));
+
+        let enchant_perm = AuraEnchant {
+            ability: "94000000-0000-0000-0000-000000000031:static:front:n1".into(),
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            player: None,
+        };
+        let enchant_target = enchant_perm.target_requirement();
+        let compleation = CardDefinition {
+            id: "94000000-0000-0000-0000-000000000031".into(),
+            name: "Compleation".into(),
+            card_types: vec![CardType::Enchantment],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["aura".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Blue],
+            colors: vec![ManaColor::Blue],
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: Some(enchant_perm),
+            abilities: vec![
+                AbilityDefinition {
+                    id: "94000000-0000-0000-0000-000000000031:fixture:spell".into(),
+                    kind: AbilityKind::Spell,
+                    targets: vec![enchant_target],
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: "94000000-0000-0000-0000-000000000031:static:front:n2".into(),
+                    kind: AbilityKind::QualifiedContinuous {
+                        modifier: QualifiedContinuousModifier {
+                            base: ContinuousModifier {
+                                recipients: RecipientBinding::AttachedObject {
+                                    predicate: ObjectPredicate {
+                                        zones: vec![Zone::Battlefield],
+                                        ..ObjectPredicate::default()
+                                    },
+                                },
+                                modifier: Modifier {
+                                    power: 0,
+                                    toughness: 0,
+                                    keywords: Vec::new(),
+                                },
+                            },
+                            condition: None,
+                            quantity: None,
+                            exclude_recipient_from_quantity: false,
+                            recipient_quantity: None,
+                            protection: Vec::new(),
+                            declaration_rules: Vec::new(),
+                            form: None,
+                            form_changes: vec![AttachedFormChange::RemoveAllAbilities],
+                            hexproof_from: Vec::new(),
+                            hexproof_from_qualities: Vec::new(),
+                            granted_abilities: Vec::new(),
+                            all_creature_types: false,
+                            leveler_bands: None,
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: "a".repeat(64),
+                rulings_source_hash: "b".repeat(64),
+                card_program_fingerprint: "c".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+
+        let bear = copy_test_def(
+            "94000000-0000-0000-0000-000000000032",
+            "Grizzly",
+            vec![CardType::Creature],
+            false,
+            vec!["Bear"],
+            vec![ManaColor::Green],
+            Some(2),
+            Some(2),
+        );
+
+        let catalog = fixture_catalog_v6(vec![enchant_creatures, compleation, bear]).unwrap();
+        let mut state = State::empty(
+            "forms-global-suppress".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let source = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000030", SeatId(0));
+        let bear_ref = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000032", SeatId(0));
+
+        // Active baseline.
+        let active = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
+        assert!(active.has_type(CardType::Enchantment));
+        assert!(active.colors.is_empty());
+
+        // Phasing out the global source stops its form changes; phasing back in restores them.
+        state.object_mut(source).unwrap().phased_out = true;
+        let phased = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
+        assert!(!phased.has_type(CardType::Enchantment));
+        assert_eq!(phased.colors.as_ref(), &[ManaColor::Green][..]);
+        state.object_mut(source).unwrap().phased_out = false;
+        let restored = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
+        assert!(restored.has_type(CardType::Enchantment));
+        assert!(restored.colors.is_empty());
+
+        // Attaching RemoveAllAbilities suppresses the global source's form changes.
+        let aura = insert_bf_card(&mut state, "94000000-0000-0000-0000-000000000031", SeatId(1));
+        state.attach_to_object(aura, source).unwrap();
+        let silenced = early_facts(&state, &catalog, state.object(bear_ref).unwrap()).unwrap();
+        assert!(!silenced.has_type(CardType::Enchantment));
+        assert_eq!(silenced.colors.as_ref(), &[ManaColor::Green][..]);
     }
 }

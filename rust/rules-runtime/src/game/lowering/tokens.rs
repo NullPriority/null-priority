@@ -196,9 +196,9 @@ fn token_id_for_context(
             "derived token needs an admitted versioned instruction scope",
         ));
     }
-    if ctx.current_mode.is_some() {
+    if ctx.current_mode.is_some() && ctx.schema_version < 6 {
         return Err(LoweringError::native(
-            "modal derivative identity requires an independently supported parent namespace",
+            "modal derivative identity requires schema version 6+",
         ));
     }
     let ability = ctx.current_ability.ok_or_else(|| {
@@ -208,6 +208,21 @@ fn token_id_for_context(
         LoweringError::native("derived token requires an active parent instruction index")
     })?;
     let parent_ability = ability.key.clone();
+    if let Some(mode) = ctx.current_mode {
+        let path = ctx.instruction_path().ok_or_else(|| {
+            LoweringError::native("derived token instruction path exceeds supported bounds")
+        })?;
+        // Matches `artifacts::derivative_address::derivative_id_for_mode` byte-for-byte.
+        // `mode` is 0-based from `ModeBranch::mode_id` (`ordinal - 1`), matching `ability.modes[i]`.
+        let address = serde_json::json!({
+            "kind": "native-modal-token-v6",
+            "ability": parent_ability.as_str(),
+            "mode_index": usize::from(mode),
+            "path": &path,
+        });
+        let digest = compute_sha256_canonical(&address)?;
+        return Ok((format!("token:v6m:{digest}"), parent_ability, Some(path)));
+    }
     if ctx.has_instruction_children() {
         if ctx.schema_version < 4 {
             return Err(LoweringError::native(
@@ -545,9 +560,7 @@ fn lower_predefined_ability_token(
         "powerstone" => (
             Vec::new(),
             Vec::new(),
-            ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
-                ManaColor::Colorless,
-            ]))),
+            ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
             None,
         ),
         _ => unreachable!("closed predefined ability token set"),
@@ -605,6 +618,18 @@ fn mana_color_symbol(color: ManaColor) -> &'static str {
         ManaColor::Red => "R",
         ManaColor::Green => "G",
         ManaColor::Colorless => "C",
+    }
+}
+
+/// CR 305.6: basic land subtypes grant an intrinsic `{T}: Add {color}` mana ability.
+fn basic_land_subtype_color(subtype: &str) -> Option<ManaColor> {
+    match subtype {
+        "plains" => Some(ManaColor::White),
+        "island" => Some(ManaColor::Blue),
+        "swamp" => Some(ManaColor::Black),
+        "mountain" => Some(ManaColor::Red),
+        "forest" => Some(ManaColor::Green),
+        _ => None,
     }
 }
 
@@ -1093,6 +1118,50 @@ fn lower_fixed_creature_token(
                     }
                 }
             }
+        }
+    }
+
+    if ctx.schema_version >= 6 && card_types.contains(&CardType::Land) {
+        for subtype in &subtypes {
+            let Some(color) = basic_land_subtype_color(subtype) else {
+                continue;
+            };
+            let id = format!("{token_id}:static:front:intrinsic-mana-{subtype}");
+            if abilities.iter().any(|existing| existing.id == id) {
+                continue;
+            }
+            let mut bundle = [0u32; 6];
+            bundle[color.index()] = 1;
+            abilities.push(AbilityDefinition {
+                id,
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                        spend_restriction: None,
+                        requirements: Default::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            });
         }
     }
 
@@ -1844,9 +1913,7 @@ mod tests {
         );
         assert_eq!(
             activation.result,
-            ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
-                ManaColor::Colorless,
-            ])))
+            ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]))
         );
         assert!(lowered.validate_for_pack(6));
 
@@ -2678,5 +2745,214 @@ mod tests {
             }
         });
         assert!(lower_fixed_token(&no_cap_ctx, &lotus).unwrap_err().message.contains("Lotus"));
+    }
+
+    #[test]
+    fn modal_derivative_tokens_emit_v6m_ids_and_gate_on_v6() {
+        use crate::game::artifacts::derivative_id_for_mode;
+        use crate::game::artifacts::instruction_path::InstructionBranch;
+
+        let (record, program) = test_record_program(vec![
+            "token.creation.fixed_definition",
+            "mana.activated.fixed_output",
+        ]);
+        let ability_key = &program.abilities[0].key;
+        let soldier = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Soldier",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Creature \u{2014} Soldier",
+                "colors": ["W"],
+                "power": "1",
+                "toughness": "1",
+                "literal_token_name_version": 1,
+            }
+        });
+
+        let base_v6 = LoweringContext::new(&record, &program, 6);
+        let ability_v6 = base_v6.for_ability(&program.abilities[0]).unwrap();
+        let flat_path = InstructionPath::flat(0).unwrap();
+
+        let non_modal = lower_fixed_token(&ability_v6.for_instruction(0), &soldier).unwrap();
+        let mode_0_ctx = ability_v6.for_mode(0).unwrap().for_instruction(0);
+        let mode_1_ctx = ability_v6.for_mode(1).unwrap().for_instruction(0);
+
+        let mode_0 = lower_fixed_token(&mode_0_ctx, &soldier).unwrap();
+        let mode_1 = lower_fixed_token(&mode_1_ctx, &soldier).unwrap();
+
+        let expected_m0 = derivative_id_for_mode(ability_key, 0, &flat_path).unwrap();
+        let expected_m1 = derivative_id_for_mode(ability_key, 1, &flat_path).unwrap();
+
+        assert_eq!(mode_0.id, expected_m0);
+        assert_eq!(mode_1.id, expected_m1);
+        assert!(mode_0.id.starts_with("token:v6m:"));
+        assert_eq!(mode_0.id.len(), "token:v6m:".len() + 64);
+        assert_ne!(mode_0.id, mode_1.id);
+        assert_ne!(mode_0.id, non_modal.id);
+        assert_eq!(mode_0.instruction_path, Some(flat_path.clone()));
+        assert_eq!(mode_1.instruction_path, Some(flat_path.clone()));
+        assert_eq!(mode_0.definition_sha256.len(), 64);
+        assert!(mode_0.validate_for_pack(6));
+        assert!(mode_1.validate_for_pack(6));
+
+        let mut derivatives = Vec::new();
+        let reg_0 = register_token(&mut derivatives, mode_0);
+        let reg_1 = register_token(&mut derivatives, mode_1);
+        assert_ne!(reg_0, reg_1);
+        assert_eq!(derivatives.len(), 2);
+
+        // Nested modal path emits distinct `token:v6m:<sha256>` matching `derivative_id_for_mode`.
+        let nested_modal_ctx = mode_1_ctx.with_instruction_child(InstructionBranch::Optional, 0);
+        let nested_non_modal_ctx = ability_v6
+            .for_instruction(0)
+            .with_instruction_child(InstructionBranch::Optional, 0);
+        let nested_path = flat_path.child(InstructionBranch::Optional, 0).unwrap();
+        let nested_modal = lower_fixed_token(&nested_modal_ctx, &soldier).unwrap();
+        let nested_non_modal = lower_fixed_token(&nested_non_modal_ctx, &soldier).unwrap();
+        assert_eq!(
+            nested_modal.id,
+            derivative_id_for_mode(ability_key, 1, &nested_path).unwrap()
+        );
+        assert_ne!(nested_modal.id, expected_m1);
+        assert_ne!(nested_modal.id, nested_non_modal.id);
+        assert!(nested_non_modal.id.starts_with("token:v4:"));
+        assert_eq!(nested_modal.instruction_path, Some(nested_path));
+        assert!(nested_modal.validate_for_pack(6));
+
+        // Predefined modal Powerstone token preserves FixedBundle([0,0,0,0,0,1]) with v6m ID.
+        let powerstone = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Powerstone",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Artifact \u{2014} Powerstone",
+                "literal_token_name_version": 1,
+                "activated_ability_profile": "tap_add_colorless_nonartifact_restriction_v1",
+                "display_text": "{T}: Add {C}. This mana can't be spent to cast a nonartifact spell.",
+            }
+        });
+        let modal_powerstone = lower_fixed_token(&mode_0_ctx, &powerstone).unwrap();
+        assert_eq!(modal_powerstone.id, expected_m0);
+        assert_eq!(
+            modal_powerstone.abilities[0].id,
+            format!("{expected_m0}:mana:0")
+        );
+        let AbilityKind::Activated { activation } = &modal_powerstone.abilities[0].kind else {
+            panic!("expected activated ability on modal Powerstone token");
+        };
+        assert_eq!(
+            activation.result,
+            ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]))
+        );
+        assert!(modal_powerstone.validate_for_pack(6));
+
+        // Schema v4 and v5 reject modal derivative identity.
+        for version in [4, 5] {
+            let base = LoweringContext::new(&record, &program, version);
+            let ctx = base
+                .for_ability(&program.abilities[0])
+                .unwrap()
+                .for_mode(0)
+                .unwrap()
+                .for_instruction(0);
+            let err = lower_fixed_token(&ctx, &soldier).unwrap_err();
+            assert!(
+                err.message.contains("schema version 6+"),
+                "expected v6 gate error on schema v{version}, got: {}",
+                err.message
+            );
+        }
+    }
+
+    #[test]
+    fn basic_land_subtypes_grant_intrinsic_mana_abilities_on_land_tokens() {
+        let (record, program) = test_record_program(vec!["token.creation.fixed_definition"]);
+        let base_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v6 = base_v6
+            .for_ability(&program.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+
+        let forest_dryad = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Forest Dryad Token",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Land Creature \u{2014} Forest Dryad",
+                "colors": ["G"],
+                "power": "1",
+                "toughness": "1",
+                "literal_token_name_version": 1,
+            }
+        });
+        let lowered = lower_fixed_token(&ctx_v6, &forest_dryad).unwrap();
+        assert_eq!(lowered.card_types, vec![CardType::Land, CardType::Creature]);
+        assert_eq!(lowered.subtypes, vec!["dryad".to_string(), "forest".to_string()]);
+        assert_eq!(lowered.abilities.len(), 1);
+        let ability = &lowered.abilities[0];
+        assert_eq!(
+            ability.id,
+            format!("{}:static:front:intrinsic-mana-forest", lowered.id)
+        );
+        let AbilityKind::Activated { activation } = &ability.kind else {
+            panic!("expected activated intrinsic mana ability on Forest Dryad token");
+        };
+        assert_eq!(activation.access, ActivationAccess::BattlefieldController);
+        assert_eq!(activation.timing, ActivationTiming::Priority);
+        assert!(activation.cost.tap_source);
+        assert!(!activation.cost.sacrifice_source);
+        assert!(!activation.cost.costs_mana());
+        assert_eq!(
+            activation.result,
+            ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0]))
+        );
+        assert!(lowered.validate_for_pack(6));
+
+        // Multiple basic land subtypes emit distinct intrinsic mana abilities matching CR 305.6.
+        let dual_land_creature = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Dual Land Creature",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Land Creature \u{2014} Island Forest",
+                "colors": ["U", "G"],
+                "power": "1",
+                "toughness": "1",
+                "literal_token_name_version": 1,
+            }
+        });
+        let lowered_dual = lower_fixed_token(&ctx_v6, &dual_land_creature).unwrap();
+        assert_eq!(lowered_dual.abilities.len(), 2);
+        assert_eq!(
+            lowered_dual.abilities[0].id,
+            format!("{}:static:front:intrinsic-mana-forest", lowered_dual.id)
+        );
+        assert_eq!(
+            lowered_dual.abilities[1].id,
+            format!("{}:static:front:intrinsic-mana-island", lowered_dual.id)
+        );
+        assert!(lowered_dual.validate_for_pack(6));
+
+        // Non-land creature tokens with a non-basic subtype emit no intrinsic mana ability.
+        let dryad = json!({
+            "op": "create_token",
+            "controller": "$controller",
+            "name": "Dryad",
+            "quantity": 1,
+            "characteristics": {
+                "type_line": "Token Creature \u{2014} Dryad",
+                "colors": ["G"],
+                "power": "1",
+                "toughness": "1",
+                "literal_token_name_version": 1,
+            }
+        });
+        let lowered_dryad = lower_fixed_token(&ctx_v6, &dryad).unwrap();
+        assert!(lowered_dryad.abilities.is_empty());
     }
 }

@@ -17,12 +17,17 @@
 //!   (supports optional closed `target_condition` with `has_any_counter: false` and one query).
 //! - `damage`
 //!   -> [`Operation::Damage`] / [`Operation::DamageAmount`] / [`Operation::DamageTo`]
-//!   (fails closed on `death_exile_scope`, `$context.player`, `$target.current_controller.0`, and
-//!    unadmitted source frames).
+//!   (validates `death_exile_scope` via `w8_power_damage_ext::parse_death_exile_damage_v6` on V6+
+//!    and fails closed; also fails closed on `$context.player`, `$target.current_controller.0`,
+//!    and unadmitted source frames).
 //! - `damage_each_opponent` / `damage_each_creature` / `damage_batch` / `damage_fixed_set`
 //!   -> [`Operation::DamageBatch`]
-//!   (fails closed on `fixed_target_controller_damage`, `fixed_target_role_damage`, and allocated
-//!    damage riders).
+//!   (on V6+, lowers strictly lossless `w8_inst_scoped_damage::GroupedScopedDamageSpec` shapes
+//!    with `players(opponents|all)` and/or `permanents(any, null, query)` into
+//!    `Operation::DamageBatch`; validates `death_exile_scope`, `fixed_target_controller_damage`,
+//!    `fixed_target_role_damage`, `target_and_controlled_creatures_version`,
+//!    `event_damage_source`, and `sibling_targeted_each_opponent` via `w8_power_damage_ext` /
+//!    `w8_inst_scoped_damage` and fails closed with exact gap diagnostics).
 //! - `grant_ability` / `grant_ability_fragment` / `change_type` / `set_color` / `set_base_pt` /
 //!   `scoped_effect`: closed fail-closed diagnostics identifying the exact missing primitive.
 //!
@@ -310,23 +315,26 @@ fn extract_characteristics_keywords_only(
     let obj = raw
         .as_object()
         .ok_or_else(|| err("source modifier `characteristics` must be an object"))?;
-    for override_field in [
-        "base_power",
-        "base_toughness",
-        "card_types",
-        "colors",
-        "creature_subtypes",
-    ] {
-        if obj.get(override_field).is_some_and(|v| !v.is_null()) {
+    for (field, val) in obj {
+        if matches!(
+            field.as_str(),
+            "keywords" | "retain_creature_subtypes" | "retain_types" | "schema_version"
+        ) {
+            continue;
+        }
+        if field == "remove_all_abilities" {
+            if val.as_bool() == Some(true) {
+                return Err(err(
+                    "source modifier characteristics field `remove_all_abilities` requires an extended Modifier override primitive",
+                ));
+            }
+            continue;
+        }
+        if !val.is_null() {
             return Err(err(format!(
-                "source modifier characteristics field `{override_field}` requires an extended Modifier override primitive"
+                "source modifier characteristics field `{field}` requires an extended Modifier override primitive"
             )));
         }
-    }
-    if obj.get("remove_all_abilities").and_then(Value::as_bool) == Some(true) {
-        return Err(err(
-            "source modifier characteristics field `remove_all_abilities` requires an extended Modifier override primitive",
-        ));
     }
     match obj.get("keywords") {
         Some(v) if !v.is_null() => lower_modifier_keywords(v, schema_version),
@@ -525,8 +533,20 @@ pub(super) fn lower_source_or_target_stats_w9(
         let keywords = extract_characteristics_keywords_only(char_val, ctx.schema_version)?;
         let modifier = build_modifier(0, 0, keywords)?;
         if card == "$target.0" {
-            if targets.len() != 1 {
-                return Err(err("target modifier requires `$target.0` and one target slot"));
+            if targets.is_empty() {
+                return Err(err(
+                    "target modifier requires `$target.0` and at least one target slot",
+                ));
+            }
+            if map.get("exclude_source").and_then(Value::as_bool) == Some(true) {
+                return Err(err(
+                    "target modifier with `exclude_source: true` requires source-exclusion semantics preserved on target_schema",
+                ));
+            }
+            if map.get("printed_only").and_then(Value::as_bool) == Some(true) {
+                return Err(err(
+                    "target modifier with `printed_only: true` requires a printed-only modifier flag on Modifier",
+                ));
             }
             return Ok(Operation::ModifyTarget {
                 target: 0,
@@ -764,8 +784,12 @@ pub(super) fn lower_grant_keyword_w9(
         return Ok(Operation::ModifySource { modifier });
     }
 
-    if card != "$target.0" || targets.len() != 1 {
-        return Err(err("grant_keyword requires `$target.0` and one target slot"));
+    // Target-bound keyword grant (`$target.0`). May be followed by operations using other target
+    // slots (e.g., two-target bite spells such as Diplomatic Relations / Nature's Way).
+    if card != "$target.0" || targets.is_empty() {
+        return Err(err(
+            "grant_keyword requires `$target.0` and at least one target slot",
+        ));
     }
     if !map.contains_key("target_condition") {
         require_exact_keys(map, &["op", "card", "keyword"])?;
@@ -821,6 +845,22 @@ pub(super) fn lower_damage_w9(
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if map.contains_key("death_exile_scope") {
+        if ctx.schema_version >= 6 {
+            return match super::w8_power_damage_ext::parse_death_exile_damage_v6(
+                ctx.schema_version,
+                map,
+            ) {
+                Ok(spec) => Err(err(format!(
+                    "damage with `death_exile_scope` (validated w8 spec: {spec:?}) requires a death-exile rider on Operation::Damage"
+                ))),
+                Err(parse_err) => {
+                    let scope = str_field(map, "death_exile_scope").unwrap_or("unknown");
+                    Err(err(format!(
+                        "damage with `death_exile_scope` (`{scope}`) requires a death-exile rider on Operation::Damage ({parse_err})"
+                    )))
+                }
+            };
+        }
         let scope = str_field(map, "death_exile_scope").unwrap_or("unknown");
         return Err(err(format!(
             "damage with `death_exile_scope` (`{scope}`) requires a death-exile rider on Operation::Damage"
@@ -918,8 +958,127 @@ pub(super) fn lower_damage_w9(
     Err(err("targeted damage has an unsupported amount operand"))
 }
 
+/// Lower a strictly validated V6 `w8_inst_scoped_damage::GroupedScopedDamageSpec` into
+/// [`Operation::DamageBatch`] when every group and amount maps losslessly onto existing
+/// `artifacts/` variants; fail closed with an exact gap diagnostic otherwise.
+fn lower_w8_grouped_scoped_damage(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    spec: super::w8_inst_scoped_damage::GroupedScopedDamageSpec,
+) -> LoweringResult<Operation> {
+    use super::w8_inst_scoped_damage::{DamageGroupRecipient, ScopedDamageAmount};
+
+    let mut recipients = Vec::with_capacity(spec.groups.len());
+    for group in spec.groups {
+        match group {
+            DamageGroupRecipient::TargetPlayer {
+                schema_version,
+                target,
+            } => {
+                return Err(err(format!(
+                    "damage_fixed_set group `target_player` (schema_version={schema_version}, target={target}) requires AnnouncedTarget support on DamageBatch::has_closed_groups"
+                )));
+            }
+            DamageGroupRecipient::Players { relation } => match relation.as_str() {
+                "opponents" => recipients.push(RecipientRef::Opponents),
+                "all" => recipients.push(RecipientRef::AllPlayers),
+                other => {
+                    return Err(err(format!(
+                        "damage_fixed_set `players` group relation `{other}` is not representable on RecipientRef"
+                    )));
+                }
+            },
+            DamageGroupRecipient::Permanents {
+                controller_relation,
+                target_controller,
+                query,
+            } => {
+                if controller_relation != "any" || target_controller.is_some() {
+                    return Err(err(format!(
+                        "damage_fixed_set `permanents` group (controller_relation={controller_relation}, target_controller={target_controller:?}) requires target-player controller relation support on ControllerRelation"
+                    )));
+                }
+                let predicate = lower_object_predicate_ext(
+                    &query,
+                    Some(&[Zone::Battlefield]),
+                    Some(ControllerRelation::Any),
+                    Some(false),
+                    ctx.schema_version,
+                    true,
+                    true,
+                    true,
+                )?;
+                recipients.push(RecipientRef::Battlefield { predicate });
+            }
+        }
+    }
+
+    let amount = match spec.amount {
+        ScopedDamageAmount::FixedPositive(n) => {
+            let n_i32 = i32::try_from(n)
+                .map_err(|_| err("damage_fixed_set fixed amount overflows i32"))?;
+            AmountExpr::Fixed(n_i32)
+        }
+        ScopedDamageAmount::CastXEffectAmount {
+            schema_version,
+            coefficient,
+        } => {
+            if schema_version != 1 || coefficient != 1 {
+                return Err(err(format!(
+                    "damage_fixed_set cast_x_effect_amount (schema_version={schema_version}, coefficient={coefficient}) is not representable on AmountExpr without schema_version=2"
+                )));
+            }
+            let raw_amount = req_field(map, "amount")?;
+            let lowered = lower_amount_with_bindings(raw_amount, None, None, ctx.schema_version)?;
+            if matches!(&lowered, AmountExpr::Captured(BoundAmountRef::AnnouncedX)) {
+                require_announced_x(ctx)?;
+            }
+            lowered
+        }
+        ScopedDamageAmount::PublicQueryEffectAmount { binding_id, .. } => {
+            let raw_amount = req_field(map, "amount")?;
+            if raw_amount
+                .as_object()
+                .is_some_and(|o| o.contains_key("schema_version"))
+            {
+                let lowered =
+                    lower_amount_with_bindings(raw_amount, None, None, ctx.schema_version)?;
+                match &lowered {
+                    AmountExpr::PublicQuery { .. } | AmountExpr::SourceStat { .. } => lowered,
+                    _ => {
+                        return Err(err(format!(
+                            "damage_fixed_set public_query_effect_amount (binding_id={binding_id}) lowered to unsupported AmountExpr"
+                        )));
+                    }
+                }
+            } else {
+                return Err(err(format!(
+                    "damage_fixed_set public_query_effect_amount (binding_id={binding_id}) requires `schema_version` for quantities::lower_public_amount"
+                )));
+            }
+        }
+        ScopedDamageAmount::CommittedEventAmount {
+            schema_version,
+            coefficient,
+        } => {
+            return Err(err(format!(
+                "damage_fixed_set `committed_event_amount` (schema_version={schema_version}, coefficient={coefficient}) requires an event-amount AmountExpr variant"
+            )));
+        }
+    };
+
+    let batch = DamageBatch { amount, recipients };
+    if !batch.has_closed_groups() {
+        return Err(err(
+            "damage_batch group ordering/combination is not closed on DamageBatch::has_closed_groups",
+        ));
+    }
+    Ok(Operation::DamageBatch { batch })
+}
+
 /// Lower `damage_each_opponent`, `damage_each_creature`, `damage_batch`, and plain `damage_fixed_set`
-/// into [`Operation::DamageBatch`], failing closed on split-role/controller damage riders.
+/// into [`Operation::DamageBatch`], wiring V6-gated `w8_inst_scoped_damage` and
+/// `w8_power_damage_ext` parsers while failing closed on unrepresented riders.
 pub(super) fn lower_damage_batch_w9(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -929,14 +1088,93 @@ pub(super) fn lower_damage_batch_w9(
     if ctx.schema_version < 3 {
         return Err(err("scoped damage batch requires schema version 3+"));
     }
+    let v6 = ctx.schema_version >= 6;
+    let has_stack_cap = ctx.has_capability("damage.source.stack_current_or_lki");
+
+    if map.contains_key("death_exile_scope") {
+        if v6 {
+            return match super::w8_power_damage_ext::parse_death_exile_damage_v6(
+                ctx.schema_version,
+                map,
+            ) {
+                Ok(spec) => Err(err(format!(
+                    "damage_fixed_set with `death_exile_scope` (validated w8 spec: {spec:?}) requires a death-exile rider on Operation::DamageBatch"
+                ))),
+                Err(parse_err) => {
+                    let scope = str_field(map, "death_exile_scope").unwrap_or("unknown");
+                    Err(err(format!(
+                        "damage_fixed_set with `death_exile_scope` (`{scope}`) requires a death-exile rider on Operation::DamageBatch ({parse_err})"
+                    )))
+                }
+            };
+        }
+        let scope = str_field(map, "death_exile_scope").unwrap_or("unknown");
+        return Err(err(format!(
+            "damage_fixed_set with `death_exile_scope` (`{scope}`) requires a death-exile rider on Operation::DamageBatch"
+        )));
+    }
     if map.contains_key("fixed_target_controller_damage") {
+        if v6 {
+            return match super::w8_inst_scoped_damage::parse_fixed_target_controller_damage(
+                ctx.schema_version,
+                map,
+                has_stack_cap,
+            ) {
+                Ok(spec) => Err(err(format!(
+                    "damage_fixed_set with `fixed_target_controller_damage` (sv={}, target_amount={}, controller_amount={}) requires TargetController admission on Operation::DamageTo or split amounts on Operation::DamageBatch",
+                    spec.rider.schema_version,
+                    spec.rider.target_amount,
+                    spec.rider.controller_amount
+                ))),
+                Err(parse_err) => Err(err(format!(
+                    "damage_fixed_set with `fixed_target_controller_damage` requires split target+controller amounts on Operation::DamageBatch ({parse_err})"
+                ))),
+            };
+        }
         return Err(err(
             "damage_fixed_set with `fixed_target_controller_damage` requires split target+controller amounts on Operation::DamageBatch",
         ));
     }
     if map.contains_key("fixed_target_role_damage") {
+        if v6 {
+            return match super::w8_inst_scoped_damage::parse_fixed_target_role_damage(
+                ctx.schema_version,
+                map,
+                has_stack_cap,
+            ) {
+                Ok(spec) => Err(err(format!(
+                    "damage_fixed_set with `fixed_target_role_damage` (sv={}, total_amount={}, roles={}) requires role-indexed multi-target amounts on Operation::AllocatedDamage",
+                    spec.rider.schema_version,
+                    spec.total_amount,
+                    spec.rider.amounts.len()
+                ))),
+                Err(parse_err) => Err(err(format!(
+                    "damage_fixed_set with `fixed_target_role_damage` requires role-indexed multi-target amounts on Operation::AllocatedDamage ({parse_err})"
+                ))),
+            };
+        }
         return Err(err(
             "damage_fixed_set with `fixed_target_role_damage` requires role-indexed multi-target amounts on Operation::AllocatedDamage",
+        ));
+    }
+    if map.contains_key("target_and_controlled_creatures_version") {
+        if v6 {
+            return match super::w8_inst_scoped_damage::parse_target_and_controlled_creatures(
+                ctx.schema_version,
+                map,
+                has_stack_cap,
+            ) {
+                Ok(spec) => Err(err(format!(
+                    "damage_fixed_set with `target_and_controlled_creatures_version` (v={}) requires target-player+controlled-creatures support on Operation::DamageBatch",
+                    spec.version
+                ))),
+                Err(parse_err) => Err(err(format!(
+                    "damage_fixed_set with `target_and_controlled_creatures_version` requires target-player+controlled-creatures support on Operation::DamageBatch ({parse_err})"
+                ))),
+            };
+        }
+        return Err(err(
+            "damage_fixed_set with `target_and_controlled_creatures_version` requires target-player+controlled-creatures support on Operation::DamageBatch",
         ));
     }
     if map.contains_key("announced_allocation") || map.contains_key("multikicker_target_spell_version") {
@@ -944,13 +1182,63 @@ pub(super) fn lower_damage_batch_w9(
             "allocated damage riders must be dispatched through `instructions::lower_allocated_damage`",
         ));
     }
+    if v6
+        && str_field(map, "op") == Some("damage_each_opponent")
+        && map.get("source").is_some_and(Value::is_object)
+    {
+        return match super::w8_inst_scoped_damage::parse_event_source_each_opponent_damage(
+            ctx.schema_version,
+            map,
+            has_stack_cap,
+        ) {
+            Ok(spec) => Err(err(format!(
+                "damage_each_opponent with `event_damage_source` (event={:?}, combat_dealer_scope={:?}, exclude_original_damaged_player={}) requires event-dealer source and committed_event_amount support on Operation::DamageBatch",
+                spec.source.event,
+                spec.combat_dealer_scope,
+                spec.exclude_original_damaged_player
+            ))),
+            Err(parse_err) => Err(err(format!(
+                "damage_each_opponent with `event_damage_source` requires event-dealer source support on Operation::DamageBatch ({parse_err})"
+            ))),
+        };
+    }
 
-    let v6 = ctx.schema_version >= 6;
     require_resolving_source_w9(ctx, v6, v6)?;
     if !targets.is_empty()
         || str_field(map, "source") != Some("$source")
-        || !ctx.has_capability("damage.source.stack_current_or_lki")
+        || !has_stack_cap
     {
+        if v6 && has_stack_cap && !targets.is_empty() && str_field(map, "source") == Some("$source")
+        {
+            if str_field(map, "op") == Some("damage_fixed_set") && map.contains_key("groups") {
+                if let Ok(spec) = super::w8_inst_scoped_damage::parse_grouped_scoped_damage(
+                    ctx.schema_version,
+                    map,
+                    has_stack_cap,
+                ) {
+                    return match lower_w8_grouped_scoped_damage(ctx, map, spec) {
+                        Err(gap) => Err(gap),
+                        Ok(_) => Err(err(
+                            "scoped damage lacks its checked source or has extra targets (unused target slots cannot be dropped on Operation::DamageBatch)",
+                        )),
+                    };
+                }
+            }
+            if str_field(map, "op") == Some("damage_each_opponent") {
+                if let Ok(spec) =
+                    super::w8_inst_scoped_damage::parse_sibling_targeted_each_opponent_damage(
+                        ctx.schema_version,
+                        map,
+                        has_stack_cap,
+                    )
+                {
+                    return Err(err(format!(
+                        "damage_each_opponent with sibling targets (validated w8 spec: {:?}) requires sibling target-use admission and `schema_version` on public_query_effect_amount",
+                        spec.amount
+                    )));
+                }
+            }
+        }
         return Err(err("scoped damage lacks its checked source or has extra targets"));
     }
 
@@ -985,6 +1273,15 @@ pub(super) fn lower_damage_batch_w9(
             vec![RecipientRef::Battlefield { predicate }]
         }
         "damage_batch" | "damage_fixed_set" => {
+            if v6 && op == "damage_fixed_set" && map.contains_key("groups") {
+                if let Ok(spec) = super::w8_inst_scoped_damage::parse_grouped_scoped_damage(
+                    ctx.schema_version,
+                    map,
+                    has_stack_cap,
+                ) {
+                    return lower_w8_grouped_scoped_damage(ctx, map, spec);
+                }
+            }
             require_exact_keys(map, &["op", "source", "amount", "groups"])?;
             let groups = req_array(map, "groups")?;
             if groups.is_empty() || groups.len() > 2 {
@@ -1739,5 +2036,355 @@ mod tests {
         )
         .expect_err("missing coverage must fail closed");
         assert!(err_no_cov.message.contains("source frame"));
+    }
+
+    #[test]
+    fn lowers_multi_target_slot_zero_grant_keyword_and_rejects_empty_or_non_zero() {
+        let ab_spell = ability_with("resolve", "stack", &[], &[]);
+        let op = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "grant_keyword_until_end_of_turn",
+                "card": "$target.0",
+                "keyword": "Vigilance"
+            }),
+            &[TargetRequirement::Creature, TargetRequirement::Creature],
+            lower_grant_keyword_w9,
+        )
+        .expect("two-target bite spell granting Vigilance to $target.0 should lower");
+        match op {
+            Operation::ModifyTarget {
+                target: 0,
+                modifier,
+                condition: None,
+            } => {
+                assert_eq!(modifier.power, 0);
+                assert_eq!(modifier.toughness, 0);
+                assert_eq!(modifier.keywords, vec![Keyword::Vigilance]);
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        let empty_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "grant_keyword_until_end_of_turn",
+                "card": "$target.0",
+                "keyword": "Trample"
+            }),
+            &[],
+            lower_grant_keyword_w9,
+        )
+        .expect_err("empty targets must fail closed");
+        assert!(empty_err.message.contains("$target.0"));
+
+        let slot1_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "grant_keyword_until_end_of_turn",
+                "card": "$target.1",
+                "keyword": "Trample"
+            }),
+            &[TargetRequirement::Creature, TargetRequirement::Creature],
+            lower_grant_keyword_w9,
+        )
+        .expect_err("$target.1 must fail closed");
+        assert!(slot1_err.message.contains("$target.0"));
+    }
+
+    #[test]
+    fn rejects_unknown_characteristics_override_fields_with_exact_names() {
+        let ab_act = ability_with("activate", "battlefield", &[], &[]);
+        for (field, payload) in [
+            (
+                "card_type",
+                json!({
+                    "op": "apply_source_characteristics_until_end_of_turn",
+                    "card": "$target.0",
+                    "characteristics": {"card_type": "Artifact", "duration": "zone_object", "power": 0, "toughness": 0}
+                }),
+            ),
+            (
+                "basic_type",
+                json!({
+                    "op": "apply_source_characteristics_until_end_of_turn",
+                    "card": "$target.0",
+                    "characteristics": {"basic_type": "island", "duration": "until_end_of_turn"}
+                }),
+            ),
+            (
+                "land_form",
+                json!({
+                    "op": "apply_source_characteristics_until_end_of_turn",
+                    "card": "$target.0",
+                    "characteristics": {"land_form": "blue_snow_land"}
+                }),
+            ),
+        ] {
+            let err = run(
+                6,
+                &ab_act,
+                payload,
+                &[TargetRequirement::Creature],
+                lower_source_or_target_stats_w9,
+            )
+            .expect_err("non-keyword characteristics field must fail closed");
+            assert!(
+                err.message.contains(field)
+                    || err.message.contains("extended Modifier override primitive"),
+                "unexpected error for `{field}`: {}",
+                err.message
+            );
+        }
+
+        let excl_err = run(
+            6,
+            &ab_act,
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "card": "$target.0",
+                "exclude_source": true,
+                "characteristics": {"keywords": ["Haste"]}
+            }),
+            &[TargetRequirement::Creature],
+            lower_source_or_target_stats_w9,
+        )
+        .expect_err("characteristics exclude_source: true must fail closed");
+        assert!(excl_err.message.contains("exclude_source"));
+    }
+
+    #[test]
+    fn lowers_w8_grouped_scoped_damage_lossless_and_rejects_unrepresented_w8_riders() {
+        let ab_leave_gy = ability_with(
+            "card.leave_graveyard",
+            "battlefield",
+            &["damage.source.stack_current_or_lki"],
+            &["current_ability_fragment_required"],
+        );
+        let op = run(
+            6,
+            &ab_leave_gy,
+            json!({
+                "op": "damage_fixed_set",
+                "source": "$source",
+                "amount": 2,
+                "groups": [
+                    { "kind": "players", "relation": "opponents" },
+                    {
+                        "kind": "permanents",
+                        "controller_relation": "any",
+                        "target_controller": null,
+                        "query": { "zones": ["battlefield"], "types_all": ["creature"] }
+                    }
+                ]
+            }),
+            &[],
+            lower_damage_batch_w9,
+        )
+        .expect("lossless V6 grouped scoped damage should lower to DamageBatch");
+        match op {
+            Operation::DamageBatch { batch } => {
+                assert_eq!(batch.amount, AmountExpr::Fixed(2));
+                assert_eq!(batch.recipients.len(), 2);
+                assert!(matches!(batch.recipients[0], RecipientRef::Opponents));
+                assert!(matches!(
+                    batch.recipients[1],
+                    RecipientRef::Battlefield { .. }
+                ));
+                assert!(batch.has_closed_groups());
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        // Lossless all-players + battlefield group (reversed order).
+        let op_all = run(
+            6,
+            &ab_leave_gy,
+            json!({
+                "op": "damage_fixed_set",
+                "source": "$source",
+                "amount": 3,
+                "groups": [
+                    {
+                        "kind": "permanents",
+                        "controller_relation": "any",
+                        "target_controller": null,
+                        "query": { "zones": ["battlefield"], "types_all": ["creature"] }
+                    },
+                    { "kind": "players", "relation": "all" }
+                ]
+            }),
+            &[],
+            lower_damage_batch_w9,
+        )
+        .expect("lossless V6 reversed all-players grouped damage should lower");
+        match op_all {
+            Operation::DamageBatch { batch } => {
+                assert_eq!(batch.amount, AmountExpr::Fixed(3));
+                assert!(matches!(
+                    batch.recipients[0],
+                    RecipientRef::Battlefield { .. }
+                ));
+                assert!(matches!(batch.recipients[1], RecipientRef::AllPlayers));
+                assert!(batch.has_closed_groups());
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        // Unrepresented grouped target_player fails closed with exact gap.
+        let ab_spell = ability_with(
+            "resolve",
+            "stack",
+            &["damage.source.stack_current_or_lki"],
+            &[],
+        );
+        let tp_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "damage_fixed_set",
+                "source": "$source",
+                "amount": 10,
+                "groups": [
+                    { "kind": "target_player", "schema_version": 1, "target": "$target.0" },
+                    {
+                        "kind": "permanents",
+                        "controller_relation": "target_player",
+                        "target_controller": "$target.0",
+                        "query": { "zones": ["battlefield"], "types_all": ["creature"] }
+                    }
+                ]
+            }),
+            &[TargetRequirement::Creature],
+            lower_damage_batch_w9,
+        )
+        .expect_err("target_player grouped damage must fail closed");
+        assert!(tp_err.message.contains("target_player"));
+
+        // death_exile_scope on damage_fixed_set validated via w8_power_damage_ext and fails closed.
+        let de_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "damage_fixed_set",
+                "source": "$source",
+                "amount": 3,
+                "death_exile_scope": "dealt_creature_incarnations",
+                "groups": [
+                    {
+                        "kind": "permanents",
+                        "controller_relation": "any",
+                        "target_controller": null,
+                        "query": { "types_all": ["creature"] }
+                    }
+                ]
+            }),
+            &[],
+            lower_damage_batch_w9,
+        )
+        .expect_err("damage_fixed_set death_exile_scope must fail closed");
+        assert!(de_err.message.contains("death_exile_scope"));
+
+        // fixed_target_controller_damage validated via w8_inst_scoped_damage and fails closed.
+        let ftc_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "damage_fixed_set",
+                "source": "$source",
+                "amount": 2,
+                "fixed_target_controller_damage": {
+                    "schema_version": 2,
+                    "target_amount": 1,
+                    "controller_amount": 1,
+                    "recipient": "target_controller"
+                }
+            }),
+            &[TargetRequirement::Creature],
+            lower_damage_batch_w9,
+        )
+        .expect_err("fixed_target_controller_damage must fail closed");
+        assert!(ftc_err.message.contains("fixed_target_controller_damage"));
+        assert!(ftc_err.message.contains("TargetController"));
+
+        // fixed_target_role_damage validated via w8_inst_scoped_damage and fails closed.
+        let ftr_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "damage_fixed_set",
+                "source": "$source",
+                "amount": 8,
+                "fixed_target_role_damage": {
+                    "schema_version": 1,
+                    "amounts": [6, 2],
+                    "minimums": [1, 0],
+                    "maximums": [1, 1]
+                }
+            }),
+            &[TargetRequirement::Creature],
+            lower_damage_batch_w9,
+        )
+        .expect_err("fixed_target_role_damage must fail closed");
+        assert!(ftr_err.message.contains("fixed_target_role_damage"));
+
+        // target_and_controlled_creatures_version validated via w8_inst_scoped_damage and fails closed.
+        let tac_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "damage_fixed_set",
+                "source": "$source",
+                "amount": 3,
+                "creature_amount": 1,
+                "target_and_controlled_creatures_version": 2
+            }),
+            &[TargetRequirement::Creature],
+            lower_damage_batch_w9,
+        )
+        .expect_err("target_and_controlled_creatures_version must fail closed");
+        assert!(tac_err.message.contains("target_and_controlled_creatures_version"));
+
+        // event_damage_source validated via w8_inst_scoped_damage and fails closed.
+        let ev_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "damage_each_opponent",
+                "source": {
+                    "schema_version": 1,
+                    "kind": "event_damage_source",
+                    "event": "creature.attacks"
+                },
+                "amount": 5
+            }),
+            &[],
+            lower_damage_batch_w9,
+        )
+        .expect_err("event_damage_source must fail closed");
+        assert!(ev_err.message.contains("event_damage_source"));
+
+        // sibling_targeted_each_opponent validated via w8_inst_scoped_damage and fails closed.
+        let sib_err = run(
+            6,
+            &ab_spell,
+            json!({
+                "op": "damage_each_opponent",
+                "source": "$source",
+                "amount": {
+                    "kind": "public_query_effect_amount",
+                    "binding_id": "front:front:n2:x:test",
+                    "coefficient": 1,
+                    "quantity": { "kind": "live_battlefield_quantity" }
+                }
+            }),
+            &[TargetRequirement::Creature],
+            lower_damage_batch_w9,
+        )
+        .expect_err("sibling_targeted_each_opponent must fail closed");
+        assert!(sib_err.message.contains("sibling"));
     }
 }

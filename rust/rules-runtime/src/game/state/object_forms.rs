@@ -954,6 +954,11 @@ impl State {
         Ok(occurrence)
     }
 
+    /// Materialize a copied token from a live face-up creature card in
+    /// `Zone::Graveyard`, or in `Zone::Exile` when the caller (e.g.
+    /// `effects::tokens::plan_graveyard_copy` for Embalm/Eternalize) has
+    /// verified the graveyard-to-exile paid departure. Non-graveyard/non-exile
+    /// zones, face-down cards, non-card objects, and schema < 6 are rejected.
     pub(crate) fn create_copied_token(
         &mut self,
         catalog: &Catalog,
@@ -963,7 +968,7 @@ impl State {
     ) -> Result<ObjectRef, StateError> {
         let source = self.object(form.source)?;
         if catalog.schema_version() < 6
-            || source.zone != Zone::Graveyard
+            || !matches!(source.zone, Zone::Graveyard | Zone::Exile)
             || source.kind != ObjectKind::Card
             || source.definition != form.definition
             || source.face_down
@@ -972,7 +977,7 @@ impl State {
             || !copiable_graveyard_creature(catalog, &form)
         {
             return Err(StateError::Unsupported(
-                "copy token lacks its admitted exact graveyard creature",
+                "copy token lacks its admitted exact graveyard or exiled creature",
             ));
         }
         let occurrence = self.insert_token(form.definition.clone(), owner, controller)?;
@@ -1872,5 +1877,126 @@ mod tests {
         assert!(state.valid_synthetic_token_form(&v6, &token_card.definition, form));
         assert!(!state.valid_synthetic_token_form(&v5, &token_card.definition, form));
         assert!(!state.valid_synthetic_token_form(&v6, &CardId::from(source_id), form));
+    }
+
+    #[test]
+    fn create_copied_token_accepts_graveyard_and_exiled_source_and_rejects_other_zones_or_face_down()
+    {
+        let creature_id = "10000000-0000-0000-0000-000000000005";
+        let other_id = "10000000-0000-0000-0000-000000000006";
+        let creature = creature_def(creature_id);
+        let other = creature_def(other_id);
+        let v5 = fixture_catalog(vec![creature.clone(), other.clone()]).unwrap();
+        let v6 = fixture_catalog_v6(vec![creature, other]).unwrap();
+
+        let mut state = super::super::tests::match_state(1103, 2);
+        let alice = SeatId(0);
+        let gy_card = state
+            .insert_card(
+                FixtureCard {
+                    definition: creature_id.into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Graveyard,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+
+        let gy_form = CopiedTokenForm {
+            definition: creature_id.into(),
+            source: gy_card,
+            additional_type: None,
+            exception: None,
+        };
+        assert!(matches!(
+            state.create_copied_token(&v5, alice, alice, gy_form.clone()),
+            Err(StateError::Unsupported(_))
+        ));
+        let gy_token = state
+            .create_copied_token(&v6, alice, alice, gy_form.clone())
+            .unwrap();
+        assert_eq!(state.copied_token_form(gy_token), Some(&gy_form));
+        assert_eq!(state.object(gy_token).unwrap().kind, ObjectKind::Token);
+        assert_eq!(state.object(gy_token).unwrap().zone, Zone::Battlefield);
+
+        // Moving the card from graveyard to exile (Embalm/Eternalize cost payment)
+        // allows creating the copied token from the live exiled incarnation, while
+        // the prior graveyard incarnation fails as stale.
+        let exiled_card = state.move_object(gy_card, Zone::Exile, None).unwrap();
+        assert!(matches!(
+            state.create_copied_token(&v6, alice, alice, gy_form),
+            Err(StateError::StaleObject(_))
+        ));
+        let exiled_form = CopiedTokenForm {
+            definition: creature_id.into(),
+            source: exiled_card,
+            additional_type: None,
+            exception: None,
+        };
+        let exiled_token = state
+            .create_copied_token(&v6, alice, alice, exiled_form.clone())
+            .unwrap();
+        assert_eq!(state.copied_token_form(exiled_token), Some(&exiled_form));
+        assert_eq!(state.object(exiled_token).unwrap().kind, ObjectKind::Token);
+        assert_eq!(state.object(exiled_token).unwrap().zone, Zone::Battlefield);
+
+        // Mismatched definition is rejected.
+        let mismatch_form = CopiedTokenForm {
+            definition: other_id.into(),
+            source: exiled_card,
+            additional_type: None,
+            exception: None,
+        };
+        assert!(matches!(
+            state.create_copied_token(&v6, alice, alice, mismatch_form),
+            Err(StateError::Unsupported(_))
+        ));
+
+        // Non-graveyard / non-exile zones are rejected.
+        let bf_card = fresh_bf_card(&mut state, alice, creature_id);
+        let bf_form = CopiedTokenForm {
+            definition: creature_id.into(),
+            source: bf_card,
+            additional_type: None,
+            exception: None,
+        };
+        assert!(matches!(
+            state.create_copied_token(&v6, alice, alice, bf_form),
+            Err(StateError::Unsupported(_))
+        ));
+
+        let hand_card = state
+            .insert_card(
+                FixtureCard {
+                    definition: creature_id.into(),
+                    owner: alice,
+                    controller: alice,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .unwrap();
+        let hand_form = CopiedTokenForm {
+            definition: creature_id.into(),
+            source: hand_card,
+            additional_type: None,
+            exception: None,
+        };
+        assert!(matches!(
+            state.create_copied_token(&v6, alice, alice, hand_form),
+            Err(StateError::Unsupported(_))
+        ));
+
+        // Face-down exiled source is rejected.
+        state.object_mut(exiled_card).unwrap().face_down = true;
+        assert!(matches!(
+            state.create_copied_token(&v6, alice, alice, exiled_form),
+            Err(StateError::Unsupported(_))
+        ));
     }
 }

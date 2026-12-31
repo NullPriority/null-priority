@@ -241,6 +241,8 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("offer_optional_counter_placement", super::w7_inst_counters::lower_offer_optional_counter_placement),
     ("counter_all_subtype", super::w7_inst_counters::lower_counter_all_subtype),
     ("exile_permanent_targets", super::w7_inst_exile_phase::lower_exile_permanent_targets),
+    ("return_permanent_targets_to_owner_hand", super::w7_inst_exile_phase::lower_return_permanent_targets_to_owner_hand),
+    ("fixed_hand_inspection", super::w7_inst_draw_hand::lower_fixed_hand_inspection_delegate),
     ("choose_champion_exile", super::w7_inst_exile_phase::lower_choose_champion_exile),
     ("return_champion_exile", super::w7_inst_exile_phase::lower_return_champion_exile),
     ("hideaway_linked_play", super::w7_inst_exile_phase::lower_hideaway_linked_play),
@@ -282,6 +284,8 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("add_subtype", super::w7_inst_modifiers_pump::lower_add_subtype_fail_closed),
     ("slaughter_the_strong_keep_power", super::w7_inst_modifiers_pump::lower_slaughter_the_strong_fail_closed),
     ("exile_death_then_create_linked_copy", super::w7_inst_tokens_transform::lower_exile_death_then_create_linked_copy),
+    // Wave 8N: strictly lossless wheel discard-hands handler (reduction=none, offset=0)
+    ("discard_hands_then_draw", super::w7_inst_draw_hand::lower_discard_hands_then_draw_none),
 ];
 
 fn lower_death_return_with_counter(
@@ -1215,6 +1219,7 @@ fn lower_life(
         Ok(op) => Ok(op),
         Err(existing_err) => {
             super::w9_life_discard_draw::lower_life_w9(ctx, map, targets, derivatives)
+                .or_else(|_| super::w7_inst_life::lower_life_op_w8(ctx, map, targets, derivatives))
                 .map_err(|_| existing_err)
         }
     }
@@ -1940,19 +1945,31 @@ fn lower_return_graveyard_to_hand(
 ) -> LoweringResult<Operation> {
     match lower_return_graveyard_to_hand_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::w9_gy_exact_ops::lower_return_graveyard_card_to_owner_hand(
-            ctx,
-            map,
-            targets,
-            derivatives,
-        )
-        .map_err(|w9_err| LoweringError {
-            message: format!(
-                "{}; W9 fallback: {}",
-                existing_err.message, w9_err.message
-            ),
-            upstream: existing_err.upstream || w9_err.upstream,
-        }),
+        Err(existing_err) => {
+            match super::w9_gy_exact_ops::lower_return_graveyard_card_to_owner_hand(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            ) {
+                Ok(op) => Ok(op),
+                Err(w9_err) => {
+                    super::w7_inst_graveyard_mill::lower_return_graveyard_card_to_owner_hand_w8(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                    .map_err(|w8_err| LoweringError {
+                        message: format!(
+                            "{}; W9 fallback: {}; W8 fallback: {}",
+                            existing_err.message, w9_err.message, w8_err.message
+                        ),
+                        upstream: existing_err.upstream || w9_err.upstream || w8_err.upstream,
+                    })
+                }
+            }
+        }
     }
 }
 
@@ -2285,6 +2302,28 @@ fn lower_self_zone_move(
     targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
+    // Aura self-bounce activation (V6+, battlefield -> hand, untapped aura form).
+    if ctx.schema_version >= 6
+        && is_event_zone(ctx, "activate", "battlefield")
+        && targets.is_empty()
+        && ctx.has_capability("zone.self_move.activated")
+        && ctx.face.is_some_and(|face| {
+            let (_, _, subtypes) = super::input::parse_type_line(&face.type_line);
+            subtypes.iter().any(|st| st == "aura")
+        })
+    {
+        require_exact_keys(map, &["op", "destination", "origin", "source_form", "tapped"])?;
+        if str_field(map, "destination") != Some("hand")
+            || str_field(map, "origin") != Some("battlefield")
+            || str_field(map, "source_form") != Some("aura")
+            || map["tapped"].as_bool() != Some(false)
+        {
+            return Err(err(
+                "self_zone_move on battlefield Aura requires battlefield->hand untapped aura form",
+            ));
+        }
+        return Ok(Operation::ReturnSourceToHand);
+    }
     if ctx.schema_version < 5
         || !is_event_zone(ctx, "activate", "graveyard")
         || !targets.is_empty()
@@ -2385,6 +2424,21 @@ fn lower_target_permanent_shuffle_reveal(
 // ============================================================================
 
 fn lower_place_counters(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match lower_place_counters_base(ctx, map, targets, derivatives) {
+        Ok(op) => Ok(op),
+        Err(existing_err) => {
+            super::w7_inst_counters::lower_place_counters_w8(ctx, map, targets, derivatives)
+                .map_err(|_| existing_err)
+        }
+    }
+}
+
+fn lower_place_counters_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
@@ -2779,8 +2833,18 @@ fn lower_create_token(
     }
 
     // Extended `copy_spec` token copy (V6): supports schema_version 1/6/9,
-    // graveyard_target origin, closed CR 707.9 exceptions, and temporary keywords.
+    // source/target/graveyard_target origins, closed CR 707.9 exceptions, and temporary keywords.
     if map.contains_key("copy_spec") {
+        // Wave 8: origin-aware arity (unlocks `CopySpecOrigin::Source` with 0 targets).
+        // Preserve existing dynamic `quantity` object support for targeted copies.
+        if !map.get("quantity").is_some_and(Value::is_object) {
+            return super::w7_inst_tokens_transform::lower_create_token_copy_spec(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            );
+        }
         if ctx.schema_version < 6 {
             return Err(err("copy-token creation requires schema version 6+"));
         }
@@ -3299,21 +3363,44 @@ fn lower_source_modifier(
 ) -> LoweringResult<Operation> {
     match lower_source_modifier_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::w9_damage_modifiers::lower_source_or_target_stats_w9(
-            ctx,
-            map,
-            targets,
-            derivatives,
-        )
-        .or_else(|_| {
-            super::w7_inst_modifiers_pump::lower_source_or_target_modifier_w7(
+        Err(existing_err) => {
+            match super::w9_damage_modifiers::lower_source_or_target_stats_w9(
                 ctx,
                 map,
                 targets,
                 derivatives,
-            )
-        })
-        .map_err(|_| existing_err),
+            ) {
+                Ok(op) => Ok(op),
+                Err(w9_err) => {
+                    // Wave 8Z-1 soundness guard: never let `w7_inst_modifiers_pump` ->
+                    // `w8_inst_modify_multi` drop optional target cardinality (`up_to`,
+                    // `count_parameter`, `support_source_context`) on `cards: "$targets"`
+                    // when `w9_damage_modifiers` already rejected it.
+                    if ctx.schema_version >= 6
+                        && !map.contains_key("card")
+                        && str_field(map, "cards") == Some("$targets")
+                        && ctx
+                            .current_ability
+                            .and_then(|ab| ab.target_schema.as_ref())
+                            .and_then(Value::as_object)
+                            .is_some_and(|ts| {
+                                ts.contains_key("up_to")
+                                    || ts.contains_key("count_parameter")
+                                    || ts.contains_key("support_source_context")
+                            })
+                    {
+                        return Err(w9_err);
+                    }
+                    super::w7_inst_modifiers_pump::lower_source_or_target_modifier_w7(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                    .map_err(|_| existing_err)
+                }
+            }
+        }
     }
 }
 
@@ -4612,6 +4699,14 @@ fn lower_choose_cards_apnap(
         Ok(op) => Ok(op),
         Err(existing_err) => {
             super::w7_inst_modal_choice::lower_choose_cards_apnap_w7(ctx, map, targets, derivatives)
+                .or_else(|_| {
+                    super::w7_inst_draw_hand::lower_choose_cards_apnap_target_info(
+                        ctx,
+                        map,
+                        targets,
+                        derivatives,
+                    )
+                })
                 .map_err(|_| existing_err)
         }
     }
@@ -5275,6 +5370,8 @@ fn lower_conditional_base(
             "prefix_mechanic_ids",
             "otherwise_mechanic_ids",
             "resolution_ordinal",
+            "target_binding",
+            "source_binding",
         ];
         for key in map.keys() {
             if !ALLOWED_KEYS.contains(&key.as_str()) {
@@ -5287,6 +5384,36 @@ fn lower_conditional_base(
             if !val.is_null() {
                 return Err(err(
                     "apply_if_public_condition `resolution_ordinal` must be null",
+                ));
+            }
+        }
+        if let Some(target_binding) = map.get("target_binding") {
+            if map.get("schema_version").and_then(as_u16) != Some(8) {
+                return Err(err(
+                    "apply_if_public_condition `target_binding` requires `schema_version: 8`",
+                ));
+            }
+            let ability = require_ability(ctx)?;
+            let Some(expected) = ability.target_schema.as_ref() else {
+                return Err(err(
+                    "apply_if_public_condition `target_binding` requires a targeted ability",
+                ));
+            };
+            if targets.is_empty() || target_binding != expected {
+                return Err(err(
+                    "apply_if_public_condition `target_binding` must match the ability target schema",
+                ));
+            }
+        }
+        if let Some(source_binding) = map.get("source_binding") {
+            if map.get("schema_version").and_then(as_u16) != Some(9) {
+                return Err(err(
+                    "apply_if_public_condition `source_binding` requires `schema_version: 9`",
+                ));
+            }
+            if source_binding.as_str() != Some("$source") {
+                return Err(err(
+                    "apply_if_public_condition `source_binding` must be `\"$source\"`",
                 ));
             }
         }
@@ -6255,10 +6382,16 @@ fn lower_optional_mana_payment_base(
         None
     };
     if map.contains_key("source") {
-        return fail_missing_variant(
-            "offer_optional_mana_payment (sacrifice source)",
-            "Operation::SacrificeSource",
-        );
+        return match super::w8_inst_sacrifice_opt::lower_source_sacrifice_optional_payment(
+            ctx.schema_version,
+            map,
+            targets,
+        )? {
+            super::w8_inst_sacrifice_opt::SourceSacrificeOutcome::Lowered(op) => Ok(op),
+            super::w8_inst_sacrifice_opt::SourceSacrificeOutcome::NeedsRuntimeVariant(spec) => {
+                Err(LoweringError::native(spec.missing_variant_diagnostic()))
+            }
+        };
     }
     const ALLOWED_KEYS: &[&str] = &[
         "op",
@@ -7709,7 +7842,7 @@ mod tests {
         mismatch["cost"]["R"] = json!(2);
         assert!(lower_instruction(&ctx, &mismatch, &[]).is_err());
 
-        // sv=3 sacrifice source stays fail-closed on missing Operation::SacrificeSource
+        // sv=3 sacrifice source lowers via w8_inst_sacrifice_opt (schema v6+)
         let sac_src = json!({
             "op": "offer_optional_mana_payment",
             "player": "$controller",
@@ -7723,8 +7856,15 @@ mod tests {
                 "schema_version": 2,
             },
         });
-        let sac_err = lower_instruction(&ctx, &sac_src, &[]).unwrap_err();
-        assert!(sac_err.message.contains("Operation::SacrificeSource"));
+        assert!(matches!(
+            lower_instruction(&ctx, &sac_src, &[]).unwrap(),
+            Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                price: ManaCost { generic: 0, colored: [0, 2, 0, 0, 0, 0] },
+                then_body,
+                else_body,
+            } if then_body.is_empty() && else_body == vec![Operation::SacrificeSource]
+        ));
 
         // Corpus madness object (incl. {0}), keeping life-payment additional_costs rejected
         let madness = json!({
@@ -8532,5 +8672,320 @@ mod tests {
             lower_instruction(&ctx_v6, &sacrifice_effect, &[TargetRequirement::OpponentPlayer])
                 .is_err()
         );
+    }
+
+    #[test]
+    fn wave8_apply_if_public_condition_verifies_target_and_source_bindings() {
+        let target_schema = json!({
+            "categories": ["permanent"],
+            "count": 1,
+            "types_any": ["creature"],
+            "zones": ["battlefield"]
+        });
+        let cond = json!({
+            "kind": "source_counter_at_least",
+            "schema_version": 1,
+            "counter_name": "+1/+1",
+            "amount": 1
+        });
+        let tb_effect = json!({
+            "op": "apply_if_public_condition",
+            "schema_version": 8,
+            "player": "$controller",
+            "target_binding": target_schema.clone(),
+            "condition": cond.clone(),
+            "effects": [
+                { "op": "damage", "source": "$source", "target": "$target.0", "amount": 3 }
+            ],
+            "otherwise_effects": [
+                { "op": "damage", "source": "$source", "target": "$target.0", "amount": 2 }
+            ],
+            "mechanic_ids": ["cr-120-damage", "cr-115-targets"],
+            "prefix_mechanic_ids": [],
+            "otherwise_mechanic_ids": ["cr-120-damage", "cr-115-targets"]
+        });
+        let (rec, mut prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            Some("{R}"),
+            vec!["damage.amount.positive", "damage.source.stack_current_or_lki"],
+            vec![tb_effect.clone()],
+        );
+        prog.abilities[0].target_schema = Some(target_schema.clone());
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+
+        match lower_instruction(&ctx_v6, &tb_effect, &[TargetRequirement::Creature])
+            .expect("matching schema_version 8 target_binding should lower")
+        {
+            Operation::Conditional {
+                condition: EffectCondition::PublicCondition(_),
+                then_body,
+                else_body,
+            } => {
+                assert_eq!(then_body, vec![Operation::Damage { amount: 3, target: 0 }]);
+                assert_eq!(else_body, vec![Operation::Damage { amount: 2, target: 0 }]);
+            }
+            other => panic!("expected PublicCondition conditional, got {other:?}"),
+        }
+
+        // Empty targets slice fails closed.
+        assert!(lower_instruction(&ctx_v6, &tb_effect, &[]).is_err());
+
+        // Mismatched target_binding fails closed.
+        let mut mismatched_tb = tb_effect.clone();
+        mismatched_tb["target_binding"] = json!({
+            "categories": ["player"],
+            "count": 1,
+            "zones": ["player"]
+        });
+        assert!(
+            lower_instruction(&ctx_v6, &mismatched_tb, &[TargetRequirement::Creature]).is_err()
+        );
+
+        // Wrong schema_version for target_binding fails closed.
+        let mut bad_tb_ver = tb_effect.clone();
+        bad_tb_ver["schema_version"] = json!(7);
+        assert!(lower_instruction(&ctx_v6, &bad_tb_ver, &[TargetRequirement::Creature]).is_err());
+
+        // Untargeted ability (missing target_schema) rejects target_binding.
+        let (untargeted_rec, untargeted_prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            Some("{R}"),
+            vec!["damage.amount.positive", "damage.source.stack_current_or_lki"],
+            vec![tb_effect.clone()],
+        );
+        let base_untargeted = LoweringContext::new(&untargeted_rec, &untargeted_prog, 6);
+        let ctx_untargeted = base_untargeted
+            .for_ability(&untargeted_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_instruction(&ctx_untargeted, &tb_effect, &[TargetRequirement::Creature]).is_err()
+        );
+
+        // source_binding: "$source" on schema_version 9 lowers faithfully.
+        let sb_effect = json!({
+            "op": "apply_if_public_condition",
+            "schema_version": 9,
+            "player": "$controller",
+            "source_binding": "$source",
+            "condition": cond.clone(),
+            "effects": [
+                { "op": "draw", "player": "$controller", "count": 2, "private": true }
+            ],
+            "otherwise_effects": [
+                { "op": "draw", "player": "$controller", "count": 1, "private": true }
+            ],
+            "mechanic_ids": ["cr-121-drawing-a-card"],
+            "prefix_mechanic_ids": [],
+            "otherwise_mechanic_ids": ["cr-121-drawing-a-card"]
+        });
+        match lower_instruction(&ctx_untargeted, &sb_effect, &[])
+            .expect("schema_version 9 source_binding=$source should lower")
+        {
+            Operation::Conditional {
+                condition: EffectCondition::PublicCondition(_),
+                then_body,
+                else_body,
+            } => {
+                assert_eq!(then_body, vec![Operation::Draw { amount: 2 }]);
+                assert_eq!(else_body, vec![Operation::Draw { amount: 1 }]);
+            }
+            other => panic!("expected PublicCondition conditional, got {other:?}"),
+        }
+
+        // Non-source source_binding and wrong schema_version fail closed.
+        let mut bad_sb = sb_effect.clone();
+        bad_sb["source_binding"] = json!("$target.0");
+        assert!(lower_instruction(&ctx_untargeted, &bad_sb, &[]).is_err());
+        let mut bad_sb_ver = sb_effect.clone();
+        bad_sb_ver["schema_version"] = json!(8);
+        assert!(lower_instruction(&ctx_untargeted, &bad_sb_ver, &[]).is_err());
+
+        // Unsupported condition_target and non-kicked cast_fact remain fail-closed.
+        let mut with_ct = sb_effect.clone();
+        with_ct["condition_target"] = json!("$target.0");
+        assert!(lower_instruction(&ctx_untargeted, &with_ct, &[]).is_err());
+        let mut with_cf = sb_effect;
+        with_cf["cast_fact"] = json!("$context.main_phase_cast");
+        assert!(lower_instruction(&ctx_untargeted, &with_cf, &[]).is_err());
+    }
+
+    #[test]
+    fn wave8g_sacrifice_opt_wiring_and_fail_closed_gates() {
+        let phantasmal = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 3,
+            "source": "$source.zone_object",
+            "payment": {
+                "kind": "mana",
+                "amount": 1,
+                "predicate": null,
+                "requirements": { "W": 0, "U": 1, "B": 0, "R": 0, "G": 0, "C": 0, "GENERIC": 0 },
+                "schema_version": 2,
+            },
+        });
+        let (rec, prog) =
+            make_ctx_data("resolve", "stack", Some("{U}"), vec![], vec![phantasmal.clone()]);
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(matches!(
+            lower_instruction(&ctx_v6, &phantasmal, &[]).unwrap(),
+            Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                price: ManaCost { generic: 0, colored: [0, 1, 0, 0, 0, 0] },
+                then_body,
+                else_body,
+            } if then_body.is_empty() && else_body == vec![Operation::SacrificeSource]
+        ));
+
+        // Schema v5 gate stays fail-closed.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(lower_instruction(&ctx_v5, &phantasmal, &[]).is_err());
+
+        // Non-empty targets, extra keys, and zero mana cost fail closed.
+        assert!(lower_instruction(&ctx_v6, &phantasmal, &[TargetRequirement::Player]).is_err());
+        let mut with_extra = phantasmal.clone();
+        with_extra["extra"] = json!(true);
+        assert!(lower_instruction(&ctx_v6, &with_extra, &[]).is_err());
+        let mut zero_cost = phantasmal;
+        zero_cost["payment"]["requirements"]["U"] = json!(0);
+        assert!(lower_instruction(&ctx_v6, &zero_cost, &[]).is_err());
+
+        // Unimplemented runtime upkeep variant fails closed with exact diagnostic.
+        let alt_mana = json!({
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 9,
+            "source": "$source.zone_object",
+            "alternative_mana_price": { "colors": ["W", "U"], "schema_version": 1 },
+        });
+        let alt_err = lower_instruction(&ctx_v6, &alt_mana, &[]).unwrap_err();
+        assert!(alt_err.message.contains("alternative_mana_price"));
+    }
+
+    #[test]
+    fn wave8z1_source_modifier_optional_targets_fail_closed() {
+        let eff = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "cards": "$targets",
+            "maximum_targets": 1,
+            "power": 1,
+            "toughness": 1,
+            "keywords": ["Lifelink"],
+            "schema_version": 6,
+        });
+        let targets = [TargetRequirement::Creature];
+
+        // Mandatory single target (`count: 1`, no optional schema keys) lowers cleanly.
+        let (rec, mut prog) = make_ctx_data(
+            "activate",
+            "battlefield",
+            None,
+            vec!["continuous.resolution.fixed_characteristics_until_end_of_turn"],
+            vec![eff.clone()],
+        );
+        prog.abilities[0].target_schema = Some(json!({
+            "categories": ["permanent"],
+            "types_any": ["creature"],
+            "count": 1,
+            "zones": ["battlefield"],
+        }));
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        assert!(matches!(
+            lower_instruction(&ctx_v6, &eff, &targets).unwrap(),
+            Operation::ModifyTarget {
+                target: 0,
+                modifier,
+                condition: None,
+            } if modifier.power == 1
+                && modifier.toughness == 1
+                && modifier.keywords == vec![Keyword::Lifelink]
+        ));
+
+        // Optional `up_to: 1`, `count_parameter`, and `support_source_context` MUST fail closed
+        // instead of falling through to `w7_inst_modifiers_pump` -> `w8_inst_modify_multi`.
+        for (opt_key, opt_val) in [
+            ("up_to", json!(1)),
+            ("count_parameter", json!({ "kind": "any_number" })),
+            ("support_source_context", json!(true)),
+        ] {
+            let mut opt_prog = prog.clone();
+            let mut ts = json!({
+                "categories": ["permanent"],
+                "types_any": ["creature"],
+                "zones": ["battlefield"],
+            });
+            ts[opt_key] = opt_val;
+            opt_prog.abilities[0].target_schema = Some(ts);
+            let opt_base = LoweringContext::new(&rec, &opt_prog, 6);
+            let opt_ctx = opt_base
+                .for_ability(&opt_prog.abilities[0])
+                .unwrap()
+                .for_instruction(0);
+            let e = lower_instruction(&opt_ctx, &eff, &targets).unwrap_err();
+            assert!(
+                e.message.contains(opt_key),
+                "expected `{opt_key}` fail-closed error, got: {}",
+                e.message
+            );
+        }
+
+        // Unsupported W8W-7 shapes remain strictly fail-closed on v6.
+        for bad in [
+            // Dwarven Thaumaturgist: P/T switch (schema_version 12)
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "card": "$target.0",
+                "schema_version": 12,
+            }),
+            // Indigo Faerie: color override (schema_version 22)
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "card": "$target.0",
+                "color_mode": "add",
+                "colors": ["U"],
+                "duration": "until_end_of_turn",
+                "schema_version": 22,
+            }),
+            // Keldon Mantle: source_attachment (enchanted_object)
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "card": {
+                    "kind": "source_attachment",
+                    "relation": "enchanted_object",
+                    "required_card_type": "permanent",
+                    "schema_version": 2,
+                },
+                "power": 0,
+                "toughness": 0,
+                "keywords": ["Trample"],
+                "base_power": null,
+                "base_toughness": null,
+                "set_card_types": null,
+                "set_subtypes": null,
+                "set_colors": null,
+            }),
+            // Primal Forcemage: $event.entry_object
+            json!({
+                "op": "apply_source_characteristics_until_end_of_turn",
+                "card": "$event.entry_object",
+                "power": 3,
+                "toughness": 3,
+                "keywords": [],
+                "base_power": null,
+                "base_toughness": null,
+                "set_card_types": null,
+                "set_subtypes": null,
+                "set_colors": null,
+            }),
+        ] {
+            assert!(lower_instruction(&ctx_v6, &bad, &targets).is_err());
+        }
     }
 }

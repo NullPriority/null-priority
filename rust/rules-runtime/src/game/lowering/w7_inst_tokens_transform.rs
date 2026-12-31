@@ -8,6 +8,13 @@
 //   ("exile_death_then_create_linked_copy", super::w7_inst_tokens_transform::lower_exile_death_then_create_linked_copy)
 // - Sub-shape validator for choose_objects + `copy_source` (call from choose_objects handler):
 //   super::w7_inst_tokens_transform::lower_choose_objects_copy_source
+// - Hook in instructions.rs:2784 (`lower_create_token` `copy_spec` branch):
+//   replace the unconditional `targets.len() != 1` gate with:
+//   super::w7_inst_tokens_transform::lower_create_token_copy_spec(ctx, map, targets, derivatives)
+//   (or check target arity by `parsed.origin`: 0 targets for CopySpecOrigin::Source, 1 for Target/GraveyardTarget).
+//   Unblocks 31/63 cards (30/62 commander-legal) in the wave7 `copy-token creation requires exactly one target`
+//   cluster (e.g. Scute Swarm, Jace Cunning Castaway, Skyclave Relic, Splinter Twin, Stormsplitter, 11 Eternalize cards);
+//   remaining 32/63 fail closed cleanly (15 embalm sv=2 with remove_mana_cost, 12 event_object, 4 source_attachment, 1 event_spell).
 // - Already-audited delegates in w9_exact_copy_phase_ops (do not duplicate OPCODE_TABLE entries):
 //   lower_copy_until_end_of_turn (46 occ / 25 cards)
 //   lower_choose_temporary_copy_subject (6 occ / 3 cards)
@@ -16,6 +23,19 @@
 //   super::w7_inst_tokens_transform::classify_manifest_card_residual
 // - Meld result gate helper (mod.rs:682-685, 7 meld result cards; requires derivative catalog admission):
 //   super::w7_inst_tokens_transform::is_meld_result_needing_catalog_admission
+// - Wave 8L wiring (zero invented artifacts/ variants; all unmodeled shapes fail closed):
+//   * w8_inst_copy_event -> wired inside `lower_create_token_copy_spec` for strict V6 validation
+//     and exact missing-variant diagnostics across `event_object`, `source_attachment`,
+//     `event_spell`, and `source` embalm sv=2 (existing `CopySpecOrigin` only has
+//     `{Target, GraveyardTarget, Source}`; `TokenCopyException` lacks `remove_mana_cost`,
+//     `add_ability_fragments`, `add_supertypes`).
+//   * w8_inst_tokens_ext -> wrapped by `lower_tokens_ext_fail_closed` (strict V6 validation +
+//     exact missing `Operation::*` / SBA / DFC-token diagnostics for all 5 opcodes; hook into
+//     `instructions.rs` once `Operation::{CreateTokenThenCounters, CreateRoleToken, Incubate,
+//     Earthbend, CreateTokenBatchCopy}` exist).
+//   * w8_inst_attack_tokens -> NOT imported here (all 3 opcodes need new `Operation::*`
+//     variants AND `w8_inst_attack_tokens.rs` currently calls `has_exact_keys(map, expected)`
+//     with 2 args instead of `context::has_exact_keys(raw, keys, label)` returning `LoweringResult`).
 
 //! Wave 7M (`w7_inst_tokens_copy` + `w7_inst_transform_facedown`) strict
 //! lowering helpers and closed corpus-schema validators.
@@ -65,10 +85,20 @@
 use serde_json::{Map, Value};
 
 use crate::game::artifacts::action_targets::TargetRequirement;
-use crate::game::artifacts::instruction::{Operation, StackCopySource, StackCopyTargetMode};
+use crate::game::artifacts::instruction::{
+    CopySpecOrigin, Operation, StackCopySource, StackCopyTargetMode,
+};
+use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::artifacts::TokenDefinition;
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
+use super::tokens::extract_token_creation_options;
+use super::w8_inst_copy_event::{
+    CopyEventOrigin, ParsedCopyEventInstruction, is_copy_event_spec,
+    parse_copy_event_from_instruction,
+};
+use super::w8_inst_tokens_ext::{TokensExtDisposition, TokensExtSpec, parse_tokens_ext_op};
+use super::w9_copy_spec_mishra::{merge_copy_spec_cleanup, parse_extended_copy_spec};
 
 fn err(msg: impl Into<String>) -> LoweringError {
     LoweringError::native(msg)
@@ -474,6 +504,196 @@ pub(super) fn is_meld_result_needing_catalog_admission(
     layout == "meld" && !is_land && raw_mana_cost.trim().is_empty()
 }
 
+// ============================================================================
+// 6. Wave 8 `create_token` + `copy_spec` origin-aware arity lowering
+// ============================================================================
+
+/// Lower a V6 `create_token` instruction with `copy_spec` using origin-aware
+/// target arity so `CopySpecOrigin::Source` lowers cleanly with 0 targets.
+///
+/// Reuses [`parse_extended_copy_spec`] and [`merge_copy_spec_cleanup`] from
+/// `w9_copy_spec_mishra` and [`extract_token_creation_options`] from `tokens`
+/// without duplicating validation or dropping any modifier:
+/// - `CopySpecOrigin::Source`: requires `targets.is_empty()` (unblocks 31/63
+///   corpus cards / 30 commander-legal in the `copy-token creation requires
+///   exactly one target` cluster, e.g. *Scute Swarm*, *Jace, Cunning Castaway*,
+///   *Skyclave Relic*, *Splinter Twin*, *Stormsplitter*, and 11 Eternalize cards).
+/// - `CopySpecOrigin::Target` / `CopySpecOrigin::GraveyardTarget`: requires
+///   `targets.len() == 1`.
+///
+/// Fails closed on all unrepresented corpus shapes (`schema_version: 2` embalm
+/// with `creation_origin` / `remove_mana_cost`, `origin: "event_object"` such as
+/// *Minion Reflector* / *Flameshadow Conjuring*, `origin: "source_attachment"`
+/// such as *Endless Evil* / *Helm of the Host* / *Mechanized Production*,
+/// `origin: "event_spell"` such as *Osgood, Operation Double*, extra top-level
+/// keys like `occurrence_copy_recipient_version` /
+/// `animate_noncreature_entrant_copy`, and non-empty `add_ability_fragments`).
+pub(super) fn lower_create_token_copy_spec(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let label = "copy-token `copy_spec`";
+    if ctx.schema_version < 6 {
+        return Err(err("copy-token creation requires schema version 6+"));
+    }
+    if let Some(raw_spec) = map.get("copy_spec") {
+        if is_copy_event_spec(raw_spec) {
+            let parsed = parse_copy_event_from_instruction(ctx, map)?;
+            return Err(err(format_copy_event_missing_variant(&parsed)));
+        }
+    }
+    let mut normalized = map.clone();
+    let (tapped, attacking, opt_cleanup) =
+        extract_token_creation_options(&mut normalized, ctx.schema_version)?;
+    require_exact_keys(&normalized, &["op", "controller", "quantity", "copy_spec"], label)?;
+    if str_field(&normalized, "op") != Some("create_token") {
+        return Err(err(format!("{label} requires `op: \"create_token\"`")));
+    }
+    if str_field(&normalized, "controller") != Some("$controller") {
+        return Err(err("copy-token `copy_spec` requires `$controller`"));
+    }
+    let parsed = parse_extended_copy_spec(&normalized["copy_spec"])?;
+    match parsed.origin {
+        CopySpecOrigin::Source => {
+            if !targets.is_empty() {
+                return Err(err(format!(
+                    "copy-token `copy_spec` origin `source` expects 0 targets, got {}",
+                    targets.len()
+                )));
+            }
+        }
+        CopySpecOrigin::Target | CopySpecOrigin::GraveyardTarget => {
+            if targets.len() != 1 {
+                return Err(err("copy-token creation requires exactly one target"));
+            }
+        }
+    }
+    let cleanup = merge_copy_spec_cleanup(opt_cleanup, parsed.cleanup)?;
+    let keyword_duration = parsed.effective_keyword_duration();
+    let qty = normalized
+        .get("quantity")
+        .ok_or_else(|| err(format!("{label} missing required field `quantity`")))?;
+    let count = qty
+        .as_u64()
+        .and_then(|v| if v > 0 { i32::try_from(v).ok() } else { None })
+        .ok_or_else(|| err("copy-token quantity must be a positive i32"))?;
+    Ok(Operation::CreateTokenCopy {
+        target: 0,
+        amount: AmountExpr::Fixed(count),
+        recipient: None,
+        tapped,
+        attacking,
+        cleanup,
+        origin: parsed.origin,
+        copy_exception: parsed.copy_exception,
+        temporary_keywords: parsed.temporary_keywords,
+        keyword_duration,
+    })
+}
+
+fn format_copy_event_missing_variant(parsed: &ParsedCopyEventInstruction) -> String {
+    let mut missing: Vec<&'static str> = Vec::new();
+    let origin_label = match &parsed.spec.origin {
+        CopyEventOrigin::EventObject => {
+            missing.push("CopySpecOrigin::EventObject");
+            "event_object"
+        }
+        CopyEventOrigin::SourceAttachment(_) => {
+            missing.push("CopySpecOrigin::SourceAttachment");
+            "source_attachment"
+        }
+        CopyEventOrigin::EventSpell => {
+            missing.push("CopySpecOrigin::EventSpell");
+            "event_spell"
+        }
+        CopyEventOrigin::SourceEmbalm => {
+            missing.push("CopyCreationOrigin::Embalm");
+            "source_embalm"
+        }
+    };
+    if parsed.spec.exception.remove_mana_cost {
+        missing.push("TokenCopyException::remove_mana_cost");
+    }
+    if !parsed.spec.exception.add_ability_fragments.is_empty() {
+        missing.push("TokenCopyException::add_ability_fragments");
+    }
+    if !parsed.spec.exception.add_supertypes.is_empty() {
+        missing.push("TokenCopyException::add_supertypes");
+    }
+    if parsed.meta.occurrence_copy_recipient_version.is_some() {
+        missing.push("CreateTokenCopy.occurrence_copy_recipient_version");
+    }
+    if parsed.meta.animate_noncreature_entrant_copy.is_some() {
+        missing.push("CreateTokenCopy.animate_noncreature_entrant_copy");
+    }
+    if parsed.meta.copy_membership.is_some() {
+        missing.push("CreateTokenCopy.copy_membership");
+    }
+    if parsed.meta.has_fallback_token {
+        missing.push("CreateTokenCopy.fallback_if_no_copy_created");
+    }
+    format!(
+        "copy-token `copy_spec` ({origin_label}) missing artifact variant(s): {}",
+        missing.join(", ")
+    )
+}
+
+// ============================================================================
+// 7. Wave 8L `w8_inst_tokens_ext` strict V6 fail-closed dispatcher
+// ============================================================================
+
+/// Strictly validates Wave 8E extended token-creation and batch-copy opcodes
+/// (`create_token_then_counters`, `create_role_token`, `incubate`,
+/// `earthbend_land`, `create_token_batch.copy_batch`) under schema version 6+
+/// and fails closed with the exact missing `artifacts/` variant diagnostic.
+///
+/// None of these 5 opcodes has a lossless representation on existing
+/// `Operation::*` variants.
+#[allow(dead_code)]
+pub(super) fn lower_tokens_ext_fail_closed(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let label = "tokens_ext";
+    require_v6(ctx, label)?;
+    let parsed = parse_tokens_ext_op(&Value::Object(map.clone()), ctx.schema_version)?;
+    match &parsed {
+        TokensExtSpec::CreateTokenThenCounters(_)
+        | TokensExtSpec::Incubate(_)
+        | TokensExtSpec::CopyBatch(_) => {
+            if !targets.is_empty() {
+                return Err(err(format!(
+                    "{label} untargeted opcode expects 0 target requirements, got {}",
+                    targets.len()
+                )));
+            }
+        }
+        TokensExtSpec::CreateRoleToken(_) | TokensExtSpec::EarthbendLand(_) => {}
+    }
+    let diagnostic = match parsed.disposition() {
+        TokensExtDisposition::NeedsCreateTokenThenCountersOp => {
+            "create_token_then_counters missing artifact variant: Operation::CreateTokenThenCounters"
+        }
+        TokensExtDisposition::NeedsCreateRoleTokenOpAndSba => {
+            "create_role_token missing artifact variant: Operation::CreateRoleToken + CR 303.4j Role uniqueness SBA"
+        }
+        TokensExtDisposition::NeedsIncubateOpAndDfcToken => {
+            "incubate missing artifact variant: Operation::Incubate + double-faced Incubator TokenDefinition"
+        }
+        TokensExtDisposition::NeedsEarthbendOp => {
+            "earthbend_land missing artifact variant: Operation::Earthbend (CR 701.66)"
+        }
+        TokensExtDisposition::NeedsCreateTokenBatchCopyOp => {
+            "create_token_batch.copy_batch missing artifact variant: Operation::CreateTokenBatchCopy"
+        }
+    };
+    Err(err(diagnostic))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -789,5 +1009,589 @@ mod tests {
         assert!(!is_meld_result_needing_catalog_admission("meld", true, ""));
         assert!(!is_meld_result_needing_catalog_admission("meld", false, "{2}{W}"));
         assert!(!is_meld_result_needing_catalog_admission("normal", false, ""));
+    }
+
+    #[test]
+    fn create_token_copy_spec_source_lowers_untargeted_and_preserves_modifiers() {
+        use crate::game::artifacts::instruction::TokenCleanup;
+        use crate::game::artifacts::{Keyword, ManaColor};
+
+        // 1. Plain source self-copy (e.g. Scute Swarm)
+        let scute = run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "schema_version": 1,
+                    "origin": "source",
+                    "cleanup": "none",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": {
+                        "schema_version": 1,
+                        "add_ability_fragments": [],
+                        "add_card_types": [],
+                        "add_keywords": [],
+                        "add_subtypes": [],
+                        "colors": null,
+                        "creature_subtypes": null,
+                        "power": null,
+                        "toughness": null,
+                        "remove_legendary": false
+                    }
+                }
+            }),
+            &[],
+        )
+        .expect("Scute Swarm source self-copy should lower with 0 targets");
+        assert_eq!(
+            scute,
+            Operation::CreateTokenCopy {
+                target: 0,
+                amount: AmountExpr::Fixed(1),
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+                origin: CopySpecOrigin::Source,
+                copy_exception: None,
+                temporary_keywords: Vec::new(),
+                keyword_duration: None,
+            }
+        );
+
+        // 2. Source self-copy with qty=2 + tapped (Skyclave Relic)
+        let relic = run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 2,
+                "tapped": true,
+                "copy_spec": {
+                    "schema_version": 1,
+                    "origin": "source",
+                    "cleanup": "none",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": { "schema_version": 1 }
+                }
+            }),
+            &[],
+        )
+        .expect("Skyclave Relic tapped 2-copy should lower");
+        assert!(matches!(
+            relic,
+            Operation::CreateTokenCopy {
+                amount: AmountExpr::Fixed(2),
+                tapped: true,
+                origin: CopySpecOrigin::Source,
+                ..
+            }
+        ));
+
+        // 3. Source self-copy with cleanup + keyword (Splinter Twin)
+        let twin = run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "schema_version": 1,
+                    "origin": "source",
+                    "cleanup": "exile_next_end_step",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": {
+                        "schema_version": 1,
+                        "add_keywords": ["Haste"]
+                    }
+                }
+            }),
+            &[],
+        )
+        .expect("Splinter Twin source copy should preserve cleanup and haste");
+        match twin {
+            Operation::CreateTokenCopy {
+                cleanup,
+                origin,
+                copy_exception,
+                ..
+            } => {
+                assert_eq!(origin, CopySpecOrigin::Source);
+                assert_eq!(cleanup, Some(TokenCleanup::ExileAtEndStep));
+                assert_eq!(
+                    copy_exception.expect("exception preserved").add_keywords,
+                    vec![Keyword::Haste]
+                );
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        // 4. Eternalize sv=1 source self-copy (e.g. Adorned Pouncer)
+        let eternalize = run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "schema_version": 1,
+                    "origin": "source",
+                    "cleanup": "none",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": {
+                        "schema_version": 1,
+                        "add_subtypes": ["zombie"],
+                        "colors": ["B"],
+                        "power": 4,
+                        "toughness": 4
+                    }
+                }
+            }),
+            &[],
+        )
+        .expect("Eternalize sv=1 source copy should lower");
+        match eternalize {
+            Operation::CreateTokenCopy {
+                origin,
+                copy_exception,
+                ..
+            } => {
+                assert_eq!(origin, CopySpecOrigin::Source);
+                let exc = copy_exception.expect("eternalize exception preserved");
+                assert_eq!(exc.add_subtypes, vec!["zombie".to_string()]);
+                assert_eq!(exc.set_colors, Some(vec![ManaColor::Black]));
+                assert_eq!(exc.power, Some(4));
+                assert_eq!(exc.toughness, Some(4));
+            }
+            other => panic!("unexpected op: {other:?}"),
+        }
+
+        // 5. Target and GraveyardTarget still require exactly 1 target
+        let target_op = run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "schema_version": 1,
+                    "origin": "graveyard_target",
+                    "cleanup": "none",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": { "schema_version": 1 }
+                }
+            }),
+            &[TargetRequirement::Creature],
+        )
+        .expect("graveyard_target copy_spec should lower with 1 target");
+        assert!(matches!(
+            target_op,
+            Operation::CreateTokenCopy {
+                target: 0,
+                origin: CopySpecOrigin::GraveyardTarget,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn create_token_copy_spec_fails_closed_on_arity_and_unmodeled_shapes() {
+        // Source with 1 target must fail closed
+        assert!(run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "schema_version": 1,
+                    "origin": "source",
+                    "cleanup": "none",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": { "schema_version": 1 }
+                }
+            }),
+            &[TargetRequirement::Creature],
+        )
+        .is_err());
+
+        // Target with 0 targets or 2 targets must fail closed
+        for targs in [vec![], vec![TargetRequirement::Creature, TargetRequirement::Creature]] {
+            assert!(run_handler(
+                lower_create_token_copy_spec,
+                6,
+                json!({
+                    "op": "create_token",
+                    "controller": "$controller",
+                    "quantity": 1,
+                    "copy_spec": {
+                        "schema_version": 1,
+                        "origin": "target",
+                        "cleanup": "none",
+                        "keyword_duration": "zone_object",
+                        "temporary_keywords": [],
+                        "exception": { "schema_version": 1 }
+                    }
+                }),
+                &targs,
+            )
+            .is_err());
+        }
+
+        // Embalm sv=2 (remove_mana_cost + creation_origin) must fail closed
+        assert!(run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "schema_version": 2,
+                    "creation_origin": "embalm",
+                    "origin": "source",
+                    "cleanup": "none",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": {
+                        "schema_version": 2,
+                        "add_subtypes": ["zombie"],
+                        "colors": ["W"],
+                        "remove_mana_cost": true
+                    }
+                }
+            }),
+            &[],
+        )
+        .is_err());
+
+        // event_object (Minion Reflector / Flameshadow Conjuring) must fail closed
+        assert!(run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "schema_version": 1,
+                    "origin": "event_object",
+                    "cleanup": "none",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": {
+                        "schema_version": 1,
+                        "add_keywords": ["Haste"],
+                        "add_ability_fragments": [{ "kind": "granted_triggered", "value": {} }]
+                    }
+                }
+            }),
+            &[],
+        )
+        .is_err());
+
+        // source_attachment sv=3 (Endless Evil) must fail closed
+        assert!(run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "schema_version": 3,
+                    "origin": "source_attachment",
+                    "attachment_kind": "enchanted",
+                    "attachment_reference": {
+                        "kind": "source_attachment",
+                        "relation": "enchanted_object",
+                        "required_card_type": "creature",
+                        "schema_version": 2
+                    },
+                    "cleanup": "none",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": { "schema_version": 1, "power": 1, "toughness": 1 }
+                }
+            }),
+            &[],
+        )
+        .is_err());
+
+        // Extra top-level modifier (Bramble Sovereign / Ultron) must fail closed
+        assert!(run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "occurrence_copy_recipient_version": 1,
+                "copy_spec": {
+                    "schema_version": 1,
+                    "origin": "source",
+                    "cleanup": "none",
+                    "keyword_duration": "zone_object",
+                    "temporary_keywords": [],
+                    "exception": { "schema_version": 1 }
+                }
+            }),
+            &[],
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn wave8l_copy_event_and_tokens_ext_fail_closed_with_exact_diagnostics() {
+        // event_object (Miirym) -> CopySpecOrigin::EventObject
+        let ev_obj = run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "cleanup": "none",
+                    "exception": { "schema_version": 1, "remove_legendary": true },
+                    "keyword_duration": "zone_object",
+                    "origin": "event_object",
+                    "schema_version": 1,
+                    "temporary_keywords": []
+                }
+            }),
+            &[],
+        )
+        .unwrap_err();
+        assert!(ev_obj.to_string().contains("CopySpecOrigin::EventObject"));
+
+        // event_spell (Osgood) -> CopySpecOrigin::EventSpell
+        let ev_spell = run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "cleanup": "none",
+                    "exception": { "schema_version": 1, "remove_legendary": true },
+                    "keyword_duration": "zone_object",
+                    "origin": "event_spell",
+                    "schema_version": 4,
+                    "temporary_keywords": []
+                }
+            }),
+            &[],
+        )
+        .unwrap_err();
+        assert!(ev_spell.to_string().contains("CopySpecOrigin::EventSpell"));
+
+        // source_attachment (Endless Evil) -> CopySpecOrigin::SourceAttachment
+        let src_att = run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "attachment_kind": "enchanted",
+                    "attachment_reference": {
+                        "kind": "source_attachment",
+                        "relation": "enchanted_object",
+                        "required_card_type": "creature",
+                        "schema_version": 2
+                    },
+                    "cleanup": "none",
+                    "exception": { "schema_version": 1, "power": 1, "toughness": 1 },
+                    "keyword_duration": "zone_object",
+                    "origin": "source_attachment",
+                    "schema_version": 3,
+                    "temporary_keywords": []
+                }
+            }),
+            &[],
+        )
+        .unwrap_err();
+        assert!(
+            src_att
+                .to_string()
+                .contains("CopySpecOrigin::SourceAttachment")
+        );
+
+        // source embalm sv=2 -> TokenCopyException::remove_mana_cost
+        let embalm = run_handler(
+            lower_create_token_copy_spec,
+            6,
+            json!({
+                "op": "create_token",
+                "controller": "$controller",
+                "quantity": 1,
+                "copy_spec": {
+                    "cleanup": "none",
+                    "creation_origin": "embalm",
+                    "exception": {
+                        "schema_version": 2,
+                        "add_subtypes": ["zombie"],
+                        "colors": ["W"],
+                        "remove_mana_cost": true
+                    },
+                    "keyword_duration": "zone_object",
+                    "origin": "source",
+                    "schema_version": 2,
+                    "temporary_keywords": []
+                }
+            }),
+            &[],
+        )
+        .unwrap_err();
+        assert!(
+            embalm
+                .to_string()
+                .contains("TokenCopyException::remove_mana_cost")
+        );
+
+        // tokens_ext: v5 rejected, untargeted arity enforced, all 5 opcodes emit exact variant error
+        let incubate_json = json!({
+            "op": "incubate",
+            "amount": 2,
+            "controller": "$controller",
+            "repetitions": 1,
+            "schema_version": 1,
+            "source": "$source"
+        });
+        assert!(run_handler(lower_tokens_ext_fail_closed, 5, incubate_json.clone(), &[]).is_err());
+        assert!(
+            run_handler(
+                lower_tokens_ext_fail_closed,
+                6,
+                incubate_json.clone(),
+                &[TargetRequirement::Creature],
+            )
+            .is_err()
+        );
+        assert!(
+            run_handler(lower_tokens_ext_fail_closed, 6, incubate_json, &[])
+                .unwrap_err()
+                .to_string()
+                .contains("Operation::Incubate")
+        );
+
+        assert!(
+            run_handler(
+                lower_tokens_ext_fail_closed,
+                6,
+                json!({
+                    "op": "create_token_then_counters",
+                    "schema_version": 1,
+                    "controller": "$controller",
+                    "source": "$source",
+                    "token_mechanics": ["cr-111-tokens"],
+                    "amount": 3,
+                    "token": {
+                        "op": "create_token",
+                        "controller": "$controller",
+                        "name": "Fractal Token",
+                        "quantity": 1,
+                        "characteristics": {
+                            "type_line": "Token Creature — Fractal",
+                            "colors": ["U", "G"],
+                            "power": "0",
+                            "toughness": "0",
+                            "literal_token_name_version": 1
+                        }
+                    }
+                }),
+                &[],
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("Operation::CreateTokenThenCounters")
+        );
+
+        assert!(
+            run_handler(
+                lower_tokens_ext_fail_closed,
+                6,
+                json!({
+                    "op": "create_role_token",
+                    "name": "Wicked",
+                    "controller": "$controller",
+                    "aura_target_ref": "$target.0",
+                    "quantity": 1,
+                    "characteristics": {
+                        "type_line": "Token Enchantment — Aura Role",
+                        "colors": [],
+                        "ability_fragments": [
+                            {
+                                "kind": "enchant",
+                                "value": { "controller_relation": "any", "object_kind": "creature", "schema_version": 1 }
+                            },
+                            {
+                                "kind": "static_component",
+                                "value": { "schema_version": 1, "semantic_key": "k:static:role:1" }
+                            },
+                            {
+                                "kind": "granted_triggered",
+                                "value": {
+                                    "ability_id": "trigger:front:n1:granted:token:2",
+                                    "event": "permanent.graveyard.self",
+                                    "label": "When this enchantment is put into a graveyard from the battlefield, each opponent loses 1 life.",
+                                    "schema_version": 1,
+                                    "semantic_key": "k:trigger:role:2"
+                                }
+                            }
+                        ]
+                    }
+                }),
+                &[TargetRequirement::Creature],
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("Operation::CreateRoleToken")
+        );
+
+        assert!(
+            run_handler(
+                lower_tokens_ext_fail_closed,
+                6,
+                json!({ "op": "earthbend_land", "target": "$target.0", "amount": 2 }),
+                &[TargetRequirement::Creature],
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("Operation::Earthbend")
+        );
+
+        assert!(
+            run_handler(
+                lower_tokens_ext_fail_closed,
+                6,
+                json!({
+                    "op": "create_token_batch",
+                    "controller": "$controller",
+                    "copy_batch": { "kind": "controller_tokens", "schema_version": 1 }
+                }),
+                &[],
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("Operation::CreateTokenBatchCopy")
+        );
     }
 }

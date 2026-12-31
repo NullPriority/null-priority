@@ -1,0 +1,1246 @@
+//! W8_HOOKLIST:
+//! Additive Wave 8E zero-compile submodule for multi-target (`cards: "$targets"`) and
+//! `while_source_remains_tapped` modifier lowering.
+//! Covers 104 `apply_source_characteristics_until_end_of_turn` instructions (100 unique cards,
+//! 98 commander-legal, all 100 blocked in `np_project_v6_wave7_final/results.jsonl`),
+//! 1 `modify_stats_until_end_of_turn` multi-target instruction (*Sea Hag // Aquatic Ingress*),
+//! and 11 non-modifier `while_source_remains_tapped` instructions (10 `tap` + 1 `set_public_tap_state`).
+//!
+//! 1. Module registration in `rust/rules-runtime/src/game/lowering/mod.rs`:
+//!    ```ignore
+//!    mod w8_inst_modify_multi;
+//!    ```
+//!
+//! 2. Hook sites in `rust/rules-runtime/src/game/lowering/instructions.rs`:
+//!    - `lower_source_modifier_base` (line ~3370, `op == "apply_source_characteristics_until_end_of_turn"`):
+//!      Before rejecting `ab.event == "resolve"` or non-`$source.zone_object` targets, delegate
+//!      when `map.get("cards").and_then(Value::as_str) == Some("$targets")` or
+//!      `map.contains_key("while_source_remains_tapped")` to:
+//!      `super::w8_inst_modify_multi::lower_multi_target_modifier_v6(map, targets, ctx.schema_version)`
+//!    - `lower_target_or_source_modifier` (line ~3272, `op == "modify_stats_until_end_of_turn"`):
+//!      When `map.get("cards").and_then(Value::as_str) == Some("$targets")`, delegate to:
+//!      `super::w8_inst_modify_multi::parse_modify_stats_multi_target(map, ctx.schema_version)`
+//!    - `tap` / `set_public_tap_state` lowering sites:
+//!      When `map.contains_key("while_source_remains_tapped")`, delegate to:
+//!      `super::w8_inst_modify_multi::parse_while_source_remains_tapped_rider(map, ctx.schema_version)`
+//!
+//! 3. Observed corpus breakdown (from `np_project_v6_wave7_final/results.jsonl` + `corpus_enriched_jsonl`):
+//!    - `apply_source_characteristics_until_end_of_turn` (104 insts / 100 unique cards / 98 commander-legal):
+//!      * 66 fixed/dynamic stat+keyword multi-target (`schema_version: 6`)
+//!        e.g. *Abandon Reason*, *Ajani Steadfast*, *Hope and Glory*, *Sick and Tired*, *Symbiosis*
+//!        (1 dynamic P/T: *Gumdrop Poisoner // Tempt with Treats*, `public_turn_history` / `life_gained`)
+//!      * 12 `while_source_remains_tapped: true` (`schema_version: 6`, `maximum_targets: 1`)
+//!        e.g. *Ashnod's Battle Gear*, *Frightshroud Courier*, *Spirit Shield*, *Tawnos's Weaponry*
+//!      * 9 `until_controller_next_turn: true` (`schema_version: 6`, `maximum_targets: 1`)
+//!        e.g. *Jace, the Perfected Mind*, *Dihada, Binder of Wills*, *Liliana, the Last Hope*
+//!      * 9 `announced_target_count: true` (`schema_version: 6`):
+//!        7 `selected_target_count` (e.g. *Divine Resilience*, *Phalanx Formation*, *Ajani's Presence*),
+//!        2 `cast_x_effect_amount` (*Part Water*, *Ghost-Lit Drifter*)
+//!      * 5 `color_mode: "set"` + `colors: [W|U|B|R|G]` + `duration: "until_end_of_turn"` (`schema_version: 23`)
+//!        (*Dwarven Song*, *Touch of Darkness*, *Sylvan Paradise*, *Sea Kings' Blessing*, *Heaven's Gate*)
+//!      * 1 `schema_version: 13` predicate + `characteristics: { power, toughness }` + `while_source_remains_tapped`
+//!        (*Thran Weaponry*)
+//!      * 1 `schema_version: 2` `$target.0` animate characteristics + `while_source_remains_tapped`
+//!        (*The Blackstaff of Waterdeep*)
+//!      * 1 `schema_version: 12` switch P/T (`announced_target_count: true`, `selected_target_count`)
+//!        (*Inversion Behemoth*)
+//!    - `modify_stats_until_end_of_turn` with `cards: "$targets"` (1 inst):
+//!      * *Sea Hag // Aquatic Ingress* (`power: 1, toughness: 0`)
+//!    - Non-modifier `while_source_remains_tapped: true` (11 insts):
+//!      * 10 `tap` (`$target.0`, e.g. *Amber Prison*, *Ice Floe*, *Sand Squid*)
+//!      * 1 `set_public_tap_state` (*Kill Switch*)
+//!
+//! 4. Native lowering boundary (fail-closed):
+//!    - Zero card-name dispatch, zero silent fallbacks, zero existing files modified.
+//!    - Returns `Ok(Operation::ModifyTarget { .. })` ONLY when the modifier is strictly lossless
+//!      for the existing runtime (`targets.len() == 1`, `maximum_targets == Fixed(1)`,
+//!      `duration == UntilEndOfTurn`, fixed P/T, `!announced_target_count`).
+//!    - All other validated shapes fail closed with exact diagnostic naming the missing runtime
+//!      primitive (`Operation::ModifyTargets`, `ModifierDuration::WhileSourceRemainsTapped`,
+//!      `ModifierDuration::UntilControllerNextTurn`, `Operation::SetTargetsColors`,
+//!      `Operation::SwitchTargetsPowerToughness`, `Operation::TapWhileSourceRemainsTapped`).
+
+use std::collections::BTreeSet;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::game::artifacts::action_targets::TargetRequirement;
+use crate::game::artifacts::instruction::Operation;
+use crate::game::artifacts::object_predicate::ObjectPredicate;
+use crate::game::artifacts::{CardType, Keyword, ManaColor};
+use crate::game::layers::Modifier;
+
+use super::context::{
+    LoweringError, LoweringResult, exact_bool, exact_i32, exact_str, exact_u32,
+    mana_color_from_symbol,
+};
+use super::predicates::lower_object_predicate_ext;
+use super::quantities::lower_modifier_keywords;
+
+const TARGETS_SENTINEL: &str = "$targets";
+const SINGLE_TARGET_SENTINEL: &str = "$target.0";
+const SOURCE_SENTINEL: &str = "$source";
+
+const BASE_MULTI_KEYS: &[&str] = &[
+    "cards",
+    "keywords",
+    "maximum_targets",
+    "op",
+    "power",
+    "schema_version",
+    "toughness",
+];
+const TAPPED_MULTI_KEYS: &[&str] = &[
+    "cards",
+    "keywords",
+    "maximum_targets",
+    "op",
+    "power",
+    "schema_version",
+    "toughness",
+    "while_source_remains_tapped",
+];
+const UNTIL_NEXT_TURN_MULTI_KEYS: &[&str] = &[
+    "cards",
+    "keywords",
+    "maximum_targets",
+    "op",
+    "power",
+    "schema_version",
+    "toughness",
+    "until_controller_next_turn",
+];
+const ANNOUNCED_MULTI_KEYS: &[&str] = &[
+    "announced_target_count",
+    "cards",
+    "keywords",
+    "maximum_targets",
+    "op",
+    "power",
+    "schema_version",
+    "toughness",
+];
+const COLOR_SET_MULTI_KEYS: &[&str] = &[
+    "announced_target_count",
+    "cards",
+    "color_mode",
+    "colors",
+    "duration",
+    "maximum_targets",
+    "op",
+    "schema_version",
+];
+const SWITCH_PT_MULTI_KEYS: &[&str] = &[
+    "announced_target_count",
+    "cards",
+    "maximum_targets",
+    "op",
+    "schema_version",
+];
+const PREDICATE_TAPPED_KEYS: &[&str] = &[
+    "characteristics",
+    "op",
+    "predicate",
+    "schema_version",
+    "while_source_remains_tapped",
+];
+const ANIMATE_TAPPED_KEYS: &[&str] = &[
+    "card",
+    "characteristics",
+    "op",
+    "schema_version",
+    "while_source_remains_tapped",
+];
+const MODIFY_STATS_MULTI_KEYS: &[&str] = &["cards", "op", "power", "toughness"];
+const TAP_WHILE_TAPPED_KEYS: &[&str] = &["card", "op", "while_source_remains_tapped"];
+const SET_PUBLIC_TAP_WHILE_TAPPED_KEYS: &[&str] = &[
+    "op",
+    "set",
+    "source",
+    "tapped",
+    "while_source_remains_tapped",
+];
+const SELECTED_TARGET_COUNT_KEYS: &[&str] = &["kind", "schema_version"];
+const CAST_X_AMOUNT_KEYS: &[&str] = &["coefficient", "kind", "schema_version"];
+const SCALAR_PUBLIC_HISTORY_KEYS: &[&str] = &[
+    "binding_id",
+    "characteristic",
+    "coefficient",
+    "history_fact",
+    "kind",
+    "origin",
+    "schema_version",
+];
+const PREDICATE_CHAR_KEYS: &[&str] = &["power", "toughness"];
+const ANIMATE_CHAR_KEYS: &[&str] = &[
+    "base_power",
+    "base_toughness",
+    "card_types",
+    "colors",
+    "creature_subtypes",
+    "keywords",
+    "remove_all_abilities",
+    "retain_creature_subtypes",
+    "retain_types",
+    "schema_version",
+];
+
+fn has_exact_keys(map: &Map<String, Value>, expected: &[&str]) -> bool {
+    map.len() == expected.len() && expected.iter().all(|key| map.contains_key(*key))
+}
+
+fn require_v6(schema_version: u16, label: &str) -> LoweringResult<()> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(format!(
+            "{label} requires schema version 6+"
+        )));
+    }
+    Ok(())
+}
+
+fn require_field<'a>(map: &'a Map<String, Value>, key: &str, label: &str) -> LoweringResult<&'a Value> {
+    map.get(key)
+        .ok_or_else(|| LoweringError::native(format!("{label} is missing required field `{key}`")))
+}
+
+fn validate_unique_keywords(keywords: &[Keyword], label: &str) -> LoweringResult<()> {
+    let mut seen = BTreeSet::new();
+    for kw in keywords {
+        if !seen.insert(*kw) {
+            return Err(LoweringError::native(format!(
+                "{label} contains duplicate keyword `{kw:?}`"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn parse_card_type_strict(name: &str, label: &str) -> LoweringResult<CardType> {
+    match name {
+        "Artifact" => Ok(CardType::Artifact),
+        "Creature" => Ok(CardType::Creature),
+        "Enchantment" => Ok(CardType::Enchantment),
+        "Instant" => Ok(CardType::Instant),
+        "Land" => Ok(CardType::Land),
+        "Planeswalker" => Ok(CardType::Planeswalker),
+        "Sorcery" => Ok(CardType::Sorcery),
+        "Battle" => Ok(CardType::Battle),
+        other => Err(LoweringError::native(format!(
+            "{label} has unsupported card type `{other}`"
+        ))),
+    }
+}
+
+/// Duration qualifier for multi-target and source-tapped modifiers.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MultiModifierDuration {
+    UntilEndOfTurn,
+    WhileSourceRemainsTapped,
+    UntilControllerNextTurn,
+}
+
+/// Target count ceiling parsed from `maximum_targets`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum MaximumTargetsSpec {
+    Fixed(u32),
+    SelectedTargetCount { schema_version: u32 },
+    CastXEffectAmount { coefficient: i32, schema_version: u32 },
+}
+
+/// Dynamic scalar modifier operand mined from `Gumdrop Poisoner // Tempt with Treats`.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct DynamicTurnHistoryScalar {
+    pub binding_id: String,
+    pub coefficient: i32,
+    pub history_fact: String,
+    pub origin: String,
+    pub schema_version: u32,
+}
+
+/// Stat delta pair (`power`, `toughness`) for modifier instructions.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum StatDeltaSpec {
+    Fixed {
+        power: i32,
+        toughness: i32,
+    },
+    Dynamic {
+        power: DynamicTurnHistoryScalar,
+        toughness: DynamicTurnHistoryScalar,
+    },
+}
+
+/// Parsed `apply_source_characteristics_until_end_of_turn` animation payload
+/// for `while_source_remains_tapped` (`The Blackstaff of Waterdeep`).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnimateWhileTappedSpec {
+    pub base_power: i32,
+    pub base_toughness: i32,
+    pub card_types: Vec<CardType>,
+    pub colors: Option<Vec<ManaColor>>,
+    pub creature_subtypes: Option<Vec<String>>,
+    pub keywords: Vec<Keyword>,
+    pub remove_all_abilities: bool,
+    pub retain_creature_subtypes: bool,
+    pub retain_types: bool,
+    pub schema_version: u32,
+}
+
+/// Strict typed spec for every multi-target (`cards: "$targets"`) and
+/// `while_source_remains_tapped` modifier instruction in Wave 8E.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MultiTargetModifierSpec {
+    /// `apply_source_characteristics_until_end_of_turn` with `cards: "$targets"`
+    /// covering fixed P/T+keywords, dynamic turn-history P/T, `announced_target_count`,
+    /// `while_source_remains_tapped`, and `until_controller_next_turn`.
+    StatsAndKeywords {
+        stats: StatDeltaSpec,
+        keywords: Vec<Keyword>,
+        maximum_targets: MaximumTargetsSpec,
+        announced_target_count: bool,
+        duration: MultiModifierDuration,
+        schema_version: u32,
+    },
+    /// `apply_source_characteristics_until_end_of_turn` with `color_mode: "set"` (`schema_version: 23`).
+    SetColors {
+        colors: Vec<ManaColor>,
+        maximum_targets: MaximumTargetsSpec,
+        announced_target_count: bool,
+        duration: MultiModifierDuration,
+        schema_version: u32,
+    },
+    /// `apply_source_characteristics_until_end_of_turn` switch P/T (`schema_version: 12`).
+    SwitchPowerToughness {
+        maximum_targets: MaximumTargetsSpec,
+        announced_target_count: bool,
+        duration: MultiModifierDuration,
+        schema_version: u32,
+    },
+    /// `apply_source_characteristics_until_end_of_turn` predicate + P/T + `while_source_remains_tapped`
+    /// (`schema_version: 13`, *Thran Weaponry*).
+    PredicateWhileTapped {
+        power: i32,
+        toughness: i32,
+        predicate: ObjectPredicate,
+        schema_version: u32,
+    },
+    /// `apply_source_characteristics_until_end_of_turn` animate `$target.0` + `while_source_remains_tapped`
+    /// (`schema_version: 2`, *The Blackstaff of Waterdeep*).
+    AnimateTargetWhileTapped {
+        characteristics: AnimateWhileTappedSpec,
+        schema_version: u32,
+    },
+    /// `modify_stats_until_end_of_turn` with `cards: "$targets"` (*Sea Hag // Aquatic Ingress*).
+    ModifyStatsUntilEndOfTurn {
+        power: i32,
+        toughness: i32,
+    },
+}
+
+/// Strict typed spec for non-modifier `while_source_remains_tapped: true` instructions.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WhileSourceTappedRiderSpec {
+    /// `tap` (`card: "$target.0"`, `while_source_remains_tapped: true`).
+    TapTarget {
+        card: String,
+    },
+    /// `set_public_tap_state` (`source: "$source"`, `tapped: true`, `while_source_remains_tapped: true`).
+    SetPublicTapState {
+        tapped: bool,
+    },
+}
+
+/// Validate and parse `maximum_targets` JSON value.
+pub fn parse_maximum_targets(value: &Value, label: &str) -> LoweringResult<MaximumTargetsSpec> {
+    if let Some(raw) = value.as_u64() {
+        let count = u32::try_from(raw)
+            .map_err(|_| LoweringError::native(format!("{label} exceeds u32 range ({raw})")))?;
+        if count == 0 {
+            return Err(LoweringError::native(format!(
+                "{label} must be a positive integer"
+            )));
+        }
+        return Ok(MaximumTargetsSpec::Fixed(count));
+    }
+    let obj = value
+        .as_object()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be a positive integer or object")))?;
+    let kind = exact_str(require_field(obj, "kind", label)?, &format!("{label}.kind"))?;
+    match kind {
+        "selected_target_count" => {
+            if !has_exact_keys(obj, SELECTED_TARGET_COUNT_KEYS) {
+                return Err(LoweringError::native(format!(
+                    "{label} selected_target_count has unexpected or missing keys"
+                )));
+            }
+            let sv = exact_u32(
+                require_field(obj, "schema_version", label)?,
+                &format!("{label}.schema_version"),
+            )?;
+            if sv != 1 {
+                return Err(LoweringError::native(format!(
+                    "{label}.schema_version must be 1 for selected_target_count"
+                )));
+            }
+            Ok(MaximumTargetsSpec::SelectedTargetCount { schema_version: sv })
+        }
+        "cast_x_effect_amount" => {
+            if !has_exact_keys(obj, CAST_X_AMOUNT_KEYS) {
+                return Err(LoweringError::native(format!(
+                    "{label} cast_x_effect_amount has unexpected or missing keys"
+                )));
+            }
+            let sv = exact_u32(
+                require_field(obj, "schema_version", label)?,
+                &format!("{label}.schema_version"),
+            )?;
+            if sv != 1 {
+                return Err(LoweringError::native(format!(
+                    "{label}.schema_version must be 1 for cast_x_effect_amount"
+                )));
+            }
+            let coeff = exact_i32(
+                require_field(obj, "coefficient", label)?,
+                &format!("{label}.coefficient"),
+            )?;
+            if coeff <= 0 {
+                return Err(LoweringError::native(format!(
+                    "{label}.coefficient must be positive"
+                )));
+            }
+            Ok(MaximumTargetsSpec::CastXEffectAmount {
+                coefficient: coeff,
+                schema_version: sv,
+            })
+        }
+        other => Err(LoweringError::native(format!(
+            "{label}.kind `{other}` is not supported for multi-target modifiers"
+        ))),
+    }
+}
+
+fn parse_dynamic_history_scalar(
+    value: &Value,
+    label: &str,
+) -> LoweringResult<DynamicTurnHistoryScalar> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be a JSON object")))?;
+    if !has_exact_keys(obj, SCALAR_PUBLIC_HISTORY_KEYS) {
+        return Err(LoweringError::native(format!(
+            "{label} scalar_effect_amount has unexpected or missing keys"
+        )));
+    }
+    let kind = exact_str(require_field(obj, "kind", label)?, &format!("{label}.kind"))?;
+    if kind != "scalar_effect_amount" {
+        return Err(LoweringError::native(format!(
+            "{label}.kind must be `scalar_effect_amount`, got `{kind}`"
+        )));
+    }
+    let origin = exact_str(require_field(obj, "origin", label)?, &format!("{label}.origin"))?;
+    if origin != "public_turn_history" {
+        return Err(LoweringError::native(format!(
+            "{label}.origin `{origin}` is not supported in multi-target modifier"
+        )));
+    }
+    if !require_field(obj, "characteristic", label)?.is_null() {
+        return Err(LoweringError::native(format!(
+            "{label}.characteristic must be null for public_turn_history"
+        )));
+    }
+    let sv = exact_u32(
+        require_field(obj, "schema_version", label)?,
+        &format!("{label}.schema_version"),
+    )?;
+    if sv != 1 {
+        return Err(LoweringError::native(format!(
+            "{label}.schema_version must be 1 for scalar_effect_amount"
+        )));
+    }
+    let binding_id = exact_str(
+        require_field(obj, "binding_id", label)?,
+        &format!("{label}.binding_id"),
+    )?;
+    if binding_id.is_empty() {
+        return Err(LoweringError::native(format!(
+            "{label}.binding_id must be non-empty"
+        )));
+    }
+    let history_fact = exact_str(
+        require_field(obj, "history_fact", label)?,
+        &format!("{label}.history_fact"),
+    )?;
+    if history_fact.is_empty() {
+        return Err(LoweringError::native(format!(
+            "{label}.history_fact must be non-empty"
+        )));
+    }
+    let coefficient = exact_i32(
+        require_field(obj, "coefficient", label)?,
+        &format!("{label}.coefficient"),
+    )?;
+    if coefficient == 0 {
+        return Err(LoweringError::native(format!(
+            "{label}.coefficient must be non-zero"
+        )));
+    }
+    Ok(DynamicTurnHistoryScalar {
+        binding_id: binding_id.to_owned(),
+        coefficient,
+        history_fact: history_fact.to_owned(),
+        origin: origin.to_owned(),
+        schema_version: sv,
+    })
+}
+
+fn parse_stat_delta(power_val: &Value, toughness_val: &Value) -> LoweringResult<StatDeltaSpec> {
+    if power_val.is_i64() && toughness_val.is_i64() {
+        return Ok(StatDeltaSpec::Fixed {
+            power: exact_i32(power_val, "power")?,
+            toughness: exact_i32(toughness_val, "toughness")?,
+        });
+    }
+    if power_val.is_object() && toughness_val.is_object() {
+        let power = parse_dynamic_history_scalar(power_val, "power")?;
+        let toughness = parse_dynamic_history_scalar(toughness_val, "toughness")?;
+        return Ok(StatDeltaSpec::Dynamic { power, toughness });
+    }
+    Err(LoweringError::native(
+        "modifier `power` and `toughness` must both be i32 integers or both be scalar_effect_amount objects",
+    ))
+}
+
+fn parse_color_list(value: &Value, label: &str) -> LoweringResult<Vec<ManaColor>> {
+    let items = value
+        .as_array()
+        .ok_or_else(|| LoweringError::native(format!("{label} must be an array")))?;
+    if items.is_empty() {
+        return Err(LoweringError::native(format!("{label} must be non-empty")));
+    }
+    let mut colors = Vec::with_capacity(items.len());
+    let mut seen = BTreeSet::new();
+    for item in items {
+        let sym = exact_str(item, label)?;
+        let color = mana_color_from_symbol(sym).ok_or_else(|| {
+            LoweringError::native(format!("{label} contains unsupported color symbol `{sym}`"))
+        })?;
+        if !seen.insert(color) {
+            return Err(LoweringError::native(format!(
+                "{label} contains duplicate color `{sym}`"
+            )));
+        }
+        colors.push(color);
+    }
+    Ok(colors)
+}
+
+fn parse_animate_characteristics(
+    value: &Value,
+    schema_version: u16,
+) -> LoweringResult<AnimateWhileTappedSpec> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| LoweringError::native("characteristics must be a JSON object"))?;
+    if !has_exact_keys(obj, ANIMATE_CHAR_KEYS) {
+        return Err(LoweringError::native(
+            "animate characteristics has unexpected or missing keys",
+        ));
+    }
+    let sv = exact_u32(
+        require_field(obj, "schema_version", "characteristics")?,
+        "characteristics.schema_version",
+    )?;
+    if sv != 2 {
+        return Err(LoweringError::native(
+            "animate characteristics.schema_version must be 2",
+        ));
+    }
+    let card_types_raw = require_field(obj, "card_types", "characteristics")?
+        .as_array()
+        .ok_or_else(|| LoweringError::native("characteristics.card_types must be an array"))?;
+    if card_types_raw.is_empty() {
+        return Err(LoweringError::native(
+            "characteristics.card_types must be non-empty",
+        ));
+    }
+    let mut card_types = Vec::with_capacity(card_types_raw.len());
+    for item in card_types_raw {
+        card_types.push(parse_card_type_strict(
+            exact_str(item, "characteristics.card_types")?,
+            "characteristics.card_types",
+        )?);
+    }
+    let colors = match require_field(obj, "colors", "characteristics")? {
+        Value::Null => None,
+        v => Some(parse_color_list(v, "characteristics.colors")?),
+    };
+    let creature_subtypes = match require_field(obj, "creature_subtypes", "characteristics")? {
+        Value::Null => None,
+        Value::Array(items) => {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                let s = exact_str(item, "characteristics.creature_subtypes")?;
+                if s.is_empty() {
+                    return Err(LoweringError::native(
+                        "characteristics.creature_subtypes entries must be non-empty",
+                    ));
+                }
+                out.push(s.to_owned());
+            }
+            Some(out)
+        }
+        _ => {
+            return Err(LoweringError::native(
+                "characteristics.creature_subtypes must be null or array",
+            ));
+        }
+    };
+    let keywords = lower_modifier_keywords(
+        require_field(obj, "keywords", "characteristics")?,
+        schema_version,
+    )?;
+    validate_unique_keywords(&keywords, "characteristics.keywords")?;
+    Ok(AnimateWhileTappedSpec {
+        base_power: exact_i32(
+            require_field(obj, "base_power", "characteristics")?,
+            "characteristics.base_power",
+        )?,
+        base_toughness: exact_i32(
+            require_field(obj, "base_toughness", "characteristics")?,
+            "characteristics.base_toughness",
+        )?,
+        card_types,
+        colors,
+        creature_subtypes,
+        keywords,
+        remove_all_abilities: exact_bool(
+            require_field(obj, "remove_all_abilities", "characteristics")?,
+            "characteristics.remove_all_abilities",
+        )?,
+        retain_creature_subtypes: exact_bool(
+            require_field(obj, "retain_creature_subtypes", "characteristics")?,
+            "characteristics.retain_creature_subtypes",
+        )?,
+        retain_types: exact_bool(
+            require_field(obj, "retain_types", "characteristics")?,
+            "characteristics.retain_types",
+        )?,
+        schema_version: sv,
+    })
+}
+
+/// Strict parser for `apply_source_characteristics_until_end_of_turn` when `cards == "$targets"`
+/// or `while_source_remains_tapped` is present.
+pub fn parse_apply_source_characteristics_multi(
+    map: &Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<MultiTargetModifierSpec> {
+    require_v6(schema_version, "apply_source_characteristics_until_end_of_turn (multi/tapped)")?;
+    let op = exact_str(require_field(map, "op", "modifier")?, "op")?;
+    if op != "apply_source_characteristics_until_end_of_turn" {
+        return Err(LoweringError::native(format!(
+            "expected op `apply_source_characteristics_until_end_of_turn`, got `{op}`"
+        )));
+    }
+    let inst_sv = exact_u32(
+        require_field(map, "schema_version", "modifier")?,
+        "schema_version",
+    )?;
+
+    if has_exact_keys(map, BASE_MULTI_KEYS)
+        || has_exact_keys(map, TAPPED_MULTI_KEYS)
+        || has_exact_keys(map, UNTIL_NEXT_TURN_MULTI_KEYS)
+        || has_exact_keys(map, ANNOUNCED_MULTI_KEYS)
+    {
+        if inst_sv != 6 {
+            return Err(LoweringError::native(format!(
+                "multi-target stats/keyword modifier expects schema_version 6, got {inst_sv}"
+            )));
+        }
+        let cards = exact_str(require_field(map, "cards", "modifier")?, "cards")?;
+        if cards != TARGETS_SENTINEL {
+            return Err(LoweringError::native(format!(
+                "multi-target modifier requires `cards: \"{TARGETS_SENTINEL}\"`, got `{cards}`"
+            )));
+        }
+        let stats = parse_stat_delta(
+            require_field(map, "power", "modifier")?,
+            require_field(map, "toughness", "modifier")?,
+        )?;
+        let keywords = lower_modifier_keywords(
+            require_field(map, "keywords", "modifier")?,
+            schema_version,
+        )?;
+        validate_unique_keywords(&keywords, "keywords")?;
+        if let StatDeltaSpec::Fixed { power, toughness } = &stats {
+            if *power == 0 && *toughness == 0 && keywords.is_empty() {
+                return Err(LoweringError::native(
+                    "multi-target modifier must change power/toughness or grant at least one keyword",
+                ));
+            }
+        }
+        let maximum_targets = parse_maximum_targets(
+            require_field(map, "maximum_targets", "modifier")?,
+            "maximum_targets",
+        )?;
+        let announced_target_count = match map.get("announced_target_count") {
+            Some(v) => exact_bool(v, "announced_target_count")?,
+            None => false,
+        };
+        let duration = if map.contains_key("while_source_remains_tapped") {
+            if !exact_bool(
+                require_field(map, "while_source_remains_tapped", "modifier")?,
+                "while_source_remains_tapped",
+            )? {
+                return Err(LoweringError::native(
+                    "`while_source_remains_tapped` must be true when present",
+                ));
+            }
+            MultiModifierDuration::WhileSourceRemainsTapped
+        } else if map.contains_key("until_controller_next_turn") {
+            if !exact_bool(
+                require_field(map, "until_controller_next_turn", "modifier")?,
+                "until_controller_next_turn",
+            )? {
+                return Err(LoweringError::native(
+                    "`until_controller_next_turn` must be true when present",
+                ));
+            }
+            MultiModifierDuration::UntilControllerNextTurn
+        } else {
+            MultiModifierDuration::UntilEndOfTurn
+        };
+        return Ok(MultiTargetModifierSpec::StatsAndKeywords {
+            stats,
+            keywords,
+            maximum_targets,
+            announced_target_count,
+            duration,
+            schema_version: inst_sv,
+        });
+    }
+
+    if has_exact_keys(map, COLOR_SET_MULTI_KEYS) {
+        if inst_sv != 23 {
+            return Err(LoweringError::native(format!(
+                "color_mode multi-target modifier expects schema_version 23, got {inst_sv}"
+            )));
+        }
+        if exact_str(require_field(map, "cards", "modifier")?, "cards")? != TARGETS_SENTINEL {
+            return Err(LoweringError::native(
+                "color_mode multi-target modifier requires `cards: \"$targets\"`",
+            ));
+        }
+        if exact_str(require_field(map, "color_mode", "modifier")?, "color_mode")? != "set" {
+            return Err(LoweringError::native(
+                "color_mode multi-target modifier requires `color_mode: \"set\"`",
+            ));
+        }
+        if exact_str(require_field(map, "duration", "modifier")?, "duration")? != "until_end_of_turn"
+        {
+            return Err(LoweringError::native(
+                "color_mode multi-target modifier requires `duration: \"until_end_of_turn\"`",
+            ));
+        }
+        let announced_target_count = exact_bool(
+            require_field(map, "announced_target_count", "modifier")?,
+            "announced_target_count",
+        )?;
+        let colors = parse_color_list(require_field(map, "colors", "modifier")?, "colors")?;
+        let maximum_targets = parse_maximum_targets(
+            require_field(map, "maximum_targets", "modifier")?,
+            "maximum_targets",
+        )?;
+        return Ok(MultiTargetModifierSpec::SetColors {
+            colors,
+            maximum_targets,
+            announced_target_count,
+            duration: MultiModifierDuration::UntilEndOfTurn,
+            schema_version: inst_sv,
+        });
+    }
+
+    if has_exact_keys(map, SWITCH_PT_MULTI_KEYS) {
+        if inst_sv != 12 {
+            return Err(LoweringError::native(format!(
+                "switch P/T multi-target modifier expects schema_version 12, got {inst_sv}"
+            )));
+        }
+        if exact_str(require_field(map, "cards", "modifier")?, "cards")? != TARGETS_SENTINEL {
+            return Err(LoweringError::native(
+                "switch P/T multi-target modifier requires `cards: \"$targets\"`",
+            ));
+        }
+        let announced_target_count = exact_bool(
+            require_field(map, "announced_target_count", "modifier")?,
+            "announced_target_count",
+        )?;
+        let maximum_targets = parse_maximum_targets(
+            require_field(map, "maximum_targets", "modifier")?,
+            "maximum_targets",
+        )?;
+        return Ok(MultiTargetModifierSpec::SwitchPowerToughness {
+            maximum_targets,
+            announced_target_count,
+            duration: MultiModifierDuration::UntilEndOfTurn,
+            schema_version: inst_sv,
+        });
+    }
+
+    if has_exact_keys(map, PREDICATE_TAPPED_KEYS) {
+        if inst_sv != 13 {
+            return Err(LoweringError::native(format!(
+                "predicate while-source-tapped modifier expects schema_version 13, got {inst_sv}"
+            )));
+        }
+        if !exact_bool(
+            require_field(map, "while_source_remains_tapped", "modifier")?,
+            "while_source_remains_tapped",
+        )? {
+            return Err(LoweringError::native(
+                "`while_source_remains_tapped` must be true",
+            ));
+        }
+        let chars = require_field(map, "characteristics", "modifier")?
+            .as_object()
+            .ok_or_else(|| LoweringError::native("characteristics must be a JSON object"))?;
+        if !has_exact_keys(chars, PREDICATE_CHAR_KEYS) {
+            return Err(LoweringError::native(
+                "predicate modifier characteristics must have exact keys `power`, `toughness`",
+            ));
+        }
+        let power = exact_i32(require_field(chars, "power", "characteristics")?, "power")?;
+        let toughness = exact_i32(
+            require_field(chars, "toughness", "characteristics")?,
+            "toughness",
+        )?;
+        if power == 0 && toughness == 0 {
+            return Err(LoweringError::native(
+                "predicate modifier must change power or toughness",
+            ));
+        }
+        let predicate = lower_object_predicate_ext(
+            require_field(map, "predicate", "modifier")?,
+            None,
+            None,
+            None,
+            schema_version,
+            true,
+            true,
+            false,
+        )?;
+        return Ok(MultiTargetModifierSpec::PredicateWhileTapped {
+            power,
+            toughness,
+            predicate,
+            schema_version: inst_sv,
+        });
+    }
+
+    if has_exact_keys(map, ANIMATE_TAPPED_KEYS) {
+        if inst_sv != 2 {
+            return Err(LoweringError::native(format!(
+                "animate while-source-tapped modifier expects schema_version 2, got {inst_sv}"
+            )));
+        }
+        if exact_str(require_field(map, "card", "modifier")?, "card")? != SINGLE_TARGET_SENTINEL {
+            return Err(LoweringError::native(
+                "animate while-source-tapped modifier requires `card: \"$target.0\"`",
+            ));
+        }
+        if !exact_bool(
+            require_field(map, "while_source_remains_tapped", "modifier")?,
+            "while_source_remains_tapped",
+        )? {
+            return Err(LoweringError::native(
+                "`while_source_remains_tapped` must be true",
+            ));
+        }
+        let characteristics = parse_animate_characteristics(
+            require_field(map, "characteristics", "modifier")?,
+            schema_version,
+        )?;
+        return Ok(MultiTargetModifierSpec::AnimateTargetWhileTapped {
+            characteristics,
+            schema_version: inst_sv,
+        });
+    }
+
+    Err(LoweringError::native(
+        "unsupported multi-target or while_source_remains_tapped modifier shape",
+    ))
+}
+
+/// Strict parser for `modify_stats_until_end_of_turn` with `cards: "$targets"`
+/// (*Sea Hag // Aquatic Ingress*).
+pub fn parse_modify_stats_multi_target(
+    map: &Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<MultiTargetModifierSpec> {
+    require_v6(schema_version, "modify_stats_until_end_of_turn (cards: \"$targets\")")?;
+    if !has_exact_keys(map, MODIFY_STATS_MULTI_KEYS) {
+        return Err(LoweringError::native(
+            "modify_stats_until_end_of_turn multi-target requires exact keys `op`, `cards`, `power`, `toughness`",
+        ));
+    }
+    if exact_str(require_field(map, "op", "modifier")?, "op")? != "modify_stats_until_end_of_turn" {
+        return Err(LoweringError::native(
+            "expected op `modify_stats_until_end_of_turn`",
+        ));
+    }
+    if exact_str(require_field(map, "cards", "modifier")?, "cards")? != TARGETS_SENTINEL {
+        return Err(LoweringError::native(
+            "modify_stats_until_end_of_turn multi-target requires `cards: \"$targets\"`",
+        ));
+    }
+    let power = exact_i32(require_field(map, "power", "modifier")?, "power")?;
+    let toughness = exact_i32(require_field(map, "toughness", "modifier")?, "toughness")?;
+    if power == 0 && toughness == 0 {
+        return Err(LoweringError::native(
+            "modify_stats_until_end_of_turn multi-target must change power or toughness",
+        ));
+    }
+    Ok(MultiTargetModifierSpec::ModifyStatsUntilEndOfTurn { power, toughness })
+}
+
+/// Strict parser for non-modifier `while_source_remains_tapped: true` instructions
+/// (`tap` on `$target.0`, `set_public_tap_state` with `source: "$source"`).
+pub fn parse_while_source_remains_tapped_rider(
+    map: &Map<String, Value>,
+    schema_version: u16,
+) -> LoweringResult<WhileSourceTappedRiderSpec> {
+    require_v6(schema_version, "while_source_remains_tapped rider")?;
+    if !exact_bool(
+        require_field(map, "while_source_remains_tapped", "rider")?,
+        "while_source_remains_tapped",
+    )? {
+        return Err(LoweringError::native(
+            "`while_source_remains_tapped` must be true",
+        ));
+    }
+    let op = exact_str(require_field(map, "op", "rider")?, "op")?;
+    match op {
+        "tap" => {
+            if !has_exact_keys(map, TAP_WHILE_TAPPED_KEYS) {
+                return Err(LoweringError::native(
+                    "tap while_source_remains_tapped requires exact keys `op`, `card`, `while_source_remains_tapped`",
+                ));
+            }
+            let card = exact_str(require_field(map, "card", "rider")?, "card")?;
+            if card != SINGLE_TARGET_SENTINEL {
+                return Err(LoweringError::native(format!(
+                    "tap while_source_remains_tapped requires `card: \"{SINGLE_TARGET_SENTINEL}\"`, got `{card}`"
+                )));
+            }
+            Ok(WhileSourceTappedRiderSpec::TapTarget {
+                card: card.to_owned(),
+            })
+        }
+        "set_public_tap_state" => {
+            if !has_exact_keys(map, SET_PUBLIC_TAP_WHILE_TAPPED_KEYS) {
+                return Err(LoweringError::native(
+                    "set_public_tap_state while_source_remains_tapped has unexpected or missing keys",
+                ));
+            }
+            let source = exact_str(require_field(map, "source", "rider")?, "source")?;
+            if source != SOURCE_SENTINEL {
+                return Err(LoweringError::native(format!(
+                    "set_public_tap_state while_source_remains_tapped requires `source: \"{SOURCE_SENTINEL}\"`, got `{source}`"
+                )));
+            }
+            let tapped = exact_bool(require_field(map, "tapped", "rider")?, "tapped")?;
+            if !tapped {
+                return Err(LoweringError::native(
+                    "set_public_tap_state while_source_remains_tapped requires `tapped: true`",
+                ));
+            }
+            Ok(WhileSourceTappedRiderSpec::SetPublicTapState { tapped })
+        }
+        other => Err(LoweringError::native(format!(
+            "unsupported op `{other}` for while_source_remains_tapped rider"
+        ))),
+    }
+}
+
+/// Fail-closed native lowering entrypoint for `apply_source_characteristics_until_end_of_turn`
+/// (`cards: "$targets"` or `while_source_remains_tapped`).
+///
+/// Emits `Operation::ModifyTarget` ONLY when strictly lossless (single target, fixed P/T,
+/// `UntilEndOfTurn`, no `announced_target_count`). Otherwise returns an exact diagnostic
+/// naming the missing runtime primitive.
+pub fn lower_multi_target_modifier_v6(
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    schema_version: u16,
+) -> LoweringResult<Operation> {
+    let spec = parse_apply_source_characteristics_multi(map, schema_version)?;
+    match spec {
+        MultiTargetModifierSpec::StatsAndKeywords {
+            stats: StatDeltaSpec::Fixed { power, toughness },
+            keywords,
+            maximum_targets: MaximumTargetsSpec::Fixed(1),
+            announced_target_count: false,
+            duration: MultiModifierDuration::UntilEndOfTurn,
+            ..
+        } if targets.len() == 1 => {
+            let modifier = Modifier {
+                power,
+                toughness,
+                keywords,
+            };
+            if !modifier.is_valid() {
+                return Err(LoweringError::native(
+                    "modifier must change stats or grant a keyword",
+                ));
+            }
+            Ok(Operation::ModifyTarget {
+                target: 0,
+                modifier,
+                condition: None,
+            })
+        }
+        MultiTargetModifierSpec::StatsAndKeywords {
+            duration: MultiModifierDuration::WhileSourceRemainsTapped,
+            ..
+        } => Err(LoweringError::native(
+            "multi-target/source-tapped modifier requires missing runtime primitive `ModifierDuration::WhileSourceRemainsTapped`",
+        )),
+        MultiTargetModifierSpec::StatsAndKeywords {
+            duration: MultiModifierDuration::UntilControllerNextTurn,
+            ..
+        } => Err(LoweringError::native(
+            "modifier requires missing runtime primitive `ModifierDuration::UntilControllerNextTurn`",
+        )),
+        MultiTargetModifierSpec::StatsAndKeywords {
+            stats: StatDeltaSpec::Dynamic { .. },
+            ..
+        } => Err(LoweringError::native(
+            "dynamic public_turn_history P/T multi-target modifier requires missing runtime primitive `Operation::ModifyTargetsDynamic`",
+        )),
+        MultiTargetModifierSpec::StatsAndKeywords { .. } => Err(LoweringError::native(
+            "multi-target modifier requires missing runtime primitive `Operation::ModifyTargets`",
+        )),
+        MultiTargetModifierSpec::SetColors { .. } => Err(LoweringError::native(
+            "color_mode multi-target modifier requires missing runtime primitive `Operation::SetTargetsColors`",
+        )),
+        MultiTargetModifierSpec::SwitchPowerToughness { .. } => Err(LoweringError::native(
+            "switch P/T multi-target modifier requires missing runtime primitive `Operation::SwitchTargetsPowerToughness`",
+        )),
+        MultiTargetModifierSpec::PredicateWhileTapped { .. } => Err(LoweringError::native(
+            "predicate modifier while source remains tapped requires missing runtime primitive `ModifierDuration::WhileSourceRemainsTapped`",
+        )),
+        MultiTargetModifierSpec::AnimateTargetWhileTapped { .. } => Err(LoweringError::native(
+            "animate modifier while source remains tapped requires missing runtime primitive `ModifierDuration::WhileSourceRemainsTapped`",
+        )),
+        MultiTargetModifierSpec::ModifyStatsUntilEndOfTurn { .. } => Err(LoweringError::native(
+            "multi-target modify_stats_until_end_of_turn requires missing runtime primitive `Operation::ModifyTargets`",
+        )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn as_map(v: Value) -> Map<String, Value> {
+        v.as_object().expect("expected object").clone()
+    }
+
+    #[test]
+    fn parses_fixed_multi_target_and_enforces_v6_gate() {
+        let abandon_reason = as_map(json!({
+            "cards": "$targets",
+            "keywords": ["First Strike"],
+            "maximum_targets": 2,
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "power": 1,
+            "schema_version": 6,
+            "toughness": 0
+        }));
+        assert!(parse_apply_source_characteristics_multi(&abandon_reason, 5).is_err());
+
+        let parsed = parse_apply_source_characteristics_multi(&abandon_reason, 6)
+            .expect("v6 should parse Abandon Reason");
+        assert_eq!(
+            parsed,
+            MultiTargetModifierSpec::StatsAndKeywords {
+                stats: StatDeltaSpec::Fixed {
+                    power: 1,
+                    toughness: 0,
+                },
+                keywords: vec![Keyword::FirstStrike],
+                maximum_targets: MaximumTargetsSpec::Fixed(2),
+                announced_target_count: false,
+                duration: MultiModifierDuration::UntilEndOfTurn,
+                schema_version: 6,
+            }
+        );
+
+        let err = lower_multi_target_modifier_v6(&abandon_reason, &[], 6)
+            .expect_err("multi-target op must fail closed until Operation::ModifyTargets exists");
+        assert!(err.message.contains("Operation::ModifyTargets"));
+    }
+
+    #[test]
+    fn parses_while_source_remains_tapped_modifier_and_fails_closed() {
+        let battle_gear = as_map(json!({
+            "cards": "$targets",
+            "keywords": [],
+            "maximum_targets": 1,
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "power": 2,
+            "schema_version": 6,
+            "toughness": -2,
+            "while_source_remains_tapped": true
+        }));
+        let parsed = parse_apply_source_characteristics_multi(&battle_gear, 6)
+            .expect("Ashnod's Battle Gear should parse");
+        assert_eq!(
+            parsed,
+            MultiTargetModifierSpec::StatsAndKeywords {
+                stats: StatDeltaSpec::Fixed {
+                    power: 2,
+                    toughness: -2,
+                },
+                keywords: vec![],
+                maximum_targets: MaximumTargetsSpec::Fixed(1),
+                announced_target_count: false,
+                duration: MultiModifierDuration::WhileSourceRemainsTapped,
+                schema_version: 6,
+            }
+        );
+        let err = lower_multi_target_modifier_v6(&battle_gear, &[], 6)
+            .expect_err("while_source_remains_tapped must fail closed");
+        assert!(err.message.contains("WhileSourceRemainsTapped"));
+    }
+
+    #[test]
+    fn parses_announced_cast_x_color_set_and_switch_pt_variants() {
+        let part_water = as_map(json!({
+            "announced_target_count": true,
+            "cards": "$targets",
+            "keywords": ["Islandwalk"],
+            "maximum_targets": {
+                "coefficient": 1,
+                "kind": "cast_x_effect_amount",
+                "schema_version": 1
+            },
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "power": 0,
+            "schema_version": 6,
+            "toughness": 0
+        }));
+        assert!(matches!(
+            parse_apply_source_characteristics_multi(&part_water, 6).expect("Part Water"),
+            MultiTargetModifierSpec::StatsAndKeywords {
+                maximum_targets: MaximumTargetsSpec::CastXEffectAmount { coefficient: 1, schema_version: 1 },
+                announced_target_count: true,
+                ..
+            }
+        ));
+
+        let dwarven_song = as_map(json!({
+            "announced_target_count": true,
+            "cards": "$targets",
+            "color_mode": "set",
+            "colors": ["R"],
+            "duration": "until_end_of_turn",
+            "maximum_targets": { "kind": "selected_target_count", "schema_version": 1 },
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "schema_version": 23
+        }));
+        assert_eq!(
+            parse_apply_source_characteristics_multi(&dwarven_song, 6).expect("Dwarven Song"),
+            MultiTargetModifierSpec::SetColors {
+                colors: vec![ManaColor::Red],
+                maximum_targets: MaximumTargetsSpec::SelectedTargetCount { schema_version: 1 },
+                announced_target_count: true,
+                duration: MultiModifierDuration::UntilEndOfTurn,
+                schema_version: 23,
+            }
+        );
+
+        let inversion = as_map(json!({
+            "announced_target_count": true,
+            "cards": "$targets",
+            "maximum_targets": { "kind": "selected_target_count", "schema_version": 1 },
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "schema_version": 12
+        }));
+        assert_eq!(
+            parse_apply_source_characteristics_multi(&inversion, 6).expect("Inversion Behemoth"),
+            MultiTargetModifierSpec::SwitchPowerToughness {
+                maximum_targets: MaximumTargetsSpec::SelectedTargetCount { schema_version: 1 },
+                announced_target_count: true,
+                duration: MultiModifierDuration::UntilEndOfTurn,
+                schema_version: 12,
+            }
+        );
+    }
+
+    #[test]
+    fn parses_non_modifier_riders_and_rejects_invalid_inputs() {
+        let amber_prison = as_map(json!({
+            "card": "$target.0",
+            "op": "tap",
+            "while_source_remains_tapped": true
+        }));
+        assert_eq!(
+            parse_while_source_remains_tapped_rider(&amber_prison, 6).expect("Amber Prison"),
+            WhileSourceTappedRiderSpec::TapTarget {
+                card: "$target.0".to_owned(),
+            }
+        );
+
+        let kill_switch = as_map(json!({
+            "op": "set_public_tap_state",
+            "set": { "controller_relation": "any" },
+            "source": "$source",
+            "tapped": true,
+            "while_source_remains_tapped": true
+        }));
+        assert_eq!(
+            parse_while_source_remains_tapped_rider(&kill_switch, 6).expect("Kill Switch"),
+            WhileSourceTappedRiderSpec::SetPublicTapState { tapped: true }
+        );
+
+        let sea_hag = as_map(json!({
+            "cards": "$targets",
+            "op": "modify_stats_until_end_of_turn",
+            "power": 1,
+            "toughness": 0
+        }));
+        assert_eq!(
+            parse_modify_stats_multi_target(&sea_hag, 6).expect("Sea Hag"),
+            MultiTargetModifierSpec::ModifyStatsUntilEndOfTurn {
+                power: 1,
+                toughness: 0,
+            }
+        );
+
+        let noop_mod = as_map(json!({
+            "cards": "$targets",
+            "keywords": [],
+            "maximum_targets": 2,
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "power": 0,
+            "schema_version": 6,
+            "toughness": 0
+        }));
+        assert!(parse_apply_source_characteristics_multi(&noop_mod, 6).is_err());
+
+        let false_rider = as_map(json!({
+            "card": "$target.0",
+            "op": "tap",
+            "while_source_remains_tapped": false
+        }));
+        assert!(parse_while_source_remains_tapped_rider(&false_rider, 6).is_err());
+    }
+}

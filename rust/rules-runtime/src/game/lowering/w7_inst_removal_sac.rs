@@ -2,12 +2,12 @@
 // Expressible / partial handlers (ready to wire into instructions.rs / mod.rs):
 // - `lower_destroy_targets` -> `OPCODE_TABLE`: `("destroy_targets", super::w7_inst_removal_sac::lower_destroy_targets)` (dist=50; fixed `maximum_targets: N` with `cards: "$targets"` on battlefield permanent targets; rejects dynamic/X `announced_target_count`)
 // - `lower_destroy_all_source_incarnation` -> fallback inside `instructions::lower_destroy_all` (dist=21; supports `source: "$source" | "$source.zone_object"` + `source_incarnation_exclusion_version: 1` when `set.exclude_source == true`; rejects `target_relative_power_destruction` and `attached_permanent_destruction`)
-// - `lower_offer_optional_source_sacrifice` -> fallback inside `instructions::lower_optional_mana_payment` / `batch_ops::lower_offer_optional_payment` (dist=9; lowers `payment.kind: "source_sacrifice" | "sacrifice_source"` to `Operation::OfferOptionalPayment { cost: OptionalPaymentCost::SacrificeSource, .. }`)
+// - `lower_offer_optional_source_sacrifice` -> fallback inside `instructions::lower_optional_mana_payment` / `batch_ops::lower_offer_optional_payment` (dist=9; lowers `payment.kind: "source_sacrifice" | "sacrifice_source"` to `Operation::OfferOptionalPayment { cost: OptionalPaymentCost::SacrificeSource, .. }`; Wave 8M: delegates `op: "offer_optional_mana_payment"` with top-level `source` at `schema_version >= 6` to `w8_inst_sacrifice_opt::lower_source_sacrifice_optional_payment` -> `Operation::OfferOptionalManaPayment { else_body: [SacrificeSource], .. }`, fail-closing on the 7 `NeedsRuntimeVariant` upkeep shapes)
 // - `lower_kicked_branch_general` -> fallback inside `instructions::lower_conditional_branch` (dist=5; lowers `kicked_cast` v1 on resolving spells with declared kicker at `schema_version >= 6` without requiring preceding `bounce` on `$target.0`)
 // - `lower_bounce_extended` -> fallback inside `instructions::lower_bounce` (dist=4; lowers `$source`/`$source.zone_object` even when other instructions declare targets, plus `$target_group.<id>.0` -> `ReturnToHand { target: 0 }`; rejects `$event.permanent_object`)
 //
 // Strict fail-closed gap guards (15 packet items not representable on existing Operation / Modifier / ApnapSelection / effects/admission.rs):
-// - `lower_destroy_all_followup_guard` (dist=22; `destroy_all.followup` result binding missing on `DestructionBatch`)
+// - `lower_destroy_all_followup_guard` (dist=22; `destroy_all.followup` result binding missing on `DestructionBatch`; Wave 8M: validates sv>=6 shapes via `w8_inst_destroy_regen::parse_destroy_all_spec` before returning fail-closed diagnostic)
 // - `lower_conditional_type_removal_guard` (dist=19; awaits `PublicCondition::QuantityAtMost` + `AttachedFormChange::RemoveCreature`)
 // - `lower_source_modifier_remove_keywords_guard` (dist=14; `layers::Modifier` has no `remove_keywords` field)
 // - `lower_apnap_any_number_sacrifice_guard` (dist=14; `ApnapSelection` has no committed-sacrifice count binding/followup)
@@ -263,12 +263,22 @@ pub(super) fn lower_destroy_targets(
 
 /// Explicit fail-closed guard for `destroy_all` selectors carrying `followup`.
 pub(super) fn lower_destroy_all_followup_guard(
-    _ctx: &LoweringContext<'_>,
+    ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if map.contains_key("followup") {
+        if ctx.schema_version >= 6 {
+            if let Ok(spec) =
+                super::w8_inst_destroy_regen::parse_destroy_all_spec(map, ctx.schema_version)
+            {
+                return Err(err(format!(
+                    "destroy_all `followup` (sv={}, {:?}) is unsupported: DestructionBatch has no per-destroyed-permanent result binding",
+                    spec.followup.schema_version, spec.followup.effect
+                )));
+            }
+        }
         return Err(err(
             "destroy_all `followup` is unsupported: DestructionBatch has no per-destroyed-permanent result binding",
         ));
@@ -300,6 +310,16 @@ pub(super) fn lower_destroy_all_source_incarnation(
     }
     if let Some(followup) = map.get("followup") {
         if !followup.is_null() {
+            if ctx.schema_version >= 6 {
+                if let Ok(spec) =
+                    super::w8_inst_destroy_regen::parse_destroy_all_spec(map, ctx.schema_version)
+                {
+                    return Err(err(format!(
+                        "destroy_all `followup` (sv={}, {:?}) is unsupported: DestructionBatch has no per-destroyed-permanent result binding",
+                        spec.followup.schema_version, spec.followup.effect
+                    )));
+                }
+            }
             return Err(err(
                 "destroy_all `followup` is unsupported: DestructionBatch has no per-destroyed-permanent result binding",
             ));
@@ -452,6 +472,18 @@ pub(super) fn lower_offer_optional_source_sacrifice(
         return Err(err(
             "offer_optional_payment source_sacrifice requires schema_version >= 6",
         ));
+    }
+    if str_field(map, "op") == Some("offer_optional_mana_payment") && map.contains_key("source") {
+        return match super::w8_inst_sacrifice_opt::lower_source_sacrifice_optional_payment(
+            ctx.schema_version,
+            map,
+            targets,
+        )? {
+            super::w8_inst_sacrifice_opt::SourceSacrificeOutcome::Lowered(op) => Ok(op),
+            super::w8_inst_sacrifice_opt::SourceSacrificeOutcome::NeedsRuntimeVariant(spec) => {
+                Err(err(spec.missing_variant_diagnostic()))
+            }
+        };
     }
     require_allowed_keys(
         map,
@@ -1238,5 +1270,100 @@ mod tests {
         assert!(lower_apnap_keep_three_then_sacrifice_guard(&ctx, as_map(&cases[5]), &[], &mut deriv).is_err());
         assert!(lower_remove_from_combat_guard(&ctx, as_map(&cases[0]), &[], &mut deriv).is_err());
         assert!(lower_optional_payment_affected_sacrifice_alt_guard(&ctx, as_map(&cases[6]), &[], &mut deriv).is_err());
+    }
+
+    #[test]
+    fn offer_optional_mana_payment_with_source_delegates_to_w8_sacrifice_opt() {
+        let (rec, prog) = make_ctx_data("upkeep", "battlefield", vec![], None, vec![]);
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut deriv = Vec::new();
+
+        // Standard 5-key mana-payment-unless-sacrifice-source (55 corpus nodes)
+        let phantasmal = json!({
+            "op": "offer_optional_mana_payment",
+            "payment": {
+                "amount": 1,
+                "kind": "mana",
+                "predicate": null,
+                "requirements": { "B": 0, "C": 0, "G": 0, "GENERIC": 0, "R": 0, "U": 1, "W": 0 },
+                "schema_version": 2
+            },
+            "player": "$controller",
+            "schema_version": 3,
+            "source": "$source.zone_object"
+        });
+        let op =
+            lower_offer_optional_source_sacrifice(&ctx_v6, as_map(&phantasmal), &[], &mut deriv)
+                .unwrap();
+        assert_eq!(
+            op,
+            Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                price: crate::game::artifacts::ManaCost {
+                    generic: 0,
+                    colored: [0, 1, 0, 0, 0, 0],
+                },
+                then_body: Vec::new(),
+                else_body: vec![Operation::SacrificeSource],
+            }
+        );
+
+        // Schema-v6 gate
+        assert!(
+            lower_offer_optional_source_sacrifice(&ctx_v5, as_map(&phantasmal), &[], &mut deriv)
+                .is_err()
+        );
+
+        // Non-standard upkeep variant fails closed with explicit W8E diagnostic
+        let energy = json!({
+            "energy_cost": 1,
+            "op": "offer_optional_mana_payment",
+            "player": "$controller",
+            "schema_version": 63,
+            "source": "$source.zone_object"
+        });
+        let energy_err =
+            lower_offer_optional_source_sacrifice(&ctx_v6, as_map(&energy), &[], &mut deriv)
+                .unwrap_err();
+        assert!(energy_err.message.contains("energy_cost"));
+    }
+
+    #[test]
+    fn destroy_all_followup_uses_w8_destroy_regen_diagnostic() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], None, vec![]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut deriv = Vec::new();
+
+        let life_followup = json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "set": {"controller_relation": "any", "exclude_source": false, "query": {}},
+            "followup": {
+                "schema_version": 1,
+                "scope": {"controller_relation": "any"},
+                "effect": {"op": "life", "delta": 2, "player": "$controller"}
+            }
+        });
+        let err_guard =
+            lower_destroy_all_followup_guard(&ctx, as_map(&life_followup), &[], &mut deriv)
+                .unwrap_err();
+        assert!(err_guard.message.contains("sv=1"));
+        assert!(err_guard.message.contains("LifeDelta"));
+
+        let err_inc =
+            lower_destroy_all_source_incarnation(&ctx, as_map(&life_followup), &[], &mut deriv)
+                .unwrap_err();
+        assert!(err_inc.message.contains("sv=1"));
+        assert!(err_inc.message.contains("LifeDelta"));
     }
 }

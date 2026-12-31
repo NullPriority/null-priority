@@ -197,7 +197,7 @@ fn coldsteel_color_is_committed_to_the_new_incarnation_alongside_tapped_entry() 
         panic!("the entering player must choose a color");
     };
     assert!(
-        matches!(held.choice().kind, ZoneChoiceKind::EntryColor { colors } if !colors.contains(&ManaColor::Colorless))
+        matches!(held.choice().kind, ZoneChoiceKind::EntryColor { ref colors } if !colors.contains(&ManaColor::Colorless))
     );
     assert!(
         events::resume_zone_change(
@@ -742,7 +742,7 @@ fn v6_choose_color_commits_valid_color_rejects_colorless_and_clears_on_exit() {
         panic!("choose_color must pause for color selection");
     };
     assert!(
-        matches!(held.choice().kind, ZoneChoiceKind::EntryColor { colors } if !colors.contains(&ManaColor::Colorless))
+        matches!(held.choice().kind, ZoneChoiceKind::EntryColor { ref colors } if !colors.contains(&ManaColor::Colorless))
     );
     assert!(
         events::resume_zone_change(

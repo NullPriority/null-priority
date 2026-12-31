@@ -103,6 +103,11 @@ fn is_battlefield_admitted_source(ctx: &LoweringContext<'_>) -> bool {
         .is_some_and(|ab| ab.active_zone == "battlefield" && ab.event != "resolve")
 }
 
+fn is_hand_activated_source(ctx: &LoweringContext<'_>) -> bool {
+    ctx.current_ability
+        .is_some_and(|ab| ab.active_zone == "hand" && ab.event == "activate")
+}
+
 fn is_graveyard_target(target: &TargetRequirement) -> bool {
     matches!(
         target,
@@ -333,13 +338,14 @@ pub fn lower_reanimate(
 
     let spell = is_spell_source(ctx);
     let battlefield_admitted = ctx.schema_version >= 6 && is_battlefield_admitted_source(ctx);
-    if !spell && !battlefield_admitted {
+    let hand_activated_admitted = ctx.schema_version >= 6 && is_hand_activated_source(ctx);
+    if !spell && !battlefield_admitted && !hand_activated_admitted {
         let zone = ctx
             .current_ability
             .map(|ab| ab.active_zone.as_str())
             .unwrap_or("<none>");
         return Err(err(format!(
-            "reanimate from active_zone `{zone}` is not admitted (requires stack spell or V6 battlefield ability)"
+            "reanimate from active_zone `{zone}` is not admitted (requires stack spell, V6 battlefield ability, or V6 hand activated ability)"
         )));
     }
 
@@ -1456,6 +1462,71 @@ mod tests {
                 .unwrap_err()
                 .message
                 .contains("returned_creature_toughness_life")
+        );
+    }
+
+    #[test]
+    fn reanimate_admits_v6_hand_activated_source_w8() {
+        let mut derivs = Vec::new();
+        let own_gy_land = TargetRequirement::OwnGraveyard {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Graveyard],
+                types_all: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            },
+            maximum_mana_value: None,
+        };
+        let basic_tapped = json!({
+            "op": "reanimate",
+            "card": "$target.0",
+            "controller": "$controller",
+            "tapped": true,
+        });
+
+        // Accept: V6 hand activated ability (Altanak, the Thrice-Called shape).
+        let (hand_rec, hand_prog) =
+            make_ctx("activate", "hand", vec![CAP_REANIMATE_FIXED_TARGET]);
+        let hand_base_v6 = LoweringContext::new(&hand_rec, &hand_prog, 6);
+        let hand_ctx_v6 = hand_base_v6
+            .for_ability(&hand_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_reanimate(&hand_ctx_v6, as_map(&basic_tapped), &[own_gy_land.clone()], &mut derivs)
+                .unwrap(),
+            Operation::ReanimateTargets {
+                targets: vec![0],
+                tapped: true,
+                entry_counter: None,
+            }
+        );
+
+        // Adjacent reject: V4 hand activated ability is not admitted.
+        let hand_base_v4 = LoweringContext::new(&hand_rec, &hand_prog, 4);
+        let hand_ctx_v4 = hand_base_v4
+            .for_ability(&hand_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_reanimate(&hand_ctx_v4, as_map(&basic_tapped), &[own_gy_land.clone()], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("V6 hand activated ability")
+        );
+
+        // Adjacent reject: non-activate event from hand (e.g. triggered) is not admitted.
+        let (trig_rec, trig_prog) =
+            make_ctx("step.begin", "hand", vec![CAP_REANIMATE_FIXED_TARGET]);
+        let trig_base = LoweringContext::new(&trig_rec, &trig_prog, 6);
+        let trig_ctx = trig_base
+            .for_ability(&trig_prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_reanimate(&trig_ctx, as_map(&basic_tapped), &[own_gy_land], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("V6 hand activated ability")
         );
     }
 }

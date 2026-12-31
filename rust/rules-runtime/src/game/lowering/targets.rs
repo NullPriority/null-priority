@@ -9,12 +9,12 @@ use super::predicates::{
     lower_power_bound, normalize_counter_name, parse_card_type, parse_color, parse_keyword,
 };
 use crate::game::artifacts::action_targets::{
-    TargetCount, TargetDivision, TargetDivisionKind, TargetDivisionTotal, TargetGroup,
-    TargetGroupId, TargetRequirement,
+    StackAbilityKind, TargetCount, TargetDivision, TargetDivisionKind, TargetDivisionTotal,
+    TargetGroup, TargetGroupId, TargetRequirement,
 };
 use crate::game::artifacts::object_predicate::{
-    CombatStateFilter, ControllerRelation, CounterMinimumFilter, MAX_ANY_OF_BRANCHES,
-    ManaValueFilter, ObjectPredicate, ObjectStatePredicate, SeatRelation,
+    CombatStateFilter, ControllerRelation, ControllerSeatBinding, CounterMinimumFilter,
+    MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, ObjectStatePredicate, SeatRelation,
 };
 use crate::game::artifacts::{CardType, Keyword, ManaColor};
 use crate::game::state::Zone;
@@ -82,6 +82,7 @@ const V6_CHARACTERISTIC_FIELDS: &[&str] = &[
     "predicate",
     "same_owner",
     "owner_seat",
+    "controller_seat",
     "attacking",
     "face_down",
 ];
@@ -257,7 +258,7 @@ fn parse_unique_group_labels(value: &Value) -> LoweringResult<Vec<String>> {
         .as_array()
         .ok_or_else(|| LoweringError::native(message))?;
     if items.is_empty() {
-        return Err(LoweringError::native(message));
+        return Ok(Vec::new());
     }
     let mut out = Vec::with_capacity(items.len());
     for item in items {
@@ -402,11 +403,122 @@ fn match_stack_target(version: u16, map: &Map<String, Value>) -> Option<TargetRe
     }
     let is_spell_only = exact_str_list(map, "categories", &["spell"]);
     let is_spell_or_ability = exact_str_list_any_order(map, "categories", &["spell", "ability"]);
-    if !is_spell_only && !is_spell_or_ability {
+    let is_ability_only = exact_str_list(map, "categories", &["ability"]);
+    if !is_spell_only && !is_spell_or_ability && !is_ability_only {
         return None;
     }
-    if is_spell_or_ability && version < 6 {
+    if (is_spell_or_ability || is_ability_only) && version < 6 {
         return None;
+    }
+
+    if is_ability_only {
+        let allowed_ability = [
+            "zones",
+            "categories",
+            "source_exclusion",
+            "count",
+            "controller_relation",
+            "predicate",
+            "source_predicate",
+        ];
+        if !has_only_keys(map, &allowed_ability) {
+            return None;
+        }
+        let exclude_source = match map.get("source_exclusion") {
+            Some(value) => value.as_bool()?,
+            None => false,
+        };
+        let controller = match map.get("controller_relation") {
+            None => ControllerRelation::Any,
+            Some(value) => parse_controller_relation(value.as_str()?, version).ok()?,
+        };
+        let mut kind = StackAbilityKind::Any;
+        let mut types_any: Vec<CardType> = Vec::new();
+        let mut colorless: Option<bool> = None;
+
+        if let Some(pred_value) = map.get("predicate") {
+            match pred_value.as_str()? {
+                "activated_ability" => {
+                    kind = StackAbilityKind::Activated;
+                }
+                "triggered_ability" => {
+                    kind = StackAbilityKind::Triggered;
+                }
+                "activated_or_triggered_ability" => {
+                    kind = StackAbilityKind::Any;
+                }
+                "activated_artifact_source" => {
+                    kind = StackAbilityKind::Activated;
+                    types_any = vec![CardType::Artifact];
+                }
+                "artifact_ability_source" => {
+                    types_any = vec![CardType::Artifact];
+                }
+                "colorless_ability_source" => {
+                    colorless = Some(true);
+                }
+                "artifact_or_enchantment_ability_source" => {
+                    types_any = vec![CardType::Artifact, CardType::Enchantment];
+                }
+                "enchantment_ability_source" => {
+                    types_any = vec![CardType::Enchantment];
+                }
+                "activated_artifact_creature_enchantment_land_source" => {
+                    kind = StackAbilityKind::Activated;
+                    types_any = vec![
+                        CardType::Land,
+                        CardType::Creature,
+                        CardType::Artifact,
+                        CardType::Enchantment,
+                    ];
+                }
+                _ => return None,
+            }
+        }
+        if let Some(src_pred_value) = map.get("source_predicate") {
+            match src_pred_value.as_str()? {
+                "colorless_ability_source" => {
+                    if colorless == Some(false) {
+                        return None;
+                    }
+                    colorless = Some(true);
+                }
+                "artifact_or_enchantment_ability_source" => {
+                    if !types_any.is_empty()
+                        && types_any != vec![CardType::Artifact, CardType::Enchantment]
+                    {
+                        return None;
+                    }
+                    types_any = vec![CardType::Artifact, CardType::Enchantment];
+                }
+                _ => return None,
+            }
+        }
+
+        let has_source_predicate = controller != ControllerRelation::Any
+            || exclude_source
+            || !types_any.is_empty()
+            || colorless.is_some();
+
+        let source_predicate = if has_source_predicate {
+            let pred = ObjectPredicate {
+                zones: vec![Zone::Stack],
+                controller,
+                types_any,
+                colorless,
+                exclude_source,
+                ..ObjectPredicate::default()
+            };
+            pred.validate().ok()?;
+            Some(pred)
+        } else {
+            None
+        };
+
+        return Some(TargetRequirement::StackAbility {
+            kind,
+            source_predicate,
+        });
     }
 
     let allowed_common = [
@@ -1549,6 +1661,11 @@ fn validate_object_domain(
     }
     for key in map.keys() {
         if !is_allowed_object_key(key, version, allow_distinct_controllers) {
+            if version >= 6 && key == "damage_history" {
+                return Err(LoweringError::native(
+                    "w8_counter_spell_ext: missing runtime ObjectPredicate::damage_history field for target.damage_history",
+                ));
+            }
             return Err(LoweringError::native(format!(
                 "unsupported target schema field `{key}`"
             )));
@@ -1618,6 +1735,13 @@ fn validate_object_domain(
             (vec![Zone::Stack, Zone::Battlefield, Zone::Graveyard], false)
         }
         _ => {
+            if version >= 6 {
+                if let Some(spec) =
+                    super::w8_target_predicates::try_parse_target_predicate_spec(map)?
+                {
+                    return Err(LoweringError::native(spec.missing_runtime_diagnostic()));
+                }
+            }
             return Err(LoweringError::native(
                 "target domain is outside the admitted independent object groups",
             ));
@@ -1658,6 +1782,33 @@ fn validate_object_domain(
             "unsupported battlefield target qualifier",
         ));
     }
+
+    let controller_seat = match map.get("controller_seat") {
+        None => None,
+        Some(value) => {
+            let seat = exact_str(value, "target.controller_seat")?;
+            if version < 6
+                || is_multi_zone
+                || zone != Zone::Battlefield
+                || controller != ControllerRelation::Any
+            {
+                return Err(LoweringError::native(
+                    "unsupported target schema field `controller_seat`",
+                ));
+            }
+            let binding = match seat {
+                "$context.defending_player" => ControllerSeatBinding::DefendingPlayer,
+                "$context.target" => ControllerSeatBinding::TargetPlayer,
+                "$context.player" => ControllerSeatBinding::ContextPlayer,
+                _ => {
+                    return Err(LoweringError::native(
+                        "unsupported target schema field `controller_seat`",
+                    ));
+                }
+            };
+            Some(binding)
+        }
+    };
 
     let owner_seat_filter = match map.get("owner_seat") {
         None => None,
@@ -2114,6 +2265,13 @@ fn validate_object_domain(
                 ]);
             }
             _ => {
+                if version >= 6 {
+                    if let Some(spec) =
+                        super::w8_target_predicates::try_parse_target_predicate_spec(map)?
+                    {
+                        return Err(LoweringError::native(spec.missing_runtime_diagnostic()));
+                    }
+                }
                 return Err(LoweringError::native(
                     "unsupported target schema field `predicate`",
                 ));
@@ -2146,6 +2304,7 @@ fn validate_object_domain(
     let mut predicate = ObjectPredicate {
         zones: object_zones,
         controller,
+        controller_seat,
         owner: owner_filter,
         types_all,
         types_any,
@@ -2583,6 +2742,12 @@ pub fn lower_targets(
             return Err(LoweringError::native(
                 "distinct_controllers requires grouped target lowering",
             ));
+        }
+        if group.division_spec.is_none()
+            && let TargetCount::Fixed(count) = group.count
+            && count > 1
+        {
+            return Ok(vec![group.requirement; usize::from(count)]);
         }
         return Ok(vec![group.requirement]);
     }
@@ -3493,16 +3658,27 @@ mod tests {
                     "source_exclusion": true,
                     "count": 1
                 }),
-                json!({
-                    "zones": ["stack"],
-                    "categories": ["ability"],
-                    "source_exclusion": true,
-                    "count": 1
-                }),
             ];
             for bad in rejected {
                 assert!(lower_targets(ctx, &bad).is_err(), "expected rejection for {bad}");
             }
+
+            // Stack ability targeting with source_exclusion is admitted on schema v6.
+            let stack_ability_excl = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "source_exclusion": true,
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &stack_ability_excl).expect("stack ability source_exclusion").as_slice(),
+                [TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Any,
+                    source_predicate: Some(predicate),
+                }] if predicate.zones == vec![Zone::Stack]
+                    && predicate.controller == ControllerRelation::Any
+                    && predicate.exclude_source
+            ));
         });
     }
 
@@ -5154,13 +5330,45 @@ mod tests {
                 json!({ "categories": ["permanent"], "count": 1, "types_any": ["artifact", "enchantment"], "up_to": 1, "x_mana_value_max": true, "zones": ["battlefield"] }),
                 json!({ "categories": ["permanent"], "color_count_equal": 1, "count": 1, "types_any": ["creature"], "zones": ["battlefield"] }),
                 // Item 4 outside admitted domains
-                json!({ "categories": ["ability"], "controller_relation": "you", "count": 1, "predicate": "triggered_ability", "source_exclusion": true, "zones": ["stack"] }),
-                json!({ "categories": ["ability"], "count": 1, "source_exclusion": true, "zones": ["stack"] }),
                 json!({ "categories": ["player", "permanent"], "count": 1, "predicate": "player_or_creature_or_planeswalker", "zones": ["player", "battlefield"] }),
             ];
             for bad in rejected {
                 assert!(lower_targets(ctx, &bad).is_err(), "expected rejection for {bad}");
             }
+
+            // Stack ability forms widened on schema v6 now lower directly to StackAbility.
+            let triggered_you_excl = json!({
+                "categories": ["ability"],
+                "controller_relation": "you",
+                "count": 1,
+                "predicate": "triggered_ability",
+                "source_exclusion": true,
+                "zones": ["stack"]
+            });
+            assert!(matches!(
+                lower_targets(ctx, &triggered_you_excl).expect("triggered ability you + source_exclusion").as_slice(),
+                [TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Triggered,
+                    source_predicate: Some(predicate),
+                }] if predicate.zones == vec![Zone::Stack]
+                    && predicate.controller == ControllerRelation::ContextController
+                    && predicate.exclude_source
+            ));
+            let ability_excl = json!({
+                "categories": ["ability"],
+                "count": 1,
+                "source_exclusion": true,
+                "zones": ["stack"]
+            });
+            assert!(matches!(
+                lower_targets(ctx, &ability_excl).expect("stack ability source_exclusion").as_slice(),
+                [TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Any,
+                    source_predicate: Some(predicate),
+                }] if predicate.zones == vec![Zone::Stack]
+                    && predicate.controller == ControllerRelation::Any
+                    && predicate.exclude_source
+            ));
         });
 
         // Schema v5 rejects new v6 attacking / face_down filters.
@@ -5332,6 +5540,363 @@ mod tests {
                 [TargetRequirement::Object { predicate }]
                     if predicate.controller == ControllerRelation::Opponent
             ));
+        });
+    }
+
+    #[test]
+    fn lowers_w8b_fixed_count_expansion_stack_ability_and_controller_seat() {
+        with_ctx(6, |ctx| {
+            // 1. Petradon: fixed count: 2 land targets expand to 2 Object requirements
+            //    matching linked_exile.rs `batch_departure_scope: "two_target_lands"`.
+            let petradon = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "types_all": ["land"],
+                "count": 2
+            });
+            let petradon_targets = lower_targets(ctx, &petradon).expect("petradon two lands");
+            assert_eq!(petradon_targets.len(), 2);
+            assert!(petradon_targets.iter().all(|t| {
+                matches!(
+                    t,
+                    TargetRequirement::Object { predicate }
+                        if predicate.zones == [Zone::Battlefield]
+                            && predicate.types_all == vec![CardType::Land]
+                )
+            }));
+
+            // 2. StackAbility bare (Trickbind, Tishana's Tidebinder, Defabricate mode 2, Sublime Epiphany mode 2).
+            let bare_ability = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "count": 1
+            });
+            assert_eq!(
+                lower_targets(ctx, &bare_ability).expect("bare stack ability"),
+                vec![TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Any,
+                    source_predicate: None,
+                }]
+            );
+
+            // StackAbility: activated_ability & triggered_ability.
+            let activated = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "activated_ability",
+                "count": 1
+            });
+            assert_eq!(
+                lower_targets(ctx, &activated).expect("activated stack ability"),
+                vec![TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Activated,
+                    source_predicate: None,
+                }]
+            );
+            let triggered = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "triggered_ability",
+                "count": 1
+            });
+            assert_eq!(
+                lower_targets(ctx, &triggered).expect("triggered stack ability"),
+                vec![TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Triggered,
+                    source_predicate: None,
+                }]
+            );
+
+            // StackAbility: Abstruse Archaic (colorless_ability_source, you, exclude_source).
+            let archaic = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "controller_relation": "you",
+                "source_exclusion": true,
+                "predicate": "colorless_ability_source",
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &archaic).expect("abstruse archaic").as_slice(),
+                [TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Any,
+                    source_predicate: Some(predicate),
+                }] if predicate.zones == vec![Zone::Stack]
+                    && predicate.controller == ControllerRelation::ContextController
+                    && predicate.colorless == Some(true)
+                    && predicate.exclude_source
+            ));
+
+            // StackAbility: Green Slime (artifact_or_enchantment_ability_source).
+            let slime = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "artifact_or_enchantment_ability_source",
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &slime).expect("green slime").as_slice(),
+                [TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Any,
+                    source_predicate: Some(predicate),
+                }] if predicate.zones == vec![Zone::Stack]
+                    && predicate.types_any == vec![CardType::Artifact, CardType::Enchantment]
+            ));
+
+            // StackAbility: unknown predicate fails closed.
+            let bad_ability = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "unsupported_ability_predicate",
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &bad_ability).is_err());
+
+            // 3. ObjectPredicate::controller_seat bindings on v6 battlefield.
+            for (wire, expected) in [
+                ("$context.defending_player", ControllerSeatBinding::DefendingPlayer),
+                ("$context.target", ControllerSeatBinding::TargetPlayer),
+                ("$context.player", ControllerSeatBinding::ContextPlayer),
+            ] {
+                let schema = json!({
+                    "zones": ["battlefield"],
+                    "categories": ["permanent"],
+                    "types_any": ["creature"],
+                    "controller_relation": "any",
+                    "controller_seat": wire,
+                    "count": 1
+                });
+                assert!(matches!(
+                    lower_targets(ctx, &schema).expect("controller_seat").as_slice(),
+                    [TargetRequirement::Object { predicate }]
+                        if predicate.controller == ControllerRelation::Any
+                            && predicate.controller_seat == Some(expected)
+                ));
+            }
+
+            // controller_seat conflicts with non-any controller_relation, non-battlefield zone, or unknown binding.
+            let conflict_ctrl = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "types_any": ["creature"],
+                "controller_relation": "opponent",
+                "controller_seat": "$context.target",
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &conflict_ctrl).is_err());
+            let bad_zone = json!({
+                "zones": ["graveyard"],
+                "categories": ["card"],
+                "controller_seat": "$context.target",
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &bad_zone).is_err());
+            let bad_binding = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller_seat": "$context.other",
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &bad_binding).is_err());
+        });
+
+        // Schema v5 rejects StackAbility and controller_seat.
+        with_ctx(5, |ctx| {
+            let bare_ability = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &bare_ability).is_err());
+            let seat_schema = json!({
+                "zones": ["battlefield"],
+                "categories": ["permanent"],
+                "controller_seat": "$context.defending_player",
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &seat_schema).is_err());
+        });
+    }
+
+    #[test]
+    fn lowers_w8j_stack_ability_predicates_and_fails_closed_on_missing_variants() {
+        with_ctx(6, |ctx| {
+            let activated_or_triggered = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "activated_or_triggered_ability",
+                "count": 1
+            });
+            assert_eq!(
+                lower_targets(ctx, &activated_or_triggered).expect("activated_or_triggered"),
+                vec![TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Any,
+                    source_predicate: None,
+                }]
+            );
+
+            let activated_artifact = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "activated_artifact_source",
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &activated_artifact)
+                    .expect("activated_artifact_source")
+                    .as_slice(),
+                [TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Activated,
+                    source_predicate: Some(predicate),
+                }] if predicate.zones == vec![Zone::Stack]
+                    && predicate.types_any == vec![CardType::Artifact]
+            ));
+
+            let artifact_ability = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "artifact_ability_source",
+                "up_to": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &artifact_ability)
+                    .expect("artifact_ability_source")
+                    .as_slice(),
+                [TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Any,
+                    source_predicate: Some(predicate),
+                }] if predicate.zones == vec![Zone::Stack]
+                    && predicate.types_any == vec![CardType::Artifact]
+            ));
+
+            let enchantment_ability = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "enchantment_ability_source",
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &enchantment_ability)
+                    .expect("enchantment_ability_source")
+                    .as_slice(),
+                [TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Any,
+                    source_predicate: Some(predicate),
+                }] if predicate.zones == vec![Zone::Stack]
+                    && predicate.types_any == vec![CardType::Enchantment]
+            ));
+
+            let broad_activated = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "activated_artifact_creature_enchantment_land_source",
+                "count": 1
+            });
+            assert!(matches!(
+                lower_targets(ctx, &broad_activated)
+                    .expect("broad activated source")
+                    .as_slice(),
+                [TargetRequirement::StackAbility {
+                    kind: StackAbilityKind::Activated,
+                    source_predicate: Some(predicate),
+                }] if predicate.zones == vec![Zone::Stack]
+                    && predicate.types_any
+                        == vec![
+                            CardType::Land,
+                            CardType::Creature,
+                            CardType::Artifact,
+                            CardType::Enchantment,
+                        ]
+            ));
+
+            // Fail closed with exact missing-variant diagnostics for unrepresented domains.
+            for (schema, needle) in [
+                (
+                    json!({
+                        "zones": ["stack"],
+                        "categories": ["spell"],
+                        "predicate": "single_announced_stack_target",
+                        "count": 1
+                    }),
+                    "SingleAnnouncedStackTarget",
+                ),
+                (
+                    json!({
+                        "zones": ["stack"],
+                        "categories": ["spell", "ability"],
+                        "predicate": "triggered_ability_or_colorless_spell",
+                        "source_exclusion": true,
+                        "count": 1
+                    }),
+                    "TriggeredAbilityOrColorlessSpell",
+                ),
+                (
+                    json!({
+                        "zones": ["stack"],
+                        "categories": ["ability"],
+                        "predicate": "different_legendary_noncommander_ability_source",
+                        "count": 1
+                    }),
+                    "DifferentLegendaryNoncommanderAbilitySource",
+                ),
+                (
+                    json!({
+                        "zones": ["battlefield"],
+                        "categories": ["permanent"],
+                        "types_any": ["creature"],
+                        "predicate": "mana_value_at_most_target_controller_graveyard",
+                        "count": 1
+                    }),
+                    "mana_value_at_most_target_controller_graveyard",
+                ),
+                (
+                    json!({
+                        "zones": ["player", "battlefield"],
+                        "categories": ["player", "permanent"],
+                        "predicate": "player_or_creature_or_planeswalker",
+                        "count": 1
+                    }),
+                    "PlayerOrCreatureOrPlaneswalker",
+                ),
+                (
+                    json!({
+                        "zones": ["player", "battlefield"],
+                        "categories": ["player", "permanent"],
+                        "predicate": "damageable",
+                        "subtypes_none": ["dragon"],
+                        "count": 1
+                    }),
+                    "Damageable",
+                ),
+                (
+                    json!({
+                        "zones": ["battlefield"],
+                        "categories": ["permanent"],
+                        "types_any": ["creature"],
+                        "damage_history": { "kind": "was_dealt_damage" },
+                        "count": 1
+                    }),
+                    "ObjectPredicate::damage_history",
+                ),
+            ] {
+                let err = lower_targets(ctx, &schema).expect_err("must fail closed");
+                assert!(
+                    err.message.contains(needle),
+                    "expected `{needle}` in `{}`",
+                    err.message
+                );
+            }
+        });
+
+        // Schema v5 rejects newly wired stack ability predicates.
+        with_ctx(5, |ctx| {
+            let activated_artifact = json!({
+                "zones": ["stack"],
+                "categories": ["ability"],
+                "predicate": "activated_artifact_source",
+                "count": 1
+            });
+            assert!(lower_targets(ctx, &activated_artifact).is_err());
         });
     }
 }

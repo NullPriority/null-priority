@@ -4,6 +4,7 @@ use super::PriorityContext;
 use super::cast_costs::{can_pay_escape_graveyard_cost, validate_escape_graveyard_cost};
 use crate::game::artifacts::cast_permissions::{
     AlternativeCastCondition, CastMethod, CastPermission, CastRestriction, FlashCondition,
+    TopOfLibraryFilter,
 };
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardDefinition, CardType, Catalog, Keyword, ManaColor,
@@ -614,6 +615,140 @@ pub(super) fn cast_permission_disposition(
             CastPermissionDisposition::RequiresExternalHook("alternate_object_cost_payment")
         }
     }
+}
+
+fn card_has_supertype(definition: &CardDefinition, supertype: &str) -> bool {
+    if supertype.eq_ignore_ascii_case("legendary") {
+        definition.legendary
+    } else if supertype.eq_ignore_ascii_case("basic") {
+        definition.basic
+    } else if supertype.eq_ignore_ascii_case("snow") {
+        definition.snow
+    } else if supertype.eq_ignore_ascii_case("world") {
+        definition.world
+    } else {
+        false
+    }
+}
+
+/// Evaluate whether a card definition satisfies a `TopOfLibraryFilter`,
+/// including all `TopOfLibraryFilter::Filtered` fields (`types_all`,
+/// `types_any`, `subtypes_all`, `subtypes_any`, `supertypes_all`,
+/// `keywords_all`, `keywords_any`, `allow_lands`, `exclude_lands`, `historic`).
+/// Fails closed if `filter.validate()` rejects the filter or if an unknown
+/// supertype is requested.
+#[allow(dead_code)]
+pub(super) fn top_of_library_filter_matches_card(
+    filter: &TopOfLibraryFilter,
+    definition: &CardDefinition,
+) -> bool {
+    if filter.validate().is_err() {
+        return false;
+    }
+    let is_land = definition.has_type(CardType::Land);
+    match filter {
+        TopOfLibraryFilter::Any => true,
+        TopOfLibraryFilter::Lands => is_land,
+        TopOfLibraryFilter::Nonland | TopOfLibraryFilter::Spell => !is_land,
+        TopOfLibraryFilter::CardType { card_type } => definition.has_type(*card_type),
+        TopOfLibraryFilter::Filtered {
+            types_all,
+            types_any,
+            subtypes_all,
+            subtypes_any,
+            supertypes_all,
+            keywords_all,
+            keywords_any,
+            allow_lands,
+            exclude_lands,
+            historic,
+        } => {
+            if is_land && (*exclude_lands || !*allow_lands) {
+                return false;
+            }
+            if !types_all.iter().all(|ty| definition.has_type(*ty)) {
+                return false;
+            }
+            if !types_any.is_empty() && !types_any.iter().any(|ty| definition.has_type(*ty)) {
+                return false;
+            }
+            if !subtypes_all.iter().all(|req| {
+                definition
+                    .subtypes
+                    .iter()
+                    .any(|sub| sub.eq_ignore_ascii_case(req))
+            }) {
+                return false;
+            }
+            if !subtypes_any.is_empty()
+                && !subtypes_any.iter().any(|req| {
+                    definition
+                        .subtypes
+                        .iter()
+                        .any(|sub| sub.eq_ignore_ascii_case(req))
+                })
+            {
+                return false;
+            }
+            if !supertypes_all
+                .iter()
+                .all(|req| card_has_supertype(definition, req))
+            {
+                return false;
+            }
+            if !keywords_all
+                .iter()
+                .all(|kw| definition.keywords.contains(kw))
+            {
+                return false;
+            }
+            if !keywords_any.is_empty()
+                && !keywords_any
+                    .iter()
+                    .any(|kw| definition.keywords.contains(kw))
+            {
+                return false;
+            }
+            if *historic {
+                let is_historic = definition.legendary
+                    || definition.has_type(CardType::Artifact)
+                    || definition
+                        .subtypes
+                        .iter()
+                        .any(|sub| sub.eq_ignore_ascii_case("saga"));
+                if !is_historic {
+                    return false;
+                }
+            }
+            true
+        }
+    }
+}
+
+/// Gate `CastPermission::Flashback` route generation on `life_payment`.
+/// When `life_payment == 0`, the existing mana-only flashback route is live.
+/// When `life_payment > 0` (*Deep Analysis* cycle), requires schema v6,
+/// payable life under CR 119.4, and a cast-commit hook in `game/actions.rs`
+/// that deducts the life cost and seals its event into
+/// `PaidCostReceipt.activation_price.life_payment`. Until that hook lands,
+/// positive life-payment flashback routes stay fail-closed so life costs are
+/// never dropped.
+fn flashback_route_ready(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    life_payment: u32,
+) -> Result<bool, Error> {
+    if life_payment == 0 {
+        return Ok(true);
+    }
+    if catalog.schema_version() < 6
+        || life_payment > i32::MAX as u32
+        || !crate::game::events::can_pay_life(state, actor, life_payment).map_err(Error::from)?
+    {
+        return Ok(false);
+    }
+    Ok(true)
 }
 
 /// Explicit external-subsystem readiness flags for alternate cast routes that
@@ -1416,8 +1551,15 @@ pub(super) fn source_paths<'a>(
                                 paths.push(path);
                             }
                         }
-                        CastPermission::Flashback { mana }
-                            if !card.face_down && card.zone == Zone::Graveyard =>
+                        CastPermission::Flashback { mana, life_payment }
+                            if !card.face_down
+                                && card.zone == Zone::Graveyard
+                                && flashback_route_ready(
+                                    state,
+                                    catalog,
+                                    player.id,
+                                    *life_payment,
+                                )? =>
                         {
                             paths.push(CastPath {
                                 method: CastMethod::Flashback,
@@ -1666,12 +1808,45 @@ pub(crate) fn validate_cast_method_receipt(
     };
     let valid = match (method, origin) {
         (CastMethod::Flashback, Zone::Graveyard) => {
-            if find_permission(|p| matches!(p, CastPermission::Flashback { .. })).is_none() {
-                false
-            } else if paid.is_some() {
-                validate_alternate_permission_receipt(printed, method, ability, paid, source, actor)?
+            if let Some(permission) =
+                find_permission(|p| matches!(p, CastPermission::Flashback { .. }))
+            {
+                let life_payment = permission.flashback_life_payment();
+                if life_payment > 0 {
+                    if !validate_alternate_permission_receipt(
+                        printed, method, ability, paid, source, actor,
+                    )? {
+                        false
+                    } else {
+                        validate_flashback_life_payment_event(
+                            state,
+                            catalog,
+                            entry.action_announcement,
+                            ability,
+                            paid,
+                            actor,
+                            life_payment,
+                        )?;
+                        true
+                    }
+                } else if paid.is_some() {
+                    if paid.is_some_and(|p| p.activation_price.is_some())
+                        && !ability
+                            .costs
+                            .as_ref()
+                            .is_some_and(crate::game::artifacts::cost::CostSpec::has_announced_x_life)
+                    {
+                        false
+                    } else {
+                        validate_alternate_permission_receipt(
+                            printed, method, ability, paid, source, actor,
+                        )?
+                    }
+                } else {
+                    true
+                }
             } else {
-                true
+                false
             }
         }
         (CastMethod::Escape, Zone::Graveyard) => {
@@ -1778,6 +1953,92 @@ fn validate_alternate_permission_receipt(
     }
     validate_alternate_colored_mana(&mana, ability, paid, "Alternate cast")?;
     Ok(true)
+}
+
+fn validate_flashback_life_payment_event(
+    state: &State,
+    catalog: &Catalog,
+    action_announcement: Option<crate::game::events::EventId>,
+    ability: &AbilityDefinition,
+    paid: Option<&crate::game::artifacts::cost::PaidCostReceipt>,
+    actor: SeatId,
+    life_payment: u32,
+) -> Result<(), Error> {
+    let invalid = |detail| Error::new(ErrorCode::InvalidState, detail);
+    if life_payment == 0 {
+        return Ok(());
+    }
+    if catalog.schema_version() < 6 {
+        return Err(invalid(
+            "Flashback life payment requires schema version 6",
+        ));
+    }
+    if life_payment > i32::MAX as u32 {
+        return Err(invalid("Flashback life payment exceeds i32 range"));
+    }
+    let paid =
+        paid.ok_or_else(|| invalid("Flashback life payment lacks its paid-cost receipt"))?;
+    let life_event_id = paid
+        .activation_price
+        .and_then(|price| price.life_payment)
+        .filter(|event| event.0 != 0)
+        .ok_or_else(|| {
+            invalid("Flashback life payment lacks a committed life-payment event")
+        })?;
+    if action_announcement.is_some_and(|action_id| life_event_id >= action_id) {
+        return Err(invalid(
+            "Flashback life payment must precede spell announcement",
+        ));
+    }
+    let event = crate::game::events::event_at(state, life_event_id)
+        .ok_or_else(|| invalid("Flashback life payment event is missing from journal"))?;
+    let paid_amount: Option<u32> = match &event.kind {
+        EventKind::LifeChanged { seat, delta } if *seat == actor && *delta < 0 => {
+            u32::try_from(-i64::from(*delta)).ok()
+        }
+        EventKind::LifeLost { seat, amount, .. } if *seat == actor => Some(*amount),
+        EventKind::EntryLifePaid { seat, amount } if *seat == actor => Some(*amount),
+        _ => None,
+    };
+    let Some(paid_amount) = paid_amount else {
+        return Err(invalid(
+            "Flashback life payment event does not record a life payment by the actor",
+        ));
+    };
+    let ability_fixed_life = ability
+        .costs
+        .as_ref()
+        .map_or(Ok(0u32), |cost| cost.checked_life_payment_total())?;
+    let ability_x_life_count = ability.costs.as_ref().map_or(0usize, |cost| {
+        cost.objects
+            .iter()
+            .filter(|term| {
+                matches!(term, crate::game::artifacts::cost::ObjectCost::AnnouncedXLife)
+            })
+            .count()
+    });
+    let ability_x_life = if ability_x_life_count == 0 {
+        0u32
+    } else {
+        let announced_x = paid.declaration.announced_x.ok_or_else(|| {
+            invalid("Flashback cast lacks announced_x for combined AnnouncedXLife cost")
+        })?;
+        let count = u32::try_from(ability_x_life_count)
+            .map_err(|_| invalid("AnnouncedXLife cost count overflow"))?;
+        announced_x
+            .checked_mul(count)
+            .ok_or_else(|| invalid("AnnouncedXLife life payment total overflow"))?
+    };
+    let expected = life_payment
+        .checked_add(ability_fixed_life)
+        .and_then(|total| total.checked_add(ability_x_life))
+        .ok_or_else(|| invalid("Combined Flashback life payment total overflow"))?;
+    if paid_amount != expected {
+        return Err(invalid(
+            "Flashback life payment event does not match required life payment amount",
+        ));
+    }
+    Ok(())
 }
 
 /// Fail-closed pre-payment validator for Escape graveyard casting (CR 702.138a),
@@ -2578,5 +2839,484 @@ mod tests {
             )
             .unwrap()
         );
+    }
+
+    #[test]
+    fn flashback_life_payment_fails_closed_in_source_paths_and_validates_receipt_events() {
+        use crate::game::artifacts::activation_requirements::{PaidActivationPrice, PriceOptionId};
+        use crate::game::artifacts::{
+            CapabilityProfile, CardProvenance, Operation, fixture_catalog_v6,
+        };
+        use crate::game::events::{EventId, emit};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+
+        let alice = SeatId(0);
+        let bob = SeatId(1);
+        let pin = "2".repeat(64);
+        let free_id = "00000000-0000-0000-0000-000000000301";
+        let paid_id = "00000000-0000-0000-0000-000000000302";
+        let mana = ManaCost {
+            generic: 1,
+            colored: [0, 1, 0, 0, 0, 0],
+        };
+        let make_flashback_card = |id: &str, name: &str, life_payment: u32| CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 3,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                AbilityDefinition {
+                    id: format!("{id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: vec![Operation::Draw { amount: 1 }],
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+                AbilityDefinition {
+                    id: format!("{id}:flashback"),
+                    kind: AbilityKind::CastPermission {
+                        permission: CastPermission::Flashback { mana, life_payment },
+                    },
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let free_def = make_flashback_card(free_id, "Zero Life Flashback", 0);
+        let paid_def = make_flashback_card(paid_id, "Deep Analysis Shape", 3);
+        let v5_catalog = Catalog::from_lowered_card(
+            free_def.clone(),
+            Vec::new(),
+            5,
+            CapabilityProfile::CommanderReview,
+        )
+        .expect("v5 catalog");
+        let v6_catalog =
+            fixture_catalog_v6(vec![free_def.clone(), paid_def.clone()]).expect("v6 catalog");
+        let make_state = |catalog: &Catalog, life: i32, card_defs: Vec<&str>| {
+            State::from_fixture(
+                catalog,
+                Fixture {
+                    game_id: "w8f-flashback-life".into(),
+                    seed: 11,
+                    first_player: alice,
+                    config: GameConfig::default(),
+                    players: vec![
+                        FixturePlayer {
+                            label: "Alice".into(),
+                            life,
+                        },
+                        FixturePlayer {
+                            label: "Bob".into(),
+                            life: 40,
+                        },
+                    ],
+                    cards: card_defs
+                        .into_iter()
+                        .map(|def| FixtureCard {
+                            definition: def.into(),
+                            owner: alice,
+                            controller: alice,
+                            zone: Zone::Graveyard,
+                            tapped: false,
+                            commander: false,
+                        })
+                        .collect(),
+                },
+            )
+            .expect("state")
+        };
+        let ctx = PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        };
+
+        // Zero-life flashback stays live in both v5 and v6.
+        let s_v5 = make_state(&v5_catalog, 40, vec![free_id]);
+        let alice_v5 = s_v5.player(alice).unwrap();
+        let free_card_v5 = s_v5.card(s_v5.objects_in(alice, Zone::Graveyard)[0]).unwrap();
+        let free_paths_v5 =
+            source_paths(&s_v5, &v5_catalog, alice_v5, ctx, free_card_v5, &free_def).unwrap();
+        assert_eq!(free_paths_v5.len(), 1);
+        assert_eq!(free_paths_v5[0].method, CastMethod::Flashback);
+
+        // Positive life-payment flashback stays fail-closed in source_paths
+        // until actions.rs commits the life payment (zero dropped life costs).
+        let mut s_v6 = make_state(&v6_catalog, 40, vec![free_id, paid_id]);
+        let alice_v6 = s_v6.player(alice).unwrap();
+        let gy_ids = s_v6.objects_in(alice, Zone::Graveyard);
+        let free_card_v6 = s_v6.card(gy_ids[0]).unwrap();
+        let paid_card_v6 = s_v6.card(gy_ids[1]).unwrap();
+        assert_eq!(
+            source_paths(&s_v6, &v6_catalog, alice_v6, ctx, free_card_v6, &free_def)
+                .unwrap()
+                .len(),
+            1
+        );
+        assert!(
+            !source_paths(&s_v6, &v6_catalog, alice_v6, ctx, paid_card_v6, &paid_def)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(flashback_route_ready(&s_v6, &v6_catalog, alice, 0).unwrap());
+        assert!(!flashback_route_ready(&s_v6, &v5_catalog, alice, 3).unwrap());
+        assert!(flashback_route_ready(&s_v6, &v6_catalog, alice, 3).unwrap());
+
+        let s_low = make_state(&v6_catalog, 2, vec![paid_id]);
+        assert!(!flashback_route_ready(&s_low, &v6_catalog, alice, 3).unwrap());
+
+        // Receipt event validation rejects missing/mismatched/late/foreign events
+        // and accepts an exact prior life payment by the actor under v6.
+        let spell_ab = &paid_def.abilities[0];
+        let mut receipt = PaidCostReceipt {
+            payer: alice,
+            announced_source: obj(10),
+            ability: spell_ab.id.clone(),
+            declaration: CostDeclaration {
+                cast_method: CastMethod::Flashback,
+                ..CostDeclaration::default()
+            },
+            mana_spent: [0, 1, 0, 0, 0, 1],
+            spent_sources: Vec::new(),
+            default_destination: Some(Zone::Graveyard),
+            intrinsic_counter_prohibition: false,
+            objects: Vec::new(),
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        };
+        assert!(
+            validate_flashback_life_payment_event(
+                &s_v6, &v6_catalog, None, spell_ab, None, alice, 0
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_flashback_life_payment_event(
+                &s_v6,
+                &v5_catalog,
+                None,
+                spell_ab,
+                Some(&receipt),
+                alice,
+                3
+            )
+            .is_err()
+        );
+        assert!(
+            validate_flashback_life_payment_event(
+                &s_v6, &v6_catalog, None, spell_ab, None, alice, 3
+            )
+            .is_err()
+        );
+        assert!(
+            validate_flashback_life_payment_event(
+                &s_v6,
+                &v6_catalog,
+                None,
+                spell_ab,
+                Some(&receipt),
+                alice,
+                3
+            )
+            .is_err()
+        );
+        let wrong_amount = emit(&mut s_v6, EventKind::LifeChanged { seat: alice, delta: -2 })
+            .expect("emit wrong amount");
+        let wrong_actor = emit(&mut s_v6, EventKind::LifeChanged { seat: bob, delta: -3 })
+            .expect("emit wrong actor");
+        let good_event = emit(&mut s_v6, EventKind::LifeChanged { seat: alice, delta: -3 })
+            .expect("emit good payment");
+        for bad_id in [wrong_amount, wrong_actor] {
+            receipt.activation_price = Some(PaidActivationPrice {
+                option: PriceOptionId(0),
+                life_payment: Some(bad_id),
+            });
+            assert!(
+                validate_flashback_life_payment_event(
+                    &s_v6,
+                    &v6_catalog,
+                    None,
+                    spell_ab,
+                    Some(&receipt),
+                    alice,
+                    3
+                )
+                .is_err()
+            );
+        }
+        receipt.activation_price = Some(PaidActivationPrice {
+            option: PriceOptionId(0),
+            life_payment: Some(good_event),
+        });
+        assert!(
+            validate_flashback_life_payment_event(
+                &s_v6,
+                &v6_catalog,
+                Some(good_event),
+                spell_ab,
+                Some(&receipt),
+                alice,
+                3
+            )
+            .is_err()
+        );
+        assert!(
+            validate_flashback_life_payment_event(
+                &s_v6,
+                &v6_catalog,
+                Some(EventId(good_event.0 + 1)),
+                spell_ab,
+                Some(&receipt),
+                alice,
+                3
+            )
+            .is_ok()
+        );
+    }
+
+    #[test]
+    fn top_of_library_filter_matches_all_filtered_fields_and_legacy_variants() {
+        use crate::game::artifacts::CardProvenance;
+
+        let pin = "3".repeat(64);
+        let make_card = |id: &str,
+                         types: Vec<CardType>,
+                         subtypes: Vec<&str>,
+                         keywords: Vec<Keyword>,
+                         legendary: bool,
+                         snow: bool| CardDefinition {
+            id: id.into(),
+            name: id.into(),
+            card_types: types,
+            legendary,
+            basic: false,
+            token: false,
+            snow,
+            world: false,
+            subtypes: subtypes.into_iter().map(Into::into).collect(),
+            power: None,
+            toughness: None,
+            keywords,
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: Vec::new(),
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin.clone(),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let forest = make_card("forest", vec![CardType::Land], vec!["Forest"], vec![], false, false);
+        let snow_land =
+            make_card("snow_land", vec![CardType::Land], vec!["Forest"], vec![], false, true);
+        let snow_creature = make_card(
+            "snow_bear",
+            vec![CardType::Creature],
+            vec!["Bear"],
+            vec![],
+            false,
+            true,
+        );
+        let flash_wizard = make_card(
+            "flash_wiz",
+            vec![CardType::Creature],
+            vec!["Human", "Wizard"],
+            vec![Keyword::Flash],
+            false,
+            false,
+        );
+        let flyer_angel = make_card(
+            "flyer",
+            vec![CardType::Creature],
+            vec!["Angel"],
+            vec![Keyword::Flying, Keyword::Flash],
+            false,
+            false,
+        );
+        let party_land = make_card(
+            "party_land",
+            vec![CardType::Land, CardType::Creature],
+            vec!["Cleric"],
+            vec![Keyword::Flying],
+            false,
+            false,
+        );
+        let artifact = make_card("relic", vec![CardType::Artifact], vec![], vec![], false, false);
+        let legend =
+            make_card("legend", vec![CardType::Creature], vec!["Human"], vec![], true, false);
+        let saga =
+            make_card("saga", vec![CardType::Enchantment], vec!["Saga"], vec![], false, false);
+        let vanilla =
+            make_card("vanilla", vec![CardType::Creature], vec!["Beast"], vec![], false, false);
+
+        // Legacy variants.
+        assert!(top_of_library_filter_matches_card(&TopOfLibraryFilter::Any, &forest));
+        assert!(top_of_library_filter_matches_card(&TopOfLibraryFilter::Lands, &forest));
+        assert!(!top_of_library_filter_matches_card(&TopOfLibraryFilter::Lands, &vanilla));
+        assert!(!top_of_library_filter_matches_card(&TopOfLibraryFilter::Nonland, &forest));
+        assert!(top_of_library_filter_matches_card(&TopOfLibraryFilter::Spell, &vanilla));
+        assert!(top_of_library_filter_matches_card(
+            &TopOfLibraryFilter::CardType {
+                card_type: CardType::Artifact,
+            },
+            &artifact
+        ));
+
+        // Errant and Giada: keywords_any (flash or flying), lands disallowed by default.
+        let errant = TopOfLibraryFilter::Filtered {
+            types_all: vec![],
+            types_any: vec![],
+            subtypes_all: vec![],
+            subtypes_any: vec![],
+            supertypes_all: vec![],
+            keywords_all: vec![],
+            keywords_any: vec![Keyword::Flash, Keyword::Flying],
+            allow_lands: false,
+            exclude_lands: false,
+            historic: false,
+        };
+        assert!(top_of_library_filter_matches_card(&errant, &flash_wizard));
+        assert!(top_of_library_filter_matches_card(&errant, &flyer_angel));
+        assert!(!top_of_library_filter_matches_card(&errant, &party_land));
+        assert!(!top_of_library_filter_matches_card(&errant, &vanilla));
+
+        // keywords_all + subtypes_all + types_all + types_any.
+        let strict = TopOfLibraryFilter::Filtered {
+            types_all: vec![CardType::Creature],
+            types_any: vec![CardType::Creature, CardType::Artifact],
+            subtypes_all: vec!["human".into(), "wizard".into()],
+            subtypes_any: vec![],
+            supertypes_all: vec![],
+            keywords_all: vec![Keyword::Flash],
+            keywords_any: vec![],
+            allow_lands: false,
+            exclude_lands: true,
+            historic: false,
+        };
+        assert!(top_of_library_filter_matches_card(&strict, &flash_wizard));
+        assert!(!top_of_library_filter_matches_card(&strict, &flyer_angel));
+
+        // Nalia de'Arnise: subtypes_any + exclude_lands.
+        let nalia = TopOfLibraryFilter::Filtered {
+            types_all: vec![CardType::Creature],
+            types_any: vec![],
+            subtypes_all: vec![],
+            subtypes_any: vec![
+                "cleric".into(),
+                "rogue".into(),
+                "warrior".into(),
+                "wizard".into(),
+            ],
+            supertypes_all: vec![],
+            keywords_all: vec![],
+            keywords_any: vec![],
+            allow_lands: false,
+            exclude_lands: true,
+            historic: false,
+        };
+        assert!(top_of_library_filter_matches_card(&nalia, &flash_wizard));
+        assert!(!top_of_library_filter_matches_card(&nalia, &party_land));
+        assert!(!top_of_library_filter_matches_card(&nalia, &vanilla));
+
+        // Isu the Abominable: supertypes_all: ["snow"] + allow_lands: true.
+        let isu = TopOfLibraryFilter::Filtered {
+            types_all: vec![],
+            types_any: vec![],
+            subtypes_all: vec![],
+            subtypes_any: vec![],
+            supertypes_all: vec!["snow".into()],
+            keywords_all: vec![],
+            keywords_any: vec![],
+            allow_lands: true,
+            exclude_lands: false,
+            historic: false,
+        };
+        assert!(top_of_library_filter_matches_card(&isu, &snow_land));
+        assert!(top_of_library_filter_matches_card(&isu, &snow_creature));
+        assert!(!top_of_library_filter_matches_card(&isu, &forest));
+        assert!(!top_of_library_filter_matches_card(&isu, &vanilla));
+
+        // Crystal Skull / Benjamin Sisko: historic (artifact, legendary, or Saga).
+        let historic = TopOfLibraryFilter::Filtered {
+            types_all: vec![],
+            types_any: vec![],
+            subtypes_all: vec![],
+            subtypes_any: vec![],
+            supertypes_all: vec![],
+            keywords_all: vec![],
+            keywords_any: vec![],
+            allow_lands: false,
+            exclude_lands: false,
+            historic: true,
+        };
+        assert!(top_of_library_filter_matches_card(&historic, &artifact));
+        assert!(top_of_library_filter_matches_card(&historic, &legend));
+        assert!(top_of_library_filter_matches_card(&historic, &saga));
+        assert!(!top_of_library_filter_matches_card(&historic, &vanilla));
+
+        // Invalid filters (empty and contradictory land flags) fail closed.
+        let invalid_empty = TopOfLibraryFilter::Filtered {
+            types_all: vec![],
+            types_any: vec![],
+            subtypes_all: vec![],
+            subtypes_any: vec![],
+            supertypes_all: vec![],
+            keywords_all: vec![],
+            keywords_any: vec![],
+            allow_lands: false,
+            exclude_lands: false,
+            historic: false,
+        };
+        let invalid_both = TopOfLibraryFilter::Filtered {
+            types_all: vec![],
+            types_any: vec![],
+            subtypes_all: vec![],
+            subtypes_any: vec![],
+            supertypes_all: vec![],
+            keywords_all: vec![],
+            keywords_any: vec![],
+            allow_lands: true,
+            exclude_lands: true,
+            historic: false,
+        };
+        assert!(!top_of_library_filter_matches_card(&invalid_empty, &vanilla));
+        assert!(!top_of_library_filter_matches_card(&invalid_both, &forest));
     }
 }

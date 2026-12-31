@@ -15,8 +15,13 @@
 //! //   - `("apply_source_characteristics_until_end_of_turn", ...)` -> fallback to
 //! //     `super::w7_inst_modifiers_pump::lower_source_or_target_modifier_w7`
 //! //     (closes fixed `$target.0` stats/keywords, keyword-only `characteristics`,
-//! //      empty `ability_fragments`; fails closed on switch-P/T v12, base_power,
-//! //      permission, factor, capacity, non-empty ability_fragments, dynamic stats)
+//! //      empty `ability_fragments`, and Wave 8E v6 single-target lossless
+//! //      `cards: "$targets"` via `w8_inst_modify_multi::lower_multi_target_modifier_v6`;
+//! //      validates and fails closed on multi-target / `while_source_remains_tapped` /
+//! //      `until_controller_next_turn` / `color_mode: "set"` via `w8_inst_modify_multi`,
+//! //      switch-P/T v12 / stat-multiplier v19 / dynamic stat operands via
+//! //      `w8_inst_stat_switch`, plus `base_power`, `permission`, `factor`, `capacity`,
+//! //      and non-empty `ability_fragments`)
 //! //   - `("prohibit_casting_until_end_of_turn", super::w7_inst_modifiers_pump::lower_prohibit_casting_until_end_of_turn_fail_closed)`
 //! //   - `("add_types_until_end_of_turn", super::w7_inst_modifiers_pump::lower_add_types_until_end_of_turn_fail_closed)`
 //! //   - `("add_subtype", super::w7_inst_modifiers_pump::lower_add_subtype_fail_closed)`
@@ -343,6 +348,10 @@ fn extract_characteristics_keywords_only(
         "card_types",
         "colors",
         "creature_subtypes",
+        "protection_color",
+        "quantity",
+        "offset",
+        "settings",
     ] {
         if obj.get(override_key).is_some_and(|v| !v.is_null()) {
             return Err(err(format!(
@@ -358,6 +367,29 @@ fn extract_characteristics_keywords_only(
         if obj.get(flag_key).and_then(Value::as_bool) == Some(true) {
             return Err(err(format!(
                 "source modifier `characteristics.{flag_key}` requires an extended Modifier override primitive"
+            )));
+        }
+    }
+    const ALLOWED_CHARACTERISTICS_KEYS: &[&str] = &[
+        "base_power",
+        "base_toughness",
+        "card_types",
+        "colors",
+        "creature_subtypes",
+        "keywords",
+        "offset",
+        "protection_color",
+        "quantity",
+        "remove_all_abilities",
+        "retain_creature_subtypes",
+        "retain_types",
+        "schema_version",
+        "settings",
+    ];
+    for key in obj.keys() {
+        if !ALLOWED_CHARACTERISTICS_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "source modifier `characteristics` has unexpected field `{key}`"
             )));
         }
     }
@@ -392,6 +424,61 @@ pub(super) fn lower_source_or_target_modifier_w7(
             "w7 source/target modifier handler requires schema version 6+",
         ));
     }
+
+    // Wave 8E: delegate `cards: "$targets"` and `while_source_remains_tapped`
+    // shapes to `w8_inst_modify_multi::lower_multi_target_modifier_v6`, which
+    // emits `Operation::ModifyTarget` ONLY on the strictly lossless single-target
+    // fixed-P/T EOT path (`maximum_targets == 1`, `announced_target_count == false`,
+    // `duration == UntilEndOfTurn`, `targets.len() == 1`) and fails closed with exact
+    // missing-primitive diagnostics otherwise.
+    if str_field(map, "cards") == Some("$targets")
+        || map.contains_key("while_source_remains_tapped")
+    {
+        if str_field(map, "op") == Some("modify_stats_until_end_of_turn") {
+            let _ = super::w8_inst_modify_multi::parse_modify_stats_multi_target(
+                map,
+                ctx.schema_version,
+            )?;
+            return Err(err(
+                "multi-target modify_stats_until_end_of_turn requires missing runtime primitive `Operation::ModifyTargets`",
+            ));
+        }
+        return super::w8_inst_modify_multi::lower_multi_target_modifier_v6(
+            map,
+            targets,
+            ctx.schema_version,
+        );
+    }
+
+    // Wave 8E: strictly validate stat-switch v12 and stat-multiplier v19 shapes
+    // (including predicate and `source_attachment` targets) via `w8_inst_stat_switch`,
+    // then fail closed naming the missing runtime primitive.
+    if let Some(node_sv) = map.get("schema_version").and_then(Value::as_u64) {
+        if node_sv == 12
+            && !map.contains_key("power")
+            && !map.contains_key("toughness")
+            && !map.contains_key("keywords")
+        {
+            let spec =
+                super::w8_inst_stat_switch::parse_stat_switch_v12(map, ctx.schema_version)?;
+            return Err(err(match spec.target {
+                super::w8_inst_stat_switch::StatEffectTarget::AnnouncedTargets { .. } => {
+                    "power/toughness switch multi-target (`schema_version: 12`) requires Operation::SwitchTargetsPowerToughness"
+                }
+                _ => {
+                    "power/toughness switch (`schema_version: 12`) requires Operation::SwitchPowerToughness"
+                }
+            }));
+        }
+        if node_sv == 19 && map.contains_key("factor") {
+            let _ =
+                super::w8_inst_stat_switch::parse_stat_multiplier_v19(map, ctx.schema_version)?;
+            return Err(err(
+                "stat multiplier (`schema_version: 19`) requires a multiplicative stat-scaling primitive on Operation",
+            ));
+        }
+    }
+
     let card = str_field(map, "card")
         .ok_or_else(|| err("source modifier requires string `card` binding"))?;
     if !matches!(card, "$target.0" | "$source.zone_object" | "$source") {
@@ -416,8 +503,23 @@ pub(super) fn lower_source_or_target_modifier_w7(
         }
     }
 
+    // Reject `exclude_source: true` and `printed_only: true` before any early
+    // return (including keyword-only `characteristics`).
+    if map.get("exclude_source").and_then(Value::as_bool) == Some(true) {
+        return Err(err(
+            "source/target modifier with `exclude_source: true` requires source-exclusion semantics",
+        ));
+    }
+    if map.get("printed_only").and_then(Value::as_bool) == Some(true) {
+        return Err(err(
+            "source/target modifier with `printed_only: true` requires printed-only semantics",
+        ));
+    }
+
     // Reject non-empty `ability_fragments`.
-    if let Some(frags) = map.get("ability_fragments") {
+    if let Some(frags) = map.get("ability_fragments")
+        && !frags.is_null()
+    {
         let arr = frags
             .as_array()
             .ok_or_else(|| err("source modifier `ability_fragments` must be an array"))?;
@@ -495,16 +597,38 @@ pub(super) fn lower_source_or_target_modifier_w7(
     let allow_omitted_stats = !keywords.is_empty();
     let power = match map.get("power") {
         None | Some(Value::Null) if allow_omitted_stats => 0,
-        Some(v) => lower_dynamic_stat_modifier_fail_closed(v, "power")?,
+        Some(v) => lower_stat_operand_with_w8_diag(v, "power", ctx.schema_version)?,
         None => return Err(err("missing required field `power`")),
     };
     let toughness = match map.get("toughness") {
         None | Some(Value::Null) if allow_omitted_stats => 0,
-        Some(v) => lower_dynamic_stat_modifier_fail_closed(v, "toughness")?,
+        Some(v) => lower_stat_operand_with_w8_diag(v, "toughness", ctx.schema_version)?,
         None => return Err(err("missing required field `toughness`")),
     };
     let modifier = build_modifier(power, toughness, keywords)?;
     wrap_source_or_target(card, targets, modifier)
+}
+
+fn lower_stat_operand_with_w8_diag(
+    value: &Value,
+    field: &str,
+    schema_version: u16,
+) -> LoweringResult<i32> {
+    if value.is_i64() || value.is_u64() {
+        return exact_i32(value, field);
+    }
+    if schema_version >= 6 {
+        match super::w8_inst_stat_switch::parse_dynamic_stat_delta(value, schema_version) {
+            Ok(super::w8_inst_stat_switch::DynamicStatDelta::Fixed(n)) => return Ok(n),
+            Ok(delta) => {
+                return Err(err(format!(
+                    "field `{field}` must be an i32 integer; dynamic modifier ({delta:?}) requires AmountExpr on Operation::ModifySource/ModifyTarget"
+                )));
+            }
+            Err(_) => {}
+        }
+    }
+    lower_dynamic_stat_modifier_fail_closed(value, field)
 }
 
 fn wrap_source_or_target(
@@ -799,6 +923,47 @@ mod tests {
         });
         let err = extract_characteristics_keywords_only(&with_base, 6).unwrap_err();
         assert!(err.message.contains("base_power"));
+
+        let with_settings = json!({
+            "protection_color": null,
+            "settings": {
+                "base_power": 7,
+                "base_toughness": 7,
+                "card_types": ["Creature"],
+                "keywords": []
+            },
+            "keywords": ["Trample"]
+        });
+        let err = extract_characteristics_keywords_only(&with_settings, 6).unwrap_err();
+        assert!(err.message.contains("settings"));
+
+        let with_quantity = json!({
+            "offset": 0,
+            "quantity": "greatest_owned_commander_mana_value",
+            "keywords": ["Reach"]
+        });
+        let err = extract_characteristics_keywords_only(&with_quantity, 6).unwrap_err();
+        assert!(err.message.contains("quantity"));
+
+        let with_protection = json!({
+            "protection_color": "black",
+            "keywords": ["Flying"]
+        });
+        let err = extract_characteristics_keywords_only(&with_protection, 6).unwrap_err();
+        assert!(err.message.contains("protection_color"));
+
+        let with_empty_subtypes = json!({
+            "creature_subtypes": []
+        });
+        let err = extract_characteristics_keywords_only(&with_empty_subtypes, 6).unwrap_err();
+        assert!(err.message.contains("creature_subtypes"));
+
+        let with_unknown = json!({
+            "keywords": ["Flying"],
+            "surprise_override": true
+        });
+        let err = extract_characteristics_keywords_only(&with_unknown, 6).unwrap_err();
+        assert!(err.message.contains("unexpected field `surprise_override`"));
     }
 
     #[test]
@@ -869,5 +1034,71 @@ mod tests {
         }
         assert!(ok_flag);
         assert!(matches!(fixed, AmountExpr::Fixed(3)));
+    }
+
+    #[test]
+    fn w8_multi_target_single_target_lossless_and_fail_closed() {
+        let single = json!({
+            "cards": "$targets",
+            "keywords": ["First Strike"],
+            "maximum_targets": 1,
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "power": 2,
+            "schema_version": 6,
+            "toughness": 0
+        });
+        let single_map = single.as_object().unwrap();
+        assert!(
+            super::super::w8_inst_modify_multi::lower_multi_target_modifier_v6(
+                single_map,
+                &[TargetRequirement::Creature],
+                5,
+            )
+            .is_err()
+        );
+        let lowered = super::super::w8_inst_modify_multi::lower_multi_target_modifier_v6(
+            single_map,
+            &[TargetRequirement::Creature],
+            6,
+        )
+        .unwrap();
+        assert_eq!(
+            lowered,
+            Operation::ModifyTarget {
+                target: 0,
+                modifier: Modifier {
+                    power: 2,
+                    toughness: 0,
+                    keywords: vec![Keyword::FirstStrike],
+                },
+                condition: None,
+            }
+        );
+
+        let multi = json!({
+            "cards": "$targets",
+            "keywords": ["First Strike"],
+            "maximum_targets": 2,
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "power": 1,
+            "schema_version": 6,
+            "toughness": 0
+        });
+        let err = super::super::w8_inst_modify_multi::lower_multi_target_modifier_v6(
+            multi.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            6,
+        )
+        .unwrap_err();
+        assert!(err.message.contains("Operation::ModifyTargets"));
+    }
+
+    #[test]
+    fn stat_operand_with_w8_diag_accepts_fixed_and_fails_closed_on_dynamic() {
+        assert_eq!(lower_stat_operand_with_w8_diag(&json!(3), "power", 6).unwrap(), 3);
+        let dyn_x = lower_stat_operand_with_w8_diag(&json!("$x"), "power", 6).unwrap_err();
+        assert!(dyn_x.message.contains("AmountExpr on Operation::ModifySource/ModifyTarget"));
+        let pre_v6 = lower_stat_operand_with_w8_diag(&json!("$x"), "power", 5).unwrap_err();
+        assert!(pre_v6.message.contains("field `power` must be an i32 integer"));
     }
 }

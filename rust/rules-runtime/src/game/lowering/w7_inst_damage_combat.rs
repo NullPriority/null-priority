@@ -303,9 +303,99 @@ pub(super) fn lower_paid_damage_w7(
     Ok(Operation::DamageAmount { amount, target: 0 })
 }
 
+fn hand_activation_reserves_source_free(ab: &AbilityIR) -> bool {
+    let Some(costs) = ab.cost_schema.as_ref().and_then(Value::as_object) else {
+        return false;
+    };
+    let mana_zero = costs
+        .get("mana")
+        .and_then(Value::as_object)
+        .is_some_and(|m| m.values().all(|v| v.as_u64() == Some(0)));
+    let reserves = costs.get("tap_source").and_then(Value::as_bool) == Some(true)
+        || costs.get("sacrifice_source").and_then(Value::as_bool) == Some(true)
+        || costs.get("exile_source").and_then(Value::as_bool) == Some(true);
+    mana_zero && reserves
+}
+
+/// Schema-v6-gated targeted-damage source admission mirroring
+/// `w8_inst_damage_ext::AdmittedDamageSourceEventKind` and
+/// `effects/admission.rs::has_targeted_damage_frame`.
+///
+/// - The 9 battlefield triggered `(event, active_zone)` pairs match the V6 non-delayed
+///   `AbilityKind::Triggered` arm in `effects/admission.rs::has_targeted_damage_frame`,
+///   which does not require `current_ability_fragment_required` or
+///   `damage.source.stack_current_or_lki`.
+/// - `("activate", "hand")` is admitted only when the activation cost is zero-mana and
+///   reserves the source (`tap_source || sacrifice_source || exile_source`), matching the
+///   V3+ `AbilityKind::Activated` arm of `effects/admission.rs::has_targeted_damage_frame`.
+fn is_admitted_w8_targeted_damage_source_v6(ctx: &LoweringContext<'_>) -> bool {
+    if ctx.schema_version < 6 {
+        return false;
+    }
+    let Some(ab) = ctx.current_ability else {
+        return false;
+    };
+    match (ab.event.as_str(), ab.active_zone.as_str()) {
+        ("damage.received", "battlefield")
+        | ("combat.damage.received", "battlefield")
+        | ("spell.cast", "battlefield")
+        | ("creature.dies", "battlefield")
+        | ("creature.attacks", "battlefield")
+        | ("damage.dealt", "battlefield")
+        | ("permanent.leave.self", "battlefield")
+        | ("counter.put", "battlefield")
+        | ("creature.enter", "battlefield") => true,
+        ("activate", "hand") => hand_activation_reserves_source_free(ab),
+        _ => false,
+    }
+}
+
+fn is_w8_controller_damage_pair_v6(ctx: &LoweringContext<'_>) -> bool {
+    const REQUIRED_CAPS: [&str; 3] = [
+        "damage.amount.positive",
+        "damage.result.player_life",
+        "damage.source.stack_current_or_lki",
+    ];
+    let Some(ab) = ctx.current_ability else {
+        return false;
+    };
+    if !REQUIRED_CAPS.iter().all(|cap| ctx.has_capability(cap)) {
+        return false;
+    }
+    matches!(
+        (ab.event.as_str(), ab.active_zone.as_str()),
+        ("step.begin", "battlefield")
+            | ("permanent.enter.self", "battlefield")
+            | ("damage.received", "battlefield")
+            | ("activate", "battlefield")
+            | ("resolve", "stack")
+            | ("creature.dies.self", "battlefield")
+            | ("permanent.leave.self", "battlefield")
+            | ("creature.dies", "battlefield")
+            | ("creature.blocks", "battlefield")
+    )
+}
+
+fn is_w8_extended_damage_target_ref_v6(target_ref: &str) -> bool {
+    matches!(
+        target_ref,
+        "$context.player"
+            | "$context.previous_controller"
+            | "$target_group.clause_0.0"
+            | "$context.target"
+            | "$target.current_controller.0"
+            | "$context.defending_player"
+            | "$context.controller"
+            | "$event.entry_object"
+            | "$event.permanent_object"
+    )
+}
+
 /// Lowers `damage` into [`Operation::Damage`] or [`Operation::DamageAmount`] using the widened
-/// `is_admitted_targeted_damage_source_w7` check (`Summon: Esper Ramuh`, dist=52 solo=41) and
-/// `lower_paid_damage_w7` (`Fling`, dist=4 solo=4).
+/// `is_admitted_targeted_damage_source_w7` check (`Summon: Esper Ramuh`, dist=52 solo=41),
+/// the schema-v6 `w8_inst_damage_ext` source pairs admitted by
+/// `effects/admission.rs::has_targeted_damage_frame`, and `lower_paid_damage_w7`
+/// (`Fling`, dist=4 solo=4).
 pub(super) fn lower_targeted_damage_w7(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -319,16 +409,41 @@ pub(super) fn lower_targeted_damage_w7(
     if str_field(map, "source") != Some("$source") {
         return Err(err("damage instruction requires `$source` binding"));
     }
+    if ctx.schema_version >= 6 {
+        if let Some(target_obj) = map.get("target").and_then(Value::as_object) {
+            if target_obj.len() == 3
+                && str_field(target_obj, "kind") == Some("target_controller_information")
+                && target_obj.get("schema_version").and_then(Value::as_u64) == Some(1)
+                && target_obj.get("index").and_then(Value::as_u64).is_some()
+            {
+                return Err(err(
+                    "targeted damage requires `$target.0` and one target slot (target_controller_information v1 is not yet admitted by effects/admission.rs::validate_damage)",
+                ));
+            }
+        }
+    }
     let target_ref = req_str(map, "target")?;
     if target_ref == "$controller" {
+        if ctx.schema_version >= 6 && targets.is_empty() && is_w8_controller_damage_pair_v6(ctx) {
+            return Err(err(
+                "controller damage requires schema version 4+, no targets, and exact committed self-tap subscription (effects/admission.rs::tapped_controller_source; w8_inst_damage_ext non-self-tap subscription not yet admitted)",
+            ));
+        }
         return Err(err(
             "controller damage requires schema version 4+, no targets, and exact committed self-tap subscription (effects/admission.rs::tapped_controller_source)",
         ));
     }
     if target_ref != "$target.0" || targets.len() != 1 {
+        if ctx.schema_version >= 6 && is_w8_extended_damage_target_ref_v6(target_ref) {
+            return Err(err(format!(
+                "targeted damage requires `$target.0` and one target slot (extended target `{target_ref}` is not yet admitted by effects/admission.rs::validate_damage)"
+            )));
+        }
         return Err(err("targeted damage requires `$target.0` and one target slot"));
     }
-    if !is_admitted_targeted_damage_source_w7(ctx) {
+    if !is_admitted_targeted_damage_source_w7(ctx)
+        && !is_admitted_w8_targeted_damage_source_v6(ctx)
+    {
         return Err(err("targeted damage requires a spell or admitted source ability"));
     }
     let amount_val = req_field(map, "amount")?;
@@ -799,5 +914,150 @@ mod tests {
             .unwrap_err()
             .message
             .contains("two permanent groups"));
+    }
+
+    #[test]
+    fn w8l_targeted_damage_source_pairs_are_v6_gated_and_fail_closed() {
+        let (record, program) = base_record("W8 Source Test", Some("{2}{R}"));
+        let eff = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": "$target.0",
+            "amount": 2
+        });
+
+        // V6 battlefield trigger from w8_inst_damage_ext without extra coverage/cap
+        // matches effects/admission.rs::has_targeted_damage_frame.
+        let recv_ab = AbilityIR {
+            event: "damage.received".to_string(),
+            active_zone: "battlefield".to_string(),
+            ..AbilityIR::default()
+        };
+        assert_eq!(
+            lower_targeted_damage_w7(
+                &make_ctx(&record, &program, &recv_ab, 6),
+                eff.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut Vec::new(),
+            )
+            .unwrap(),
+            Operation::Damage {
+                amount: 2,
+                target: 0,
+            }
+        );
+
+        // Schema-v5 rejects the same trigger.
+        assert!(lower_targeted_damage_w7(
+            &make_ctx(&record, &program, &recv_ab, 5),
+            eff.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut Vec::new(),
+        )
+        .is_err());
+
+        // Hand activation admitted only when zero-mana and source-reserving.
+        let hand_free = AbilityIR {
+            event: "activate".to_string(),
+            active_zone: "hand".to_string(),
+            cost_schema: Some(json!({
+                "mana": { "R": 0 },
+                "exile_source": true
+            })),
+            ..AbilityIR::default()
+        };
+        assert_eq!(
+            lower_targeted_damage_w7(
+                &make_ctx(&record, &program, &hand_free, 6),
+                eff.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut Vec::new(),
+            )
+            .unwrap(),
+            Operation::Damage {
+                amount: 2,
+                target: 0,
+            }
+        );
+
+        let hand_paid = AbilityIR {
+            event: "activate".to_string(),
+            active_zone: "hand".to_string(),
+            cost_schema: Some(json!({
+                "mana": { "R": 1 },
+                "exile_source": true
+            })),
+            ..AbilityIR::default()
+        };
+        assert!(lower_targeted_damage_w7(
+            &make_ctx(&record, &program, &hand_paid, 6),
+            eff.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut Vec::new(),
+        )
+        .is_err());
+
+        // Extended target slots and non-self-tap controller damage stay fail-closed.
+        let ctx_player = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": "$context.player",
+            "amount": 1
+        });
+        assert!(lower_targeted_damage_w7(
+            &make_ctx(&record, &program, &recv_ab, 6),
+            ctx_player.as_object().unwrap(),
+            &[],
+            &mut Vec::new(),
+        )
+        .unwrap_err()
+        .message
+        .contains("validate_damage"));
+
+        let tci = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": {
+                "index": 0,
+                "kind": "target_controller_information",
+                "schema_version": 1
+            },
+            "amount": 1
+        });
+        assert!(lower_targeted_damage_w7(
+            &make_ctx(&record, &program, &recv_ab, 6),
+            tci.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut Vec::new(),
+        )
+        .unwrap_err()
+        .message
+        .contains("target_controller_information"));
+
+        let ctrl_ab = AbilityIR {
+            event: "step.begin".to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: caps(&[
+                "damage.amount.positive",
+                "damage.result.player_life",
+                "damage.source.stack_current_or_lki",
+            ]),
+            ..AbilityIR::default()
+        };
+        let ctrl_eff = json!({
+            "op": "damage",
+            "source": "$source",
+            "target": "$controller",
+            "amount": 2
+        });
+        assert!(lower_targeted_damage_w7(
+            &make_ctx(&record, &program, &ctrl_ab, 6),
+            ctrl_eff.as_object().unwrap(),
+            &[],
+            &mut Vec::new(),
+        )
+        .unwrap_err()
+        .message
+        .contains("tapped_controller_source"));
     }
 }

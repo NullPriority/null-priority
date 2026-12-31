@@ -225,8 +225,28 @@ pub struct OptionalControlled {
 
 impl OptionalControlled {
     pub fn has_closed_body(&self) -> bool {
+        use super::instruction::{
+            LinkedExileSubject, LinkedReturnDestination, StackCopySource,
+        };
         use super::library::{LibraryInstruction, MillPlayer};
         use super::private_selection::{ApnapAction, HandSelection};
+        use super::quantity::BoundAmountRef;
+        use crate::game::state::ExileLinkLifetime;
+
+        let valid_linked_exile_setup =
+            |lifetime: &ExileLinkLifetime, subject: &LinkedExileSubject| match subject {
+                LinkedExileSubject::SourceObject => {
+                    *lifetime != ExileLinkLifetime::ReturnOnSourceDeparture
+                }
+                LinkedExileSubject::Targets { slots } => {
+                    !slots.is_empty()
+                        && slots
+                            .iter()
+                            .enumerate()
+                            .all(|(index, slot)| !slots[..index].contains(slot))
+                }
+            };
+
         self.has_legacy_closed_body()
             || matches!(
                 (&self.actor, self.body.as_slice()),
@@ -263,7 +283,7 @@ impl OptionalControlled {
                         instruction: LibraryInstruction::Scry { count }
                             | LibraryInstruction::Mill {
                                 count,
-                                player: MillPlayer::Controller,
+                                player: MillPlayer::Controller | MillPlayer::Target { slot: 0 },
                             }
                     }] if *count > 0
                 )
@@ -280,16 +300,25 @@ impl OptionalControlled {
                         | [Operation::MoveToOwnerLibrary { target: 0, .. }]
                         | [Operation::GainControl { target: 0, .. }]
                         | [Operation::DamageAmount { target: 0, .. }]
-                        | [
-                            Operation::Draw { amount: 2 },
-                            Operation::SelectFromHand {
-                                instruction: HandSelection::Discard { count: 1 }
-                            }
-                        ]
+                        | [Operation::DrawAmount { .. }]
+                        | [Operation::CopyStackItem {
+                            source: StackCopySource::EventSpellCopySource
+                                | StackCopySource::Target { slot: 0 },
+                            ..
+                        }]
                 )
             || self.actor == RecipientRef::Controller
                 && match self.body.as_slice() {
                     [Operation::Damage { amount, target: 0 }] => *amount > 0,
+                    [Operation::DamageBatch { batch }] => batch.has_closed_groups(),
+                    [Operation::GainLifeAmount {
+                        amount,
+                        recipient: RecipientRef::Controller,
+                    }] => !matches!(
+                        amount,
+                        AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat { .. })
+                    ),
+                    [Operation::ModifySelection { modifier, .. }] => modifier.is_valid(),
                     [Operation::ReanimateTargets { targets, .. }] => {
                         !targets.is_empty()
                             && targets
@@ -297,6 +326,38 @@ impl OptionalControlled {
                                 .enumerate()
                                 .all(|(index, slot)| !targets[..index].contains(slot))
                     }
+                    [Operation::LinkedExileSetup { lifetime, subject }] => {
+                        valid_linked_exile_setup(lifetime, subject)
+                    }
+                    [
+                        Operation::LinkedExileSetup { lifetime, subject },
+                        Operation::ReturnLinkedExiled {
+                            lifetime: return_lifetime,
+                            destination,
+                            tapped,
+                            ..
+                        },
+                    ] => {
+                        valid_linked_exile_setup(lifetime, subject)
+                            && lifetime == return_lifetime
+                            && !(*tapped && *destination == LinkedReturnDestination::Hand)
+                    }
+                    [Operation::OfferOptionalPayment {
+                        payer: RecipientRef::Controller,
+                        then_body,
+                        else_body,
+                        ..
+                    }]
+                    | [Operation::OfferOptionalManaPayment {
+                        payer: RecipientRef::Controller,
+                        then_body,
+                        else_body,
+                        ..
+                    }] => !(then_body.is_empty() && else_body.is_empty()),
+                    [Operation::DiscardHands {
+                        players: RecipientRef::AnnouncedTarget { slot: 0 },
+                        random_count,
+                    }] => random_count.is_none_or(|count| count > 0),
                     [Operation::DrawFor {
                         amount,
                         recipient: RecipientRef::AnnouncedTarget { slot: 0 },
@@ -317,6 +378,18 @@ impl OptionalControlled {
                         selection.count > 0
                             && selection.players == RecipientRef::AnnouncedTarget { slot: 0 }
                     }
+                    [
+                        Operation::Draw { amount },
+                        Operation::SelectFromHand {
+                            instruction: HandSelection::Discard { count },
+                        },
+                    ] => *amount > 0 && *count > 0,
+                    [
+                        Operation::DrawAmount { .. },
+                        Operation::SelectFromHand {
+                            instruction: HandSelection::Discard { count },
+                        },
+                    ] => *count > 0,
                     [
                         Operation::Draw { amount },
                         Operation::ChooseCardsApnap { selection },
@@ -800,6 +873,12 @@ mod tests {
             vec![Operation::Library {
                 instruction: LibraryInstruction::Mill {
                     count: 1,
+                    player: MillPlayer::Target { slot: 1 },
+                },
+            }],
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 0,
                     player: MillPlayer::Target { slot: 0 },
                 },
             }],
@@ -849,5 +928,294 @@ mod tests {
             body: vec![Operation::UntapSource],
         };
         assert!(!non_controller.has_closed_body());
+    }
+
+    #[test]
+    fn optional_controlled_has_closed_body_covers_wave8_shapes_and_gates() {
+        use crate::game::artifacts::instruction::{
+            LinkedExileSubject, LinkedReturnDestination, OptionalPaymentCost, StackCopySource,
+            StackCopyTargetMode,
+        };
+        use crate::game::artifacts::library::{LibraryInstruction, MillPlayer};
+        use crate::game::artifacts::private_selection::HandSelection;
+        use crate::game::artifacts::quantity::{BoundAmountRef, EffectiveStat};
+        use crate::game::artifacts::ManaCost;
+        use crate::game::layers::Modifier;
+        use crate::game::state::ExileLinkLifetime;
+
+        let hand_predicate = ObjectPredicate {
+            zones: vec![Zone::Hand],
+            ..ObjectPredicate::default()
+        };
+        let battlefield_predicate = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            ..ObjectPredicate::default()
+        };
+        let discard_one = OptionalPaymentCost::Discard {
+            predicate: hand_predicate,
+            amount: 1,
+        };
+        let valid_modifier = Modifier {
+            power: 1,
+            toughness: 0,
+            keywords: Vec::new(),
+        };
+        let invalid_modifier = Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: Vec::new(),
+        };
+
+        let accepted_v6 = [
+            vec![
+                Operation::DrawAmount {
+                    amount: AmountExpr::Fixed(2),
+                },
+                Operation::SelectFromHand {
+                    instruction: HandSelection::Discard { count: 1 },
+                },
+            ],
+            vec![Operation::DrawAmount {
+                amount: AmountExpr::Fixed(1),
+            }],
+            vec![Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: discard_one.clone(),
+                then_body: vec![Operation::Draw { amount: 1 }],
+                else_body: Vec::new(),
+            }],
+            vec![Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                price: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                then_body: vec![Operation::Draw { amount: 1 }],
+                else_body: Vec::new(),
+            }],
+            vec![Operation::CopyStackItem {
+                source: StackCopySource::EventSpellCopySource,
+                target_mode: StackCopyTargetMode::Retarget,
+            }],
+            vec![Operation::CopyStackItem {
+                source: StackCopySource::Target { slot: 0 },
+                target_mode: StackCopyTargetMode::RetainTargetsOnly,
+            }],
+            vec![Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                subject: LinkedExileSubject::Targets { slots: vec![0] },
+            }],
+            vec![Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+                subject: LinkedExileSubject::Targets { slots: vec![0] },
+            }],
+            vec![
+                Operation::LinkedExileSetup {
+                    lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                    subject: LinkedExileSubject::SourceObject,
+                },
+                Operation::ReturnLinkedExiled {
+                    lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                    destination: LinkedReturnDestination::BattlefieldOwner,
+                    tapped: false,
+                    delayed_next_end_step: false,
+                },
+            ],
+            vec![Operation::DiscardHands {
+                players: RecipientRef::AnnouncedTarget { slot: 0 },
+                random_count: Some(1),
+            }],
+        ];
+        for body in accepted_v6 {
+            let opt = OptionalControlled {
+                actor: RecipientRef::Controller,
+                body,
+            };
+            assert!(opt.has_closed_body(), "expected closed v6 body: {:?}", opt.body);
+            assert!(!opt.has_legacy_closed_body(), "new body must not enter legacy v4");
+            let op = Operation::OptionalControlled { optional: opt };
+            assert!(op.requires_v5(), "new body must require v5+: {op:?}");
+            assert!(op.requires_v6(), "v6 body must require v6: {op:?}");
+        }
+
+        let accepted_v5_plus = [
+            vec![
+                Operation::Draw { amount: 1 },
+                Operation::SelectFromHand {
+                    instruction: HandSelection::Discard { count: 1 },
+                },
+            ],
+            vec![Operation::ModifySelection {
+                predicate: battlefield_predicate.clone(),
+                modifier: valid_modifier.clone(),
+            }],
+            vec![Operation::DamageBatch {
+                batch: DamageBatch {
+                    amount: AmountExpr::Fixed(1),
+                    recipients: vec![RecipientRef::Battlefield {
+                        predicate: battlefield_predicate.clone(),
+                    }],
+                },
+            }],
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 1,
+                    player: MillPlayer::Target { slot: 0 },
+                },
+            }],
+            vec![Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(3),
+                recipient: RecipientRef::Controller,
+            }],
+        ];
+        for body in accepted_v5_plus {
+            let opt = OptionalControlled {
+                actor: RecipientRef::Controller,
+                body,
+            };
+            assert!(opt.has_closed_body(), "expected closed body: {:?}", opt.body);
+            assert!(!opt.has_legacy_closed_body(), "new body must not enter legacy v4");
+            let op = Operation::OptionalControlled { optional: opt };
+            assert!(op.requires_v5(), "new body must require v5+: {op:?}");
+        }
+
+        let rejected = [
+            vec![
+                Operation::Draw { amount: 0 },
+                Operation::SelectFromHand {
+                    instruction: HandSelection::Discard { count: 1 },
+                },
+            ],
+            vec![
+                Operation::Draw { amount: 1 },
+                Operation::SelectFromHand {
+                    instruction: HandSelection::Discard { count: 0 },
+                },
+            ],
+            vec![
+                Operation::DrawAmount {
+                    amount: AmountExpr::Fixed(1),
+                },
+                Operation::SelectFromHand {
+                    instruction: HandSelection::Discard { count: 0 },
+                },
+            ],
+            vec![Operation::OfferOptionalPayment {
+                payer: RecipientRef::Opponents,
+                cost: discard_one.clone(),
+                then_body: vec![Operation::Draw { amount: 1 }],
+                else_body: Vec::new(),
+            }],
+            vec![Operation::OfferOptionalPayment {
+                payer: RecipientRef::Controller,
+                cost: discard_one,
+                then_body: Vec::new(),
+                else_body: Vec::new(),
+            }],
+            vec![Operation::OfferOptionalManaPayment {
+                payer: RecipientRef::Controller,
+                price: ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                },
+                then_body: Vec::new(),
+                else_body: Vec::new(),
+            }],
+            vec![Operation::CopyStackItem {
+                source: StackCopySource::ActivationCopySource,
+                target_mode: StackCopyTargetMode::Retarget,
+            }],
+            vec![Operation::CopyStackItem {
+                source: StackCopySource::DeclaredAttackCopySource,
+                target_mode: StackCopyTargetMode::Retarget,
+            }],
+            vec![Operation::CopyStackItem {
+                source: StackCopySource::Target { slot: 1 },
+                target_mode: StackCopyTargetMode::Retarget,
+            }],
+            vec![Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+                subject: LinkedExileSubject::SourceObject,
+            }],
+            vec![Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                subject: LinkedExileSubject::Targets { slots: Vec::new() },
+            }],
+            vec![Operation::LinkedExileSetup {
+                lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                subject: LinkedExileSubject::Targets { slots: vec![0, 0] },
+            }],
+            vec![
+                Operation::LinkedExileSetup {
+                    lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                    subject: LinkedExileSubject::Targets { slots: vec![0] },
+                },
+                Operation::ReturnLinkedExiled {
+                    lifetime: ExileLinkLifetime::ReturnOnSourceDeparture,
+                    destination: LinkedReturnDestination::BattlefieldOwner,
+                    tapped: false,
+                    delayed_next_end_step: false,
+                },
+            ],
+            vec![
+                Operation::LinkedExileSetup {
+                    lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                    subject: LinkedExileSubject::Targets { slots: vec![0] },
+                },
+                Operation::ReturnLinkedExiled {
+                    lifetime: ExileLinkLifetime::LinkedSourceEffect,
+                    destination: LinkedReturnDestination::Hand,
+                    tapped: true,
+                    delayed_next_end_step: false,
+                },
+            ],
+            vec![Operation::DiscardHands {
+                players: RecipientRef::Controller,
+                random_count: Some(1),
+            }],
+            vec![Operation::DiscardHands {
+                players: RecipientRef::AnnouncedTarget { slot: 0 },
+                random_count: Some(0),
+            }],
+            vec![Operation::ModifySelection {
+                predicate: battlefield_predicate,
+                modifier: invalid_modifier,
+            }],
+            vec![Operation::DamageBatch {
+                batch: DamageBatch {
+                    amount: AmountExpr::Fixed(1),
+                    recipients: vec![RecipientRef::Controller],
+                },
+            }],
+            vec![Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(3),
+                recipient: RecipientRef::Opponents,
+            }],
+            vec![Operation::GainLifeAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::PriorZoneTargetStat {
+                    slot: 0,
+                    characteristic: EffectiveStat::Power,
+                }),
+                recipient: RecipientRef::Controller,
+            }],
+        ];
+        for body in rejected {
+            let opt = OptionalControlled {
+                actor: RecipientRef::Controller,
+                body,
+            };
+            assert!(!opt.has_closed_body(), "expected rejected body: {:?}", opt.body);
+        }
+
+        let wrong_actor = OptionalControlled {
+            actor: RecipientRef::Opponents,
+            body: vec![
+                Operation::Draw { amount: 1 },
+                Operation::SelectFromHand {
+                    instruction: HandSelection::Discard { count: 1 },
+                },
+            ],
+        };
+        assert!(!wrong_actor.has_closed_body());
     }
 }

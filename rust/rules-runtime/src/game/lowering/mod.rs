@@ -74,6 +74,414 @@ mod w7_inst_modal_choice;
 mod w7_inst_modifiers_pump;
 mod w7_inst_removal_sac;
 mod w7_inst_tokens_transform;
+mod w8_cost_addons;
+mod w8_dynamic_counters;
+#[allow(dead_code)]
+pub mod w8_layout_specs;
+#[allow(dead_code)]
+mod w8_s01_keywords;
+pub mod w8_source_attachment;
+pub mod w8_static_rules;
+pub mod w8_trig_attacks;
+pub mod w8_trig_dies_combat;
+#[allow(dead_code)]
+pub mod w8_trig_enter_cast;
+mod w8_trig_step_begin;
+pub mod w8_trig_zone_target;
+#[allow(dead_code)]
+pub mod w8_apnap_players;
+#[allow(dead_code)]
+pub mod w8_battle_ext;
+#[allow(dead_code)]
+pub mod w8_bounce_multi;
+#[allow(dead_code)]
+pub mod w8_cast_perm_ext;
+#[allow(dead_code)]
+pub mod w8_combat_ext;
+#[allow(dead_code)]
+pub mod w8_cont_sources;
+#[allow(dead_code)]
+pub mod w8_counter_event_obj;
+#[allow(dead_code)]
+pub mod w8_ext_x_costs;
+#[allow(dead_code)]
+pub mod w8_graveyard_hand_ext;
+#[allow(dead_code)]
+pub mod w8_hand_inspection;
+#[allow(dead_code)]
+pub mod w8_inst_cast_facts;
+#[allow(dead_code)]
+pub mod w8_inst_copy_event;
+#[allow(dead_code)]
+pub mod w8_inst_modify_multi;
+#[allow(dead_code)]
+pub mod w8_inst_sacrifice_opt;
+#[allow(dead_code)]
+pub mod w8_inst_scoped_damage;
+#[allow(dead_code)]
+pub mod w8_inst_stat_switch;
+#[allow(dead_code)]
+pub mod w8_inst_tokens_ext;
+#[allow(dead_code)]
+pub mod w8_inst_unearth;
+#[allow(dead_code)]
+pub mod w8_kindred_ext;
+#[allow(dead_code)]
+pub mod w8_kw_printed;
+#[allow(dead_code)]
+pub mod w8_linked_exile_ext;
+#[allow(dead_code)]
+pub mod w8_mana_conditions;
+#[allow(dead_code)]
+pub mod w8_mana_tap_free;
+#[allow(dead_code)]
+pub mod w8_other_zone_act;
+#[allow(dead_code)]
+pub mod w8_pub_conditions;
+#[allow(dead_code)]
+pub mod w8_reanimate_ext;
+#[allow(dead_code)]
+pub mod w8_saga_ext;
+#[allow(dead_code)]
+pub mod w8_scalar_amounts;
+#[allow(dead_code)]
+pub mod w8_station_spec;
+#[allow(dead_code)]
+pub mod w8_target_predicates;
+#[allow(dead_code)]
+pub mod w8_zone_change_repl;
+#[allow(dead_code)]
+pub mod w8_counters_multi_ext;
+#[allow(dead_code)]
+pub mod w8_cycling_ext;
+#[allow(dead_code)]
+pub mod w8_energy_payment;
+#[allow(dead_code)]
+pub mod w8_inst_attack_tokens;
+#[allow(dead_code)]
+pub mod w8_inst_damage_ext;
+#[allow(dead_code)]
+pub mod w8_inst_destroy_regen;
+#[allow(dead_code)]
+pub mod w8_inst_emblems_choice;
+#[allow(dead_code)]
+pub mod w8_inst_mill_draw_life;
+#[allow(dead_code)]
+pub mod w8_power_damage_ext;
+#[allow(dead_code)]
+pub mod w8_reflexive_opt;
+#[allow(dead_code)]
+pub mod w8_s01_remaining;
+#[allow(dead_code)]
+pub mod w8_static_speed_exert;
+#[allow(dead_code)]
+pub mod w8_trig_damage_leave;
+#[allow(dead_code)]
+pub mod w8_activation_mods;
+#[allow(dead_code)]
+pub mod w8_counter_spell_ext;
+#[allow(dead_code)]
+pub mod w8_lib_impulsive;
+#[allow(dead_code)]
+pub mod w8_mod_base_stats;
+#[allow(dead_code)]
+pub mod w8_search_library_ext;
+#[allow(dead_code)]
+pub mod w8_static_ascend_init;
+#[allow(dead_code)]
+pub mod w8_trig_combat_crime;
+#[allow(dead_code)]
+pub mod w8_cond_mana_misc;
+#[allow(dead_code)]
+pub mod w8_cost_channel_level;
+#[allow(dead_code)]
+pub mod w8_inst_control_ext;
+#[allow(dead_code)]
+pub mod w8_inst_damage_life_tail;
+#[allow(dead_code)]
+pub mod w8_inst_library_reveal;
+#[allow(dead_code)]
+pub mod w8_inst_manifest_graft;
+#[allow(dead_code)]
+pub mod w8_inst_misc_v6;
+#[allow(dead_code)]
+pub mod w8_mana_restrictions_tail;
+#[allow(dead_code)]
+pub mod w8_mod_fields_tail;
+#[allow(dead_code)]
+pub mod w8_static_combat_tail;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_a;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_b;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_c;
+#[allow(dead_code)]
+pub mod w8_trig_combat_tail;
+#[allow(dead_code)]
+pub mod w8_trig_misc_events;
+#[allow(dead_code)]
+pub mod w8_trig_zone_tail;
+#[allow(dead_code)]
+pub mod w8_card_level_a;
+#[allow(dead_code)]
+pub mod w8_singletons_a;
+#[allow(dead_code)]
+pub mod w8_strict_audit_a;
+#[allow(dead_code)]
+pub mod w8_strict_audit_b;
+#[allow(dead_code)]
+pub mod w8_strict_audit_c;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_d;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_e;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_f;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_g;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_h;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_i;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_j;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_k;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_l;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_m;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_n;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_o;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_p;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_q;
+#[allow(dead_code)]
+pub mod w8_tail_clusters_r;
+#[allow(dead_code)]
+pub mod w8_card_level_b;
+#[allow(dead_code)]
+pub mod w8_card_level_c;
+#[allow(dead_code)]
+pub mod w8_card_level_d;
+#[allow(dead_code)]
+pub mod w8_singletons_b;
+#[allow(dead_code)]
+pub mod w8_singletons_c;
+#[allow(dead_code)]
+pub mod w8_singletons_e;
+#[allow(dead_code)]
+pub mod w8_singletons_f;
+#[allow(dead_code)]
+pub mod w8_singletons_g;
+#[allow(dead_code)]
+pub mod w8_card_level_e;
+#[allow(dead_code)]
+pub mod w8_singletons_d;
+#[allow(dead_code)]
+pub mod w8_p2_legacy_a;
+#[allow(dead_code)]
+pub mod w8_p2_legacy_b;
+#[allow(dead_code)]
+pub mod w8_p2_legacy_c;
+#[allow(dead_code)]
+pub mod w8_p2_legacy_d;
+#[allow(dead_code)]
+pub mod w8_rt_blueprints_b;
+#[allow(dead_code)]
+pub mod w8_rt_blueprints_c;
+#[allow(dead_code)]
+pub mod w8_rt_blueprints_d;
+#[allow(dead_code)]
+pub mod w8_singletons_h;
+#[allow(dead_code)]
+pub mod w8_singletons_i;
+#[allow(dead_code)]
+pub mod w8_singletons_mega_b;
+#[allow(dead_code)]
+pub mod w8_singletons_mega_c;
+#[allow(dead_code)]
+pub mod w8_singletons_mega_d;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_01;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_04;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_05;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_01;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_05;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_01;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_07;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_08;
+#[allow(dead_code)]
+pub mod w8_rt_blueprints_a;
+#[allow(dead_code)]
+pub mod w8_singletons_mega_a;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_02;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_03;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_06;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_02;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_03;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_04;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_06;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_10;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_02;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_03;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_04;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_05;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_06;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_09;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_11;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_12;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_13;
+#[allow(dead_code)]
+pub mod w8_rt_impl_03;
+#[allow(dead_code)]
+pub mod w8_rt_impl_04;
+#[allow(dead_code)]
+pub mod w8_rt_impl_05;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_09;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_10;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_14;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_15;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_16;
+#[allow(dead_code)]
+pub mod w8_rt_impl_01;
+#[allow(dead_code)]
+pub mod w8_rt_impl_02;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_10;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_07;
+#[allow(dead_code)]
+pub mod w8_bulk_p2_08;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_07;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_08;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_09;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_11;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_13;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_14;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_12;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_17;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_18;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_16;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_17;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_15;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_18;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_19;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_20;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_21;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_22;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_23;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_24;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_25;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_26;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_19;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_20;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_29;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_30;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_31;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_34;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_27;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_28;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_32;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_33;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_38;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_35;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_37;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_36;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_40;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_41;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_42;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_43;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_46;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_39;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_44;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_45;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_21;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_22;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_23;
+#[allow(dead_code)]
+pub mod w8_bulk_2_9_47;
+#[allow(dead_code)]
+pub mod w8_bulk_sing_24;
 
 pub use context::{
     AbilityFinding, CardProjection, CardStatus, LoweringContext, LoweringError, LoweringResult,
@@ -1475,16 +1883,13 @@ fn lower_single_ability<'a>(
         ));
     }
 
-    if v6
-        && modes.is_empty()
-        && matches!(kind, AbilityKind::Triggered { .. })
-        && has_modes_key(&ability.target_schema)
-    {
-        if !ability.effects.is_empty() || cost.is_some() {
-            return Err(LoweringError::native(
-                "modal triggered ability requires its own complete authored branches",
-            ));
-        }
+    if should_lower_ability_modes(v6, modes.is_empty(), &kind, &ability.target_schema) {
+        let is_triggered = matches!(kind, AbilityKind::Triggered { .. });
+        validate_modal_ability_branch_exclusivity(
+            is_triggered,
+            ability.effects.is_empty(),
+            cost.is_some(),
+        )?;
         let schema = ability.target_schema.as_ref().expect("checked Some");
         let (built_modes, built_count) =
             lower_modes(&ctx, schema, v6, derivatives, &mut extra_abilities)?;
@@ -2074,6 +2479,12 @@ fn finalize_card_definition(
         actual_keywords.insert("seek".to_string());
     }
 
+    w8_s01_keywords::reconcile_persist_undying_keywords(
+        &expected_keywords,
+        &abilities,
+        &mut actual_keywords,
+    );
+
     if actual_keywords != expected_keywords {
         return Err(LoweringError::native(format!(
             "printed keywords {:?} do not match compiled keyword closure {:?}",
@@ -2601,6 +3012,36 @@ fn should_lower_target_groups(v6: bool, kind: &AbilityKind, schema: &Value) -> b
                 if activation.result == crate::game::artifacts::activation::ActivationResult::Stack
         );
     is_resolving && schema_has_distinct_controllers(schema)
+}
+
+fn should_lower_ability_modes(
+    v6: bool,
+    modes_empty: bool,
+    kind: &AbilityKind,
+    target_schema: &Option<Value>,
+) -> bool {
+    let is_modal_kind = matches!(kind, AbilityKind::Triggered { .. })
+        || matches!(
+            kind,
+            AbilityKind::Activated { activation }
+                if activation.result == crate::game::artifacts::activation::ActivationResult::Stack
+        );
+    v6 && modes_empty && is_modal_kind && has_modes_key(target_schema)
+}
+
+fn validate_modal_ability_branch_exclusivity(
+    is_triggered: bool,
+    effects_empty: bool,
+    has_cost: bool,
+) -> LoweringResult<()> {
+    if !effects_empty || (is_triggered && has_cost) {
+        return Err(LoweringError::native(if is_triggered {
+            "modal triggered ability requires its own complete authored branches"
+        } else {
+            "modal activated ability requires its own complete authored branches"
+        }));
+    }
+    Ok(())
 }
 
 fn make_ability(
@@ -5885,5 +6326,327 @@ mod tests {
             &mut attack_pseudo,
         );
         assert!(attack_pseudo.is_empty());
+    }
+
+    #[test]
+    fn reconcile_persist_undying_keywords_closure_and_fail_closed() {
+        use crate::game::artifacts::instruction::CounterKind;
+        use crate::game::artifacts::object_predicate::ObjectPredicate;
+        use crate::game::events::{
+            Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing,
+            ZoneTiming,
+        };
+
+        let prog = base_program();
+
+        for (printed_kw, counter_str, entry_counter, wrong_counter) in [
+            (
+                "Persist",
+                "-1/-1",
+                CounterKind::MinusOneMinusOne,
+                CounterKind::PlusOnePlusOne,
+            ),
+            (
+                "Undying",
+                "+1/+1",
+                CounterKind::PlusOnePlusOne,
+                CounterKind::MinusOneMinusOne,
+            ),
+        ] {
+            let mut rec = base_record(
+                &format!("{printed_kw} Test"),
+                "Creature \u{2014} Spirit",
+                Some("{1}{G}"),
+            );
+            rec.colors = vec!["G".to_string()];
+            rec.color_identity = vec!["G".to_string()];
+            rec.keywords = vec![printed_kw.to_string()];
+            rec.power = Some("2".to_string());
+            rec.toughness = Some("2".to_string());
+            let header = validate_header(&rec, &prog, 6).expect("valid creature header");
+
+            let trigger_event = |counter: &str| {
+                AbilityKind::Triggered {
+                    event: TriggerEvent::Subscription(Subscription {
+                        source: SourceRoster::Battlefield,
+                        timing: Timing::Zone {
+                            transition: ZoneTiming::PutIntoGraveyard,
+                            subject: SubjectRelation::Source,
+                            predicate: ObjectPredicate::default(),
+                            token: None,
+                            mana_value_at_most: None,
+                            equipped: None,
+                        },
+                        cardinality: Cardinality::EachMember,
+                        limit: None,
+                        intervening: Some(InterveningCondition::SourceCounterAbsent {
+                            counter: counter.to_string(),
+                        }),
+                    }),
+                }
+            };
+
+            let valid_ab = make_ability(
+                format!("{ORACLE_ID}:trig:1"),
+                trigger_event(counter_str),
+                vec![],
+                vec![Operation::DeathReturnWithCounter { entry_counter }],
+                None,
+                vec![],
+                None,
+            );
+            assert!(
+                finalize_card_definition(
+                    &rec,
+                    &prog,
+                    &header,
+                    6,
+                    vec![valid_ab],
+                    vec![],
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    None,
+                    None,
+                    &[],
+                )
+                .is_ok(),
+                "{printed_kw} should reconcile with matching DeathReturnWithCounter trigger"
+            );
+
+            // Fail closed when the trigger ability is absent.
+            assert!(
+                finalize_card_definition(
+                    &rec,
+                    &prog,
+                    &header,
+                    6,
+                    vec![],
+                    vec![],
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    None,
+                    None,
+                    &[],
+                )
+                .is_err(),
+                "{printed_kw} must fail closed when DeathReturnWithCounter trigger is absent"
+            );
+
+            // Fail closed when DeathReturnWithCounter instruction is absent.
+            let missing_op_ab = make_ability(
+                format!("{ORACLE_ID}:trig:1"),
+                trigger_event(counter_str),
+                vec![],
+                vec![Operation::Draw { amount: 1 }],
+                None,
+                vec![],
+                None,
+            );
+            assert!(
+                finalize_card_definition(
+                    &rec,
+                    &prog,
+                    &header,
+                    6,
+                    vec![missing_op_ab],
+                    vec![],
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    None,
+                    None,
+                    &[],
+                )
+                .is_err(),
+                "{printed_kw} must fail closed without Operation::DeathReturnWithCounter"
+            );
+
+            // Fail closed when the entry counter does not match the printed keyword.
+            let wrong_counter_ab = make_ability(
+                format!("{ORACLE_ID}:trig:1"),
+                trigger_event(counter_str),
+                vec![],
+                vec![Operation::DeathReturnWithCounter {
+                    entry_counter: wrong_counter,
+                }],
+                None,
+                vec![],
+                None,
+            );
+            assert!(
+                finalize_card_definition(
+                    &rec,
+                    &prog,
+                    &header,
+                    6,
+                    vec![wrong_counter_ab],
+                    vec![],
+                    BTreeSet::new(),
+                    BTreeSet::new(),
+                    None,
+                    None,
+                    &[],
+                )
+                .is_err(),
+                "{printed_kw} must fail closed when DeathReturnWithCounter counter mismatches"
+            );
+        }
+    }
+
+    #[test]
+    fn modal_activated_stack_lowers_on_v6_and_rejects_v5() {
+        use crate::game::artifacts::activation::{
+            ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
+            ManaOutput,
+        };
+
+        let make_activation = |result: ActivationResult| AbilityKind::Activated {
+            activation: ActivationSpec {
+                access: ActivationAccess::BattlefieldController,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    },
+                    tap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                },
+                result,
+                spend_restriction: None,
+                requirements: crate::game::artifacts::ActivationRequirements::default(),
+            },
+        };
+
+        let modal_schema = json!({
+            "mode_count": 1,
+            "modes": {
+                "mode_1": {
+                    "effects": [{
+                        "op": "draw",
+                        "player": "$controller",
+                        "count": 1,
+                        "private": true
+                    }],
+                    "mechanics": ["cr-121-drawing"]
+                },
+                "mode_2": {
+                    "effects": [{
+                        "op": "draw",
+                        "player": "$controller",
+                        "count": 2,
+                        "private": true
+                    }],
+                    "mechanics": ["cr-121-drawing"]
+                }
+            }
+        });
+        let non_modal_schema = json!({
+            "zones": ["player"],
+            "categories": ["player"],
+            "count": 1
+        });
+        let modal_opt = Some(modal_schema.clone());
+        let non_modal_opt = Some(non_modal_schema);
+
+        let stack_activated = make_activation(ActivationResult::Stack);
+        let mana_activated = make_activation(ActivationResult::Mana(ManaOutput::ChosenColor));
+        let triggered = AbilityKind::Triggered {
+            event: TriggerEvent::SelfEnteredBattlefield,
+        };
+        let non_resolving = AbilityKind::UnlimitedHandSize;
+
+        // Gate: v6 admits empty-modes Triggered and Activated(Stack) only.
+        assert!(should_lower_ability_modes(true, true, &stack_activated, &modal_opt));
+        assert!(should_lower_ability_modes(true, true, &triggered, &modal_opt));
+        assert!(!should_lower_ability_modes(true, false, &stack_activated, &modal_opt));
+        assert!(!should_lower_ability_modes(true, true, &stack_activated, &non_modal_opt));
+        assert!(!should_lower_ability_modes(true, true, &mana_activated, &modal_opt));
+        assert!(!should_lower_ability_modes(true, true, &non_resolving, &modal_opt));
+        assert!(!should_lower_ability_modes(false, true, &stack_activated, &modal_opt));
+        assert!(!should_lower_ability_modes(false, true, &triggered, &modal_opt));
+
+        // Branch exclusivity: top-level effects stay rejected; object costs allowed on activated only.
+        assert!(validate_modal_ability_branch_exclusivity(false, true, false).is_ok());
+        assert!(validate_modal_ability_branch_exclusivity(false, true, true).is_ok());
+        assert!(validate_modal_ability_branch_exclusivity(false, false, false).is_err());
+        assert!(validate_modal_ability_branch_exclusivity(true, true, false).is_ok());
+        assert!(validate_modal_ability_branch_exclusivity(true, true, true).is_err());
+        assert!(validate_modal_ability_branch_exclusivity(true, false, false).is_err());
+
+        // V6 lowers modal branches cleanly; mode instructions/targets stay strict.
+        let card = base_record("Insidious Fungus", "Creature — Fungus", Some("{G}"));
+        let program = base_program();
+        let ability = AbilityIR::default();
+        let v6_ctx = LoweringContext::new(&card, &program, 6)
+            .for_ability(&ability)
+            .expect("v6 ability context");
+        let mut derivatives = Vec::new();
+        let mut extra_abilities = Vec::new();
+        let (modes, mode_count) =
+            lower_modes(&v6_ctx, &modal_schema, true, &mut derivatives, &mut extra_abilities)
+                .expect("v6 modal activated stack branches should lower");
+        assert_eq!(mode_count, None);
+        assert_eq!(modes.len(), 2);
+        assert_eq!(modes[0].id, ModeId(0));
+        assert_eq!(modes[0].instructions, vec![Operation::Draw { amount: 1 }]);
+        assert_eq!(modes[1].id, ModeId(1));
+        assert_eq!(modes[1].instructions, vec![Operation::Draw { amount: 2 }]);
+        assert!(modes[0].targets.is_empty());
+        assert!(modes[1].targets.is_empty());
+
+        let mut bad_branch_schema = modal_schema.clone();
+        bad_branch_schema["modes"]["mode_2"]["effects"] = json!([]);
+        assert!(
+            lower_modes(
+                &v6_ctx,
+                &bad_branch_schema,
+                true,
+                &mut derivatives,
+                &mut extra_abilities,
+            )
+            .is_err(),
+            "empty mode branch effects must fail closed"
+        );
+
+        let mut bad_instruction_schema = modal_schema.clone();
+        bad_instruction_schema["modes"]["mode_1"]["effects"][0]["private"] = json!(false);
+        assert!(
+            lower_modes(
+                &v6_ctx,
+                &bad_instruction_schema,
+                true,
+                &mut derivatives,
+                &mut extra_abilities,
+            )
+            .is_err(),
+            "invalid mode branch instruction must fail closed"
+        );
+
+        let mut bad_target_schema = modal_schema.clone();
+        bad_target_schema["modes"]["mode_1"]["extra_bad_target_key"] = json!(true);
+        assert!(
+            lower_modes(
+                &v6_ctx,
+                &bad_target_schema,
+                true,
+                &mut derivatives,
+                &mut extra_abilities,
+            )
+            .is_err(),
+            "invalid mode branch target schema must fail closed"
+        );
+
+        // V5 stays strict: gate rejects and fallback target lowering rejects the modal schema.
+        let v5_ctx = LoweringContext::new(&card, &program, 5)
+            .for_ability(&ability)
+            .expect("v5 ability context");
+        assert!(
+            targets::lower_targets(&v5_ctx, &modal_schema).is_err(),
+            "v5 fallback lower_targets must reject modal schema"
+        );
     }
 }

@@ -8,8 +8,8 @@ use super::activation_requirements::{PaidActivationPrice, PaidCounterCost};
 use super::cast_permissions::CastMethod;
 use super::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
 use super::{
-    AbilityId, ActivationCost, CardType, ControllerRelation, ManaBundle, ManaColor, ManaCost,
-    ManaOutput, ObjectPredicate,
+    AbilityId, ActivationCost, CardType, ControllerRelation, ManaBundle, ManaColor,
+    ManaColorDomain, ManaCost, ManaOutput, ObjectPredicate,
 };
 use crate::game::events::{DamageSource, EventId};
 use crate::game::state::{
@@ -1001,10 +1001,36 @@ impl CostSpec {
     }
 }
 
+fn is_five_color_any_output(output: &ManaOutput) -> bool {
+    matches!(
+        output,
+        ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors))
+            if colors.len() == 5 && ManaColor::ALL[..5].iter().all(|color| colors.contains(color))
+    )
+}
+
+fn is_admitted_sacrifice_output(output: &ManaOutput) -> bool {
+    match output {
+        ManaOutput::FixedBundle(bundle) => bundle.iter().any(|&amount| amount > 0),
+        _ => is_five_color_any_output(output),
+    }
+}
+
 /// Existing ActivationSpec remains the one owner for all mana production.
 /// This is the extra guard called for a nonzero input on its mana result.
+///
+/// For `sacrifice_source` mana, cost-level checks mirror
+/// `events::mana_production::prepare_mana_production::is_v6_non_token_sacrifice`
+/// for the fields available on `(ActivationCost, &ManaOutput)`. Runtime
+/// preparation additionally enforces `catalog.schema_version() >= 6`,
+/// `ObjectKind::Card`, non-Land Artifact/Creature types, empty requirements,
+/// no spending restriction, `exact_mana_cost_payment`, and tap-free/Gold-token
+/// rules (rejecting pre-v6 sacrifice and tap-free costless non-Gold tokens).
 pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> Result<(), Error> {
     let has_mana_payment = cost.mana.generic > 0 || cost.mana.colored.iter().any(|&c| c > 0);
+    let supported_non_mana = cost.loyalty_delta.is_none()
+        && cost.crew_power.is_none()
+        && cost.life_payment <= i32::MAX as u32;
     let supported_output = match output {
         ManaOutput::OneFrom(_) => true,
         ManaOutput::FixedBundle(bundle) => {
@@ -1019,15 +1045,25 @@ pub fn validate_priced_mana_input(cost: ActivationCost, output: &ManaOutput) -> 
     };
     if cost.tap_source
         && !cost.sacrifice_source
-        && !cost.has_non_mana_payment()
+        && !cost.exile_source
+        && supported_non_mana
         && has_mana_payment
         && supported_output
     {
         return Ok(());
     }
+    if cost.sacrifice_source
+        && !cost.exile_source
+        && cost.life_payment == 0
+        && cost.loyalty_delta.is_none()
+        && cost.crew_power.is_none()
+        && is_admitted_sacrifice_output(output)
+    {
+        return Ok(());
+    }
     Err(Error::new(
         ErrorCode::UnsupportedCapability,
-        "Priced mana requires nonzero mana plus tap (no sacrifice or non-mana payment) for OneFrom, non-empty FixedBundle, or valid dynamic ManaOutput",
+        "Priced mana requires nonzero mana plus tap (optional life payment; no sacrifice, exile, loyalty, or crew payment) for OneFrom, non-empty FixedBundle, or valid dynamic ManaOutput, or sacrificial mana (no exile, life, loyalty, or crew payment) for non-empty FixedBundle or five-color OneFrom",
     ))
 }
 
@@ -1464,7 +1500,6 @@ impl PaidCostReceipt {
 
 #[cfg(test)]
 mod tests {
-    use crate::game::artifacts::ManaColorDomain;
     use super::*;
     use crate::game::state::ObjectId;
 
@@ -1915,19 +1950,42 @@ mod tests {
         assert!(validate_priced_mana_input(base_cost, &one_from).is_ok());
         assert!(validate_priced_mana_input(colored_cost, &one_from).is_ok());
 
-        // Reject life payment
+        // Accept bounded life payment (Standing Stones shape) and require v6 gating
         let life_cost = ActivationCost {
             life_payment: 1,
             ..base_cost
         };
-        assert!(validate_priced_mana_input(life_cost, &bundle_two).is_err());
+        assert!(!base_cost.requires_v6());
+        assert!(life_cost.requires_v6());
+        assert!(validate_priced_mana_input(life_cost, &bundle_two).is_ok());
+        assert!(validate_priced_mana_input(life_cost, &one_from).is_ok());
 
-        // Reject sacrifice_source
+        // Reject out-of-range life payment, sacrifice, exile, loyalty, and crew payments
+        let huge_life = ActivationCost {
+            life_payment: u32::MAX,
+            ..base_cost
+        };
+        assert!(validate_priced_mana_input(huge_life, &one_from).is_err());
         let sac_cost = ActivationCost {
             sacrifice_source: true,
             ..base_cost
         };
         assert!(validate_priced_mana_input(sac_cost, &one_from).is_err());
+        let exile_cost = ActivationCost {
+            exile_source: true,
+            ..base_cost
+        };
+        assert!(validate_priced_mana_input(exile_cost, &one_from).is_err());
+        let loyalty_cost = ActivationCost {
+            loyalty_delta: Some(-1),
+            ..base_cost
+        };
+        assert!(validate_priced_mana_input(loyalty_cost, &one_from).is_err());
+        let crew_cost = ActivationCost {
+            crew_power: Some(2),
+            ..base_cost
+        };
+        assert!(validate_priced_mana_input(crew_cost, &one_from).is_err());
 
         // Reject missing tap, zero mana, empty bundle, and unsupported output
         let untap_cost = ActivationCost {
@@ -2046,11 +2104,19 @@ mod tests {
             )
             .is_err()
         );
+        // Accept bounded life payment on valid dynamic outputs; keep v6 requirement
+        let life_cost = ActivationCost {
+            life_payment: 1,
+            ..generic_cost
+        };
+        assert!(life_cost.requires_v6());
+        assert!(validate_priced_mana_input(life_cost, &threshold).is_ok());
+        // Reject tap-free life payment and unsupported dynamic sacrifice
         assert!(
             validate_priced_mana_input(
                 ActivationCost {
-                    life_payment: 1,
-                    ..generic_cost
+                    tap_source: false,
+                    ..life_cost
                 },
                 &threshold,
             )
@@ -2100,5 +2166,155 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn validate_priced_mana_input_admits_v6_sacrifice_shapes_and_rejects_extra_costs() {
+        let generic = |n: u16| ManaCost {
+            generic: n,
+            colored: [0; 6],
+        };
+        let sac_cost = |mana: ManaCost, tap_source: bool| ActivationCost {
+            mana,
+            tap_source,
+            sacrifice_source: true,
+            exile_source: false,
+            life_payment: 0,
+            loyalty_delta: None,
+            crew_power: None,
+        };
+        let five_color = ManaOutput::OneFrom(ManaColorDomain::FixedColors(
+            ManaColor::ALL[..5].to_vec(),
+        ));
+
+        // Priced tap+sacrifice mana rocks (Golden Egg, Omni-Cheese Pizza, Chromatic Star, Kaleidostone)
+        assert!(validate_priced_mana_input(sac_cost(generic(1), true), &five_color).is_ok());
+        assert!(
+            validate_priced_mana_input(
+                sac_cost(generic(5), true),
+                &ManaOutput::FixedBundle([1, 1, 1, 1, 1, 0]),
+            )
+            .is_ok()
+        );
+
+        // Non-token tap-free sacrifice mana (Incubator Drone, Wild Cantor, Crosis's Attendant)
+        assert!(
+            validate_priced_mana_input(
+                sac_cost(generic(0), false),
+                &ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]),
+            )
+            .is_ok()
+        );
+        assert!(validate_priced_mana_input(sac_cost(generic(0), false), &five_color).is_ok());
+        assert!(
+            validate_priced_mana_input(
+                sac_cost(generic(1), false),
+                &ManaOutput::FixedBundle([0, 1, 1, 1, 0, 0]),
+            )
+            .is_ok()
+        );
+
+        // Colored priced sacrifice input
+        let colored_sac = sac_cost(
+            ManaCost {
+                generic: 0,
+                colored: [0, 0, 0, 1, 0, 0],
+            },
+            false,
+        );
+        assert!(
+            validate_priced_mana_input(colored_sac, &ManaOutput::FixedBundle([0, 0, 0, 0, 1, 0]))
+                .is_ok()
+        );
+
+        // Reject exile, life payment, loyalty, and crew payments on sacrifice mana
+        let base_sac = sac_cost(generic(1), true);
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    exile_source: true,
+                    ..base_sac
+                },
+                &five_color,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    life_payment: 1,
+                    ..base_sac
+                },
+                &five_color,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    loyalty_delta: Some(-1),
+                    ..base_sac
+                },
+                &five_color,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_priced_mana_input(
+                ActivationCost {
+                    crew_power: Some(2),
+                    ..base_sac
+                },
+                &five_color,
+            )
+            .is_err()
+        );
+
+        // Reject non-five-color OneFrom, empty bundle, ChosenColor, and CommanderIdentity
+        for bad_output in [
+            ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
+                ManaColor::White,
+                ManaColor::Blue,
+            ])),
+            ManaOutput::OneFrom(ManaColorDomain::CommanderIdentity),
+            ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
+                ManaColor::White,
+                ManaColor::Blue,
+                ManaColor::Black,
+                ManaColor::Red,
+                ManaColor::Colorless,
+            ])),
+            ManaOutput::OneFrom(ManaColorDomain::FixedColors(ManaColor::ALL.to_vec())),
+            ManaOutput::OneFrom(ManaColorDomain::FixedColors(vec![
+                ManaColor::White,
+                ManaColor::White,
+                ManaColor::Blue,
+                ManaColor::Black,
+                ManaColor::Red,
+            ])),
+            ManaOutput::FixedBundle([0; 6]),
+            ManaOutput::ChosenColor,
+        ] {
+            assert!(validate_priced_mana_input(base_sac, &bad_output).is_err());
+        }
+
+        // Non-sacrifice tap-free mana remains rejected
+        for mana in [generic(0), generic(1)] {
+            assert!(
+                validate_priced_mana_input(
+                    ActivationCost {
+                        mana,
+                        tap_source: false,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    &five_color,
+                )
+                .is_err()
+            );
+        }
     }
 }

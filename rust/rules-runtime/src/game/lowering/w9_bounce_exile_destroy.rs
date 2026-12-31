@@ -40,6 +40,8 @@ use crate::game::state::{LibraryPosition, Zone};
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::predicates::{lower_mana_value_filter, lower_object_predicate, lower_object_predicate_ext};
 use super::targets::is_permanent_target_list;
+use super::w8_inst_destroy_regen::{self, DestroyRecipientKind};
+use super::w8_power_damage_ext::{self, PublicZoneDestination};
 
 const CAP_COUNTER_ABSENCE: &str = "state_query.permanent.counter_absence";
 const CAP_MANA_VALUE_FILTER: &str = "state_query.permanent.mana_value_filter";
@@ -335,6 +337,73 @@ enum TuckDestination {
     Shuffle,
 }
 
+fn fail_closed_destroy_w8(
+    schema_version: u16,
+    map: &Map<String, Value>,
+) -> LoweringResult<Operation> {
+    let spec = w8_inst_destroy_regen::parse_destroy_spec(map, schema_version)?;
+    let mut gaps: Vec<String> = Vec::new();
+    match &spec.recipient {
+        DestroyRecipientKind::AnnouncedTarget { .. } => {}
+        DestroyRecipientKind::TargetGroupClause { group_id, slot } => {
+            gaps.push(format!(
+                "target-group binding `$target_group.{group_id}.{slot}` has no lowering group map or RecipientRef variant"
+            ));
+        }
+        DestroyRecipientKind::EventDamagedPermanent
+        | DestroyRecipientKind::EventPermanentObject
+        | DestroyRecipientKind::EventBlockCounterpart
+        | DestroyRecipientKind::EventDamageDealerPermanent
+        | DestroyRecipientKind::EventEntryObject => {
+            gaps.push(format!(
+                "event-bound recipient `{:?}` has no RecipientRef variant",
+                spec.recipient
+            ));
+        }
+        DestroyRecipientKind::SourceZoneObject => {
+            gaps.push(
+                "source self-destruction `$source.zone_object` has no RecipientRef::Source variant"
+                    .to_string(),
+            );
+        }
+        DestroyRecipientKind::SourceAttachment {
+            relation,
+            required_card_type,
+        } => {
+            gaps.push(format!(
+                "source_attachment recipient (`{relation}`, `{required_card_type}`) has no RecipientRef variant"
+            ));
+        }
+    }
+    if let Some(followup) = &spec.followup {
+        gaps.push(format!(
+            "destroy followup `{:?}` has no Operation::DestructionBatch followup field",
+            followup
+        ));
+    }
+    if spec.revolt_mana_value_destruction_version.is_some() {
+        gaps.push(
+            "`revolt_mana_value_destruction_version` has no Operation::DestructionBatch contract"
+                .to_string(),
+        );
+    }
+    if spec.conditional_destroy_target_state.is_some() {
+        gaps.push(
+            "`conditional_destroy_target_state` has no Operation::DestructionBatch contract"
+                .to_string(),
+        );
+    }
+    if gaps.is_empty() {
+        gaps.push(
+            "extended Wave 8 destroy spec has no matching native Operation variant".to_string(),
+        );
+    }
+    Err(err(format!(
+        "`destroy` Wave 8 spec validated under schema_version >= 6 but cannot lower: {}",
+        gaps.join("; ")
+    )))
+}
+
 fn lower_filtered_set_spec(
     ctx: &LoweringContext<'_>,
     set: &Map<String, Value>,
@@ -342,6 +411,45 @@ fn lower_filtered_set_spec(
     forced_destination: Option<Zone>,
     op: &str,
 ) -> LoweringResult<PublicZoneSelection> {
+    if ctx.schema_version >= 6
+        && matches!(
+            set.get("schema_version").and_then(Value::as_u64),
+            Some(3 | 7 | 14 | 17 | 78)
+        )
+    {
+        let spec = w8_power_damage_ext::parse_public_zone_battlefield_set_v6(
+            ctx.schema_version,
+            set,
+        )?;
+        let reason = match (spec.schema_version, spec.destination) {
+            (78, _) => {
+                "cast_spell_names binding (`$context.cast_name_graveyard_return`) has no PublicZoneSelection variant"
+            }
+            (3, PublicZoneDestination::Battlefield) => {
+                "sv=3 graveyard-to-battlefield aura entry has no PublicZoneSelection variant"
+            }
+            (14, PublicZoneDestination::Battlefield) => {
+                "sv=14 graveyard-to-battlefield artifact haste return has no PublicZoneSelection variant"
+            }
+            (7, _) => {
+                "sv=7 same-turn graveyard return carries a turn-history clause not representable in PublicZoneSelection::Filtered"
+            }
+            (17, _) => {
+                "sv=17 arrival-batch / from-battlefield-this-turn move carries a history/placement clause not representable in PublicZoneSelection::Filtered"
+            }
+            (_, PublicZoneDestination::Battlefield) => {
+                "battlefield reanimation with battlefield_controller/battlefield_tapped has no PublicZoneSelection variant"
+            }
+            _ => {
+                "extended public-zone set schema_version carries unrepresented clauses not supported by PublicZoneSelection::Filtered"
+            }
+        };
+        return Err(err(format!(
+            "`{op}` set.schema_version={} validated under schema_version >= 6 but cannot lower: {reason}",
+            spec.schema_version
+        )));
+    }
+
     const ALLOWED: &[&str] = &[
         "schema_version",
         "origin",
@@ -432,6 +540,28 @@ fn lower_filtered_set_spec(
     let query = set
         .get("query")
         .ok_or_else(|| err(format!("`{op}` is missing required field `set.query`")))?;
+    let has_counter_absence = query
+        .as_object()
+        .and_then(|q| q.get("state_predicate"))
+        .and_then(Value::as_object)
+        .is_some_and(|sp| sp.contains_key("counter_absence"));
+    if has_counter_absence {
+        if ctx.schema_version < 6 {
+            return Err(err(format!(
+                "`{op}` counter_absence filter requires schema_version >= 6"
+            )));
+        }
+        if origin != Zone::Battlefield {
+            return Err(err(format!(
+                "`{op}` counter_absence filter requires battlefield origin"
+            )));
+        }
+        if !ctx.has_capability(CAP_COUNTER_ABSENCE) {
+            return Err(err(format!(
+                "`{op}` counter_absence requires capability `{CAP_COUNTER_ABSENCE}`"
+            )));
+        }
+    }
     let predicate = lower_object_predicate_ext(
         query,
         Some(&[origin]),
@@ -440,7 +570,7 @@ fn lower_filtered_set_spec(
         ctx.schema_version,
         false,
         false,
-        false,
+        has_counter_absence,
     )?;
 
     // Preserve exact preset variants when the descriptor matches them canonically.
@@ -515,6 +645,21 @@ pub fn lower_destroy(
         ));
     }
 
+    if ctx.schema_version >= 6
+        && (map.contains_key("followup")
+            || map.contains_key("revolt_mana_value_destruction_version")
+            || map.contains_key("conditional_destroy_target_state")
+            || map.contains_key("target_condition")
+            || map.get("card").is_some_and(Value::is_object)
+            || map.get("card").and_then(Value::as_str).is_some_and(|raw| {
+                raw == "$source.zone_object"
+                    || raw.starts_with("$event.")
+                    || raw.starts_with("$target_group.")
+            }))
+    {
+        return fail_closed_destroy_w8(ctx.schema_version, map);
+    }
+
     require_allowed_keys(map, &["op", "card", "regeneration_prohibited"], "destroy")?;
     let regeneration = parse_regeneration(map, "destroy")?;
     let card = req_str(map, "card", "destroy")?;
@@ -558,6 +703,13 @@ pub fn lower_destroy_all(
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 3 || !targets.is_empty() {
         return Err(err("`destroy_all` requires schema_version >= 3 and no targets"));
+    }
+    if ctx.schema_version >= 6 && map.contains_key("followup") {
+        let spec = w8_inst_destroy_regen::parse_destroy_all_spec(map, ctx.schema_version)?;
+        return Err(err(format!(
+            "`destroy_all` followup (schema_version={}, effect={:?}, has_mana_value_filter={}) validated under schema_version >= 6 but has no native Operation::DestructionBatch followup variant",
+            spec.followup.schema_version, spec.followup.effect, spec.has_mana_value_filter
+        )));
     }
     require_allowed_keys(
         map,
@@ -1780,5 +1932,207 @@ mod tests {
             },
         });
         assert!(lower_move_public_zone_set(&ctx, as_map(&mpzs_same_name), &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn wave8_move_public_zone_set_counter_absence_gate() {
+        let wave_goodbye = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 1,
+                "origin": "battlefield",
+                "destination": "hand",
+                "relation_axis": "controller",
+                "seat_relation": "any",
+                "target_seat": null,
+                "exclude_source": false,
+                "query": {
+                    "zones": ["battlefield"],
+                    "types_all": ["creature"],
+                    "state_predicate": {
+                        "counter_absence": { "counter_name": "+1/+1" },
+                    },
+                },
+            },
+        });
+
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![CAP_COUNTER_ABSENCE], vec![]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // ACCEPT: Wave Goodbye shape lowers to Filtered (not preset BattlefieldCreaturesToHand)
+        match lower_move_public_zone_set(&ctx, as_map(&wave_goodbye), &[], &mut derivs).unwrap() {
+            Operation::MovePublicZoneSet {
+                selection:
+                    PublicZoneSelection::Filtered {
+                        origin: Zone::Battlefield,
+                        destination: Zone::Hand,
+                        axis: PublicZoneRelationAxis::Controller,
+                        scope: PublicZoneSeatScope::Any,
+                        exclude_source: false,
+                        predicate,
+                    },
+            } => {
+                assert_eq!(predicate.types_all, vec![CardType::Creature]);
+                assert_eq!(predicate.counter_absence.as_deref(), Some("+1/+1"));
+                assert!(predicate.state_predicate.is_none());
+            }
+            other => panic!("unexpected operation: {other:?}"),
+        }
+
+        // REJECT: missing capability `state_query.permanent.counter_absence`
+        let (rec_no_cap, prog_no_cap) = make_ctx_data("resolve", "stack", vec![], vec![]);
+        let base_no_cap = LoweringContext::new(&rec_no_cap, &prog_no_cap, 6);
+        let ctx_no_cap = base_no_cap
+            .for_ability(&prog_no_cap.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_move_public_zone_set(&ctx_no_cap, as_map(&wave_goodbye), &[], &mut derivs)
+                .is_err()
+        );
+
+        // REJECT: schema_version < 6
+        let base_sv5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_sv5 = base_sv5
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(
+            lower_move_public_zone_set(&ctx_sv5, as_map(&wave_goodbye), &[], &mut derivs).is_err()
+        );
+
+        // REJECT: counter_absence on graveyard origin
+        let gy_counter_abs = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 1,
+                "origin": "graveyard",
+                "destination": "exile",
+                "relation_axis": "owner",
+                "seat_relation": "any",
+                "target_seat": null,
+                "exclude_source": false,
+                "query": {
+                    "zones": ["graveyard"],
+                    "state_predicate": {
+                        "counter_absence": { "counter_name": "+1/+1" },
+                    },
+                },
+            },
+        });
+        assert!(
+            lower_move_public_zone_set(&ctx, as_map(&gy_counter_abs), &[], &mut derivs).is_err()
+        );
+    }
+
+    #[test]
+    fn wave8m_w8_hooks_validate_and_fail_closed_cleanly() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // w8_inst_destroy_regen::parse_destroy_spec: event-bound ref fails closed naming RecipientRef gap
+        let event_destroy = json!({
+            "op": "destroy",
+            "card": "$event.damaged_permanent",
+            "regeneration_prohibited": true,
+        });
+        let err_event =
+            lower_destroy(&ctx, as_map(&event_destroy), &[], &mut derivs).unwrap_err();
+        assert!(err_event.message.contains("RecipientRef"));
+
+        // w8_inst_destroy_regen::parse_destroy_spec: source_attachment fails closed naming RecipientRef gap
+        let attach_destroy = json!({
+            "op": "destroy",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "enchanted_object",
+                "required_card_type": "creature",
+                "schema_version": 1,
+            },
+        });
+        let err_attach =
+            lower_destroy(&ctx, as_map(&attach_destroy), &[], &mut derivs).unwrap_err();
+        assert!(err_attach.message.contains("source_attachment"));
+
+        // w8_inst_destroy_regen::parse_destroy_spec: followup fails closed naming DestructionBatch gap
+        let fu_destroy = json!({
+            "op": "destroy",
+            "card": "$target.0",
+            "followup": {
+                "kind": "destroy_subtype_exile",
+                "schema_version": 1,
+                "subtype": "demon",
+            },
+        });
+        let err_fu = lower_destroy(
+            &ctx,
+            as_map(&fu_destroy),
+            &[TargetRequirement::Creature],
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert!(err_fu.message.contains("followup"));
+
+        // w8_inst_destroy_regen::parse_destroy_all_spec: followup fails closed cleanly
+        let da_fu = json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "set": { "controller_relation": "any", "exclude_source": false, "query": {} },
+            "followup": {
+                "schema_version": 1,
+                "scope": { "controller_relation": "any" },
+                "effect": { "op": "life", "delta": 2, "player": "$controller" },
+            },
+        });
+        let err_da = lower_destroy_all(&ctx, as_map(&da_fu), &[], &mut derivs).unwrap_err();
+        assert!(err_da.message.contains("DestructionBatch"));
+
+        // w8_power_damage_ext::parse_public_zone_battlefield_set_v6: sv=78 and sv=3 fail closed cleanly
+        let sv78 = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 78,
+                "origin": "graveyard",
+                "destination": "battlefield",
+                "relation_axis": "owner",
+                "seat_relation": "any",
+                "target_seat": null,
+                "exclude_source": false,
+                "battlefield_controller": "owner",
+                "battlefield_tapped": false,
+                "cast_spell_names": "$context.cast_name_graveyard_return",
+                "query": {},
+            },
+        });
+        let err_sv78 =
+            lower_move_public_zone_set(&ctx, as_map(&sv78), &[], &mut derivs).unwrap_err();
+        assert!(err_sv78.message.contains("cast_spell_names"));
+
+        let sv3 = json!({
+            "op": "move_public_zone_set",
+            "source": "$source",
+            "set": {
+                "schema_version": 3,
+                "origin": "graveyard",
+                "destination": "battlefield",
+                "relation_axis": "owner",
+                "seat_relation": "actor",
+                "target_seat": null,
+                "exclude_source": false,
+                "battlefield_controller": "owner",
+                "battlefield_tapped": false,
+                "query": {},
+            },
+        });
+        let err_sv3 =
+            lower_move_public_zone_set(&ctx, as_map(&sv3), &[], &mut derivs).unwrap_err();
+        assert!(err_sv3.message.contains("sv=3"));
     }
 }

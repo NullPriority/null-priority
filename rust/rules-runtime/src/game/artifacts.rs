@@ -13,6 +13,7 @@ pub mod damage_rules;
 mod derivative_address;
 #[cfg(test)]
 pub(crate) use self::derivative_address::derivative_id;
+pub(crate) use self::derivative_address::derivative_id_for_mode;
 pub(crate) mod effect_operands;
 pub mod emblem;
 pub mod entry;
@@ -42,8 +43,8 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 
 pub use action_targets::{
-    CastCostModifier, TargetDivision, TargetDivisionKind, TargetDivisionTotal, TargetGroup,
-    TargetRequirement,
+    CastCostModifier, StackAbilityKind, TargetDivision, TargetDivisionKind, TargetDivisionTotal,
+    TargetGroup, TargetRequirement,
 };
 pub use activation::{
     ActivationAccess, ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
@@ -66,23 +67,25 @@ pub use damage_filter::{
 };
 pub use damage_rules::{DamageRule, PreventionProhibition, PreventionProhibitionScope};
 pub use entry::{
-    CounterReplacementCondition, EntryCounterEffectScope, EntryCounterRelation,
-    EntryCounterTargetKind, EntryRule, LandCountMetric,
+    CounterReplacementCondition, DevourMultiplier, DevourQuality, EntryCounterEffectScope,
+    EntryCounterRelation, EntryCounterTargetKind, EntryRule, LandCountMetric,
 };
 pub use instruction::{CounterKind, ManaRetention, Operation, RecipientRef};
 pub use instruction_path::InstructionPath;
 pub use library::LibraryInstruction;
 pub use mana_rider::ImmediateManaRider;
 pub use object_predicate::{
-    CombatStateFilter, ControllerRelation, CounterMinimumFilter, KindredTypeFilter,
-    MAX_ANY_OF_BRANCHES, ObjectPredicate, ObjectStatePredicate, PowerBound, SeatRelation,
+    CombatStateFilter, ControllerRelation, ControllerSeatBinding, CounterMinimumFilter,
+    KindredTypeFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate, ObjectStatePredicate, PowerBound,
+    SeatRelation,
 };
 pub use prevention_scope::{
     DamagePreventionScope, PreventionScopeContext, ResolvedScopeRefs, ScopeControllerRelation,
     ScopeObjectRef, ScopeTargetKind,
 };
 pub use program::{
-    AbilityDefinition, AbilityKind, HandSizeScope, ModeDefinition, TriggerMultiplierPredicate,
+    AbilityDefinition, AbilityKind, CounterProhibitionRule, HandSizeScope, LegendRuleExemption,
+    ModeDefinition, TriggerMultiplierPredicate, TriggerMultiplierRuleV2, TriggerProhibitionRule,
 };
 pub use quantity::{
     AmountArithmetic, ColorSet, DefinedStat, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH, QueryQuantity,

@@ -1913,8 +1913,12 @@ pub fn lower_declaration_restriction(
             "attack_each_combat_if_able" | "attack_each_combat_this_turn" => {
                 DeclarationRestriction::AttackEachCombatIfAble
             }
-            "block_each_combat_if_able" => DeclarationRestriction::BlockEachCombatIfAble,
-            "must_be_blocked_if_able" | "be_blocked_this_turn" => {
+            "block_each_combat_if_able" | "block_this_turn" => {
+                DeclarationRestriction::BlockEachCombatIfAble
+            }
+            "must_be_blocked_if_able"
+            | "be_blocked_this_turn"
+            | "source_must_be_blocked_each_combat_this_turn" => {
                 DeclarationRestriction::MustBeBlockedIfAble
             }
             _ => {
@@ -1938,6 +1942,37 @@ pub fn lower_declaration_restriction(
         map.get("kind").unwrap_or(&Value::Null),
         "declaration restriction kind",
     )?;
+    if kind == "all_able_blockers" {
+        if map.len() != 2 || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null)) {
+            return Err(LoweringError::native(
+                "all_able_blockers requires strictly { kind, schema_version: 1 }",
+            ));
+        }
+        return validate_restriction(
+            DeclarationRestriction::MustBeBlockedByAllIfAble,
+            schema_version,
+        );
+    }
+
+    if kind == "attack_each_combat_this_turn" {
+        let ver = exact_u64(
+            map.get("schema_version").unwrap_or(&Value::Null),
+            "attack_each_combat_this_turn.schema_version",
+        )?;
+        // v1: target creature, v2: target creature an opponent controls, v3: enchanted creature.
+        // v4 ("attacks you this turn if able", e.g. Alluring Siren) requires a defending-player target.
+        if map.len() != 2 || !matches!(ver, 1..=3) {
+            return Err(LoweringError::native(format!(
+                "attack_each_combat_this_turn requires strictly {{ kind, schema_version: 1..=3 }}, got version {ver} with {} field(s)",
+                map.len()
+            )));
+        }
+        return validate_restriction(
+            DeclarationRestriction::AttackEachCombatIfAble,
+            schema_version,
+        );
+    }
+
     if kind == "block_only" {
         let allow_val = map.get("allow").ok_or_else(|| {
             LoweringError::native("block_only requires an `allow` predicate")
@@ -3440,5 +3475,93 @@ mod tests {
         let mut filtered = min3;
         filtered.handlers[0]["fragment"]["value"]["subject"]["colors_any"] = json!(["G"]);
         assert!(lower_combat_restriction(&ctx_v6, &filtered).is_err());
+    }
+
+    #[test]
+    fn lowers_wave8_temporary_declaration_requirements() {
+        assert_eq!(
+            lower_declaration_restriction(&json!("block_this_turn"), 6).unwrap(),
+            DeclarationRestriction::BlockEachCombatIfAble
+        );
+        assert!(lower_declaration_restriction(&json!("block_this_turn"), 5).is_err());
+
+        assert_eq!(
+            lower_declaration_restriction(
+                &json!("source_must_be_blocked_each_combat_this_turn"),
+                6
+            )
+            .unwrap(),
+            DeclarationRestriction::MustBeBlockedIfAble
+        );
+        assert!(
+            lower_declaration_restriction(
+                &json!("source_must_be_blocked_each_combat_this_turn"),
+                5
+            )
+            .is_err()
+        );
+
+        assert_eq!(
+            lower_declaration_restriction(
+                &json!({ "kind": "all_able_blockers", "schema_version": 1 }),
+                6
+            )
+            .unwrap(),
+            DeclarationRestriction::MustBeBlockedByAllIfAble
+        );
+        assert!(
+            lower_declaration_restriction(
+                &json!({ "kind": "all_able_blockers", "schema_version": 1 }),
+                5
+            )
+            .is_err()
+        );
+        assert!(
+            lower_declaration_restriction(
+                &json!({ "kind": "all_able_blockers", "schema_version": 2 }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_declaration_restriction(
+                &json!({ "kind": "all_able_blockers", "schema_version": 1, "extra": true }),
+                6
+            )
+            .is_err()
+        );
+
+        for ver in 1..=3 {
+            assert_eq!(
+                lower_declaration_restriction(
+                    &json!({ "kind": "attack_each_combat_this_turn", "schema_version": ver }),
+                    6
+                )
+                .unwrap(),
+                DeclarationRestriction::AttackEachCombatIfAble
+            );
+        }
+        // v4 ("attacks you this turn if able", Alluring Siren) must stay fail-closed.
+        assert!(
+            lower_declaration_restriction(
+                &json!({ "kind": "attack_each_combat_this_turn", "schema_version": 4 }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_declaration_restriction(
+                &json!({ "kind": "attack_each_combat_this_turn", "schema_version": 1 }),
+                5
+            )
+            .is_err()
+        );
+        assert!(
+            lower_declaration_restriction(
+                &json!({ "kind": "attack_each_combat_this_turn", "schema_version": 1, "extra": 1 }),
+                6
+            )
+            .is_err()
+        );
     }
 }

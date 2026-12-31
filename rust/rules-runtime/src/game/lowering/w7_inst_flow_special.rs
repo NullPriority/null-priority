@@ -21,15 +21,32 @@
 //! //     ("grant_cast_permission", super::w7_inst_flow_special::lower_grant_cast_permission_extended),
 //! //     ("apply_if_public_condition" with `cast_fact`): call `super::w7_inst_flow_special::validate_cast_fact_envelope`
 //! //     (`require_resolving_source`): call `super::w7_inst_flow_special::require_admitted_source_frame`
+//! //   Wave 8M `w8_inst_emblems_choice` / `w8_search_library_ext` hooks:
+//! //     `lower_create_compiled_emblem` delegates directly to `w8_inst_emblems_choice::lower_create_compiled_emblem`.
+//! //     In `lowering/instructions.rs` (`lower_search` fallback):
+//! //       call `super::w7_inst_flow_special::lower_search_library_ext_w8(ctx, map, targets, derivatives)`
+//! //     In `lowering/mod.rs` (spell destination admission):
+//! //       call `super::w7_inst_flow_special::validate_spell_destination_ext_w8(ctx, active_zone, event, is_spell_form, destination, template_id)`
+//! //   Wave 8 `field card must be a string` (`source_attachment` descriptor, 64 commander-legal cards):
+//! //     when `map.get("card").is_some_and(Value::is_object)` on `modify_stats_until_end_of_turn` /
+//! //     `place_counters` / `regenerate` / `untap` / `grant_declaration_restriction_until_end_of_turn`:
+//! //     call `super::w7_inst_flow_special::lower_source_attachment_card_gap_w8(ctx, map, targets, derivatives)`
 
 use serde_json::{Map, Value};
 
-use crate::game::artifacts::TokenDefinition;
 use crate::game::artifacts::action_targets::TargetRequirement;
 use crate::game::artifacts::instruction::Operation;
+use crate::game::artifacts::library::LibraryInstruction;
+use crate::game::artifacts::private_selection::{
+    LibraryCardFilter, LibrarySearchDestination, LibrarySelection,
+};
+use crate::game::artifacts::{CardType, TokenDefinition};
 
-use super::context::{LoweringContext, LoweringError, LoweringResult};
+use super::context::{LoweringContext, LoweringError, LoweringResult, card_type_from_name};
 use super::input::AbilityIR;
+use super::w8_search_library_ext::{
+    self, SearchDestination, SearchLibraryExtSpec, SearchSelectorSpec, SpellTerminalDestination,
+};
 
 /// Admitted occurrence events for schema-v2+ resolving-source framing.
 const ENTRY_OR_CAST_EVENTS: &[&str] = &[
@@ -455,48 +472,21 @@ pub(super) fn validate_cast_fact_envelope(
 
 /// Fail-closed handler for `create_compiled_emblem`.
 ///
-/// Validates the strict corpus envelope before rejecting because
-/// `Operation::CreateEmblem` is not yet wired into `artifacts/instruction.rs`
-/// (descriptor staged in `artifacts/emblem.rs`).
+/// Delegates to `w8_inst_emblems_choice::lower_create_compiled_emblem` so all
+/// three schema-v6 corpus envelopes (`Standard`, `OpponentDrawLoss`,
+/// `EachOpponentUpkeepDamage`), controller bindings, target arity, and compiled
+/// emblem ability payloads are strictly validated before failing closed on the
+/// missing `Operation::CreateEmblem` runtime variant.
+///
+/// Note: `w8_inst_emblems_choice.rs:153` has a pre-existing latent compile
+/// defect (`has_exact_keys` arity/return mismatch) tracked outside this file.
 pub(super) fn lower_create_compiled_emblem(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     targets: &[TargetRequirement],
-    _derivatives: &mut Vec<TokenDefinition>,
+    derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if ctx.schema_version < 6 {
-        return Err(err("create_compiled_emblem requires schema_version >= 6"));
-    }
-    if !targets.is_empty() {
-        return Err(err("create_compiled_emblem does not accept targets"));
-    }
-    if str_field(map, "op") != Some("create_compiled_emblem") {
-        return Err(err("expected op `create_compiled_emblem`"));
-    }
-    require_allowed_keys(
-        map,
-        &["op", "controller", "emblem"],
-        &[
-            "op",
-            "controller",
-            "emblem",
-            "opponent_draw_loss_emblem_version",
-            "each_opponent_upkeep_damage_emblem_version",
-        ],
-    )?;
-    if str_field(map, "controller") != Some("$controller") {
-        return Err(err(
-            "create_compiled_emblem requires `controller: \"$controller\"`",
-        ));
-    }
-    if !map.get("emblem").is_some_and(|v| v.is_object() || v.is_string()) {
-        return Err(err(
-            "create_compiled_emblem `emblem` must be an object or string identifier",
-        ));
-    }
-    Err(err(
-        "unsupported effect instruction opcode `create_compiled_emblem`: Operation::CreateEmblem and emblem catalog admission are not yet wired",
-    ))
+    super::w8_inst_emblems_choice::lower_create_compiled_emblem(ctx, map, targets, derivatives)
 }
 
 // ---------------------------------------------------------------------------
@@ -801,6 +791,346 @@ pub(super) fn lower_grant_next_spell_payment(
 }
 
 // ---------------------------------------------------------------------------
+// Wave 8M: `w8_search_library_ext` integration (library search + spell dest)
+// ---------------------------------------------------------------------------
+
+fn map_card_types(names: &[String], label: &str) -> LoweringResult<Vec<CardType>> {
+    let mut out = Vec::with_capacity(names.len());
+    for name in names {
+        let card_type = card_type_from_name(name)
+            .ok_or_else(|| err(format!("{label} contains unknown card type `{name}`")))?;
+        out.push(card_type);
+    }
+    Ok(out)
+}
+
+/// Schema-v6-gated lowering entrypoint backed by `w8_search_library_ext::parse_search_library_ext`.
+///
+/// Strictly lossless `Ok(...)` lowering using existing `artifacts/` variants:
+/// - `TargetedSiblingLandSearch` with `destination == Battlefield` maps to
+///   `Operation::Library { instruction: LibraryInstruction::Selection { selection: LibrarySelection::SearchLibrary { filter, max_count, destination, reveal: false } } }`.
+///   `effects/admission.rs` admits `LibrarySelection::SearchLibrary` at `schema_version >= 6`
+///   even when sibling effects declare targets, and CR 701.19b permits failing to find on
+///   stated-quality hidden-library searches.
+///
+/// All other `SearchLibraryExtSpec` shapes (and `TargetedSiblingLandSearch` targeting `Hand`
+/// without an explicit reveal policy or `Exile` which lacks a `LibrarySearchDestination` variant)
+/// fail closed with exact missing-variant diagnostics.
+#[allow(dead_code)]
+pub(super) fn lower_search_library_ext_w8(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("search_library_ext requires schema_version >= 6"));
+    }
+    let spec = w8_search_library_ext::parse_search_library_ext(u32::from(ctx.schema_version), map)?;
+    match spec {
+        SearchLibraryExtSpec::TargetedSiblingLandSearch(s) => {
+            if s.count.maximum == 0 {
+                return Err(err(
+                    "targeted-sibling land search requires count.maximum >= 1 for LibrarySelection::SearchLibrary",
+                ));
+            }
+            let destination = match (s.destination, s.enters_tapped_override) {
+                (SearchDestination::Battlefield, true) => {
+                    LibrarySearchDestination::BattlefieldTapped
+                }
+                (SearchDestination::Battlefield, false) => LibrarySearchDestination::Battlefield,
+                (SearchDestination::Hand, _) => {
+                    return Err(err(
+                        "targeted-sibling land search to `hand` lacks an explicit `reveal` flag (CR 701.19b); failing closed",
+                    ));
+                }
+                (SearchDestination::Exile, _) => {
+                    return Err(err(
+                        "targeted-sibling land search to `exile` has no matching LibrarySearchDestination variant",
+                    ));
+                }
+            };
+            let filter = match s.selector {
+                SearchSelectorSpec::SupertypesAndTypes(sel) => LibraryCardFilter {
+                    supertypes_all: sel.supertypes,
+                    types_all: map_card_types(&sel.types, "search.selector.types")?,
+                    ..LibraryCardFilter::default()
+                },
+                SearchSelectorSpec::SubtypesAnyAndTypes(sel) => LibraryCardFilter {
+                    subtypes_any: sel.subtypes_any,
+                    types_all: map_card_types(&sel.types, "search.selector.types")?,
+                    ..LibraryCardFilter::default()
+                },
+                other => {
+                    return Err(err(format!(
+                        "targeted-sibling land search selector {other:?} is not admitted on LibraryCardFilter"
+                    )));
+                }
+            };
+            Ok(Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter,
+                        max_count: s.count.maximum,
+                        destination,
+                        reveal: false,
+                    },
+                },
+            })
+        }
+        SearchLibraryExtSpec::PartnerWithEntrySearch(_) => Err(err(
+            "partner-with library search (`searching_player: \"$target.0\"`, `selector.names`) requires target-player library-only named search (Operation::SearchNamedLibraryOrGraveyard searches controller library+graveyard)",
+        )),
+        SearchLibraryExtSpec::TargetedLibraryExile(_) => Err(err(
+            "targeted library exile (`library_player: \"$target.0\"`, `destination: \"exile\"`) lacks a matching LibrarySearchDestination/Operation variant",
+        )),
+        SearchLibraryExtSpec::TargetNameMultizoneExile(_) => Err(err(
+            "target-name multizone exile (`name_target: \"$target.0\"`) lacks a matching multizone named-exile Operation variant",
+        )),
+        SearchLibraryExtSpec::PublicSearchOpponentSplit(_) => Err(err(
+            "public library search with opponent split (`public_search_chooser: \"$target.0\"`) lacks a matching Operation variant",
+        )),
+        SearchLibraryExtSpec::TargetCreatureNameSearch(_) => Err(err(
+            "target-creature-name library search (`name_target: \"$target.0\"`) lacks a matching Operation variant",
+        )),
+        SearchLibraryExtSpec::TargetPlayerBasicLandSearch(_) => Err(err(
+            "target-player basic land search (`searching_player: \"$target.0\"`) requires a player-targeted library search variant (LibraryInstruction::SearchTargetControllerBasic binds a permanent's TargetController)",
+        )),
+        SearchLibraryExtSpec::TargetPairPrivateLibrarySearch(_) => Err(err(
+            "paired-player private library search (`targeted_players: \"$targets\"`) lacks a matching Operation variant",
+        )),
+        SearchLibraryExtSpec::AllPlayerBasicLandSearch(_) => Err(err(
+            "all-player basic land search (`all_player_basic_land_search`) lacks a matching Operation variant",
+        )),
+    }
+}
+
+/// Schema-v6-gated validator for terminal spell destinations backed by
+/// `w8_search_library_ext::parse_spell_destination`.
+///
+/// Remains fail-closed because `Operation::MoveSourceToOwnerZone` currently
+/// executes via `bindings::live_battlefield_source` (skipping resolving stack
+/// spells) and `state::objects::LibraryPosition` has no `Shuffle` variant.
+#[allow(dead_code)]
+pub(super) fn validate_spell_destination_ext_w8(
+    ctx: &LoweringContext<'_>,
+    active_zone: &str,
+    event: &str,
+    is_spell_form: bool,
+    destination: &str,
+    template_id: &str,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("spell_destination_ext requires schema_version >= 6"));
+    }
+    let spec = w8_search_library_ext::parse_spell_destination(
+        u32::from(ctx.schema_version),
+        active_zone,
+        event,
+        is_spell_form,
+        destination,
+        template_id,
+    )?;
+    match spec.destination {
+        SpellTerminalDestination::Exile => Err(err(
+            "spell terminal self-exile requires stack-source support on Operation::MoveSourceToOwnerZone (effects/move_library.rs currently requires live_battlefield_source)",
+        )),
+        SpellTerminalDestination::LibraryShuffle => Err(err(
+            "spell terminal self-shuffle requires stack-source MoveSourceToOwnerZone and LibraryPosition::Shuffle",
+        )),
+        SpellTerminalDestination::LibraryBottom => Err(err(
+            "spell terminal self-bottom requires stack-source support on Operation::MoveSourceToOwnerZone (effects/move_library.rs currently requires live_battlefield_source)",
+        )),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Wave 8: `card: { kind: "source_attachment", ... }` descriptor (64 cards)
+// ---------------------------------------------------------------------------
+
+/// Closed Wave 8 descriptor for Aura/Equipment instructions whose `card` field
+/// is a structured `source_attachment` object rather than a string target ref
+/// (e.g. Adventuring Gear, Keldon Mantle, Shape of the Wiitigo, Freed from the
+/// Real, Ring of Valkas, Ring of Xathrid, Vivien's Talent, Nettling Curse).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum AttachmentRelation {
+    EnchantedObject,
+    EquippedObject,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum AttachmentRequiredCardType {
+    Creature,
+    Permanent,
+    Planeswalker,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) struct SourceAttachmentRef {
+    pub relation: AttachmentRelation,
+    pub required_card_type: AttachmentRequiredCardType,
+    pub required_color: Option<u8>,
+    pub schema_version: u16,
+}
+
+fn parse_mana_color_byte(raw: &str) -> Option<u8> {
+    match raw {
+        "W" => Some(b'W'),
+        "U" => Some(b'U'),
+        "B" => Some(b'B'),
+        "R" => Some(b'R'),
+        "G" => Some(b'G'),
+        _ => None,
+    }
+}
+
+/// Strictly validates a `{ "kind": "source_attachment", ... }` descriptor
+/// matching the Wave 8 corpus envelope (`schema_version` 1, 2, or 3).
+pub(super) fn parse_source_attachment_ref(val: &Value) -> LoweringResult<SourceAttachmentRef> {
+    let map = val
+        .as_object()
+        .ok_or_else(|| err("source_attachment `card` must be an object"))?;
+    if str_field(map, "kind") != Some("source_attachment") {
+        return Err(err(
+            "structured `card` descriptor requires `kind: \"source_attachment\"`",
+        ));
+    }
+    let sv = map
+        .get("schema_version")
+        .and_then(as_u16)
+        .ok_or_else(|| err("source_attachment requires integer `schema_version`"))?;
+    match sv {
+        1 | 2 => {
+            require_exact_keys(
+                map,
+                &["kind", "relation", "required_card_type", "schema_version"],
+            )?;
+        }
+        3 => {
+            require_exact_keys(
+                map,
+                &[
+                    "kind",
+                    "relation",
+                    "required_card_type",
+                    "required_color",
+                    "schema_version",
+                ],
+            )?;
+        }
+        other => {
+            return Err(err(format!(
+                "source_attachment has unsupported `schema_version` {other} (expected 1, 2, or 3)"
+            )));
+        }
+    }
+
+    let relation = match str_field(map, "relation") {
+        Some("enchanted_object") => AttachmentRelation::EnchantedObject,
+        Some("equipped_object") => AttachmentRelation::EquippedObject,
+        Some(other) => {
+            return Err(err(format!(
+                "source_attachment has unsupported `relation` `{other}`"
+            )));
+        }
+        None => {
+            return Err(err("source_attachment requires string `relation`"));
+        }
+    };
+
+    let required_card_type = match str_field(map, "required_card_type") {
+        Some("creature") => AttachmentRequiredCardType::Creature,
+        Some("permanent") => AttachmentRequiredCardType::Permanent,
+        Some("planeswalker") => AttachmentRequiredCardType::Planeswalker,
+        Some(other) => {
+            return Err(err(format!(
+                "source_attachment has unsupported `required_card_type` `{other}`"
+            )));
+        }
+        None => {
+            return Err(err(
+                "source_attachment requires string `required_card_type`",
+            ));
+        }
+    };
+
+    let required_color = if sv == 3 {
+        let color_str = str_field(map, "required_color")
+            .ok_or_else(|| err("source_attachment v3 requires string `required_color`"))?;
+        let byte = parse_mana_color_byte(color_str).ok_or_else(|| {
+            err(format!(
+                "source_attachment has invalid `required_color` `{color_str}`"
+            ))
+        })?;
+        Some(byte)
+    } else {
+        None
+    };
+
+    Ok(SourceAttachmentRef {
+        relation,
+        required_card_type,
+        required_color,
+        schema_version: sv,
+    })
+}
+
+/// Fail-closed Wave 8 handler for instructions whose `card` field is a
+/// validated `source_attachment` object (64 commander-legal cards).
+///
+/// `artifacts/instruction.rs` currently encodes `ModifyTarget`, `AddCounters`,
+/// `Regenerate`, `UntapTarget`, and `GrantDeclarationRestriction` strictly
+/// with an announced `target: u8` slot and has no `SourceAttachment` target
+/// reference variant (nor attached-object operation variants). Rather than
+/// silently dropping the attachment filter or forging a target slot, this
+/// validates the descriptor and returns the exact missing-variant diagnostic.
+pub(super) fn lower_source_attachment_card_gap_w8(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "source_attachment `card` instruction requires schema_version >= 6",
+        ));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "source_attachment `card` instruction cannot bind additional announced targets",
+        ));
+    }
+    let op = str_field(map, "op").ok_or_else(|| err("instruction requires string `op`"))?;
+    let card = map
+        .get("card")
+        .ok_or_else(|| err("source_attachment handler requires field `card`"))?;
+    let attachment = parse_source_attachment_ref(card)?;
+
+    let missing_variant = match op {
+        "modify_stats_until_end_of_turn" => "Operation::ModifyAttached (e.g. Adventuring Gear, Keldon Mantle)",
+        "place_counters" => "Operation::AddCountersToAttached (e.g. Shape of the Wiitigo, Ring of Valkas, Vivien's Talent)",
+        "regenerate" => "Operation::RegenerateAttached (e.g. Keldon Mantle, Ring of Xathrid)",
+        "untap" => "Operation::UntapAttached (e.g. Freed from the Real, Silken Strength, Sting)",
+        "grant_declaration_restriction_until_end_of_turn" => {
+            "Operation::GrantAttachedDeclarationRestriction (e.g. Nettling Curse)"
+        }
+        other => {
+            return Err(err(format!(
+                "source_attachment `card` is not supported on opcode `{other}`"
+            )));
+        }
+    };
+
+    Err(err(format!(
+        "opcode `{op}` with `card.kind = source_attachment` (relation={:?}, required_card_type={:?}, required_color={:?}, sv={}) requires new {missing_variant} variant in `artifacts/instruction.rs`",
+        attachment.relation,
+        attachment.required_card_type,
+        attachment.required_color,
+        attachment.schema_version,
+    )))
+}
+
+// ---------------------------------------------------------------------------
 // Focused unit tests (accept + adjacent reject)
 // ---------------------------------------------------------------------------
 
@@ -956,13 +1286,52 @@ mod tests {
         let emblem = parse_obj(json!({
             "op": "create_compiled_emblem",
             "controller": "$controller",
-            "emblem": {"name": "Soldier Emblem"}
+            "emblem": {
+                "schema_version": 1,
+                "oracle_id": "05e6b243-48a6-4a42-bc5f-413441de9c33",
+                "abilities": [{
+                    "capabilities": ["combat.block.flying", "object.emblem.compiled_abilities"],
+                    "event": "characteristics.evaluate",
+                    "kind": "static",
+                    "semantic_key": "05e6b243:static:granted:1",
+                    "text": "Creatures you control get +2/+2 and have flying."
+                }]
+            }
         }));
         assert!(
             lower_create_compiled_emblem(&ctx, &emblem, &[], &mut derivs)
                 .unwrap_err()
                 .message
                 .contains("Operation::CreateEmblem")
+        );
+
+        // Adjacent reject: malformed emblem payload fails strict w8_inst_emblems_choice validator
+        let bad_emblem = parse_obj(json!({
+            "op": "create_compiled_emblem",
+            "controller": "$controller",
+            "emblem": {"name": "Soldier Emblem"}
+        }));
+        assert!(lower_create_compiled_emblem(&ctx, &bad_emblem, &[], &mut derivs).is_err());
+
+        // Adjacent reject: opponent draw-loss variant requires a target requirement
+        let mut opp_emblem = emblem.clone();
+        opp_emblem.insert("controller".into(), json!("$target.0"));
+        opp_emblem.insert("opponent_draw_loss_emblem_version".into(), json!(1));
+        assert!(
+            lower_create_compiled_emblem(&ctx, &opp_emblem, &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("target requirement")
+        );
+
+        // Adjacent reject: pre-v6 emblem rejected
+        let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
+        ctx_v5.current_ability = Some(&ab);
+        assert!(
+            lower_create_compiled_emblem(&ctx_v5, &emblem, &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("schema_version >= 6")
         );
 
         let sfoa = parse_obj(json!({
@@ -1031,6 +1400,271 @@ mod tests {
                 .unwrap_err()
                 .message
                 .contains("unexpected field")
+        );
+    }
+
+    #[test]
+    fn wave8_source_attachment_validates_all_shapes_and_rejects_malformed() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("activate", "battlefield", &[], &[]);
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+
+        // Adventuring Gear (equipped_object, permanent, sv=2)
+        let adventuring_gear = parse_obj(json!({
+            "op": "modify_stats_until_end_of_turn",
+            "power": 2,
+            "toughness": 2,
+            "card": {
+                "kind": "source_attachment",
+                "relation": "equipped_object",
+                "required_card_type": "permanent",
+                "schema_version": 2
+            }
+        }));
+        let err_ag =
+            lower_source_attachment_card_gap_w8(&ctx, &adventuring_gear, &[], &mut derivs)
+                .unwrap_err()
+                .message;
+        assert!(err_ag.contains("Operation::ModifyAttached"));
+
+        // Keldon Mantle (enchanted_object, creature, sv=1, regenerate)
+        let keldon_regen = parse_obj(json!({
+            "op": "regenerate",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "enchanted_object",
+                "required_card_type": "creature",
+                "schema_version": 1
+            }
+        }));
+        let err_km = lower_source_attachment_card_gap_w8(&ctx, &keldon_regen, &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(err_km.contains("Operation::RegenerateAttached"));
+
+        // Ring of Valkas (equipped_object, creature, required_color: "R", sv=3)
+        let ring = parse_obj(json!({
+            "op": "place_counters",
+            "amount": 1,
+            "counter": "+1/+1",
+            "source": "$source",
+            "card": {
+                "kind": "source_attachment",
+                "relation": "equipped_object",
+                "required_card_type": "creature",
+                "required_color": "R",
+                "schema_version": 3
+            }
+        }));
+        let err_rv = lower_source_attachment_card_gap_w8(&ctx, &ring, &[], &mut derivs)
+            .unwrap_err()
+            .message;
+        assert!(err_rv.contains("Operation::AddCountersToAttached"));
+        assert!(err_rv.contains("Some(82)"));
+
+        // Vivien's Talent (planeswalker)
+        let vivien = json!({
+            "kind": "source_attachment",
+            "relation": "enchanted_object",
+            "required_card_type": "planeswalker",
+            "schema_version": 1
+        });
+        assert_eq!(
+            parse_source_attachment_ref(&vivien).unwrap().required_card_type,
+            AttachmentRequiredCardType::Planeswalker
+        );
+
+        // Adjacent rejects: v3 missing required_color, v1 extra key, bad relation, bad card type, v5 ctx
+        assert!(parse_source_attachment_ref(&json!({
+            "kind": "source_attachment",
+            "relation": "equipped_object",
+            "required_card_type": "creature",
+            "schema_version": 3
+        }))
+        .is_err());
+        assert!(parse_source_attachment_ref(&json!({
+            "kind": "source_attachment",
+            "relation": "enchanted_object",
+            "required_card_type": "creature",
+            "schema_version": 1,
+            "extra": true
+        }))
+        .is_err());
+        assert!(parse_source_attachment_ref(&json!({
+            "kind": "source_attachment",
+            "relation": "fortified_object",
+            "required_card_type": "land",
+            "schema_version": 1
+        }))
+        .is_err());
+
+        let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
+        ctx_v5.current_ability = Some(&ab);
+        assert!(
+            lower_source_attachment_card_gap_w8(&ctx_v5, &keldon_regen, &[], &mut derivs).is_err()
+        );
+    }
+
+    #[test]
+    fn wave8m_search_library_ext_and_spell_destination() {
+        let (record, program) = make_record_and_program();
+        let ab = make_ability("resolve", "stack", &[], &[]);
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+
+        // Strictly lossless: untargeted sibling land search (subtypes_any + battlefield tapped)
+        let forest_tapped = parse_obj(json!({
+            "op": "search",
+            "zone": "library",
+            "shuffle_after": true,
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "count": {"minimum": 1, "maximum": 1},
+            "selector": {"subtypes_any": ["forest"], "types": ["land"]}
+        }));
+        assert_eq!(
+            lower_search_library_ext_w8(&ctx, &forest_tapped, &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            subtypes_any: vec!["forest".to_string()],
+                            types_all: vec![CardType::Land],
+                            ..LibraryCardFilter::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::BattlefieldTapped,
+                        reveal: false,
+                    },
+                },
+            }
+        );
+
+        // Strictly lossless: untargeted sibling land search (supertypes + battlefield untapped)
+        let basic_untapped = parse_obj(json!({
+            "op": "search",
+            "zone": "library",
+            "shuffle_after": true,
+            "destination": "battlefield",
+            "enters_tapped_override": false,
+            "count": {"minimum": 0, "maximum": 2},
+            "selector": {"supertypes": ["basic"], "types": ["land"]}
+        }));
+        assert_eq!(
+            lower_search_library_ext_w8(&ctx, &basic_untapped, &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            supertypes_all: vec!["basic".to_string()],
+                            types_all: vec![CardType::Land],
+                            ..LibraryCardFilter::default()
+                        },
+                        max_count: 2,
+                        destination: LibrarySearchDestination::Battlefield,
+                        reveal: false,
+                    },
+                },
+            }
+        );
+
+        // Adjacent rejects: hand lacks explicit reveal, exile lacks destination variant, pre-v6
+        let to_hand = parse_obj(json!({
+            "op": "search",
+            "zone": "library",
+            "shuffle_after": true,
+            "destination": "hand",
+            "enters_tapped_override": false,
+            "count": {"minimum": 0, "maximum": 1},
+            "selector": {"supertypes": ["basic"], "types": ["land"]}
+        }));
+        assert!(
+            lower_search_library_ext_w8(&ctx, &to_hand, &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("reveal")
+        );
+
+        let partner = parse_obj(json!({
+            "op": "search",
+            "zone": "library",
+            "shuffle_after": true,
+            "destination": "hand",
+            "optional": true,
+            "searching_player": "$target.0",
+            "count": {"minimum": 0, "maximum": 1},
+            "selector": {"names": ["Ley Weaver"]}
+        }));
+        assert!(
+            lower_search_library_ext_w8(&ctx, &partner, &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("partner-with")
+        );
+
+        let target_player = parse_obj(json!({
+            "op": "search",
+            "zone": "library",
+            "shuffle_after": true,
+            "destination": "battlefield",
+            "enters_tapped_override": true,
+            "reveal": false,
+            "schema_version": 21,
+            "searching_player": "$target.0",
+            "count": {"minimum": 1, "maximum": 1},
+            "selector": {"supertypes": ["basic"], "types": ["land"]}
+        }));
+        assert!(
+            lower_search_library_ext_w8(&ctx, &target_player, &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("SearchTargetControllerBasic")
+        );
+
+        let mut ctx_v5 = LoweringContext::new(&record, &program, 5);
+        ctx_v5.current_ability = Some(&ab);
+        assert!(lower_search_library_ext_w8(&ctx_v5, &forest_tapped, &[], &mut derivs).is_err());
+
+        // Spell terminal destinations validate strictly and fail closed honestly
+        assert!(
+            validate_spell_destination_ext_w8(
+                &ctx,
+                "stack",
+                "resolve",
+                true,
+                "exile",
+                "terminal-spell-self-exile-v1",
+            )
+            .unwrap_err()
+            .message
+            .contains("live_battlefield_source")
+        );
+        assert!(
+            validate_spell_destination_ext_w8(
+                &ctx,
+                "stack",
+                "resolve",
+                true,
+                "library",
+                "terminal-spell-self-shuffle-v1",
+            )
+            .unwrap_err()
+            .message
+            .contains("LibraryPosition::Shuffle")
+        );
+        assert!(
+            validate_spell_destination_ext_w8(
+                &ctx_v5,
+                "stack",
+                "resolve",
+                true,
+                "exile",
+                "terminal-spell-self-exile-v1",
+            )
+            .is_err()
         );
     }
 }

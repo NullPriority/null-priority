@@ -647,8 +647,14 @@ fn is_red_or_green_mana(result: &ActivationResult) -> bool {
 }
 
 fn is_colorless_mana(result: &ActivationResult) -> bool {
-    matches!(result, ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
-        if colors == &[ManaColor::Colorless])
+    matches!(
+        result,
+        ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1]))
+    ) || matches!(
+        result,
+        ActivationResult::Mana(ManaOutput::OneFrom(ManaColorDomain::FixedColors(colors)))
+            if colors == &[ManaColor::Colorless]
+    )
 }
 
 pub(crate) fn is_exact_treasure(card: &CardDefinition) -> bool {
@@ -1245,9 +1251,7 @@ mod tests {
                         loyalty_delta: None,
                         crew_power: None,
                     },
-                    result: ActivationResult::Mana(ManaOutput::OneFrom(
-                        ManaColorDomain::FixedColors(vec![ManaColor::Colorless]),
-                    )),
+                    result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
                     spend_restriction: Some(ManaSpendRestriction::NonartifactSpellProhibited),
                     requirements: Default::default(),
                 },
@@ -1323,7 +1327,13 @@ mod tests {
         }
         assert!(!sacrificial.validate_for_pack(6));
 
-        // Non-colorless mana output rejected.
+        // Non-colorless mana output rejected (both FixedBundle and OneFrom).
+        let mut colored_bundle = powerstone_def.clone();
+        if let AbilityKind::Activated { activation } = &mut colored_bundle.abilities[0].kind {
+            activation.result = ActivationResult::Mana(ManaOutput::FixedBundle([0, 1, 0, 0, 0, 0]));
+        }
+        assert!(!colored_bundle.validate_for_pack(6));
+
         let mut colored = powerstone_def.clone();
         if let AbilityKind::Activated { activation } = &mut colored.abilities[0].kind {
             activation.result = ActivationResult::Mana(ManaOutput::OneFrom(
@@ -1331,6 +1341,15 @@ mod tests {
             ));
         }
         assert!(!colored.validate_for_pack(6));
+
+        // Legacy OneFrom([Colorless]) remains accepted by is_colorless_mana for compatibility.
+        let mut legacy_colorless = powerstone_def.clone();
+        if let AbilityKind::Activated { activation } = &mut legacy_colorless.abilities[0].kind {
+            activation.result = ActivationResult::Mana(ManaOutput::OneFrom(
+                ManaColorDomain::FixedColors(vec![ManaColor::Colorless]),
+            ));
+        }
+        assert!(legacy_colorless.validate_for_pack(6));
     }
 
     #[test]

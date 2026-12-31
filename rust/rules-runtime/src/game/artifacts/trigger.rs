@@ -639,6 +639,17 @@ mod tests {
             assert!(!gy_invalid.is_closed());
         }
 
+        // Command roster is not yet scanned by dies_observers() and must stay rejected.
+        let command_owner = TriggerEvent::DiesObserverFiltered {
+            source: SourceRoster::Command,
+            filter: DiesObserverFilter {
+                owner: DiesOwnerRelation::SourceOwner,
+                ..DiesObserverFilter::default()
+            },
+        };
+        assert!(command_owner.requires_v6());
+        assert!(!command_owner.is_closed());
+
         // Empty/unfiltered default filter fails validation.
         let empty = TriggerEvent::DiesObserverFiltered {
             source: SourceRoster::Battlefield,
@@ -646,6 +657,37 @@ mod tests {
         };
         assert!(empty.requires_v6());
         assert!(!empty.is_closed());
+    }
+
+    #[test]
+    fn attack_subscription_equipment_and_attached_gates() {
+        use crate::game::events::{AttackSubject, Cardinality, SourceRoster, Subscription, Timing};
+
+        let equipped = TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Attack {
+                subject: AttackSubject::EquippedCreature,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        });
+        assert!(equipped.is_closed());
+        assert!(equipped.requires_equipment());
+        assert!(!equipped.requires_v6());
+
+        let attached = TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Attack {
+                subject: AttackSubject::AttachedCreature,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        });
+        assert!(attached.is_closed());
+        assert!(!attached.requires_equipment());
+        assert!(attached.requires_v6());
     }
 
     #[test]

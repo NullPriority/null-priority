@@ -3,7 +3,8 @@
 use serde_json::{Map, Value};
 
 use super::context::{
-    LoweringError, LoweringResult, exact_bool, exact_i32, exact_str, exact_u32, is_version_one,
+    LoweringError, LoweringResult, exact_bool, exact_i32, exact_str, exact_str_list, exact_u32,
+    is_version_one,
 };
 use super::predicates::{
     lower_object_predicate_ext, normalize_counter_name, parse_color, parse_keyword,
@@ -60,6 +61,24 @@ const PUBLIC_CONDITION_V2_KEYS: &[&str] = &[
 ];
 
 const SOURCE_COUNTER_KEYS: &[&str] = &["amount", "counter_name", "kind", "schema_version"];
+
+const HISTORY_CONDITION_KEYS: &[&str] = &[
+    "amount",
+    "counter_name",
+    "history_query",
+    "kind",
+    "schema_version",
+];
+
+const HISTORY_QUERY_KEYS: &[&str] = &[
+    "event",
+    "excluded_types",
+    "reduction",
+    "relation",
+    "schema_version",
+    "types_all",
+    "types_any",
+];
 
 const COMPOUND_CONDITION_KEYS: &[&str] =
     &["amount", "counter_name", "kind", "schema_version", "terms"];
@@ -982,6 +1001,43 @@ fn lower_public_amount(
     wrap_amount_arithmetic(with_inner, outer_arith)
 }
 
+fn missing_w8_scalar_amount_error(
+    spec: &super::w8_scalar_amounts::W8ScalarAmountSpec,
+) -> LoweringError {
+    use super::w8_scalar_amounts::W8ScalarAmountOrigin;
+    let missing = match spec.origin {
+        W8ScalarAmountOrigin::CommittedEventAmount => "BoundAmountRef::CommittedEventAmount",
+        W8ScalarAmountOrigin::TargetCharacteristic { .. } => {
+            "BoundAmountRef::TargetCharacteristic (with PaidObjectCharacteristic)"
+        }
+        W8ScalarAmountOrigin::EventObjectCharacteristic { .. } => {
+            "BoundAmountRef::EventObjectCharacteristic (with PaidObjectCharacteristic and ObjectRead::CurrentOrDeparture)"
+        }
+        W8ScalarAmountOrigin::CastManaColorCount => "BoundAmountRef::CastManaColorCount",
+        W8ScalarAmountOrigin::TargetPlayerHandCount => "BoundAmountRef::TargetPlayerHandCount",
+        W8ScalarAmountOrigin::ControllerCommanderCastCount => {
+            "QueryDomain::ControllerCommanderCastCount"
+        }
+        W8ScalarAmountOrigin::TargetCreaturePower => {
+            "BoundAmountRef::TargetCreaturePower (or target-slot binding for BoundAmountRef::PriorZoneTargetStat)"
+        }
+        W8ScalarAmountOrigin::ControllerSpeed => "QueryDomain::ControllerSpeed",
+        W8ScalarAmountOrigin::TargetGraveyardManaValue => {
+            "BoundAmountRef::TargetGraveyardManaValue"
+        }
+        W8ScalarAmountOrigin::SourceCounterKindCount => "QueryDomain::SourceCounterKindCount",
+        W8ScalarAmountOrigin::SourceTotalCounterCount => "QueryDomain::SourceTotalCounters",
+        W8ScalarAmountOrigin::TargetOpponentHandExcess => {
+            "BoundAmountRef::TargetOpponentHandExcess"
+        }
+    };
+    LoweringError::native(format!(
+        "scalar amount origin `{}` (v{}) validated for schema-v6 but lacks runtime variant `{missing}`",
+        spec.origin.origin_name(),
+        spec.origin.origin_schema_version(),
+    ))
+}
+
 fn lower_scalar_amount(
     raw: &Value,
     map: &Map<String, Value>,
@@ -1133,6 +1189,11 @@ fn lower_scalar_amount(
                 quantity,
                 read: ObjectRead::Current,
             }
+        }
+        _ if schema_version >= 6 && super::w8_scalar_amounts::is_w8_scalar_amount(map) => {
+            let spec =
+                super::w8_scalar_amounts::lower_w8_scalar_amount(raw, map, schema_version)?;
+            return Err(missing_w8_scalar_amount_error(&spec));
         }
         _ => {
             return Err(LoweringError::native(
@@ -1555,6 +1616,137 @@ fn lower_v6_public_fact_condition(map: &Map<String, Value>) -> LoweringResult<Pu
     Ok(condition)
 }
 
+fn lower_history_count_condition(
+    map: &Map<String, Value>,
+    kind: &str,
+) -> LoweringResult<PublicCondition> {
+    let threshold = exact_i32(&map["amount"], "condition.amount")?;
+    if threshold < 0 {
+        return Err(LoweringError::native(
+            "history count threshold must be non-negative",
+        ));
+    }
+    let hq = map["history_query"].as_object().ok_or_else(|| {
+        LoweringError::native("unrepresented public condition envelope")
+    })?;
+    if !has_exact_keys(hq, HISTORY_QUERY_KEYS) {
+        return Err(LoweringError::native(
+            "unrepresented public condition envelope",
+        ));
+    }
+    let hq_version = exact_u32(&hq["schema_version"], "history_query.schema_version")?;
+    if !matches!(hq_version, 1 | 6) {
+        return Err(LoweringError::native(
+            "unrepresented public condition envelope",
+        ));
+    }
+    let scope = match exact_str(&hq["relation"], "history_query.relation")? {
+        "controller" => ZoneScope::Controller,
+        "opponent" | "opponents" => ZoneScope::Opponent,
+        "any_player" | "all_players" => ZoneScope::AllPlayers,
+        _ => {
+            return Err(LoweringError::native(
+                "unrepresented public condition envelope",
+            ));
+        }
+    };
+    let event = exact_str(&hq["event"], "history_query.event")?;
+    let reduction = exact_str(&hq["reduction"], "history_query.reduction")?;
+    let types_all = exact_str_list(&hq["types_all"], "history_query.types_all")?;
+    let types_any = exact_str_list(&hq["types_any"], "history_query.types_any")?;
+    let excluded_types = exact_str_list(&hq["excluded_types"], "history_query.excluded_types")?;
+    let metric = match (
+        event,
+        reduction,
+        types_all.as_slice(),
+        types_any.as_slice(),
+        excluded_types.as_slice(),
+    ) {
+        ("player_gained_life", "sum_amount", [], [], []) => TurnMetric::LifeGained { scope },
+        ("player_lost_life", "sum_amount", [], [], []) => TurnMetric::LifeLost { scope },
+        ("spell_cast", "count", [], [], []) => TurnMetric::SpellsCast { scope },
+        ("spell_cast", "count", [], [], ["creature"]) => {
+            TurnMetric::NoncreatureSpellsCast { scope }
+        }
+        ("spell_cast", "count", [], ["instant", "sorcery"] | ["sorcery", "instant"], []) => {
+            TurnMetric::InstantOrSorcerySpellsCast { scope }
+        }
+        _ => {
+            return Err(LoweringError::native(
+                "unrepresented public condition envelope",
+            ));
+        }
+    };
+    let quantity = QueryQuantity {
+        domain: QueryDomain::TurnHistory(metric),
+        predicate: ObjectPredicate::default(),
+        reduction: QueryReduction::Count,
+    };
+    let condition = match kind {
+        "history_count_at_least" => PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity,
+            minimum: threshold,
+        },
+        "history_count_at_most" => PublicCondition::QuantityAtMost {
+            quantity,
+            maximum: threshold,
+        },
+        _ => unreachable!(),
+    };
+    condition
+        .validate_stable()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(condition)
+}
+
+fn missing_w8_public_condition_error(
+    spec: &super::w8_pub_conditions::W8PublicConditionSpec,
+) -> LoweringError {
+    use super::w8_pub_conditions::{
+        NumericCharacteristicKind, PowerAggregateReduction, W8PublicConditionSpec,
+    };
+    let (kind, missing) = match spec {
+        W8PublicConditionSpec::ControllerCreatureNumericExists(s) => (
+            super::w8_pub_conditions::KIND_CONTROLLER_CREATURE_NUMERIC_EXISTS,
+            match s.numeric_characteristic.characteristic {
+                NumericCharacteristicKind::Power => {
+                    "PublicCondition::ControllerCreatureNumericExists (existing PublicCondition::QuantityAtLeast::validate_stable rejects ObjectPredicate::power via needs_completed_facts)"
+                }
+                NumericCharacteristicKind::Toughness => {
+                    "PublicCondition::ControllerCreatureNumericExists (ObjectPredicate lacks a toughness bound and PublicCondition::QuantityAtLeast::validate_stable rejects completed stats)"
+                }
+            },
+        ),
+        W8PublicConditionSpec::PublicPowerAggregateAtLeast(s) => (
+            super::w8_pub_conditions::KIND_PUBLIC_POWER_AGGREGATE_AT_LEAST,
+            match s.reduction {
+                PowerAggregateReduction::Sum => {
+                    "PublicCondition::PublicPowerAggregateAtLeast (existing PublicCondition::QuantityAtLeast::validate_stable rejects QueryReduction::Sum via needs_completed_stats)"
+                }
+                PowerAggregateReduction::DistinctCount => {
+                    "PublicCondition::PublicPowerAggregateAtLeast and QueryReduction::DistinctCount(EffectiveStat)"
+                }
+            },
+        ),
+        W8PublicConditionSpec::ControllerMaxSpeed(_) => (
+            super::w8_pub_conditions::KIND_CONTROLLER_MAX_SPEED,
+            "PublicCondition::ControllerMaxSpeed",
+        ),
+        W8PublicConditionSpec::PermanentColorIsMostCommon(_) => (
+            super::w8_pub_conditions::FACT_PERMANENT_COLOR_IS_MOST_COMMON,
+            "PublicCondition::PermanentColorIsMostCommon",
+        ),
+        W8PublicConditionSpec::ControllerMoreLifeThanOpponent(_) => (
+            super::w8_pub_conditions::KIND_CONTROLLER_MORE_LIFE_THAN_OPPONENT,
+            "PublicCondition::ControllerMoreLifeThanOpponent",
+        ),
+    };
+    LoweringError::native(format!(
+        "public condition `{kind}` validated for schema-v6 but lacks runtime variant `{missing}`"
+    ))
+}
+
 fn lower_public_condition_depth(
     raw: &Value,
     schema_version: u16,
@@ -1610,6 +1802,16 @@ fn lower_public_condition_depth(
         return Ok(condition);
     }
 
+    if schema_version >= 6
+        && has_exact_keys(map, HISTORY_CONDITION_KEYS)
+        && exact_u32(&map["schema_version"], "condition.schema_version").ok() == Some(8)
+        && map["counter_name"].is_null()
+        && let Some(kind @ ("history_count_at_least" | "history_count_at_most")) =
+            map["kind"].as_str()
+    {
+        return lower_history_count_condition(map, kind);
+    }
+
     if schema_version >= 4
         && has_exact_keys(map, SOURCE_COUNTER_KEYS)
         && map["kind"].as_str() == Some("source_counter_at_least")
@@ -1624,6 +1826,33 @@ fn lower_public_condition_depth(
         let counter_name = exact_str(&map["counter_name"], "condition.counter_name")?;
         let counter = lower_counter_kind(counter_name, schema_version)?;
         let condition = PublicCondition::SourceCounterAtLeast { counter, minimum };
+        condition
+            .validate_stable()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        return Ok(condition);
+    }
+
+    if schema_version >= 6
+        && has_exact_keys(map, SOURCE_COUNTER_KEYS)
+        && map["kind"].as_str() == Some("source_counter_at_most")
+        && is_version_one(&map["schema_version"])
+    {
+        let maximum = exact_i32(&map["amount"], "condition.amount")?;
+        if maximum < 0 {
+            return Err(LoweringError::native(
+                "source counter threshold must be non-negative",
+            ));
+        }
+        let counter_name = exact_str(&map["counter_name"], "condition.counter_name")?;
+        let counter = lower_counter_kind(counter_name, schema_version)?;
+        let condition = PublicCondition::QuantityAtMost {
+            quantity: QueryQuantity {
+                domain: QueryDomain::SourceCounter { counter },
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            maximum,
+        };
         condition
             .validate_stable()
             .map_err(|err| LoweringError::native(err.to_string()))?;
@@ -1827,6 +2056,26 @@ fn lower_public_condition_depth(
         }
         if schema_version >= 6 && matches!(cond_version, Some(4 | 6)) {
             return lower_v6_public_fact_condition(map);
+        }
+    }
+
+    if schema_version >= 6 {
+        let is_w8_pub_cond = match map.get("kind").and_then(Value::as_str) {
+            Some(
+                super::w8_pub_conditions::KIND_CONTROLLER_CREATURE_NUMERIC_EXISTS
+                | super::w8_pub_conditions::KIND_PUBLIC_POWER_AGGREGATE_AT_LEAST
+                | super::w8_pub_conditions::KIND_CONTROLLER_MAX_SPEED
+                | super::w8_pub_conditions::KIND_CONTROLLER_MORE_LIFE_THAN_OPPONENT,
+            ) => true,
+            Some(super::w8_pub_conditions::KIND_PUBLIC_FACT_AT_LEAST) => {
+                map.get("fact").and_then(Value::as_str)
+                    == Some(super::w8_pub_conditions::FACT_PERMANENT_COLOR_IS_MOST_COMMON)
+            }
+            _ => false,
+        };
+        if is_w8_pub_cond {
+            let spec = super::w8_pub_conditions::parse_w8_public_condition(schema_version, raw)?;
+            return Err(missing_w8_public_condition_error(&spec));
         }
     }
 
@@ -4014,6 +4263,496 @@ mod tests {
                 6
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_v6_history_count_and_source_counter_at_most_conditions() {
+        // Sanguine Indulgence: player_gained_life sum_amount >= 3 (controller).
+        let sanguine = json!({
+            "schema_version": 8,
+            "kind": "history_count_at_least",
+            "amount": 3,
+            "counter_name": null,
+            "history_query": {
+                "schema_version": 1,
+                "event": "player_gained_life",
+                "reduction": "sum_amount",
+                "relation": "controller",
+                "types_all": [],
+                "types_any": [],
+                "excluded_types": []
+            }
+        });
+        assert!(lower_public_condition(&sanguine, 5).is_err());
+        assert_eq!(
+            lower_public_condition(&sanguine, 6).unwrap(),
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::LifeGained {
+                        scope: ZoneScope::Controller,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 3,
+            }
+        );
+
+        // Rakdos, Lord of Riots: player_lost_life sum_amount >= 1 (opponents, hq sv=6).
+        let rakdos = json!({
+            "schema_version": 8,
+            "kind": "history_count_at_least",
+            "amount": 1,
+            "counter_name": null,
+            "history_query": {
+                "schema_version": 6,
+                "event": "player_lost_life",
+                "reduction": "sum_amount",
+                "relation": "opponents",
+                "types_all": [],
+                "types_any": [],
+                "excluded_types": []
+            }
+        });
+        assert!(lower_public_condition(&rakdos, 5).is_err());
+        assert_eq!(
+            lower_public_condition(&rakdos, 6).unwrap(),
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::LifeLost {
+                        scope: ZoneScope::Opponent,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 1,
+            }
+        );
+
+        // Stoic Sphinx: spell_cast count <= 0 (controller).
+        let stoic = json!({
+            "schema_version": 8,
+            "kind": "history_count_at_most",
+            "amount": 0,
+            "counter_name": null,
+            "history_query": {
+                "schema_version": 1,
+                "event": "spell_cast",
+                "reduction": "count",
+                "relation": "controller",
+                "types_all": [],
+                "types_any": [],
+                "excluded_types": []
+            }
+        });
+        assert!(lower_public_condition(&stoic, 5).is_err());
+        assert_eq!(
+            lower_public_condition(&stoic, 6).unwrap(),
+            PublicCondition::QuantityAtMost {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                        scope: ZoneScope::Controller,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                maximum: 0,
+            }
+        );
+
+        // Exact type-filtered spell_cast metrics and any_player scope.
+        let noncreature = json!({
+            "schema_version": 8,
+            "kind": "history_count_at_least",
+            "amount": 2,
+            "counter_name": null,
+            "history_query": {
+                "schema_version": 1,
+                "event": "spell_cast",
+                "reduction": "count",
+                "relation": "any_player",
+                "types_all": [],
+                "types_any": [],
+                "excluded_types": ["creature"]
+            }
+        });
+        assert_eq!(
+            lower_public_condition(&noncreature, 6).unwrap(),
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::NoncreatureSpellsCast {
+                        scope: ZoneScope::AllPlayers,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 2,
+            }
+        );
+
+        let instant_sorcery = json!({
+            "schema_version": 8,
+            "kind": "history_count_at_least",
+            "amount": 1,
+            "counter_name": null,
+            "history_query": {
+                "schema_version": 1,
+                "event": "spell_cast",
+                "reduction": "count",
+                "relation": "controller",
+                "types_all": [],
+                "types_any": ["sorcery", "instant"],
+                "excluded_types": []
+            }
+        });
+        assert_eq!(
+            lower_public_condition(&instant_sorcery, 6).unwrap(),
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity: QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::InstantOrSorcerySpellsCast {
+                        scope: ZoneScope::Controller,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                minimum: 1,
+            }
+        );
+
+        // Compound `any` containing representable history_count branches.
+        let compound = json!({
+            "schema_version": 6,
+            "kind": "any",
+            "amount": null,
+            "counter_name": null,
+            "terms": [sanguine.clone(), stoic.clone()]
+        });
+        assert!(matches!(
+            lower_public_condition(&compound, 6).unwrap(),
+            PublicCondition::Any { conditions } if conditions.len() == 2
+        ));
+
+        // Roc Hatchling: source_counter_at_most with shell counter (sv=6 gated).
+        let roc = json!({
+            "schema_version": 1,
+            "kind": "source_counter_at_most",
+            "amount": 0,
+            "counter_name": "shell"
+        });
+        assert!(lower_public_condition(&roc, 5).is_err());
+        assert_eq!(
+            lower_public_condition(&roc, 6).unwrap(),
+            PublicCondition::QuantityAtMost {
+                quantity: QueryQuantity {
+                    domain: QueryDomain::SourceCounter {
+                        counter: CounterKind::Shell,
+                    },
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                },
+                maximum: 0,
+            }
+        );
+
+        // Adjacent rejects: extra qualifier (Talara's Battalion spell_color), wrong reduction,
+        // unsupported type filter, unsupported event, unsupported hq sv, negative thresholds,
+        // non-null counter_name, unknown counter name.
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 8,
+                    "kind": "history_count_at_least",
+                    "amount": 1,
+                    "counter_name": null,
+                    "history_query": {
+                        "schema_version": 16,
+                        "event": "spell_cast",
+                        "reduction": "count",
+                        "relation": "controller",
+                        "spell_color": "G",
+                        "types_all": [],
+                        "types_any": [],
+                        "excluded_types": []
+                    }
+                }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 8,
+                    "kind": "history_count_at_least",
+                    "amount": 1,
+                    "counter_name": null,
+                    "history_query": {
+                        "schema_version": 1,
+                        "event": "player_gained_life",
+                        "reduction": "count",
+                        "relation": "controller",
+                        "types_all": [],
+                        "types_any": [],
+                        "excluded_types": []
+                    }
+                }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 8,
+                    "kind": "history_count_at_least",
+                    "amount": 1,
+                    "counter_name": null,
+                    "history_query": {
+                        "schema_version": 1,
+                        "event": "spell_cast",
+                        "reduction": "count",
+                        "relation": "controller",
+                        "types_all": ["creature"],
+                        "types_any": [],
+                        "excluded_types": []
+                    }
+                }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 8,
+                    "kind": "history_count_at_most",
+                    "amount": 0,
+                    "counter_name": null,
+                    "history_query": {
+                        "schema_version": 1,
+                        "event": "creature_attacked",
+                        "reduction": "count",
+                        "relation": "controller",
+                        "types_all": [],
+                        "types_any": [],
+                        "excluded_types": []
+                    }
+                }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 8,
+                    "kind": "history_count_at_least",
+                    "amount": 1,
+                    "counter_name": null,
+                    "history_query": {
+                        "schema_version": 16,
+                        "event": "spell_cast",
+                        "reduction": "count",
+                        "relation": "controller",
+                        "types_all": [],
+                        "types_any": [],
+                        "excluded_types": []
+                    }
+                }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 8,
+                    "kind": "history_count_at_least",
+                    "amount": -1,
+                    "counter_name": null,
+                    "history_query": {
+                        "schema_version": 1,
+                        "event": "player_gained_life",
+                        "reduction": "sum_amount",
+                        "relation": "controller",
+                        "types_all": [],
+                        "types_any": [],
+                        "excluded_types": []
+                    }
+                }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 8,
+                    "kind": "history_count_at_least",
+                    "amount": 1,
+                    "counter_name": "charge",
+                    "history_query": {
+                        "schema_version": 1,
+                        "event": "player_gained_life",
+                        "reduction": "sum_amount",
+                        "relation": "controller",
+                        "types_all": [],
+                        "types_any": [],
+                        "excluded_types": []
+                    }
+                }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 1,
+                    "kind": "source_counter_at_most",
+                    "amount": -1,
+                    "counter_name": "shell"
+                }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 1,
+                    "kind": "source_counter_at_most",
+                    "amount": 0,
+                    "counter_name": "not_a_real_counter"
+                }),
+                6
+            )
+            .is_err()
+        );
+        assert!(
+            lower_public_condition(
+                &json!({
+                    "schema_version": 6,
+                    "kind": "any",
+                    "amount": null,
+                    "counter_name": null,
+                    "terms": [
+                        sanguine,
+                        {
+                            "schema_version": 8,
+                            "kind": "history_count_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "history_query": {
+                                "schema_version": 1,
+                                "event": "permanent_left",
+                                "reduction": "count",
+                                "relation": "any_player",
+                                "types_all": [],
+                                "types_any": [],
+                                "excluded_types": ["land"]
+                            }
+                        }
+                    ]
+                }),
+                6
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn w8_scalar_amounts_and_pub_conditions_fail_closed_with_diagnostics() {
+        let committed = json!({
+            "kind": "scalar_effect_amount",
+            "origin": "committed_event_amount",
+            "schema_version": 1,
+            "characteristic": null,
+            "coefficient": 1,
+            "binding_id": null,
+            "history_fact": null
+        });
+        assert_eq!(
+            lower_amount(&committed, 5).unwrap_err().message,
+            "unsupported scalar amount origin or authority"
+        );
+        assert!(
+            lower_amount(&committed, 6)
+                .unwrap_err()
+                .message
+                .contains("BoundAmountRef::CommittedEventAmount")
+        );
+
+        let counter_kinds = json!({
+            "kind": "scalar_effect_amount",
+            "origin": "source_characteristic",
+            "schema_version": 18,
+            "characteristic": null,
+            "coefficient": 1,
+            "binding_id": null,
+            "history_fact": null
+        });
+        assert!(
+            lower_amount(&counter_kinds, 6)
+                .unwrap_err()
+                .message
+                .contains("QueryDomain::SourceCounterKindCount")
+        );
+
+        let max_speed = json!({
+            "amount": null,
+            "counter_name": null,
+            "kind": "controller_max_speed",
+            "schema_version": 1
+        });
+        assert_eq!(
+            lower_public_condition(&max_speed, 5).unwrap_err().message,
+            "unrepresented public condition envelope"
+        );
+        assert!(
+            lower_public_condition(&max_speed, 6)
+                .unwrap_err()
+                .message
+                .contains("PublicCondition::ControllerMaxSpeed")
+        );
+
+        let most_common_g = json!({
+            "amount": 1,
+            "counter_name": null,
+            "fact": "permanent_color_is_most_common",
+            "fact_parameter": "G",
+            "kind": "public_fact_at_least",
+            "predicate": null,
+            "quantity": null,
+            "schema_version": 7
+        });
+        assert!(
+            lower_public_condition(&most_common_g, 6)
+                .unwrap_err()
+                .message
+                .contains("PublicCondition::PermanentColorIsMostCommon")
+        );
+
+        let most_common_c = json!({
+            "amount": 1,
+            "counter_name": null,
+            "fact": "permanent_color_is_most_common",
+            "fact_parameter": "C",
+            "kind": "public_fact_at_least",
+            "predicate": null,
+            "quantity": null,
+            "schema_version": 7
+        });
+        assert!(
+            lower_public_condition(&most_common_c, 6)
+                .unwrap_err()
+                .message
+                .contains("colorless")
         );
     }
 }

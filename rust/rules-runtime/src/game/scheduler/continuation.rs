@@ -398,6 +398,39 @@ fn validate_stack_entry(catalog: &Catalog, state: &State, entry: &StackEntry) ->
     Ok(())
 }
 
+fn expected_source_cost(
+    ability: &crate::game::artifacts::AbilityDefinition,
+) -> Result<Option<(Zone, crate::game::events::PaidDepartureKind)>, Error> {
+    use crate::game::artifacts::ActivationAccess;
+    use crate::game::events::PaidDepartureKind;
+
+    match &ability.kind {
+        AbilityKind::Activated { activation }
+            if activation.access == ActivationAccess::CyclingHand =>
+        {
+            Ok(Some((Zone::Hand, PaidDepartureKind::Discard)))
+        }
+        AbilityKind::Activated { activation } if activation.cost.sacrifice_source => {
+            Ok(Some((Zone::Battlefield, PaidDepartureKind::Sacrifice)))
+        }
+        AbilityKind::Activated { activation } if activation.cost.exile_source => {
+            let origin = match activation.access {
+                ActivationAccess::OwnGraveyard | ActivationAccess::GraveyardOwner => {
+                    Zone::Graveyard
+                }
+                ActivationAccess::BattlefieldController => Zone::Battlefield,
+                _ => {
+                    return Err(invalid_state(
+                        "Exile-source activation uses unsupported access mode",
+                    ));
+                }
+            };
+            Ok(Some((origin, PaidDepartureKind::Exile)))
+        }
+        _ => Ok(None),
+    }
+}
+
 fn validate_paid_action(
     catalog: &Catalog,
     state: &State,
@@ -406,7 +439,6 @@ fn validate_paid_action(
     source_damage: bool,
 ) -> Result<(), Error> {
     use crate::game::artifacts::{
-        ActivationAccess,
         cast_permissions::{CastMethod, CastPermission},
         cost::{CostSlotId, ObjectCost},
         selected_cost::{PayerAccess, SelectedOperation, SourceRelation},
@@ -423,20 +455,7 @@ fn validate_paid_action(
         .transpose()?;
     crate::game::actions::validate_paid_activation_price(state, entry, ability)?;
     let activated_damage = entry.object.kind == StackKind::ActivatedAbility && source_damage;
-    let source_cost = match &ability.kind {
-        AbilityKind::Activated { activation }
-            if activation.access == ActivationAccess::CyclingHand =>
-        {
-            Some((Zone::Hand, PaidDepartureKind::Discard))
-        }
-        AbilityKind::Activated { activation } if activation.cost.sacrifice_source => {
-            Some((Zone::Battlefield, PaidDepartureKind::Sacrifice))
-        }
-        AbilityKind::Activated { activation } if activation.cost.exile_source => {
-            Some((Zone::Battlefield, PaidDepartureKind::Exile))
-        }
-        _ => None,
-    };
+    let source_cost = expected_source_cost(ability)?;
     let cycling = source_cost == Some((Zone::Hand, PaidDepartureKind::Discard));
     let is_copy_spell = entry.object.kind == StackKind::Spell
         && entry.object.source.is_some_and(|source| {
@@ -784,4 +803,71 @@ fn validate_paid_action(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::expected_source_cost;
+    use crate::game::artifacts::{
+        AbilityDefinition, AbilityKind, ActivationAccess, ActivationCost, ActivationResult,
+        ActivationSpec, ActivationTiming, ManaCost,
+    };
+    use crate::game::events::PaidDepartureKind;
+    use crate::game::state::Zone;
+
+    fn exile_source_ability(access: ActivationAccess) -> AbilityDefinition {
+        AbilityDefinition {
+            id: "test:exile_source".to_string(),
+            kind: AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 0,
+                            colored: [0; 6],
+                        },
+                        tap_source: false,
+                        sacrifice_source: false,
+                        exile_source: true,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: Default::default(),
+                },
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn exile_source_origin_tracks_activation_access_and_fails_closed() {
+        assert_eq!(
+            expected_source_cost(&exile_source_ability(ActivationAccess::OwnGraveyard))
+                .expect("own graveyard exile_source should be accepted"),
+            Some((Zone::Graveyard, PaidDepartureKind::Exile)),
+        );
+        assert_eq!(
+            expected_source_cost(&exile_source_ability(ActivationAccess::GraveyardOwner))
+                .expect("graveyard owner exile_source should be accepted"),
+            Some((Zone::Graveyard, PaidDepartureKind::Exile)),
+        );
+        assert_eq!(
+            expected_source_cost(&exile_source_ability(
+                ActivationAccess::BattlefieldController,
+            ))
+            .expect("battlefield controller exile_source should be accepted"),
+            Some((Zone::Battlefield, PaidDepartureKind::Exile)),
+        );
+        assert!(expected_source_cost(&exile_source_ability(ActivationAccess::ExileOwner)).is_err());
+        assert!(expected_source_cost(&exile_source_ability(ActivationAccess::HandOwner)).is_err());
+    }
 }

@@ -10,6 +10,7 @@ use crate::game::artifacts::{
 use crate::game::events::{
     ManaLotSpec, ManaProductionProposal, mana_modes, prepare_mana_production,
 };
+use crate::game::layers::CharacteristicRead;
 use crate::game::state::{ObjectRef, Player, SeatId, State, Zone};
 use crate::game::wire::{ChoiceValue, Error, ErrorCode, ErrorContext, ManaModeId};
 use crate::mana_search::{Pool, select_unit_sources};
@@ -196,6 +197,7 @@ pub(super) fn discover(
     catalog: &Catalog,
     player: &Player,
 ) -> Result<Vec<FundingGroup>, Error> {
+    let frame = CharacteristicRead::new(state, catalog);
     let mut groups = Vec::new();
     for &id in state.objects_in(player.id, Zone::Battlefield) {
         let card = state
@@ -207,7 +209,8 @@ pub(super) fn discover(
         let definition = definition(catalog, card)?;
         let source = card.reference();
         let mut modes = Vec::new();
-        for ability in &definition.abilities {
+        let intrinsic = activation::synthesized_intrinsic_mana_abilities(&frame, card)?;
+        for ability in definition.abilities.iter().chain(intrinsic.iter()) {
             let AbilityKind::Activated { activation: spec } = &ability.kind else {
                 continue;
             };
@@ -232,8 +235,12 @@ pub(super) fn discover(
                     self_damage: spec.requirements.mana_self_damage.unwrap_or(0),
                 };
                 if spec.cost.costs_mana() {
-                    // Only single-generic uncolored inputs are representable as
-                    // one-color `FundingStep` choices; fail closed otherwise.
+                    // `FundingStep.input: Option<ManaColor>`,
+                    // `ChoiceValue::PaidManaSource`, and `activation::produce`
+                    // (`spent[color.index()] = 1`) all encode exactly one unit
+                    // of input mana. Keep multi-generic costs (e.g.
+                    // *Kaleidostone* `{5}`) fail-closed here until those owners
+                    // carry multi-mana input bundles so we never undercharge.
                     if spec.cost.mana.generic == 1 && spec.cost.mana.colored == [0; 6] {
                         modes.extend(ManaColor::ALL.map(|input| FundingStep {
                             input: Some(input),
@@ -1445,5 +1452,336 @@ mod priced_tests {
                 .code,
             ErrorCode::UnsupportedCapability,
         );
+    }
+}
+
+#[cfg(test)]
+mod intrinsic_discovery_tests {
+    use super::*;
+    use crate::game::artifacts::continuous::AttachedFormChange;
+    use crate::game::artifacts::entry::BasicLandType;
+    use crate::game::artifacts::{
+        ActivationAccess, ActivationCost, ActivationRequirements, ActivationSpec, ActivationTiming,
+        CardDefinition, CardProvenance, CardType, ContinuousModifier, ControllerRelation, ManaCost,
+        ManaOutput, ObjectPredicate, QualifiedContinuousModifier, RecipientBinding,
+        fixture_ability, fixture_catalog, fixture_catalog_v6,
+    };
+    use crate::game::layers::Modifier;
+    use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+
+    fn prov() -> CardProvenance {
+        CardProvenance {
+            oracle_source_hash: "a".repeat(64),
+            rulings_source_hash: "b".repeat(64),
+            card_program_fingerprint: "c".repeat(64),
+            commander_legal: true,
+        }
+    }
+
+    fn desert_def(id: &str) -> CardDefinition {
+        CardDefinition {
+            id: id.into(),
+            name: "Desert Wastes".into(),
+            card_types: vec![CardType::Land],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["desert".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: Vec::new(),
+            colors: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{id}:mana"),
+                AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle([
+                            0, 0, 0, 0, 0, 1,
+                        ])),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: prov(),
+            saga_final_chapter: None,
+        }
+    }
+
+    #[test]
+    fn discover_chains_cr305_6_synthesized_intrinsic_mana_abilities_for_auto_funding() {
+        let omen_id = "95000000-0000-0000-0000-000000000001";
+        let desert_id = "95000000-0000-0000-0000-000000000002";
+
+        let omen = CardDefinition {
+            id: omen_id.into(),
+            name: "Dryad Omen".into(),
+            card_types: vec![CardType::Enchantment],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            colors: vec![ManaColor::Green],
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(
+                    format!("{omen_id}:fixture:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                fixture_ability(
+                    format!("{omen_id}:static:front:n1"),
+                    AbilityKind::QualifiedContinuous {
+                        modifier: QualifiedContinuousModifier {
+                            base: ContinuousModifier {
+                                recipients: RecipientBinding::Battlefield {
+                                    predicate: ObjectPredicate {
+                                        zones: vec![Zone::Battlefield],
+                                        controller: ControllerRelation::ContextController,
+                                        types_all: vec![CardType::Land],
+                                        ..ObjectPredicate::default()
+                                    },
+                                },
+                                modifier: Modifier {
+                                    power: 0,
+                                    toughness: 0,
+                                    keywords: Vec::new(),
+                                },
+                            },
+                            condition: None,
+                            quantity: None,
+                            exclude_recipient_from_quantity: false,
+                            recipient_quantity: None,
+                            protection: Vec::new(),
+                            declaration_rules: Vec::new(),
+                            form: None,
+                            form_changes: vec![AttachedFormChange::AddBasicLandTypes {
+                                basic_types: vec![
+                                    BasicLandType::Plains,
+                                    BasicLandType::Island,
+                                    BasicLandType::Swamp,
+                                    BasicLandType::Mountain,
+                                    BasicLandType::Forest,
+                                ],
+                            }],
+                            hexproof_from: Vec::new(),
+                            hexproof_from_qualities: Vec::new(),
+                            granted_abilities: Vec::new(),
+                            all_creature_types: false,
+                            leveler_bands: None,
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+
+        let desert = desert_def(desert_id);
+        let v6 = fixture_catalog_v6(vec![omen, desert.clone()]).expect("v6 catalog");
+        let v3 = fixture_catalog(vec![desert]).expect("v3 catalog");
+
+        let mut state = State::empty(
+            "funding-cr305-6".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("A".into(), 40), ("B".into(), 40)],
+        )
+        .expect("empty state");
+        let land_ref = state
+            .insert_card(
+                FixtureCard {
+                    definition: desert_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert land");
+        state
+            .insert_card(
+                FixtureCard {
+                    definition: omen_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert omen");
+
+        let player = state.player(SeatId(0)).expect("seat 0");
+        let groups = discover(&state, &v6, player).expect("discover v6");
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0].source, land_ref);
+        assert_eq!(groups[0].modes.len(), 6);
+
+        let refs: Vec<&FundingGroup> = groups.iter().collect();
+        let need_blue = SolverDemand {
+            fixed: [0, 1, 0, 0, 0, 0],
+            generic: 0,
+            reserve: [0; 6],
+        };
+        let plan = automatic([0; 6], &refs, need_blue, false).expect("auto-fund blue");
+        assert_eq!(plan.len(), 1);
+        assert_eq!(plan[0].source, land_ref);
+        assert_eq!(plan[0].bundle, [0, 1, 0, 0, 0, 0]);
+
+        // Schema v3 catalog only supports desert without Dryad Omen (only printed {C} remains).
+        let mut state_v3 = State::empty(
+            "funding-cr305-6-v3".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("A".into(), 40), ("B".into(), 40)],
+        )
+        .expect("empty v3 state");
+        let land_ref_v3 = state_v3
+            .insert_card(
+                FixtureCard {
+                    definition: desert_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert v3 land");
+        let player_v3 = state_v3.player(SeatId(0)).expect("seat 0 v3");
+        let groups_v3 = discover(&state_v3, &v3, player_v3).expect("discover v3");
+        assert_eq!(groups_v3.len(), 1);
+        assert_eq!(groups_v3[0].source, land_ref_v3);
+        assert_eq!(groups_v3[0].modes.len(), 1);
+        assert_eq!(groups_v3[0].modes[0].bundle, [0, 0, 0, 0, 0, 1]);
+    }
+
+    #[test]
+    fn discover_fails_closed_for_multi_generic_priced_mana_abilities() {
+        let kaleidostone_id = "95000000-0000-0000-0000-000000000003";
+        let kaleidostone = CardDefinition {
+            id: kaleidostone_id.into(),
+            name: "Kaleidostone".into(),
+            card_types: vec![CardType::Artifact],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: Vec::new(),
+            colors: Vec::new(),
+            mana_cost: Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(
+                    format!("{kaleidostone_id}:fixture:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                fixture_ability(
+                    format!("{kaleidostone_id}:mana"),
+                    AbilityKind::Activated {
+                        activation: ActivationSpec {
+                            access: ActivationAccess::BattlefieldController,
+                            timing: ActivationTiming::Priority,
+                            cost: ActivationCost {
+                                mana: ManaCost {
+                                    generic: 5,
+                                    colored: [0; 6],
+                                },
+                                tap_source: true,
+                                sacrifice_source: false,
+                                exile_source: false,
+                                life_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                            },
+                            result: ActivationResult::Mana(ManaOutput::FixedBundle([
+                                1, 1, 1, 1, 1, 0,
+                            ])),
+                            spend_restriction: None,
+                            requirements: ActivationRequirements::default(),
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let v6 = fixture_catalog_v6(vec![kaleidostone]).expect("v6 catalog");
+        let mut state = State::empty(
+            "funding-kaleidostone-fail-closed".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("A".into(), 40), ("B".into(), 40)],
+        )
+        .expect("empty state");
+        state
+            .insert_card(
+                FixtureCard {
+                    definition: kaleidostone_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert kaleidostone");
+        let player = state.player(SeatId(0)).expect("seat 0");
+        assert!(discover(&state, &v6, player).expect("discover").is_empty());
     }
 }

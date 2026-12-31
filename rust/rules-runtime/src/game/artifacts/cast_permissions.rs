@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use super::cost::{ExtendedManaCost, SpecialManaSymbol};
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
-use super::{CardType, ManaCost};
+use super::{CardType, Keyword, ManaCost};
 use crate::game::state::Zone;
 
 /// Public eligibility predicate for fixed-mana alternative spell costs.
@@ -143,14 +143,124 @@ pub enum FaceDownMethod {
 }
 
 /// Filter describing which cards may be played/cast from the top of the library.
-#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum TopOfLibraryFilter {
     Any,
     Lands,
     Nonland,
     Spell,
-    CardType { card_type: CardType },
+    CardType {
+        card_type: CardType,
+    },
+    Filtered {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        types_all: Vec<CardType>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        types_any: Vec<CardType>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        subtypes_all: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        subtypes_any: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        supertypes_all: Vec<String>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords_all: Vec<Keyword>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords_any: Vec<Keyword>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        allow_lands: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exclude_lands: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        historic: bool,
+    },
+}
+
+impl TopOfLibraryFilter {
+    /// True when this filter requires pack schema v6 or newer.
+    pub const fn requires_v6(&self) -> bool {
+        matches!(self, Self::Filtered { .. })
+    }
+
+    /// True when this filter can authorize playing a land card from the top of the library.
+    pub const fn allows_lands(&self) -> bool {
+        match self {
+            Self::Any
+            | Self::Lands
+            | Self::CardType {
+                card_type: CardType::Land,
+            } => true,
+            Self::Nonland | Self::Spell | Self::CardType { .. } => false,
+            Self::Filtered {
+                allow_lands,
+                exclude_lands,
+                ..
+            } => *allow_lands && !*exclude_lands,
+        }
+    }
+
+    /// Validate filter-local invariants.
+    pub fn validate(&self) -> Result<(), &'static str> {
+        match self {
+            Self::Any | Self::Lands | Self::Nonland | Self::Spell | Self::CardType { .. } => Ok(()),
+            Self::Filtered {
+                types_all,
+                types_any,
+                subtypes_all,
+                subtypes_any,
+                supertypes_all,
+                keywords_all,
+                keywords_any,
+                allow_lands,
+                exclude_lands,
+                historic,
+            } => {
+                if *allow_lands && *exclude_lands {
+                    return Err(
+                        "TopOfLibraryFilter::Filtered cannot set both allow_lands and exclude_lands",
+                    );
+                }
+                if types_all.is_empty()
+                    && types_any.is_empty()
+                    && subtypes_all.is_empty()
+                    && subtypes_any.is_empty()
+                    && supertypes_all.is_empty()
+                    && keywords_all.is_empty()
+                    && keywords_any.is_empty()
+                    && !*allow_lands
+                    && !*exclude_lands
+                    && !*historic
+                {
+                    return Err(
+                        "TopOfLibraryFilter::Filtered must specify at least one filter criterion",
+                    );
+                }
+                if !is_normalized_filter_tokens(subtypes_all)
+                    || !is_normalized_filter_tokens(subtypes_any)
+                    || !is_normalized_filter_tokens(supertypes_all)
+                {
+                    return Err(
+                        "TopOfLibraryFilter::Filtered string tokens must be unique non-empty trimmed lowercase strings",
+                    );
+                }
+                Ok(())
+            }
+        }
+    }
+}
+
+fn is_zero(value: &u32) -> bool {
+    *value == 0
+}
+
+fn is_normalized_filter_tokens(values: &[String]) -> bool {
+    values.iter().enumerate().all(|(idx, value)| {
+        !value.is_empty()
+            && value.trim() == value.as_str()
+            && value.to_ascii_lowercase() == *value
+            && !values[..idx].contains(value)
+    })
 }
 
 /// Timing window for a printed cast-from-exile permission.
@@ -178,6 +288,8 @@ pub enum CastPermission {
     CannotBeCountered,
     Flashback {
         mana: ManaCost,
+        #[serde(default, skip_serializing_if = "is_zero")]
+        life_payment: u32,
     },
     Escape {
         mana: ManaCost,
@@ -321,7 +433,7 @@ impl CastPermission {
     /// Return the fixed alternate mana cost carried by this permission, if any.
     pub fn alternate_mana_cost(&self) -> Option<ManaCost> {
         match self {
-            Self::Flashback { mana }
+            Self::Flashback { mana, .. }
             | Self::Escape { mana, .. }
             | Self::Evoke { mana, .. }
             | Self::Sneak { mana }
@@ -566,6 +678,14 @@ impl CastPermission {
         }
     }
 
+    /// Return the additional life payment required by `Flashback`, or `0` otherwise.
+    pub const fn flashback_life_payment(&self) -> u32 {
+        match self {
+            Self::Flashback { life_payment, .. } => *life_payment,
+            _ => 0,
+        }
+    }
+
     /// Return the initial time counter count for `Suspend`.
     pub const fn suspend_time_counters(&self) -> Option<u16> {
         match self {
@@ -666,9 +786,9 @@ impl CastPermission {
     pub const fn requires_v6(&self) -> bool {
         match self {
             Self::PrintedFlash
-            | Self::Flashback { .. }
             | Self::Escape { .. }
             | Self::PrintedPublicZones { .. } => false,
+            Self::Flashback { life_payment, .. } => *life_payment > 0,
             Self::FlashWithCondition { .. }
             | Self::CannotBeCountered
             | Self::Evoke { .. }
@@ -819,6 +939,7 @@ impl CastPermission {
                 }
                 Ok(())
             }
+            Self::PlayFromTopOfLibrary { filter } => filter.validate(),
             Self::PrintedFlash
             | Self::FlashWithCondition { .. }
             | Self::CannotBeCountered
@@ -846,7 +967,6 @@ impl CastPermission {
             | Self::Morph { .. }
             | Self::Megamorph { .. }
             | Self::Cloak { .. }
-            | Self::PlayFromTopOfLibrary { .. }
             | Self::CastFromExile { .. }
             | Self::PrintedPublicZones { .. }
             | Self::RestrictedWindow { .. } => Ok(()),
@@ -926,7 +1046,13 @@ mod tests {
     #[test]
     fn v5_and_v6_version_gates_match_contract() {
         assert!(!CastPermission::PrintedFlash.requires_v6());
-        assert!(!CastPermission::Flashback { mana: mana(1, [0; 6]) }.requires_v6());
+        assert!(
+            !CastPermission::Flashback {
+                mana: mana(1, [0; 6]),
+                life_payment: 0,
+            }
+            .requires_v6()
+        );
         assert!(
             !CastPermission::Escape {
                 mana: mana(2, [0, 0, 1, 0, 0, 0]),
@@ -1528,6 +1654,154 @@ mod tests {
             let decoded: AlternativeCastCondition =
                 serde_json::from_str(&encoded).expect("deserialize unit alt condition");
             assert_eq!(decoded, cond);
+        }
+    }
+
+    #[test]
+    fn flashback_life_payment_serde_default_and_v6_gate() {
+        let legacy_json = r#"{"kind":"flashback","mana":{"generic":1,"colored":[0,1,0,0,0,0]}}"#;
+        let legacy: CastPermission =
+            serde_json::from_str(legacy_json).expect("deserialize legacy Flashback");
+        assert_eq!(
+            legacy,
+            CastPermission::Flashback {
+                mana: mana(1, [0, 1, 0, 0, 0, 0]),
+                life_payment: 0,
+            }
+        );
+        assert!(!legacy.requires_v6());
+        assert_eq!(legacy.flashback_life_payment(), 0);
+        assert!(legacy.validate().is_ok());
+        let reencoded = serde_json::to_string(&legacy).expect("serialize legacy Flashback");
+        assert!(!reencoded.contains("life_payment"));
+
+        let deep_analysis = CastPermission::Flashback {
+            mana: mana(1, [0, 1, 0, 0, 0, 0]),
+            life_payment: 3,
+        };
+        assert!(deep_analysis.requires_v6());
+        assert_eq!(deep_analysis.flashback_life_payment(), 3);
+        assert_eq!(
+            deep_analysis.alternate_mana_cost(),
+            Some(mana(1, [0, 1, 0, 0, 0, 0]))
+        );
+        assert!(deep_analysis.validate().is_ok());
+        let encoded = serde_json::to_string(&deep_analysis).expect("serialize Flashback with life");
+        assert!(encoded.contains(r#""life_payment":3"#));
+        let decoded: CastPermission =
+            serde_json::from_str(&encoded).expect("deserialize Flashback with life");
+        assert_eq!(decoded, deep_analysis);
+    }
+
+    #[test]
+    fn top_of_library_filter_extended_serde_and_validation() {
+        let legacy_json = r#"{"kind":"card_type","card_type":"creature"}"#;
+        let legacy: TopOfLibraryFilter =
+            serde_json::from_str(legacy_json).expect("deserialize legacy TopOfLibraryFilter");
+        assert_eq!(
+            legacy,
+            TopOfLibraryFilter::CardType {
+                card_type: CardType::Creature,
+            }
+        );
+        assert!(!legacy.requires_v6());
+        assert!(!legacy.allows_lands());
+        assert!(legacy.validate().is_ok());
+        assert!(TopOfLibraryFilter::Lands.allows_lands());
+        assert!(TopOfLibraryFilter::Any.allows_lands());
+        assert!(!TopOfLibraryFilter::Nonland.allows_lands());
+
+        let errant_and_giada: TopOfLibraryFilter =
+            serde_json::from_str(r#"{"kind":"filtered","keywords_any":["flash","flying"]}"#)
+                .expect("deserialize keyword TopOfLibraryFilter");
+        assert!(errant_and_giada.requires_v6());
+        assert!(!errant_and_giada.allows_lands());
+        assert!(errant_and_giada.validate().is_ok());
+        assert_eq!(
+            errant_and_giada,
+            TopOfLibraryFilter::Filtered {
+                types_all: vec![],
+                types_any: vec![],
+                subtypes_all: vec![],
+                subtypes_any: vec![],
+                supertypes_all: vec![],
+                keywords_all: vec![],
+                keywords_any: vec![Keyword::Flash, Keyword::Flying],
+                allow_lands: false,
+                exclude_lands: false,
+                historic: false,
+            }
+        );
+
+        let nalia = TopOfLibraryFilter::Filtered {
+            types_all: vec![CardType::Creature],
+            types_any: vec![],
+            subtypes_all: vec![],
+            subtypes_any: vec![
+                "cleric".into(),
+                "rogue".into(),
+                "warrior".into(),
+                "wizard".into(),
+            ],
+            supertypes_all: vec![],
+            keywords_all: vec![],
+            keywords_any: vec![],
+            allow_lands: false,
+            exclude_lands: false,
+            historic: false,
+        };
+        assert!(nalia.validate().is_ok());
+        let encoded_nalia = serde_json::to_string(&nalia).expect("serialize subtype filter");
+        assert!(!encoded_nalia.contains("keywords_all"));
+        assert!(!encoded_nalia.contains("allow_lands"));
+        assert_eq!(
+            serde_json::from_str::<TopOfLibraryFilter>(&encoded_nalia)
+                .expect("deserialize subtype filter"),
+            nalia
+        );
+
+        let isu: TopOfLibraryFilter = serde_json::from_str(
+            r#"{"kind":"filtered","supertypes_all":["snow"],"allow_lands":true}"#,
+        )
+        .expect("deserialize snow TopOfLibraryFilter");
+        assert!(isu.allows_lands());
+        assert!(isu.validate().is_ok());
+
+        let crystal_skull: TopOfLibraryFilter =
+            serde_json::from_str(r#"{"kind":"filtered","historic":true,"exclude_lands":true}"#)
+                .expect("deserialize historic TopOfLibraryFilter");
+        assert!(!crystal_skull.allows_lands());
+        assert!(crystal_skull.validate().is_ok());
+        assert!(
+            CastPermission::PlayFromTopOfLibrary {
+                filter: crystal_skull,
+            }
+            .validate()
+            .is_ok()
+        );
+
+        // Empty Filtered must fail validation.
+        let empty: TopOfLibraryFilter =
+            serde_json::from_str(r#"{"kind":"filtered"}"#).expect("deserialize empty filtered");
+        assert!(empty.validate().is_err());
+
+        // Contradictory allow_lands + exclude_lands must fail validation.
+        let contradictory: TopOfLibraryFilter = serde_json::from_str(
+            r#"{"kind":"filtered","historic":true,"allow_lands":true,"exclude_lands":true}"#,
+        )
+        .expect("deserialize contradictory filtered");
+        assert!(contradictory.validate().is_err());
+
+        // Non-normalized or duplicate string tokens must fail validation.
+        for bad_json in [
+            r#"{"kind":"filtered","subtypes_all":["Goblin"]}"#,
+            r#"{"kind":"filtered","subtypes_any":[" goblin"]}"#,
+            r#"{"kind":"filtered","supertypes_all":[""]}"#,
+            r#"{"kind":"filtered","subtypes_any":["angel","angel"]}"#,
+        ] {
+            let bad: TopOfLibraryFilter =
+                serde_json::from_str(bad_json).expect("deserialize bad token filter");
+            assert!(bad.validate().is_err(), "{bad:?} must fail validation");
         }
     }
 }

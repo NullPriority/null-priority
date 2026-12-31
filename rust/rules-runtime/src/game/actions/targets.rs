@@ -8,6 +8,7 @@ use crate::game::artifacts::continuous::{
 use crate::game::artifacts::protection::{
     ProtectionQuality, ProtectionSubject, eval_protection, matches_hexproof_quality,
 };
+use crate::game::artifacts::action_targets::StackAbilityKind;
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardType, Catalog, Keyword, ManaColor, ManaCost,
     ObjectPredicate, SeatRelation, TargetRequirement,
@@ -463,6 +464,7 @@ fn target_is_legal_in(
                     | TargetRequirement::TargetController
                     | TargetRequirement::StackSpell { .. }
                     | TargetRequirement::StackSpellOrAbility { .. }
+                    | TargetRequirement::StackAbility { .. }
             ) {
                 return Ok(false);
             }
@@ -586,6 +588,26 @@ fn target_is_legal_in(
             })
         }
         Target::Stack { stack: id } => {
+            if let TargetRequirement::StackAbility {
+                kind,
+                source_predicate,
+            } = requirement
+            {
+                let Some(entry) = stack(state).iter().find(|entry| entry.id == *id) else {
+                    return Ok(false);
+                };
+                let kind_filter = match kind {
+                    StackAbilityKind::Any => StackAbilityKindFilter::ActivatedOrTriggered,
+                    StackAbilityKind::Activated => StackAbilityKindFilter::ActivatedOnly,
+                    StackAbilityKind::Triggered => StackAbilityKindFilter::TriggeredOnly,
+                };
+                let filter = StackAbilityFilter {
+                    kind: kind_filter,
+                    source_predicate: source_predicate.as_ref(),
+                    ..StackAbilityFilter::default()
+                };
+                return stack_ability_entry_matches(frame, context, entry, &filter);
+            }
             let (allow_ability, exclude_self, predicate) = match requirement {
                 TargetRequirement::StackSpell {
                     exclude_self,
@@ -805,6 +827,534 @@ pub(crate) fn ward_trigger_candidates(
     triggered
 }
 
+/// Which non-spell stack item kinds an ability-source filter accepts (CR 113.1).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum StackAbilityKindFilter {
+    ActivatedOnly,
+    TriggeredOnly,
+    ActivatedOrTriggered,
+}
+
+impl StackAbilityKindFilter {
+    #[allow(dead_code)]
+    pub(crate) const fn matches_kind(self, kind: StackKind) -> bool {
+        match self {
+            Self::ActivatedOnly => matches!(kind, StackKind::ActivatedAbility),
+            Self::TriggeredOnly => matches!(kind, StackKind::TriggeredAbility),
+            Self::ActivatedOrTriggered => {
+                matches!(
+                    kind,
+                    StackKind::ActivatedAbility | StackKind::TriggeredAbility
+                )
+            }
+        }
+    }
+}
+
+/// Live or last-known-information characteristics of a stack ability's source object.
+#[allow(dead_code)]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct StackAbilitySourceFacts {
+    pub facts: CharacteristicFacts,
+    pub is_lki: bool,
+    pub commander: bool,
+}
+
+impl StackAbilitySourceFacts {
+    #[allow(dead_code)]
+    pub(crate) fn is_colorless(&self) -> bool {
+        self.facts
+            .colors
+            .iter()
+            .all(|color| *color == ManaColor::Colorless)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn has_any_type(&self, types: &[CardType]) -> bool {
+        types.iter().any(|kind| self.facts.has_type(*kind))
+    }
+}
+
+/// Resolve a stack ability's source object characteristics from live state,
+/// falling back to the exact retained departure receipt (LKI) if the source
+/// has left its zone (CR 113.7a / CR 608.2h).
+#[allow(dead_code)]
+pub(crate) fn resolve_stack_ability_source_facts(
+    state: &State,
+    frame: &CharacteristicRead<'_>,
+    source: ObjectRef,
+) -> Result<Option<StackAbilitySourceFacts>, Error> {
+    if let Some(facts) = frame.current(source)? {
+        let commander = state
+            .object(source)
+            .is_ok_and(|card| card.commander.is_some());
+        return Ok(Some(StackAbilitySourceFacts {
+            facts,
+            is_lki: false,
+            commander,
+        }));
+    }
+    let Some(receipt) = crate::game::events::departure(state, source) else {
+        return Ok(None);
+    };
+    let Some(facts) = receipt.effective().cloned() else {
+        return Ok(None);
+    };
+    Ok(Some(StackAbilitySourceFacts {
+        facts,
+        is_lki: true,
+        commander: receipt.before.commander.is_some(),
+    }))
+}
+
+/// Closed runtime filter for stack abilities (`ActivatedAbility` / `TriggeredAbility`)
+/// qualified by live or LKI source card characteristics (e.g. *Abstruse Archaic*'s
+/// `colorless_ability_source` and *Green Slime*'s `artifact_or_enchantment_ability_source`).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct StackAbilityFilter<'a> {
+    pub kind: StackAbilityKindFilter,
+    pub exclude_self: bool,
+    pub controller_only: bool,
+    pub required_source_types_any: &'a [CardType],
+    pub require_colorless_source: bool,
+    pub require_noncreature_source: bool,
+    pub require_different_legendary_noncommander_source: bool,
+    pub source_predicate: Option<&'a ObjectPredicate>,
+}
+
+impl Default for StackAbilityFilter<'_> {
+    fn default() -> Self {
+        Self {
+            kind: StackAbilityKindFilter::ActivatedOrTriggered,
+            exclude_self: false,
+            controller_only: false,
+            required_source_types_any: &[],
+            require_colorless_source: false,
+            require_noncreature_source: false,
+            require_different_legendary_noncommander_source: false,
+            source_predicate: None,
+        }
+    }
+}
+
+impl StackAbilityFilter<'_> {
+    const fn needs_source_facts(&self) -> bool {
+        !self.required_source_types_any.is_empty()
+            || self.require_colorless_source
+            || self.require_noncreature_source
+            || self.require_different_legendary_noncommander_source
+            || self.source_predicate.is_some()
+    }
+}
+
+fn predicate_has_unsupported_stack_source_fields(predicate: &ObjectPredicate) -> bool {
+    predicate.controller_seat.is_some()
+        || predicate.known_to_actor.is_some()
+        || predicate.controlled_by_nonowner
+        || predicate.is_source_attached_object.is_some()
+        || predicate.state_predicate.as_ref().is_some_and(|state_pred| {
+            state_pred.modified.is_some() || state_pred.monstrous.is_some()
+        })
+        || predicate
+            .any_of
+            .iter()
+            .any(predicate_has_unsupported_stack_source_fields)
+}
+
+fn matches_lki_stack_source_predicate(
+    facts: &CharacteristicFacts,
+    is_commander: bool,
+    predicate: &ObjectPredicate,
+    context: MatchContext,
+) -> bool {
+    if !predicate_needs_live_fields(predicate) {
+        return matches(facts, predicate, context);
+    }
+    if predicate.counter_absence.is_some()
+        || predicate
+            .owner
+            .is_some_and(|relation| relation != SeatRelation::Any)
+        || predicate.exclude_attached_object
+        || predicate.token.is_some()
+        || predicate.tapped.is_some()
+        || predicate.state_predicate.is_some()
+    {
+        return false;
+    }
+    if let Some(required) = predicate.commander
+        && is_commander != required
+    {
+        return false;
+    }
+    if predicate
+        .supertypes_all
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case("basic"))
+        && !facts.basic
+    {
+        return false;
+    }
+    if predicate
+        .supertypes_none
+        .iter()
+        .any(|s| s.eq_ignore_ascii_case("basic"))
+        && facts.basic
+    {
+        return false;
+    }
+    if !predicate.any_of.is_empty()
+        && !predicate.any_of.iter().any(|branch| {
+            matches_lki_stack_source_predicate(facts, is_commander, branch, context)
+        })
+    {
+        return false;
+    }
+    let mut normalized = predicate.clone();
+    normalized.commander = None;
+    normalized
+        .supertypes_all
+        .retain(|s| !s.eq_ignore_ascii_case("basic"));
+    normalized
+        .supertypes_none
+        .retain(|s| !s.eq_ignore_ascii_case("basic"));
+    normalized.any_of.clear();
+    matches(facts, &normalized, context)
+}
+
+/// Evaluate whether `entry` on the stack satisfies a source-qualified ability filter.
+/// Checks ability kind, self exclusion, fixed ability controller (CR 113.8), and
+/// live/LKI source characteristics without leaking ability-object types.
+#[allow(dead_code)]
+pub(crate) fn stack_ability_entry_matches(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    entry: &crate::game::scheduler::StackEntry,
+    filter: &StackAbilityFilter<'_>,
+) -> Result<bool, Error> {
+    if context.source_stack == Some(entry.id) {
+        return Ok(false);
+    }
+    if !filter.kind.matches_kind(entry.object.kind) {
+        return Ok(false);
+    }
+    if filter.exclude_self && context.source.is_some() && entry.object.source == context.source {
+        return Ok(false);
+    }
+    if filter.controller_only && entry.object.controller != context.actor {
+        return Ok(false);
+    }
+    if !filter.needs_source_facts() {
+        return Ok(true);
+    }
+    let Some(source) = entry.object.source else {
+        return Ok(false);
+    };
+    let Some(source_facts) = resolve_stack_ability_source_facts(frame.state(), frame, source)?
+    else {
+        return Ok(false);
+    };
+    if !filter.required_source_types_any.is_empty()
+        && !source_facts.has_any_type(filter.required_source_types_any)
+    {
+        return Ok(false);
+    }
+    if filter.require_colorless_source && !source_facts.is_colorless() {
+        return Ok(false);
+    }
+    if filter.require_noncreature_source && source_facts.facts.has_type(CardType::Creature) {
+        return Ok(false);
+    }
+    if filter.require_different_legendary_noncommander_source
+        && (!source_facts.facts.legendary
+            || source_facts.commander
+            || context.source.is_none_or(|ctx_src| ctx_src == source))
+    {
+        return Ok(false);
+    }
+    if let Some(predicate) = filter.source_predicate {
+        if predicate_has_unsupported_stack_source_fields(predicate) {
+            return Ok(false);
+        }
+        let mut pred_facts = source_facts.facts;
+        if predicate.zones.as_slice() == [Zone::Stack] {
+            pred_facts.zone = Zone::Stack;
+        }
+        let matched = if !source_facts.is_lki {
+            let Ok(source_card) = frame.state().object(source) else {
+                return Ok(false);
+            };
+            matches_object_predicate(
+                frame.state(),
+                frame.catalog(),
+                source_card,
+                &pred_facts,
+                predicate,
+                context.match_context(),
+            )
+        } else {
+            matches_lki_stack_source_predicate(
+                &pred_facts,
+                source_facts.commander,
+                predicate,
+                context.match_context(),
+            )
+        };
+        if !matched {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Evaluate whether `stack_id` on the current stack satisfies a source-qualified ability filter.
+#[allow(dead_code)]
+pub(crate) fn stack_ability_target_matches(
+    state: &State,
+    catalog: &Catalog,
+    context: TargetContext,
+    stack_id: StackId,
+    filter: &StackAbilityFilter<'_>,
+) -> Result<bool, Error> {
+    let Some(entry) = stack(state).iter().find(|entry| entry.id == stack_id) else {
+        return Ok(false);
+    };
+    let frame = CharacteristicRead::new(state, catalog);
+    stack_ability_entry_matches(&frame, context, entry, filter)
+}
+
+/// Dynamic seat bindings for `controller_seat` target predicates.
+/// Mirrors `crate::game::artifacts::object_predicate::ControllerSeatBinding`
+/// so coordinator merges stay decoupled across parallel edits.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub(crate) enum DynamicSeatRelation {
+    DefendingPlayer,
+    TargetPlayer,
+    ContextPlayer,
+}
+
+/// Resolved seat values for dynamic `controller_seat` relation checks.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct DynamicSeatBindings {
+    pub defending_player: Option<SeatId>,
+    pub target_player: Option<SeatId>,
+    pub context_player: Option<SeatId>,
+}
+
+fn event_defending_player(
+    state: &State,
+    event_id: crate::game::events::EventId,
+) -> Option<SeatId> {
+    use crate::game::events::{DamageTarget, EventKind};
+
+    let event = crate::game::events::event_at(state, event_id)?;
+    match &event.kind {
+        EventKind::Damage {
+            affected, target, ..
+        } => (*affected).or_else(|| match target {
+            DamageTarget::Player(seat) => Some(*seat),
+            DamageTarget::Object(object) => state
+                .object(*object)
+                .ok()
+                .map(|card| card.battle_protector.unwrap_or(card.controller)),
+        }),
+        _ => None,
+    }
+}
+
+fn event_context_player(
+    state: &State,
+    event_id: crate::game::events::EventId,
+) -> Option<SeatId> {
+    use crate::game::combat::CombatEvent;
+    use crate::game::events::{DamageTarget, EventKind};
+    use crate::game::scheduler::SchedulerEvent;
+
+    let event = crate::game::events::event_at(state, event_id)?;
+    match &event.kind {
+        EventKind::Scheduler(SchedulerEvent::TurnBegan { active, .. })
+        | EventKind::Scheduler(SchedulerEvent::StepBegan { active, .. }) => Some(*active),
+        EventKind::SpellCast { seat, .. }
+        | EventKind::AbilityActivated { seat, .. }
+        | EventKind::ManaAdded { seat, .. }
+        | EventKind::ManaProduced { seat, .. }
+        | EventKind::TriggeredManaProduced { seat, .. }
+        | EventKind::LandPlayed { seat, .. }
+        | EventKind::Cycled { seat, .. }
+        | EventKind::CardDrawn { seat, .. }
+        | EventKind::LifeChanged { seat, .. }
+        | EventKind::LifeGained { seat, .. }
+        | EventKind::LifeLost { seat, .. }
+        | EventKind::EntryLifePaid { seat, .. }
+        | EventKind::ActivationLifePaid { seat, .. } => Some(*seat),
+        EventKind::EffectDiscarded { owner, .. } | EventKind::LibraryAction { owner, .. } => {
+            Some(*owner)
+        }
+        EventKind::ControlChanged { controller, .. } => Some(*controller),
+        EventKind::TapChanged { before, .. } => Some(before.controller),
+        EventKind::Damage {
+            affected, target, ..
+        } => (*affected).or_else(|| match target {
+            DamageTarget::Player(seat) => Some(*seat),
+            DamageTarget::Object(object) => state
+                .object(*object)
+                .ok()
+                .map(|card| card.battle_protector.unwrap_or(card.controller)),
+        }),
+        EventKind::Combat(CombatEvent::AttackersDeclared { player, .. }) => Some(*player),
+        EventKind::ZoneChanged { to, from, .. } => {
+            let reference = (*to).or(*from)?;
+            state
+                .object(reference)
+                .ok()
+                .map(|card| card.controller)
+                .or_else(|| {
+                    crate::game::events::departure(state, reference)
+                        .map(|receipt| receipt.before.controller)
+                })
+        }
+        EventKind::PlayerAttachmentChanged { target, .. } => Some(*target),
+        EventKind::AttachmentChanged { target, .. } => {
+            state.object(*target).ok().map(|card| card.controller)
+        }
+        EventKind::CounterPlaced { subject, .. } | EventKind::CounterRemoved { subject, .. } => {
+            state.object(*subject).ok().map(|card| card.controller)
+        }
+        _ => None,
+    }
+}
+
+impl DynamicSeatBindings {
+    #[allow(dead_code)]
+    pub(crate) const fn resolve(self, relation: DynamicSeatRelation) -> Option<SeatId> {
+        match relation {
+            DynamicSeatRelation::DefendingPlayer => self.defending_player,
+            DynamicSeatRelation::TargetPlayer => self.target_player,
+            DynamicSeatRelation::ContextPlayer => self.context_player,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn matches(self, relation: DynamicSeatRelation, actual_seat: SeatId) -> bool {
+        self.resolve(relation) == Some(actual_seat)
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn from_trigger_context(
+        state: &State,
+        trigger: TriggerContext,
+        target_player: Option<SeatId>,
+    ) -> Self {
+        let defending_player = match trigger {
+            TriggerContext::Attack { recipient, .. } => Some(recipient.defending_player()),
+            TriggerContext::CombatHits { recipient, .. } => Some(recipient),
+            TriggerContext::Damage { event } => event_defending_player(state, event),
+            _ => None,
+        };
+        let context_player = match trigger {
+            TriggerContext::None | TriggerContext::BlockPair { .. } => None,
+            TriggerContext::Cast { caster, .. } => Some(caster),
+            TriggerContext::Entry { permanent } => state
+                .object(permanent)
+                .ok()
+                .map(|card| card.controller)
+                .or_else(|| {
+                    crate::game::events::departure(state, permanent)
+                        .map(|receipt| receipt.before.controller)
+                }),
+            TriggerContext::Attack { recipient, .. } => Some(recipient.defending_player()),
+            TriggerContext::CombatHits { recipient, .. } => Some(recipient),
+            TriggerContext::Damage { event }
+            | TriggerContext::Life { event }
+            | TriggerContext::ActualStep { event, .. }
+            | TriggerContext::Draw { event }
+            | TriggerContext::Discard { event }
+            | TriggerContext::Tap { event }
+            | TriggerContext::Library { event }
+            | TriggerContext::Delayed { event } => event_context_player(state, event),
+            TriggerContext::SubscribedZone { subject, event }
+            | TriggerContext::CounterPlaced { event, subject }
+            | TriggerContext::CounterRemoved { event, subject } => {
+                event_context_player(state, event).or_else(|| {
+                    state
+                        .object(subject)
+                        .ok()
+                        .map(|card| card.controller)
+                        .or_else(|| {
+                            crate::game::events::departure(state, subject)
+                                .map(|receipt| receipt.before.controller)
+                        })
+                })
+            }
+            TriggerContext::AttachmentChanged { event, attachment } => {
+                event_context_player(state, event).or_else(|| {
+                    state
+                        .object(attachment)
+                        .ok()
+                        .map(|card| card.controller)
+                        .or_else(|| {
+                            crate::game::events::departure(state, attachment)
+                                .map(|receipt| receipt.before.controller)
+                        })
+                })
+            }
+        };
+        Self {
+            defending_player,
+            target_player,
+            context_player,
+        }
+    }
+
+    #[allow(dead_code)]
+    pub(crate) fn from_optional_trigger(
+        state: &State,
+        trigger: Option<TriggerContext>,
+        target_player: Option<SeatId>,
+    ) -> Self {
+        match trigger {
+            Some(trigger) => Self::from_trigger_context(state, trigger, target_player),
+            None => Self {
+                defending_player: None,
+                target_player,
+                context_player: None,
+            },
+        }
+    }
+}
+
+/// Check whether `card`'s controller matches a dynamic `controller_seat` relation
+/// against an active (in-game) bound seat. Fails closed when the binding is absent.
+#[allow(dead_code)]
+pub(crate) fn matches_dynamic_seat_controller(
+    state: &State,
+    card: &Card,
+    bindings: DynamicSeatBindings,
+    relation: DynamicSeatRelation,
+) -> bool {
+    let Some(expected) = bindings.resolve(relation) else {
+        return false;
+    };
+    card.controller == expected && state.player(expected).is_ok_and(|player| player.in_game)
+}
+
+/// Convenience wrapper deriving `DynamicSeatBindings` from an optional
+/// `TriggerContext` (e.g. `TargetQuery::triggered(state)`) and explicit `target_player`.
+#[allow(dead_code)]
+pub(crate) fn matches_target_dynamic_seat(
+    state: &State,
+    trigger: Option<TriggerContext>,
+    target_player: Option<SeatId>,
+    card: &Card,
+    relation: DynamicSeatRelation,
+) -> bool {
+    let bindings = DynamicSeatBindings::from_optional_trigger(state, trigger, target_player);
+    matches_dynamic_seat_controller(state, card, bindings, relation)
+}
+
 /// Map an issued target slot to its index in the same visible ability.
 pub fn target_index(slot_id: &str) -> Option<usize> {
     parse_canonical_usize(slot_id.strip_prefix("target_")?)
@@ -889,7 +1439,9 @@ fn candidates<'a>(
                     object: card.reference(),
                 }),
         ),
-        TargetRequirement::StackSpell { .. } | TargetRequirement::StackSpellOrAbility { .. } => {
+        TargetRequirement::StackSpell { .. }
+        | TargetRequirement::StackSpellOrAbility { .. }
+        | TargetRequirement::StackAbility { .. } => {
             Box::new(
                 stack(state)
                     .iter()
@@ -3006,5 +3558,883 @@ mod tests {
             )
             .unwrap()
         );
+    }
+
+    #[test]
+    fn stack_ability_filter_matches_live_and_lki_sources_for_archaic_and_slime() {
+        use crate::game::events::{
+            DepartureDemand, ZoneProgress, ZoneProposal, commit_zone_change_with_demands,
+            prepare_zone_change,
+        };
+        use crate::game::scheduler::{ProgramRef, StackEntry, StackObject};
+        use std::collections::BTreeMap;
+
+        const COLORLESS_ART_ID: &str = "30000000-0000-0000-0000-000000000080";
+        const GREEN_ENCH_ID: &str = "30000000-0000-0000-0000-000000000081";
+        const LEGEND_ID: &str = "30000000-0000-0000-0000-000000000082";
+
+        let colorless_artifact = fixture_card_of_type(
+            COLORLESS_ART_ID,
+            "Colorless Relic",
+            vec![CardType::Artifact],
+            2,
+            Vec::new(),
+            Vec::new(),
+        );
+        let green_enchantment = fixture_card_of_type(
+            GREEN_ENCH_ID,
+            "Verdant Aura",
+            vec![CardType::Enchantment],
+            2,
+            vec![ManaColor::Green],
+            Vec::new(),
+        );
+        let mut legendary_creature =
+            fixture_creature(LEGEND_ID, "Legend Bear", 2, Vec::new());
+        legendary_creature.legendary = true;
+
+        let catalog = fixture_catalog_v6(vec![
+            fixture_creature(CREATURE, "Green Bear", 1, Vec::new()),
+            colorless_artifact,
+            green_enchantment,
+            legendary_creature,
+        ])
+        .unwrap();
+        let make = |def: &str, owner: SeatId, commander: bool| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-stack-ability-sources".into(),
+                seed: 8,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(COLORLESS_ART_ID, SeatId(0), false),
+                    make(GREEN_ENCH_ID, SeatId(1), false),
+                    make(CREATURE, SeatId(0), false),
+                    make(LEGEND_ID, SeatId(1), false),
+                    make(LEGEND_ID, SeatId(1), true),
+                ],
+            },
+        )
+        .unwrap();
+        let a_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [colorless_art, green_bear] = a_bf.as_slice() else {
+            panic!("expected two battlefield permanents for seat 0");
+        };
+        let b_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(1), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [opp_ench, opp_legend, opp_commander] = b_bf.as_slice() else {
+            panic!("expected three battlefield permanents for seat 1");
+        };
+
+        let push_entry = |state: &mut State,
+                          id: u64,
+                          kind: StackKind,
+                          controller: SeatId,
+                          source: ObjectRef,
+                          def: &str| {
+            state.scheduler.stack.push(StackEntry {
+                id: StackId(id),
+                trigger_context: TriggerContext::None,
+                trigger_source_damage: None,
+                trigger_occurrence: None,
+                public_announcement: None,
+                paid_cost: None,
+                action_announcement: None,
+                note: None,
+                previous_effect_result: None,
+                triggered_modes: Vec::new(),
+                triggered_target_groups: Vec::new(),
+                trigger_declaration: None,
+                ward_payment: None,
+                counter_target_snapshot: None,
+                is_copy: false,
+                object: StackObject {
+                    controller,
+                    kind,
+                    source: Some(source),
+                    program: ProgramRef {
+                        card: def.into(),
+                        ability: Some(format!("{def}:ability")),
+                    },
+                    targets: Vec::new(),
+                },
+                instruction: 0,
+                targets_checked: false,
+            });
+        };
+
+        push_entry(
+            &mut state,
+            1,
+            StackKind::ActivatedAbility,
+            SeatId(0),
+            *colorless_art,
+            COLORLESS_ART_ID,
+        );
+        push_entry(
+            &mut state,
+            2,
+            StackKind::TriggeredAbility,
+            SeatId(1),
+            *opp_ench,
+            GREEN_ENCH_ID,
+        );
+        push_entry(
+            &mut state,
+            3,
+            StackKind::ActivatedAbility,
+            SeatId(0),
+            *green_bear,
+            CREATURE,
+        );
+        push_entry(
+            &mut state,
+            4,
+            StackKind::Spell,
+            SeatId(0),
+            *colorless_art,
+            COLORLESS_ART_ID,
+        );
+        push_entry(
+            &mut state,
+            5,
+            StackKind::TriggeredAbility,
+            SeatId(1),
+            *opp_legend,
+            LEGEND_ID,
+        );
+        push_entry(
+            &mut state,
+            6,
+            StackKind::TriggeredAbility,
+            SeatId(1),
+            *opp_commander,
+            LEGEND_ID,
+        );
+
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: Some(*green_bear),
+            source_stack: Some(StackId(3)),
+        };
+
+        // Abstruse Archaic: activated or triggered ability you control from a colorless source.
+        let archaic_filter = StackAbilityFilter {
+            kind: StackAbilityKindFilter::ActivatedOrTriggered,
+            exclude_self: true,
+            controller_only: true,
+            require_colorless_source: true,
+            ..StackAbilityFilter::default()
+        };
+        assert!(stack_ability_target_matches(&state, &catalog, ctx, StackId(1), &archaic_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(2), &archaic_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(3), &archaic_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(4), &archaic_filter).unwrap());
+
+        // Green Slime: activated or triggered ability from an artifact or enchantment source.
+        let slime_filter = StackAbilityFilter {
+            kind: StackAbilityKindFilter::ActivatedOrTriggered,
+            exclude_self: true,
+            required_source_types_any: &[CardType::Artifact, CardType::Enchantment],
+            ..StackAbilityFilter::default()
+        };
+        assert!(stack_ability_target_matches(&state, &catalog, ctx, StackId(1), &slime_filter).unwrap());
+        assert!(stack_ability_target_matches(&state, &catalog, ctx, StackId(2), &slime_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(3), &slime_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(4), &slime_filter).unwrap());
+
+        // Different legendary noncommander ability source rejects commander and self.
+        let legend_filter = StackAbilityFilter {
+            kind: StackAbilityKindFilter::ActivatedOrTriggered,
+            require_different_legendary_noncommander_source: true,
+            ..StackAbilityFilter::default()
+        };
+        assert!(stack_ability_target_matches(&state, &catalog, ctx, StackId(5), &legend_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(6), &legend_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(1), &legend_filter).unwrap());
+
+        // Stack-scoped predicate evaluates against source characteristics.
+        let stack_artifact_pred = ObjectPredicate {
+            zones: vec![Zone::Stack],
+            types_any: vec![CardType::Artifact],
+            ..ObjectPredicate::default()
+        };
+        let pred_filter = StackAbilityFilter {
+            source_predicate: Some(&stack_artifact_pred),
+            ..StackAbilityFilter::default()
+        };
+        assert!(stack_ability_target_matches(&state, &catalog, ctx, StackId(1), &pred_filter).unwrap());
+        assert!(!stack_ability_target_matches(&state, &catalog, ctx, StackId(2), &pred_filter).unwrap());
+
+        // Move colorless artifact to graveyard with effective LKI demand; filters still match via LKI.
+        let proposal = ZoneProposal::for_object(&state, *colorless_art, Zone::Graveyard, None)
+            .unwrap();
+        let ZoneProgress::Complete(draft) =
+            prepare_zone_change(&state, &catalog, vec![proposal]).unwrap()
+        else {
+            panic!("expected synchronous zone draft for LKI test");
+        };
+        let demand = DepartureDemand {
+            effective: true,
+            damage: false,
+            attachments: false,
+            attack_declaration: None,
+            quantities: Vec::new(),
+            counters: false,
+        };
+        commit_zone_change_with_demands(
+            &mut state,
+            &catalog,
+            draft,
+            BTreeMap::from([(*colorless_art, demand)]),
+        )
+        .unwrap();
+
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let lki = resolve_stack_ability_source_facts(&state, &frame, *colorless_art)
+            .unwrap()
+            .expect("expected LKI source facts after departure");
+        assert!(lki.is_lki);
+        assert!(lki.is_colorless());
+        assert!(stack_ability_target_matches(&state, &catalog, ctx, StackId(1), &archaic_filter).unwrap());
+        assert!(stack_ability_target_matches(&state, &catalog, ctx, StackId(1), &slime_filter).unwrap());
+    }
+
+    #[test]
+    fn target_is_legal_in_supports_stack_ability_kind_and_source_predicate() {
+        use crate::game::scheduler::{ProgramRef, StackEntry, StackObject};
+
+        const ARTIFACT_ID: &str = "30000000-0000-0000-0000-000000000090";
+        const ENCHANTMENT_ID: &str = "30000000-0000-0000-0000-000000000091";
+
+        let artifact = fixture_card_of_type(
+            ARTIFACT_ID,
+            "Test Relic",
+            vec![CardType::Artifact],
+            2,
+            Vec::new(),
+            Vec::new(),
+        );
+        let enchantment = fixture_card_of_type(
+            ENCHANTMENT_ID,
+            "Test Aura",
+            vec![CardType::Enchantment],
+            2,
+            vec![ManaColor::Green],
+            Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![
+            fixture_creature(CREATURE, "Test Bear", 1, Vec::new()),
+            artifact,
+            enchantment,
+        ])
+        .unwrap();
+        let make = |def: &str, owner: SeatId| FixtureCard {
+            definition: def.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-stack-ability-req".into(),
+                seed: 10,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(ARTIFACT_ID, SeatId(0)),
+                    make(ENCHANTMENT_ID, SeatId(1)),
+                    make(CREATURE, SeatId(0)),
+                ],
+            },
+        )
+        .unwrap();
+        let a_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [art_ref, bear_ref] = a_bf.as_slice() else {
+            panic!("expected two battlefield permanents for seat 0");
+        };
+        let ench_ref = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+
+        let push_entry = |state: &mut State,
+                          id: u64,
+                          kind: StackKind,
+                          controller: SeatId,
+                          source: ObjectRef,
+                          def: &str| {
+            state.scheduler.stack.push(StackEntry {
+                id: StackId(id),
+                trigger_context: TriggerContext::None,
+                trigger_source_damage: None,
+                trigger_occurrence: None,
+                public_announcement: None,
+                paid_cost: None,
+                action_announcement: None,
+                note: None,
+                previous_effect_result: None,
+                triggered_modes: Vec::new(),
+                triggered_target_groups: Vec::new(),
+                trigger_declaration: None,
+                ward_payment: None,
+                counter_target_snapshot: None,
+                is_copy: false,
+                object: StackObject {
+                    controller,
+                    kind,
+                    source: Some(source),
+                    program: ProgramRef {
+                        card: def.into(),
+                        ability: Some(format!("{def}:ability")),
+                    },
+                    targets: Vec::new(),
+                },
+                instruction: 0,
+                targets_checked: false,
+            });
+        };
+
+        push_entry(
+            &mut state,
+            1,
+            StackKind::ActivatedAbility,
+            SeatId(0),
+            *art_ref,
+            ARTIFACT_ID,
+        );
+        push_entry(
+            &mut state,
+            2,
+            StackKind::TriggeredAbility,
+            SeatId(1),
+            ench_ref,
+            ENCHANTMENT_ID,
+        );
+        push_entry(
+            &mut state,
+            3,
+            StackKind::Spell,
+            SeatId(0),
+            *bear_ref,
+            CREATURE,
+        );
+
+        let frame = CharacteristicRead::new(&state, &catalog);
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: Some(*bear_ref),
+            source_stack: None,
+        };
+        let query = TargetQuery::current(ctx);
+
+        let any_ability = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: None,
+        };
+        assert!(target_is_legal_in(&frame, query, &any_ability, &Target::Stack { stack: StackId(1) }).unwrap());
+        assert!(target_is_legal_in(&frame, query, &any_ability, &Target::Stack { stack: StackId(2) }).unwrap());
+        assert!(!target_is_legal_in(&frame, query, &any_ability, &Target::Stack { stack: StackId(3) }).unwrap());
+        assert!(!target_is_legal_in(&frame, query, &any_ability, &Target::Object { object: *bear_ref }).unwrap());
+        assert!(!target_is_legal_in(&frame, query, &any_ability, &Target::Player { seat: SeatId(1) }).unwrap());
+
+        let activated_only = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Activated,
+            source_predicate: None,
+        };
+        assert!(target_is_legal_in(&frame, query, &activated_only, &Target::Stack { stack: StackId(1) }).unwrap());
+        assert!(!target_is_legal_in(&frame, query, &activated_only, &Target::Stack { stack: StackId(2) }).unwrap());
+        assert!(!target_is_legal_in(&frame, query, &activated_only, &Target::Stack { stack: StackId(3) }).unwrap());
+
+        let triggered_only = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Triggered,
+            source_predicate: None,
+        };
+        assert!(!target_is_legal_in(&frame, query, &triggered_only, &Target::Stack { stack: StackId(1) }).unwrap());
+        assert!(target_is_legal_in(&frame, query, &triggered_only, &Target::Stack { stack: StackId(2) }).unwrap());
+        assert!(!target_is_legal_in(&frame, query, &triggered_only, &Target::Stack { stack: StackId(3) }).unwrap());
+
+        let artifact_source = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Artifact],
+                ..ObjectPredicate::default()
+            }),
+        };
+        assert!(target_is_legal_in(&frame, query, &artifact_source, &Target::Stack { stack: StackId(1) }).unwrap());
+        assert!(!target_is_legal_in(&frame, query, &artifact_source, &Target::Stack { stack: StackId(2) }).unwrap());
+        assert!(!target_is_legal_in(&frame, query, &artifact_source, &Target::Stack { stack: StackId(3) }).unwrap());
+        assert_eq!(
+            group_candidates(&frame, ctx, None, &artifact_source).unwrap(),
+            vec![Target::Stack { stack: StackId(1) }]
+        );
+    }
+
+    #[test]
+    fn stack_ability_source_predicate_filters_commander_live_and_lki_and_fails_closed() {
+        use crate::game::events::{
+            DepartureDemand, ZoneProgress, ZoneProposal, commit_zone_change_with_demands,
+            prepare_zone_change,
+        };
+        use crate::game::scheduler::{ProgramRef, StackEntry, StackObject};
+        use std::collections::BTreeMap;
+
+        const LEGEND_ID: &str = "30000000-0000-0000-0000-000000000095";
+
+        let mut legendary_creature =
+            fixture_creature(LEGEND_ID, "Legend Bear", 2, Vec::new());
+        legendary_creature.legendary = true;
+
+        let catalog = fixture_catalog_v6(vec![legendary_creature]).unwrap();
+        let make = |owner: SeatId, commander: bool| FixtureCard {
+            definition: LEGEND_ID.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-stack-ability-commander".into(),
+                seed: 11,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    make(SeatId(0), false),
+                    make(SeatId(1), false),
+                    make(SeatId(1), true),
+                ],
+            },
+        )
+        .unwrap();
+        let self_legend = state
+            .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let b_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(1), Zone::Battlefield)
+            .iter()
+            .map(|id| state.card(*id).unwrap().reference())
+            .collect();
+        let [opp_legend, opp_commander] = b_bf.as_slice() else {
+            panic!("expected two battlefield permanents for seat 1");
+        };
+        let opp_legend = *opp_legend;
+        let opp_commander = *opp_commander;
+
+        let push_entry = |state: &mut State,
+                          id: u64,
+                          kind: StackKind,
+                          controller: SeatId,
+                          source: ObjectRef| {
+            state.scheduler.stack.push(StackEntry {
+                id: StackId(id),
+                trigger_context: TriggerContext::None,
+                trigger_source_damage: None,
+                trigger_occurrence: None,
+                public_announcement: None,
+                paid_cost: None,
+                action_announcement: None,
+                note: None,
+                previous_effect_result: None,
+                triggered_modes: Vec::new(),
+                triggered_target_groups: Vec::new(),
+                trigger_declaration: None,
+                ward_payment: None,
+                counter_target_snapshot: None,
+                is_copy: false,
+                object: StackObject {
+                    controller,
+                    kind,
+                    source: Some(source),
+                    program: ProgramRef {
+                        card: LEGEND_ID.into(),
+                        ability: Some(format!("{LEGEND_ID}:ability")),
+                    },
+                    targets: Vec::new(),
+                },
+                instruction: 0,
+                targets_checked: false,
+            });
+        };
+
+        push_entry(
+            &mut state,
+            1,
+            StackKind::TriggeredAbility,
+            SeatId(1),
+            opp_legend,
+        );
+        push_entry(
+            &mut state,
+            2,
+            StackKind::TriggeredAbility,
+            SeatId(1),
+            opp_commander,
+        );
+        push_entry(
+            &mut state,
+            3,
+            StackKind::ActivatedAbility,
+            SeatId(0),
+            self_legend,
+        );
+
+        let ctx = TargetContext {
+            actor: SeatId(0),
+            source: Some(self_legend),
+            source_stack: None,
+        };
+        let query = TargetQuery::current(ctx);
+        let noncommander_source = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Stack],
+                legendary: Some(true),
+                commander: Some(false),
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+        };
+        let commander_source = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Stack],
+                legendary: Some(true),
+                commander: Some(true),
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+        };
+        let unsupported_source = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Stack],
+                controlled_by_nonowner: true,
+                ..ObjectPredicate::default()
+            }),
+        };
+
+        // Live source objects evaluate commander through matches_object_predicate.
+        {
+            let frame = CharacteristicRead::new(&state, &catalog);
+            assert!(
+                target_is_legal_in(&frame, query, &noncommander_source, &Target::Stack { stack: StackId(1) })
+                    .unwrap()
+            );
+            assert!(
+                !target_is_legal_in(&frame, query, &noncommander_source, &Target::Stack { stack: StackId(2) })
+                    .unwrap()
+            );
+            assert!(
+                !target_is_legal_in(&frame, query, &noncommander_source, &Target::Stack { stack: StackId(3) })
+                    .unwrap()
+            );
+            assert_eq!(
+                group_candidates(&frame, ctx, None, &noncommander_source).unwrap(),
+                vec![Target::Stack { stack: StackId(1) }]
+            );
+
+            assert!(
+                !target_is_legal_in(&frame, query, &commander_source, &Target::Stack { stack: StackId(1) })
+                    .unwrap()
+            );
+            assert!(
+                target_is_legal_in(&frame, query, &commander_source, &Target::Stack { stack: StackId(2) })
+                    .unwrap()
+            );
+            assert!(
+                !target_is_legal_in(&frame, query, &commander_source, &Target::Stack { stack: StackId(3) })
+                    .unwrap()
+            );
+            assert_eq!(
+                group_candidates(&frame, ctx, None, &commander_source).unwrap(),
+                vec![Target::Stack { stack: StackId(2) }]
+            );
+
+            // Unsupported source_predicate fields fail closed instead of being ignored.
+            assert!(
+                !target_is_legal_in(&frame, query, &unsupported_source, &Target::Stack { stack: StackId(1) })
+                    .unwrap()
+            );
+            assert!(
+                !target_is_legal_in(&frame, query, &unsupported_source, &Target::Stack { stack: StackId(2) })
+                    .unwrap()
+            );
+        }
+
+        // After departure with effective LKI demand, commander filtering remains accurate.
+        let proposals = vec![
+            ZoneProposal::for_object(&state, opp_legend, Zone::Graveyard, None).unwrap(),
+            ZoneProposal::for_object(&state, opp_commander, Zone::Graveyard, None).unwrap(),
+        ];
+        let ZoneProgress::Complete(draft) =
+            prepare_zone_change(&state, &catalog, proposals).unwrap()
+        else {
+            panic!("expected synchronous zone draft for commander LKI test");
+        };
+        let demand = DepartureDemand {
+            effective: true,
+            damage: false,
+            attachments: false,
+            attack_declaration: None,
+            quantities: Vec::new(),
+            counters: false,
+        };
+        commit_zone_change_with_demands(
+            &mut state,
+            &catalog,
+            draft,
+            BTreeMap::from([(opp_legend, demand.clone()), (opp_commander, demand)]),
+        )
+        .unwrap();
+
+        let frame = CharacteristicRead::new(&state, &catalog);
+        assert!(
+            target_is_legal_in(&frame, query, &noncommander_source, &Target::Stack { stack: StackId(1) })
+                .unwrap()
+        );
+        assert!(
+            !target_is_legal_in(&frame, query, &noncommander_source, &Target::Stack { stack: StackId(2) })
+                .unwrap()
+        );
+        assert!(
+            !target_is_legal_in(&frame, query, &commander_source, &Target::Stack { stack: StackId(1) })
+                .unwrap()
+        );
+        assert!(
+            target_is_legal_in(&frame, query, &commander_source, &Target::Stack { stack: StackId(2) })
+                .unwrap()
+        );
+    }
+
+    #[test]
+    fn dynamic_seat_bindings_filter_defending_target_and_context_player() {
+        use crate::game::combat::AttackRecipient;
+        use crate::game::events::{DamageTarget, EventKind, damage_source_for_object, emit};
+
+        let catalog = fixture_catalog_v6(vec![fixture_creature(CREATURE, "Bear", 1, Vec::new())])
+            .unwrap();
+        let make = |owner: SeatId| FixtureCard {
+            definition: CREATURE.into(),
+            owner,
+            controller: owner,
+            zone: Zone::Battlefield,
+            tapped: false,
+            commander: false,
+        };
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "targets-dynamic-seat-relations".into(),
+                seed: 9,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "C".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![make(SeatId(0)), make(SeatId(1)), make(SeatId(2))],
+            },
+        )
+        .unwrap();
+        let card_a = state
+            .card(state.objects_in(SeatId(0), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let card_b = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let card_c = state
+            .card(state.objects_in(SeatId(2), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+
+        // Missing bindings fail closed.
+        let empty = DynamicSeatBindings::default();
+        for relation in [
+            DynamicSeatRelation::DefendingPlayer,
+            DynamicSeatRelation::TargetPlayer,
+            DynamicSeatRelation::ContextPlayer,
+        ] {
+            assert!(!matches_dynamic_seat_controller(
+                &state,
+                state.object(card_b).unwrap(),
+                empty,
+                relation,
+            ));
+        }
+
+        // Attack trigger binds defending_player and context_player to the attacked seat.
+        let attack_ctx = TriggerContext::Attack {
+            declaration: crate::game::events::EventId(1),
+            member: 0,
+            attacker: card_a,
+            recipient: AttackRecipient::Player(SeatId(1)),
+        };
+        assert!(matches_target_dynamic_seat(
+            &state,
+            Some(attack_ctx),
+            Some(SeatId(2)),
+            state.object(card_b).unwrap(),
+            DynamicSeatRelation::DefendingPlayer,
+        ));
+        assert!(!matches_target_dynamic_seat(
+            &state,
+            Some(attack_ctx),
+            Some(SeatId(2)),
+            state.object(card_c).unwrap(),
+            DynamicSeatRelation::DefendingPlayer,
+        ));
+        assert!(matches_target_dynamic_seat(
+            &state,
+            Some(attack_ctx),
+            Some(SeatId(2)),
+            state.object(card_c).unwrap(),
+            DynamicSeatRelation::TargetPlayer,
+        ));
+        assert!(!matches_target_dynamic_seat(
+            &state,
+            Some(attack_ctx),
+            Some(SeatId(2)),
+            state.object(card_b).unwrap(),
+            DynamicSeatRelation::TargetPlayer,
+        ));
+
+        // Draw event binds context_player to the drawing seat.
+        let draw_event = emit(
+            &mut state,
+            EventKind::CardDrawn {
+                seat: SeatId(2),
+                facts: None,
+            },
+        )
+        .unwrap();
+        let draw_ctx = TriggerContext::Draw { event: draw_event };
+        assert!(matches_target_dynamic_seat(
+            &state,
+            Some(draw_ctx),
+            None,
+            state.object(card_c).unwrap(),
+            DynamicSeatRelation::ContextPlayer,
+        ));
+        assert!(!matches_target_dynamic_seat(
+            &state,
+            Some(draw_ctx),
+            None,
+            state.object(card_a).unwrap(),
+            DynamicSeatRelation::ContextPlayer,
+        ));
+
+        // Damage event to a player binds both defending_player and context_player.
+        let damage_source = damage_source_for_object(&state, &catalog, card_a)
+            .unwrap()
+            .expect("expected damage source facts for card_a");
+        let damage_event = emit(
+            &mut state,
+            EventKind::Damage {
+                source: damage_source,
+                target: DamageTarget::Player(SeatId(1)),
+                attempted: 2,
+                dealt: 2,
+                combat: true,
+                assigned_target: None,
+                combat_source: None,
+                affected: Some(SeatId(1)),
+                equipment: Vec::new(),
+            },
+        )
+        .unwrap();
+        let damage_ctx = TriggerContext::Damage {
+            event: damage_event,
+        };
+        assert!(matches_target_dynamic_seat(
+            &state,
+            Some(damage_ctx),
+            None,
+            state.object(card_b).unwrap(),
+            DynamicSeatRelation::DefendingPlayer,
+        ));
+        assert!(matches_target_dynamic_seat(
+            &state,
+            Some(damage_ctx),
+            None,
+            state.object(card_b).unwrap(),
+            DynamicSeatRelation::ContextPlayer,
+        ));
+        assert!(!matches_target_dynamic_seat(
+            &state,
+            Some(damage_ctx),
+            None,
+            state.object(card_c).unwrap(),
+            DynamicSeatRelation::DefendingPlayer,
+        ));
     }
 }

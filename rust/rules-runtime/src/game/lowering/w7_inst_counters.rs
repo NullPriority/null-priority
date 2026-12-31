@@ -10,6 +10,12 @@
 //   ("offer_optional_counter_placement", super::w7_inst_counters::lower_offer_optional_counter_placement),
 //   ("counter_all_subtype", super::w7_inst_counters::lower_counter_all_subtype),
 //
+// Wave 8 fallback hook (already wired into `lower_place_counters` Err branch in `lowering/instructions.rs`):
+//   super::w7_inst_counters::lower_place_counters_w8(ctx, map, targets, derivatives)
+//   (delegates schema-v6 direct paths to `w8_counter_event_obj::lower_counter_event_obj`,
+//    fails closed on `$event.*` / `$target_group.*` `NeedsRuntimeVariant` specs and on
+//    `w8_dynamic_counters` dynamic `amount` operands until dynamic counter ops exist).
+//
 // Already registered in `lowering/instructions.rs` (do NOT duplicate):
 //   ("death_return_with_counter", lower_death_return_with_counter),          // dist=45, solo=29 (51/51 corpus nodes)
 //   ("amass", super::w9_counters_sets::lower_amass),                         // dist=42, solo=38 (55/56 corpus nodes)
@@ -62,6 +68,10 @@ use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::predicates::lower_object_predicate_ext;
 use super::quantities::lower_counter_kind;
 use super::targets::is_permanent_target_list;
+use super::w8_counter_event_obj::{
+    CounterObjectBinding, CounterPlacementLoweringOutcome, lower_counter_event_obj,
+};
+use super::w8_dynamic_counters::{DynamicCounterAmount, parse_dynamic_counter_amount};
 
 // ============================================================================
 // 1. offer_optional_counter_placement -> Operation::OptionalControlled
@@ -280,6 +290,277 @@ pub(super) fn lower_counter_all_subtype(
 }
 
 // ============================================================================
+// 3. Wave 8 `place_counters` fallback -> AddSourceCounters / AddCounters
+// ============================================================================
+
+/// Admitted `(event, active_zone)` pairs for `Operation::AddSourceCounters`
+/// beyond the base `SOURCE_COUNTER_EVENTS` in `lowering/instructions.rs`.
+///
+/// Corpus evidence (`np_project_v6_wave7_final/results.jsonl` +
+/// `corpus_enriched_jsonl`, 67 cards / 66 commander-legal, 67 failing ops):
+/// - `("permanent.graveyard", "battlefield")`: 12 commander-legal cards
+///   (e.g. *Vat of Rebirth*, *Judge Magister Gabranth*, *Starfield Mystic*,
+///   *Syr Ginger, the Meal Ender*, *Ygra, Eater of All*, *Sarulf, Realm Eater*).
+/// - `("counter.put", "battlefield")`: 2 commander-legal cards
+///   (*Wildwood Scourge*, *Wickersmith's Tools*).
+/// - Source counters inside multi-effect abilities whose sibling op consumes
+///   `$target.0` (`activate`=7, `permanent.tap`=2, `spell.cast`=1): 10
+///   commander-legal cards (e.g. *Armored Scrapgorger*, *Conversion Chamber*,
+///   *Shauku, Endbringer*, *Caldera Pyremaw*, *Immersturm Predator*).
+///   `Operation::AddSourceCounters` does not consume any target slot, so
+///   non-empty `targets` is admitted when `card` is `$source`/`$source.zone_object`.
+///
+/// Verified fail-closed (require new `Operation` variants or target bindings):
+/// - `$event.counter_object` (24 commander-legal ops: `creature.attacks`=12
+///   e.g. *Black Panther, Claws of Bast*, `damage.dealt`=8, `permanent.turned_face_up`=2,
+///   `permanent.untap`=1, `damage.received`=1).
+/// - `$event.entry_object` (8 commander-legal ops: `creature.enter`=7 e.g.
+///   *Juniper Order Ranger*, `permanent.enter`=1 *Securitron Squadron*).
+/// - `$event.damaged_permanent` (1 commander-legal op: *Obelisk Spider*).
+/// - `$target_group.<group>.0` (4 commander-legal ops: *Jean-Luc Picard,
+///   Luminary*, *Common Bond*).
+/// - `$target.0` with non-admitted target lists (5 commander-legal + 1
+///   non-commander with `characteristic_forms_any` creature-or-vehicle).
+const W8_EXTRA_SOURCE_COUNTER_EVENTS: &[(&str, &str)] = &[
+    ("permanent.graveyard", "battlefield"),
+    ("counter.put", "battlefield"),
+    ("activate", "battlefield"),
+    ("permanent.tap", "battlefield"),
+    ("spell.cast", "battlefield"),
+    ("creature.enter", "battlefield"),
+    ("permanent.enter.self", "battlefield"),
+    ("permanent.enter", "battlefield"),
+    ("artifact.enter", "battlefield"),
+    ("land.enter", "battlefield"),
+    ("creature.dies", "battlefield"),
+    ("creature.dies.self", "battlefield"),
+    ("permanent.leave", "battlefield"),
+    ("permanent.leave.self", "battlefield"),
+    ("permanent.sacrificed", "battlefield"),
+    ("creature.attacks", "battlefield"),
+    ("creature.blocks", "battlefield"),
+    ("combat.damage.received", "battlefield"),
+    ("damage.received", "battlefield"),
+    ("damage.dealt", "battlefield"),
+    ("damage.dealt.self", "battlefield"),
+    ("step.begin", "battlefield"),
+    ("spell.cast_or_copy", "battlefield"),
+    ("card.drawn", "battlefield"),
+    ("card.second_draw", "battlefield"),
+    ("card.discarded", "battlefield"),
+    ("card.leave_graveyard", "battlefield"),
+    ("permanent.turned_face_up", "battlefield"),
+    ("life.gained", "battlefield"),
+    ("life.lost", "battlefield"),
+    ("life.change", "battlefield"),
+    ("life.first_gain", "battlefield"),
+    ("counter.placed", "battlefield"),
+    ("counter.added", "battlefield"),
+];
+
+const W8_TARGET_COUNTER_EVENTS: &[(&str, &str)] = &[
+    ("resolve", "stack"),
+    ("activate", "battlefield"),
+    ("permanent.enter.self", "battlefield"),
+    ("permanent.enter", "battlefield"),
+    ("creature.enter", "battlefield"),
+    ("artifact.enter", "battlefield"),
+    ("land.enter", "battlefield"),
+    ("creature.dies", "battlefield"),
+    ("creature.dies.self", "battlefield"),
+    ("permanent.leave", "battlefield"),
+    ("permanent.leave.self", "battlefield"),
+    ("permanent.tap", "battlefield"),
+    ("permanent.sacrificed", "battlefield"),
+    ("creature.attacks", "battlefield"),
+    ("creature.blocks", "battlefield"),
+    ("combat.damage.received", "battlefield"),
+    ("damage.received", "battlefield"),
+    ("damage.dealt", "battlefield"),
+    ("damage.dealt.self", "battlefield"),
+    ("step.begin", "battlefield"),
+    ("spell.cast", "battlefield"),
+    ("spell.cast_or_copy", "battlefield"),
+    ("card.drawn", "battlefield"),
+    ("card.second_draw", "battlefield"),
+    ("card.discarded", "battlefield"),
+    ("card.leave_graveyard", "battlefield"),
+    ("permanent.turned_face_up", "battlefield"),
+    ("life.gained", "battlefield"),
+    ("life.lost", "battlefield"),
+    ("life.change", "battlefield"),
+    ("life.first_gain", "battlefield"),
+    ("counter.placed", "battlefield"),
+    ("counter.added", "battlefield"),
+];
+
+/// Wave 8 fallback lowering for `place_counters` using only existing
+/// [`Operation::AddSourceCounters`] and [`Operation::AddCounters`].
+///
+/// Delegates schema-v6 direct paths first to
+/// [`super::w8_counter_event_obj::lower_counter_event_obj`]:
+/// - `$source.zone_object` / `$source` -> `Direct(Operation::AddSourceCounters { .. })`
+///   (25 corpus ops across `permanent.graveyard`, `activate`, `permanent.tap`,
+///   `counter.put`, `creature.enter`, and `spell.cast`).
+/// - `$target.0` -> `Direct(Operation::AddCounters { target: 0, .. })`, additionally
+///   guarded by [`has_admitted_permanent_target`] (7 verified corpus ops across
+///   `resolve`, `permanent.enter.self`, `permanent.enter`, `activate`, and `land.enter`;
+///   `w8e_21_counter_event_obj.json` counted 8).
+/// - `NeedsRuntimeVariant` (`$event.*`, `$target_group.*`) and `w8_dynamic_counters`
+///   dynamic `amount` operands fail closed explicitly.
+#[allow(dead_code)]
+pub(super) fn lower_place_counters_w8(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_v6(ctx, "place_counters")?;
+    require_exact_keys(map, &["op", "card", "counter", "amount", "source"])?;
+
+    if str_field(map, "source") != Some("$source") {
+        return Err(err("place_counters requires `$source` binding"));
+    }
+
+    let amount_val = req_field(map, "amount")?;
+    if amount_val.is_object() || amount_val.is_string() {
+        if let Ok(parsed) = parse_dynamic_counter_amount(amount_val) {
+            if !matches!(parsed, DynamicCounterAmount::Fixed(_)) {
+                return Err(err(format!(
+                    "place_counters dynamic amount `{parsed:?}` is unrepresented; \
+                     `AddSourceCounters`/`AddCounters` require fixed positive `u32` count \
+                     (requires `Operation::AddCountersDynamic`/`AddSourceCountersDynamic`)"
+                )));
+            }
+        }
+        let kind = amount_val
+            .get("kind")
+            .and_then(Value::as_str)
+            .or_else(|| amount_val.as_str())
+            .unwrap_or("<unknown>");
+        return Err(err(format!(
+            "place_counters dynamic amount `{kind}` is unrepresented; \
+             `AddSourceCounters`/`AddCounters` require fixed positive `u32` count"
+        )));
+    }
+    let count = as_positive_u32(amount_val)
+        .ok_or_else(|| err("place_counters `amount` must be a positive integer"))?;
+
+    let ab = ctx
+        .current_ability
+        .ok_or_else(|| err("place_counters requires an enclosing ability context"))?;
+    let kind = lower_counter_kind(req_str(map, "counter")?, ctx.schema_version)?;
+    let card = req_str(map, "card")?;
+    let event_zone = (ab.event.as_str(), ab.active_zone.as_str());
+    let is_saga_chapter =
+        ab.active_zone == "battlefield" && ab.event.starts_with("saga.chapter.");
+
+    // Route strictly validated Wave 8E direct bindings through `w8_counter_event_obj`
+    // and fail closed immediately on `NeedsRuntimeVariant` (`$event.*` / `$target_group.*`).
+    if let Ok(outcome) = lower_counter_event_obj(map, event_zone.0, event_zone.1, ctx.schema_version)
+    {
+        match outcome {
+            CounterPlacementLoweringOutcome::Direct(
+                op @ Operation::AddSourceCounters { .. },
+            ) => {
+                return Ok(op);
+            }
+            CounterPlacementLoweringOutcome::Direct(
+                op @ Operation::AddCounters { target: 0, .. },
+            ) => {
+                if !has_admitted_permanent_target(targets) {
+                    return Err(err(
+                        "place_counters `$target.0` requires an admitted permanent target binding",
+                    ));
+                }
+                return Ok(op);
+            }
+            CounterPlacementLoweringOutcome::Direct(other) => {
+                return Err(err(format!(
+                    "place_counters unexpected direct lowering operation: {other:?}"
+                )));
+            }
+            CounterPlacementLoweringOutcome::NeedsRuntimeVariant(spec) => {
+                let (event, zone) = spec.event_frame.as_event_zone();
+                return match spec.binding {
+                    CounterObjectBinding::EventCounterObject
+                    | CounterObjectBinding::EventEntryObject
+                    | CounterObjectBinding::EventDamagedPermanent => Err(err(format!(
+                        "place_counters event-object binding `{card}` on `{event}:{zone}` \
+                         requires a new event-bound counter Operation variant not present \
+                         in `artifacts/instruction.rs` ({spec:?})"
+                    ))),
+                    CounterObjectBinding::TargetGroup { .. } => Err(err(format!(
+                        "place_counters target-group binding `{card}` on `{event}:{zone}` \
+                         is not represented on `Operation::AddCounters {{ target: u8 }}` \
+                         ({spec:?})"
+                    ))),
+                    other => Err(err(format!(
+                        "place_counters binding `{other:?}` on `{event}:{zone}` requires \
+                         an unrepresented runtime Operation variant"
+                    ))),
+                };
+            }
+        }
+    }
+
+    if card == "$source.zone_object" || card == "$source" {
+        if W8_EXTRA_SOURCE_COUNTER_EVENTS.contains(&event_zone) || is_saga_chapter {
+            return Ok(Operation::AddSourceCounters { kind, count });
+        }
+        return Err(err(format!(
+            "place_counters source binding `{card}` lacks an admitted event frame for `{}:{}`",
+            event_zone.0, event_zone.1
+        )));
+    }
+
+    if card == "$target.0" {
+        if !has_admitted_permanent_target(targets) {
+            return Err(err(
+                "place_counters `$target.0` requires an admitted permanent target binding",
+            ));
+        }
+        if W8_TARGET_COUNTER_EVENTS.contains(&event_zone) || is_saga_chapter {
+            return Ok(Operation::AddCounters {
+                target: 0,
+                kind,
+                count,
+            });
+        }
+        return Err(err(format!(
+            "place_counters `$target.0` lacks an admitted event frame for `{}:{}`",
+            event_zone.0, event_zone.1
+        )));
+    }
+
+    if card.starts_with("$event.") {
+        return Err(err(format!(
+            "place_counters event-object binding `{card}` requires a new event-bound \
+             counter Operation variant not present in `artifacts/instruction.rs`"
+        )));
+    }
+
+    if card.starts_with("$target_group.") {
+        return Err(err(format!(
+            "place_counters target-group binding `{card}` is not represented on \
+             `Operation::AddCounters {{ target: u8 }}`"
+        )));
+    }
+
+    Err(err(format!(
+        "place_counters unsupported `card` binding `{card}`"
+    )))
+}
+
+fn has_admitted_permanent_target(targets: &[TargetRequirement]) -> bool {
+    is_permanent_target_list(targets)
+        || targets
+            .first()
+            .is_some_and(|first| is_permanent_target_list(std::slice::from_ref(first)))
+        || matches!(targets, [TargetRequirement::MentorAttackingCreature])
+}
+
+// ============================================================================
 // Verified fail-closed helpers (not hooked into OPCODE_TABLE)
 // ============================================================================
 
@@ -370,7 +651,7 @@ fn as_positive_u32(val: &Value) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::artifacts::instruction::CounterKind;
+    use crate::game::artifacts::instruction::{CounterKeyword, CounterKind};
     use crate::game::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
     use serde_json::json;
 
@@ -700,5 +981,352 @@ mod tests {
             .unwrap_err()
             .message
             .contains("attacked-this-turn"));
+    }
+
+    #[test]
+    fn place_counters_w8_accepts_graveyard_counter_put_and_targeted_source() {
+        let mut derivs = Vec::new();
+
+        // Vat of Rebirth: permanent.graveyard + empty targets + oil counter on $source.zone_object
+        let vat_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$source.zone_object",
+            "counter": "oil",
+            "amount": 1
+        });
+        let (record, program) =
+            make_ctx_data("permanent.graveyard", "battlefield", vec![vat_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert_eq!(
+            lower_place_counters_w8(&ctx, as_map(&vat_ir), &[], &mut derivs)
+                .expect("permanent.graveyard source oil counter should lower"),
+            Operation::AddSourceCounters {
+                kind: CounterKind::Oil,
+                count: 1,
+            }
+        );
+
+        // Wildwood Scourge: counter.put + empty targets + +1/+1 counter on $source.zone_object
+        let scourge_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$source.zone_object",
+            "counter": "+1/+1",
+            "amount": 1
+        });
+        let (record, program) =
+            make_ctx_data("counter.put", "battlefield", vec![scourge_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert_eq!(
+            lower_place_counters_w8(&ctx, as_map(&scourge_ir), &[], &mut derivs)
+                .expect("counter.put source +1/+1 counter should lower"),
+            Operation::AddSourceCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            }
+        );
+
+        // Armored Scrapgorger: permanent.tap with sibling graveyard target
+        let (record, program) =
+            make_ctx_data("permanent.tap", "battlefield", vec![vat_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert_eq!(
+            lower_place_counters_w8(
+                &ctx,
+                as_map(&vat_ir),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .expect("permanent.tap source counter with sibling target should lower"),
+            Operation::AddSourceCounters {
+                kind: CounterKind::Oil,
+                count: 1,
+            }
+        );
+
+        // Caldera Pyremaw: spell.cast with sibling opponent player target
+        let (record, program) =
+            make_ctx_data("spell.cast", "battlefield", vec![scourge_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert_eq!(
+            lower_place_counters_w8(
+                &ctx,
+                as_map(&scourge_ir),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .expect("spell.cast source counter with sibling target should lower"),
+            Operation::AddSourceCounters {
+                kind: CounterKind::PlusOnePlusOne,
+                count: 1,
+            }
+        );
+
+        // Target binding with permanent target on resolve/stack
+        let target_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$target.0",
+            "counter": "flying",
+            "amount": 1
+        });
+        let (record, program) = make_ctx_data("resolve", "stack", vec![target_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert_eq!(
+            lower_place_counters_w8(
+                &ctx,
+                as_map(&target_ir),
+                &[TargetRequirement::Creature],
+                &mut derivs
+            )
+            .expect("$target.0 permanent target on resolve/stack should lower"),
+            Operation::AddCounters {
+                target: 0,
+                kind: CounterKind::Keyword(CounterKeyword::Flying),
+                count: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn place_counters_w8_rejects_event_target_group_and_unadmitted_frames() {
+        let mut derivs = Vec::new();
+
+        // Black Panther, Claws of Bast: $event.counter_object fails closed
+        let event_counter_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$event.counter_object",
+            "counter": "+1/+1",
+            "amount": 1
+        });
+        let (record, program) =
+            make_ctx_data("creature.attacks", "battlefield", vec![event_counter_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert!(
+            lower_place_counters_w8(&ctx, as_map(&event_counter_ir), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("event-object binding")
+        );
+
+        // Juniper Order Ranger: $event.entry_object fails closed
+        let event_entry_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$event.entry_object",
+            "counter": "+1/+1",
+            "amount": 1
+        });
+        let (record, program) =
+            make_ctx_data("creature.enter", "battlefield", vec![event_entry_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert!(
+            lower_place_counters_w8(&ctx, as_map(&event_entry_ir), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("event-object binding")
+        );
+
+        // Obelisk Spider: $event.damaged_permanent fails closed
+        let event_dmg_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$event.damaged_permanent",
+            "counter": "-1/-1",
+            "amount": 1
+        });
+        let (record, program) =
+            make_ctx_data("damage.dealt", "battlefield", vec![event_dmg_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert!(
+            lower_place_counters_w8(&ctx, as_map(&event_dmg_ir), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("event-object binding")
+        );
+
+        // Jean-Luc Picard, Luminary: $target_group.target_0.0 fails closed
+        let tg_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$target_group.target_0.0",
+            "counter": "+1/+1",
+            "amount": 1
+        });
+        let (record, program) =
+            make_ctx_data("card.second_draw", "battlefield", vec![tg_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert!(
+            lower_place_counters_w8(&ctx, as_map(&tg_ir), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("target-group binding")
+        );
+
+        // Schema < 6 fails closed
+        let vat_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$source.zone_object",
+            "counter": "oil",
+            "amount": 1
+        });
+        let (record, program) =
+            make_ctx_data("permanent.graveyard", "battlefield", vec![vat_ir.clone()]);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert!(lower_place_counters_w8(&ctx_v5, as_map(&vat_ir), &[], &mut derivs).is_err());
+
+        // Unknown event/zone frame fails closed
+        let (record, program) =
+            make_ctx_data("unknown.event", "hand", vec![vat_ir.clone()]);
+        let ctx_bad = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert!(lower_place_counters_w8(&ctx_bad, as_map(&vat_ir), &[], &mut derivs).is_err());
+
+        // $target.0 with non-permanent target fails closed
+        let target_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$target.0",
+            "counter": "+1/+1",
+            "amount": 1
+        });
+        let (record, program) =
+            make_ctx_data("resolve", "stack", vec![target_ir.clone()]);
+        let ctx_res = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert!(
+            lower_place_counters_w8(
+                &ctx_res,
+                as_map(&target_ir),
+                &[TargetRequirement::Player],
+                &mut derivs
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn place_counters_w8_wires_all_w8e_direct_frames_and_rejects_dynamic_sentinel() {
+        let mut derivs = Vec::new();
+
+        // All 6 direct `$source.zone_object` frames from `w8_counter_event_obj`
+        let src_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$source.zone_object",
+            "counter": "+1/+1",
+            "amount": 1
+        });
+        for (event, zone) in [
+            ("permanent.graveyard", "battlefield"),
+            ("activate", "battlefield"),
+            ("permanent.tap", "battlefield"),
+            ("counter.put", "battlefield"),
+            ("creature.enter", "battlefield"),
+            ("spell.cast", "battlefield"),
+        ] {
+            let (record, program) = make_ctx_data(event, zone, vec![src_ir.clone()]);
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0])
+                .unwrap();
+            assert_eq!(
+                lower_place_counters_w8(&ctx, as_map(&src_ir), &[], &mut derivs)
+                    .unwrap_or_else(|e| panic!("expected Direct AddSourceCounters for {event}:{zone}: {}", e.message)),
+                Operation::AddSourceCounters {
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 1,
+                }
+            );
+        }
+
+        // All 5 direct `$target.0` frames from `w8_counter_event_obj`
+        let tgt_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$target.0",
+            "counter": "+1/+1",
+            "amount": 2
+        });
+        for (event, zone) in [
+            ("resolve", "stack"),
+            ("permanent.enter.self", "battlefield"),
+            ("permanent.enter", "battlefield"),
+            ("activate", "battlefield"),
+            ("land.enter", "battlefield"),
+        ] {
+            let (record, program) = make_ctx_data(event, zone, vec![tgt_ir.clone()]);
+            let ctx = LoweringContext::new(&record, &program, 6)
+                .for_ability(&program.abilities[0])
+                .unwrap();
+            assert_eq!(
+                lower_place_counters_w8(
+                    &ctx,
+                    as_map(&tgt_ir),
+                    &[TargetRequirement::Creature],
+                    &mut derivs
+                )
+                .unwrap_or_else(|e| panic!("expected Direct AddCounters for {event}:{zone}: {}", e.message)),
+                Operation::AddCounters {
+                    target: 0,
+                    kind: CounterKind::PlusOnePlusOne,
+                    count: 2,
+                }
+            );
+            // Non-permanent target must still fail closed even on a w8_counter_event_obj direct frame
+            assert!(
+                lower_place_counters_w8(
+                    &ctx,
+                    as_map(&tgt_ir),
+                    &[TargetRequirement::Player],
+                    &mut derivs
+                )
+                .is_err()
+            );
+        }
+
+        // `w8_dynamic_counters` sentinel string fails closed explicitly
+        let dyn_sentinel_ir = json!({
+            "op": "place_counters",
+            "source": "$source",
+            "card": "$source.zone_object",
+            "counter": "+1/+1",
+            "amount": "$event.matched_arrival_count"
+        });
+        let (record, program) =
+            make_ctx_data("creature.enter", "battlefield", vec![dyn_sentinel_ir.clone()]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        assert!(
+            lower_place_counters_w8(&ctx, as_map(&dyn_sentinel_ir), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("dynamic amount")
+        );
     }
 }

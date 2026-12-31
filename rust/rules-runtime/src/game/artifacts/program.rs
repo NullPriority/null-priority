@@ -13,11 +13,14 @@ use super::damage_rules::DamageRule;
 use super::entry::EntryRule;
 use super::instruction::Operation;
 use super::mana_rider::ImmediateManaRider;
+use super::CardType;
+use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::quantity::DefinedStat;
 use super::trigger::TriggerEvent;
 use crate::game::combat::BandQuality;
 use crate::game::combat::restrictions::{AttackTaxScope, BlockerRestriction};
-use crate::game::state::SeatId;
+use crate::game::state::{SeatId, Zone};
+use crate::game::wire::{Error, ErrorCode};
 use serde::{Deserialize, Serialize};
 
 /// Player scope for a static hand-size adjustment (`rule.cleanup.fixed-hand-size-adjustment.v1`).
@@ -46,6 +49,472 @@ pub enum TriggerMultiplierPredicate {
     AnotherCreatureOfChosenType,
     /// *Panharmonicon*: triggered abilities of permanents you control caused by an artifact or creature entering.
     ArtifactOrCreatureEnters,
+}
+
+impl TriggerMultiplierPredicate {
+    /// All static trigger multipliers require artifact schema v6.
+    pub const fn requires_v6(self) -> bool {
+        true
+    }
+
+    /// Canonical snake_case wire name matching serde serialization.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::AnotherCreatureOfChosenType => "another_creature_of_chosen_type",
+            Self::ArtifactOrCreatureEnters => "artifact_or_creature_enters",
+        }
+    }
+}
+
+#[allow(dead_code)]
+fn invalid_static_rule(message: impl Into<String>) -> Error {
+    Error::new(ErrorCode::InvalidArtifact, message)
+}
+
+#[allow(dead_code)]
+fn validate_lowercase_token(value: &str, label: &str) -> Result<(), Error> {
+    if value.is_empty()
+        || value != value.trim()
+        || value.chars().any(|ch| ch.is_ascii_uppercase())
+    {
+        return Err(invalid_static_rule(format!(
+            "{label} must be a non-empty trimmed lowercase string, got {value:?}"
+        )));
+    }
+    Ok(())
+}
+
+#[allow(dead_code)]
+fn is_normalized_counter_name(value: &str) -> bool {
+    let normalized = value
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase();
+    !normalized.is_empty() && normalized == value
+}
+
+/// Optional faction gate on `TriggerMultiplierRuleV2` (*Windcrag Siege*).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub enum TriggerMultiplierFaction {
+    #[serde(rename = "Mardu")]
+    Mardu,
+}
+
+/// All 22 distinct `rule` values emitted for `ability.static.trigger-participation.v2` (CR 603.2d).
+///
+/// Kept separate from [`TriggerMultiplierPredicate`] so existing exhaustive matches on the v1 enum
+/// remain intact.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerMultiplierPredicateV2 {
+    AnotherSourceSubtype,
+    BorrowedPermanentSource,
+    CastOrCopyInstantSorcery,
+    ColorlessSpellOrAnotherPermanent,
+    ControlledCombatDamagePlayer,
+    ControlledCreatureAttacks,
+    ControlledEnteringLandOrSubtype,
+    ControlledPermanentSource,
+    CreatureAttacks,
+    CreatureDies,
+    EnteringSubtype,
+    EquippedCreatureSource,
+    EquippedSourceOrAttachedEquipment,
+    LandEnters,
+    LegendaryCreatureSource,
+    LegendaryOrArtifactEntersLeaves,
+    NinjaCreatureSource,
+    PermanentEnters,
+    PlayerDrawsCard,
+    PowerAtMostTwoCreatureSource,
+    ShamanOrAnotherWizard,
+    SourceSubtype,
+}
+
+#[allow(dead_code)]
+impl TriggerMultiplierPredicateV2 {
+    pub const fn requires_v6(self) -> bool {
+        true
+    }
+
+    pub const fn requires_subtype(self) -> bool {
+        matches!(
+            self,
+            Self::AnotherSourceSubtype
+                | Self::ControlledEnteringLandOrSubtype
+                | Self::EnteringSubtype
+                | Self::SourceSubtype
+        )
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::AnotherSourceSubtype => "another_source_subtype",
+            Self::BorrowedPermanentSource => "borrowed_permanent_source",
+            Self::CastOrCopyInstantSorcery => "cast_or_copy_instant_sorcery",
+            Self::ColorlessSpellOrAnotherPermanent => "colorless_spell_or_another_permanent",
+            Self::ControlledCombatDamagePlayer => "controlled_combat_damage_player",
+            Self::ControlledCreatureAttacks => "controlled_creature_attacks",
+            Self::ControlledEnteringLandOrSubtype => "controlled_entering_land_or_subtype",
+            Self::ControlledPermanentSource => "controlled_permanent_source",
+            Self::CreatureAttacks => "creature_attacks",
+            Self::CreatureDies => "creature_dies",
+            Self::EnteringSubtype => "entering_subtype",
+            Self::EquippedCreatureSource => "equipped_creature_source",
+            Self::EquippedSourceOrAttachedEquipment => "equipped_source_or_attached_equipment",
+            Self::LandEnters => "land_enters",
+            Self::LegendaryCreatureSource => "legendary_creature_source",
+            Self::LegendaryOrArtifactEntersLeaves => "legendary_or_artifact_enters_leaves",
+            Self::NinjaCreatureSource => "ninja_creature_source",
+            Self::PermanentEnters => "permanent_enters",
+            Self::PlayerDrawsCard => "player_draws_card",
+            Self::PowerAtMostTwoCreatureSource => "power_at_most_two_creature_source",
+            Self::ShamanOrAnotherWizard => "shaman_or_another_wizard",
+            Self::SourceSubtype => "source_subtype",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, Error> {
+        match raw {
+            "another_source_subtype" => Ok(Self::AnotherSourceSubtype),
+            "borrowed_permanent_source" => Ok(Self::BorrowedPermanentSource),
+            "cast_or_copy_instant_sorcery" => Ok(Self::CastOrCopyInstantSorcery),
+            "colorless_spell_or_another_permanent" => Ok(Self::ColorlessSpellOrAnotherPermanent),
+            "controlled_combat_damage_player" => Ok(Self::ControlledCombatDamagePlayer),
+            "controlled_creature_attacks" => Ok(Self::ControlledCreatureAttacks),
+            "controlled_entering_land_or_subtype" => Ok(Self::ControlledEnteringLandOrSubtype),
+            "controlled_permanent_source" => Ok(Self::ControlledPermanentSource),
+            "creature_attacks" => Ok(Self::CreatureAttacks),
+            "creature_dies" => Ok(Self::CreatureDies),
+            "entering_subtype" => Ok(Self::EnteringSubtype),
+            "equipped_creature_source" => Ok(Self::EquippedCreatureSource),
+            "equipped_source_or_attached_equipment" => Ok(Self::EquippedSourceOrAttachedEquipment),
+            "land_enters" => Ok(Self::LandEnters),
+            "legendary_creature_source" => Ok(Self::LegendaryCreatureSource),
+            "legendary_or_artifact_enters_leaves" => Ok(Self::LegendaryOrArtifactEntersLeaves),
+            "ninja_creature_source" => Ok(Self::NinjaCreatureSource),
+            "permanent_enters" => Ok(Self::PermanentEnters),
+            "player_draws_card" => Ok(Self::PlayerDrawsCard),
+            "power_at_most_two_creature_source" => Ok(Self::PowerAtMostTwoCreatureSource),
+            "shaman_or_another_wizard" => Ok(Self::ShamanOrAnotherWizard),
+            "source_subtype" => Ok(Self::SourceSubtype),
+            other => Err(invalid_static_rule(format!(
+                "unsupported trigger-participation.v2 rule {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Typed static rule for `ability.static.trigger-participation.v2` (CR 603.2d).
+///
+/// Mirrors `lowering::w8_static_rules::TriggerParticipationV2Spec` without altering
+/// [`TriggerMultiplierPredicate`] or [`AbilityKind`].
+#[allow(dead_code)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TriggerMultiplierRuleV2 {
+    pub rule: TriggerMultiplierPredicateV2,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subtype: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_faction: Option<TriggerMultiplierFaction>,
+}
+
+#[allow(dead_code)]
+impl TriggerMultiplierRuleV2 {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub const fn additional_count(&self) -> u32 {
+        1
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        match (self.rule.requires_subtype(), self.subtype.as_deref()) {
+            (true, Some(subtype)) => {
+                validate_lowercase_token(subtype, "trigger_multiplier_v2.subtype")?
+            }
+            (true, None) => {
+                return Err(invalid_static_rule(format!(
+                    "trigger-participation.v2 rule {:?} requires a non-empty subtype",
+                    self.rule
+                )));
+            }
+            (false, Some(_)) => {
+                return Err(invalid_static_rule(format!(
+                    "trigger-participation.v2 rule {:?} forbids a subtype qualifier",
+                    self.rule
+                )));
+            }
+            (false, None) => {}
+        }
+        if self.required_faction.is_some()
+            && self.rule != TriggerMultiplierPredicateV2::CreatureAttacks
+        {
+            return Err(invalid_static_rule(
+                "trigger-participation.v2 required_faction is only valid with rule == \"creature_attacks\"",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Relation scope for [`CounterProhibitionRule`] (`ability.static.counter-prohibition.v1`).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CounterProhibitionRelation {
+    Any,
+    #[serde(rename = "self")]
+    SelfPermanent,
+    You,
+    Opponent,
+    Attached,
+    OpponentRemoval,
+}
+
+#[allow(dead_code)]
+impl CounterProhibitionRelation {
+    pub fn parse(raw: &str) -> Result<Self, Error> {
+        match raw {
+            "any" => Ok(Self::Any),
+            "self" => Ok(Self::SelfPermanent),
+            "you" => Ok(Self::You),
+            "opponent" => Ok(Self::Opponent),
+            "attached" => Ok(Self::Attached),
+            "opponent_removal" => Ok(Self::OpponentRemoval),
+            other => Err(invalid_static_rule(format!(
+                "unsupported counter-prohibition relation {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Target kind for [`CounterProhibitionRule`] (`ability.static.counter-prohibition.v1`).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CounterProhibitionTargetKind {
+    Player,
+    Permanent,
+}
+
+#[allow(dead_code)]
+impl CounterProhibitionTargetKind {
+    pub fn parse(raw: &str) -> Result<Self, Error> {
+        match raw {
+            "player" => Ok(Self::Player),
+            "permanent" => Ok(Self::Permanent),
+            other => Err(invalid_static_rule(format!(
+                "unsupported counter-prohibition target_kind {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Typed static rule for `ability.static.counter-prohibition.v1`
+/// (*Solemnity*, *Melira, Sylvok Outcast*, *Blightbeetle*, *Tatterkite*, *Blossombind*,
+/// *Fear of Sleep Paralysis*).
+#[allow(dead_code)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CounterProhibitionRule {
+    pub relation: CounterProhibitionRelation,
+    pub target_kind: CounterProhibitionTargetKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counter_name: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types_any: Vec<CardType>,
+}
+
+#[allow(dead_code)]
+impl CounterProhibitionRule {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if let Some(name) = self.counter_name.as_deref() {
+            if !is_normalized_counter_name(name) {
+                return Err(invalid_static_rule(format!(
+                    "counter-prohibition counter_name must be normalized lowercase, got {name:?}"
+                )));
+            }
+        }
+        if self
+            .types_any
+            .iter()
+            .enumerate()
+            .any(|(idx, card_type)| self.types_any[..idx].contains(card_type))
+        {
+            return Err(invalid_static_rule(
+                "counter-prohibition types_any must contain unique card types",
+            ));
+        }
+        if self
+            .types_any
+            .iter()
+            .any(|t| matches!(t, CardType::Instant | CardType::Sorcery))
+        {
+            return Err(invalid_static_rule(
+                "counter-prohibition types_any cannot include non-permanent card types",
+            ));
+        }
+        match self.target_kind {
+            CounterProhibitionTargetKind::Player => {
+                if !self.types_any.is_empty() {
+                    return Err(invalid_static_rule(
+                        "counter-prohibition targeting players cannot restrict permanent types_any",
+                    ));
+                }
+                if !matches!(
+                    self.relation,
+                    CounterProhibitionRelation::Any | CounterProhibitionRelation::You
+                ) {
+                    return Err(invalid_static_rule(format!(
+                        "counter-prohibition targeting players forbids relation {:?}",
+                        self.relation
+                    )));
+                }
+            }
+            CounterProhibitionTargetKind::Permanent => {
+                if self.relation == CounterProhibitionRelation::SelfPermanent
+                    && !self.types_any.is_empty()
+                {
+                    return Err(invalid_static_rule(
+                        "counter-prohibition with relation == \"self\" forbids types_any",
+                    ));
+                }
+                if self.relation == CounterProhibitionRelation::OpponentRemoval
+                    && self.counter_name.is_none()
+                {
+                    return Err(invalid_static_rule(
+                        "counter-prohibition with relation == \"opponent_removal\" requires counter_name",
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Rule variants emitted for `ability.static.trigger-prohibition.v2` (CR 603.2).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TriggerProhibitionKind {
+    PreventArtifactCreatureEnters,
+    PreventCreatureEnters,
+    PreventCreatureEntersDies,
+    PreventOpponentPermanentEnters,
+}
+
+#[allow(dead_code)]
+impl TriggerProhibitionKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::PreventArtifactCreatureEnters => "prevent_artifact_creature_enters",
+            Self::PreventCreatureEnters => "prevent_creature_enters",
+            Self::PreventCreatureEntersDies => "prevent_creature_enters_dies",
+            Self::PreventOpponentPermanentEnters => "prevent_opponent_permanent_enters",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, Error> {
+        match raw {
+            "prevent_artifact_creature_enters" => Ok(Self::PreventArtifactCreatureEnters),
+            "prevent_creature_enters" => Ok(Self::PreventCreatureEnters),
+            "prevent_creature_enters_dies" => Ok(Self::PreventCreatureEntersDies),
+            "prevent_opponent_permanent_enters" => Ok(Self::PreventOpponentPermanentEnters),
+            other => Err(invalid_static_rule(format!(
+                "unsupported trigger-prohibition.v2 rule {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Typed static rule for `ability.static.trigger-prohibition.v2`
+/// (*Elesh Norn, Mother of Machines*, *Hushbringer*, *Torpor Orb*, *Hushwing Gryff*,
+/// *Tocatli Honor Guard*, *Doorkeeper Thrull*, *Karn, Argent Defender*).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TriggerProhibitionRule {
+    pub rule: TriggerProhibitionKind,
+}
+
+#[allow(dead_code)]
+impl TriggerProhibitionRule {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        Ok(())
+    }
+}
+
+/// Seat scope for [`LegendRuleExemption`] (`ability.static.legend-rule-exemption.v1`, CR 704.5j).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum LegendRuleExemptionScope {
+    Controller,
+    Global,
+}
+
+#[allow(dead_code)]
+impl LegendRuleExemptionScope {
+    pub fn parse(raw: &str) -> Result<Self, Error> {
+        match raw {
+            "controller" => Ok(Self::Controller),
+            "global" => Ok(Self::Global),
+            other => Err(invalid_static_rule(format!(
+                "unsupported legend-rule-exemption scope {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Typed static rule for `ability.static.legend-rule-exemption.v1`
+/// (*Mirror Box*, *Sakashima of a Thousand Faces*, *The Master, Multiplied*, *Mirror Gallery*).
+#[allow(dead_code)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct LegendRuleExemption {
+    pub scope: LegendRuleExemptionScope,
+    pub predicate: ObjectPredicate,
+}
+
+#[allow(dead_code)]
+impl LegendRuleExemption {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        self.predicate.validate()?;
+        if self.predicate.zones.as_slice() != [Zone::Battlefield] {
+            return Err(invalid_static_rule(
+                "legend-rule-exemption predicate must have exact zones == [\"battlefield\"]",
+            ));
+        }
+        if self.predicate.controller != ControllerRelation::Any {
+            return Err(invalid_static_rule(
+                "legend-rule-exemption predicate must leave controller unconstrained (scope carries seat relation)",
+            ));
+        }
+        if self.predicate.exclude_source || self.predicate.is_source {
+            return Err(invalid_static_rule(
+                "legend-rule-exemption predicate cannot restrict to or exclude source",
+            ));
+        }
+        Ok(())
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -287,5 +756,306 @@ impl AbilityDefinition {
     pub fn all_instruction_bodies(&self) -> impl Iterator<Item = &[Operation]> {
         std::iter::once(self.instructions.as_slice())
             .chain(self.modes.iter().map(|mode| mode.instructions.as_slice()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn battlefield_predicate() -> ObjectPredicate {
+        ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::Any,
+            ..ObjectPredicate::default()
+        }
+    }
+
+    #[test]
+    fn counter_prohibition_rule_validates_v6_and_roundtrips() {
+        let solemnity = CounterProhibitionRule {
+            relation: CounterProhibitionRelation::Any,
+            target_kind: CounterProhibitionTargetKind::Permanent,
+            counter_name: None,
+            types_any: vec![
+                CardType::Artifact,
+                CardType::Creature,
+                CardType::Enchantment,
+                CardType::Land,
+            ],
+        };
+        assert!(solemnity.requires_v6());
+        solemnity.validate().expect("Solemnity permanent rule");
+        let rt: CounterProhibitionRule =
+            serde_json::from_str(&serde_json::to_string(&solemnity).expect("ser")).expect("de");
+        assert_eq!(rt, solemnity);
+
+        let melira = CounterProhibitionRule {
+            relation: CounterProhibitionRelation::You,
+            target_kind: CounterProhibitionTargetKind::Player,
+            counter_name: Some("poison".to_string()),
+            types_any: Vec::new(),
+        };
+        melira.validate().expect("Melira player rule");
+
+        let blightbeetle = CounterProhibitionRule {
+            relation: CounterProhibitionRelation::Opponent,
+            target_kind: CounterProhibitionTargetKind::Permanent,
+            counter_name: Some("+1/+1".to_string()),
+            types_any: vec![CardType::Creature],
+        };
+        blightbeetle.validate().expect("Blightbeetle rule");
+
+        let tatterkite = CounterProhibitionRule {
+            relation: CounterProhibitionRelation::SelfPermanent,
+            target_kind: CounterProhibitionTargetKind::Permanent,
+            counter_name: None,
+            types_any: Vec::new(),
+        };
+        let tatter_json = serde_json::to_string(&tatterkite).expect("ser");
+        assert!(tatter_json.contains("\"relation\":\"self\""));
+        let tatter_rt: CounterProhibitionRule = serde_json::from_str(&tatter_json).expect("de");
+        assert_eq!(tatter_rt, tatterkite);
+
+        let fear = CounterProhibitionRule {
+            relation: CounterProhibitionRelation::OpponentRemoval,
+            target_kind: CounterProhibitionTargetKind::Permanent,
+            counter_name: Some("stun".to_string()),
+            types_any: Vec::new(),
+        };
+        fear.validate().expect("Fear of Sleep Paralysis rule");
+
+        // Invalid cases
+        assert!(
+            CounterProhibitionRule {
+                relation: CounterProhibitionRelation::Any,
+                target_kind: CounterProhibitionTargetKind::Permanent,
+                counter_name: Some("Poison".to_string()),
+                types_any: Vec::new(),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CounterProhibitionRule {
+                relation: CounterProhibitionRelation::Any,
+                target_kind: CounterProhibitionTargetKind::Permanent,
+                counter_name: None,
+                types_any: vec![CardType::Creature, CardType::Creature],
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CounterProhibitionRule {
+                relation: CounterProhibitionRelation::Any,
+                target_kind: CounterProhibitionTargetKind::Permanent,
+                counter_name: None,
+                types_any: vec![CardType::Instant],
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CounterProhibitionRule {
+                relation: CounterProhibitionRelation::Opponent,
+                target_kind: CounterProhibitionTargetKind::Player,
+                counter_name: None,
+                types_any: Vec::new(),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CounterProhibitionRule {
+                relation: CounterProhibitionRelation::SelfPermanent,
+                target_kind: CounterProhibitionTargetKind::Permanent,
+                counter_name: None,
+                types_any: vec![CardType::Creature],
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            CounterProhibitionRule {
+                relation: CounterProhibitionRelation::OpponentRemoval,
+                target_kind: CounterProhibitionTargetKind::Permanent,
+                counter_name: None,
+                types_any: Vec::new(),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            serde_json::from_str::<CounterProhibitionRule>(
+                r#"{"relation":"any","target_kind":"permanent","bogus":true}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn trigger_prohibition_rule_validates_v6_and_roundtrips() {
+        for raw in [
+            "prevent_artifact_creature_enters",
+            "prevent_creature_enters",
+            "prevent_creature_enters_dies",
+            "prevent_opponent_permanent_enters",
+        ] {
+            let kind = TriggerProhibitionKind::parse(raw).expect("parse kind");
+            assert_eq!(kind.as_str(), raw);
+            let rule = TriggerProhibitionRule { rule: kind };
+            assert!(rule.requires_v6());
+            rule.validate().expect("valid trigger prohibition");
+            let json = serde_json::to_string(&rule).expect("ser");
+            let rt: TriggerProhibitionRule = serde_json::from_str(&json).expect("de");
+            assert_eq!(rt, rule);
+        }
+        assert!(TriggerProhibitionKind::parse("prevent_land_enters").is_err());
+        assert!(
+            serde_json::from_str::<TriggerProhibitionRule>(
+                r#"{"rule":"prevent_creature_enters","extra":1}"#
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn legend_rule_exemption_validates_v6_and_roundtrips() {
+        let mirror_gallery = LegendRuleExemption {
+            scope: LegendRuleExemptionScope::Global,
+            predicate: battlefield_predicate(),
+        };
+        assert!(mirror_gallery.requires_v6());
+        mirror_gallery.validate().expect("Mirror Gallery");
+        let rt: LegendRuleExemption =
+            serde_json::from_str(&serde_json::to_string(&mirror_gallery).expect("ser"))
+                .expect("de");
+        assert_eq!(rt, mirror_gallery);
+
+        let master = LegendRuleExemption {
+            scope: LegendRuleExemptionScope::Controller,
+            predicate: ObjectPredicate {
+                types_all: vec![CardType::Creature],
+                token: Some(true),
+                ..battlefield_predicate()
+            },
+        };
+        master.validate().expect("The Master, Multiplied");
+
+        // Invalid cases: wrong zone, constrained controller, exclude_source, is_source
+        assert!(
+            LegendRuleExemption {
+                scope: LegendRuleExemptionScope::Controller,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    ..battlefield_predicate()
+                },
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            LegendRuleExemption {
+                scope: LegendRuleExemptionScope::Controller,
+                predicate: ObjectPredicate {
+                    controller: ControllerRelation::ContextController,
+                    ..battlefield_predicate()
+                },
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            LegendRuleExemption {
+                scope: LegendRuleExemptionScope::Controller,
+                predicate: ObjectPredicate {
+                    exclude_source: true,
+                    ..battlefield_predicate()
+                },
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            LegendRuleExemption {
+                scope: LegendRuleExemptionScope::Controller,
+                predicate: ObjectPredicate {
+                    is_source: true,
+                    ..battlefield_predicate()
+                },
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(LegendRuleExemptionScope::parse("opponents").is_err());
+    }
+
+    #[test]
+    fn trigger_multiplier_helpers_and_v2_validate_v6_and_roundtrip() {
+        assert!(TriggerMultiplierPredicate::AnotherCreatureOfChosenType.requires_v6());
+        assert_eq!(
+            TriggerMultiplierPredicate::ArtifactOrCreatureEnters.as_str(),
+            "artifact_or_creature_enters"
+        );
+
+        let katara = TriggerMultiplierRuleV2 {
+            rule: TriggerMultiplierPredicateV2::SourceSubtype,
+            subtype: Some("ally".to_string()),
+            required_faction: None,
+        };
+        assert!(katara.requires_v6());
+        assert_eq!(katara.additional_count(), 1);
+        katara.validate().expect("Katara");
+        let rt: TriggerMultiplierRuleV2 =
+            serde_json::from_str(&serde_json::to_string(&katara).expect("ser")).expect("de");
+        assert_eq!(rt, katara);
+
+        let windcrag = TriggerMultiplierRuleV2 {
+            rule: TriggerMultiplierPredicateV2::CreatureAttacks,
+            subtype: None,
+            required_faction: Some(TriggerMultiplierFaction::Mardu),
+        };
+        windcrag.validate().expect("Windcrag Siege");
+        let wg_json = serde_json::to_string(&windcrag).expect("ser");
+        assert!(wg_json.contains("\"required_faction\":\"Mardu\""));
+        let wg_rt: TriggerMultiplierRuleV2 = serde_json::from_str(&wg_json).expect("de");
+        assert_eq!(wg_rt, windcrag);
+
+        // Missing subtype, extra subtype, invalid faction rule, unknown rule
+        assert!(
+            TriggerMultiplierRuleV2 {
+                rule: TriggerMultiplierPredicateV2::SourceSubtype,
+                subtype: None,
+                required_faction: None,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            TriggerMultiplierRuleV2 {
+                rule: TriggerMultiplierPredicateV2::LandEnters,
+                subtype: Some("forest".to_string()),
+                required_faction: None,
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            TriggerMultiplierRuleV2 {
+                rule: TriggerMultiplierPredicateV2::LandEnters,
+                subtype: None,
+                required_faction: Some(TriggerMultiplierFaction::Mardu),
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(TriggerMultiplierPredicateV2::parse("bogus_rule").is_err());
+        assert!(
+            serde_json::from_str::<TriggerMultiplierRuleV2>(
+                r#"{"rule":"land_enters","bogus":true}"#
+            )
+            .is_err()
+        );
     }
 }

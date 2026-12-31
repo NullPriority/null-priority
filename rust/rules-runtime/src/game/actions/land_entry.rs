@@ -100,15 +100,8 @@ fn land_announcement(
         .ok_or_else(|| reject("The selected land cannot be played in this window"))
 }
 
-fn top_of_library_filter_allows_land(filter: TopOfLibraryFilter) -> bool {
-    matches!(
-        filter,
-        TopOfLibraryFilter::Any
-            | TopOfLibraryFilter::Lands
-            | TopOfLibraryFilter::CardType {
-                card_type: CardType::Land
-            }
-    )
+fn top_of_library_filter_allows_land(filter: &TopOfLibraryFilter) -> bool {
+    filter.allows_lands()
 }
 
 fn card_allows_own_graveyard_land_play(printed: &CardDefinition) -> bool {
@@ -140,7 +133,7 @@ fn has_battlefield_top_library_land_permission(
                 &program.kind,
                 AbilityKind::CastPermission {
                     permission: CastPermission::PlayFromTopOfLibrary { filter }
-                } if top_of_library_filter_allows_land(*filter)
+                } if top_of_library_filter_allows_land(filter)
             )
         }) {
             return Ok(true);

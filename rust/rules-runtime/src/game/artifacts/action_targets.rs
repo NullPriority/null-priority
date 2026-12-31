@@ -67,6 +67,22 @@ pub(super) fn validate_unique_group_ids(ids: &[TargetGroupId]) -> Result<(), &'s
     Ok(())
 }
 
+/// Filter selecting which non-spell stack abilities a `TargetRequirement::StackAbility` matches.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StackAbilityKind {
+    #[default]
+    Any,
+    Activated,
+    Triggered,
+}
+
+impl StackAbilityKind {
+    pub fn is_any(&self) -> bool {
+        *self == Self::Any
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum TargetRequirement {
@@ -112,6 +128,12 @@ pub enum TargetRequirement {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         predicate: Option<ObjectPredicate>,
     },
+    StackAbility {
+        #[serde(default, skip_serializing_if = "StackAbilityKind::is_any")]
+        kind: StackAbilityKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source_predicate: Option<ObjectPredicate>,
+    },
 }
 
 impl TargetRequirement {
@@ -136,7 +158,10 @@ impl TargetRequirement {
     }
 
     pub fn is_stack(&self) -> bool {
-        matches!(self, Self::StackSpell { .. } | Self::StackSpellOrAbility { .. })
+        matches!(
+            self,
+            Self::StackSpell { .. } | Self::StackSpellOrAbility { .. } | Self::StackAbility { .. }
+        )
     }
 
     pub fn is_battlefield_object(&self) -> bool {
@@ -175,6 +200,11 @@ impl TargetRequirement {
             Self::StackSpell { predicate, .. } | Self::StackSpellOrAbility { predicate, .. } => {
                 predicate.as_ref().is_some_and(ObjectPredicate::requires_v4)
             }
+            Self::StackAbility {
+                source_predicate, ..
+            } => source_predicate
+                .as_ref()
+                .is_some_and(ObjectPredicate::requires_v4),
             _ => false,
         }
     }
@@ -190,6 +220,7 @@ impl TargetRequirement {
                 | Self::Battle
                 | Self::ObjectAlternatives { .. }
                 | Self::StackSpellOrAbility { .. }
+                | Self::StackAbility { .. }
                 | Self::AnyGraveyard { .. }
                 | Self::Exile { .. }
         )
@@ -213,6 +244,14 @@ impl TargetRequirement {
             Self::Exile { predicate } => validate_predicate_in_zone(predicate, Some(Zone::Exile)),
             Self::StackSpell { predicate, .. } | Self::StackSpellOrAbility { predicate, .. } => {
                 validate_stack_predicate(predicate.as_ref())
+            }
+            Self::StackAbility {
+                source_predicate, ..
+            } => {
+                if let Some(predicate) = source_predicate {
+                    validate_predicate_in_zone(predicate, None)?;
+                }
+                Ok(())
             }
             Self::AnyTarget
             | Self::PermanentOrPlayer
@@ -247,7 +286,9 @@ impl TargetRequirement {
                 .any(|predicate| predicate.zones.contains(&zone)),
             Self::OwnGraveyard { .. } | Self::AnyGraveyard { .. } => zone == Zone::Graveyard,
             Self::Exile { .. } => zone == Zone::Exile,
-            Self::StackSpell { .. } | Self::StackSpellOrAbility { .. } => zone == Zone::Stack,
+            Self::StackSpell { .. }
+            | Self::StackSpellOrAbility { .. }
+            | Self::StackAbility { .. } => zone == Zone::Stack,
         }
     }
 }
@@ -1384,5 +1425,114 @@ mod tests {
         };
         assert!(base.validate().is_ok());
         assert!(base.requires_v6());
+    }
+
+    #[test]
+    fn stack_ability_kind_and_source_predicate_validate_and_roundtrip() {
+        use crate::game::artifacts::CardType;
+
+        assert_eq!(StackAbilityKind::default(), StackAbilityKind::Any);
+        assert!(StackAbilityKind::Any.is_any());
+        assert!(!StackAbilityKind::Activated.is_any());
+        assert!(!StackAbilityKind::Triggered.is_any());
+
+        let any_ability = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: None,
+        };
+        assert!(any_ability.is_stack());
+        assert!(!any_ability.is_player());
+        assert!(!any_ability.is_opponent_only());
+        assert!(!any_ability.is_battlefield_object());
+        assert!(any_ability.requires_v6());
+        assert!(!any_ability.requires_v4());
+        assert!(any_ability.matches_zone(Zone::Stack));
+        assert!(!any_ability.matches_zone(Zone::Battlefield));
+        assert!(any_ability.validate().is_ok());
+
+        let any_json = serde_json::to_string(&any_ability).expect("serialize any StackAbility");
+        assert_eq!(any_json, r#"{"stack_ability":{}}"#);
+        let any_roundtrip: TargetRequirement =
+            serde_json::from_str(&any_json).expect("deserialize any StackAbility");
+        assert_eq!(any_roundtrip, any_ability);
+
+        let activated = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Activated,
+            source_predicate: None,
+        };
+        let activated_json =
+            serde_json::to_string(&activated).expect("serialize activated StackAbility");
+        assert_eq!(activated_json, r#"{"stack_ability":{"kind":"activated"}}"#);
+        assert_eq!(
+            serde_json::from_str::<TargetRequirement>(&activated_json)
+                .expect("deserialize activated StackAbility"),
+            activated
+        );
+
+        let triggered = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Triggered,
+            source_predicate: None,
+        };
+        let triggered_json =
+            serde_json::to_string(&triggered).expect("serialize triggered StackAbility");
+        assert_eq!(triggered_json, r#"{"stack_ability":{"kind":"triggered"}}"#);
+        assert_eq!(
+            serde_json::from_str::<TargetRequirement>(&triggered_json)
+                .expect("deserialize triggered StackAbility"),
+            triggered
+        );
+
+        // Source predicates describe the ability's source object (not the stack entry itself).
+        let artifact_or_enchantment_source = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_any: vec![CardType::Artifact, CardType::Enchantment],
+            ..ObjectPredicate::default()
+        };
+        let green_slime = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(artifact_or_enchantment_source.clone()),
+        };
+        assert!(green_slime.validate().is_ok());
+        assert!(green_slime.requires_v6());
+        assert!(!green_slime.requires_v4());
+        let slime_json = serde_json::to_string(&green_slime).expect("serialize filtered StackAbility");
+        let slime_roundtrip: TargetRequirement =
+            serde_json::from_str(&slime_json).expect("deserialize filtered StackAbility");
+        assert_eq!(slime_roundtrip, green_slime);
+
+        let multi_zone_source = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Activated,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield, Zone::Graveyard],
+                ..ObjectPredicate::default()
+            }),
+        };
+        assert!(multi_zone_source.validate().is_ok());
+
+        let v4_source = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Triggered,
+            source_predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_none: vec![CardType::Land],
+                ..ObjectPredicate::default()
+            }),
+        };
+        assert!(v4_source.validate().is_ok());
+        assert!(v4_source.requires_v4());
+        assert!(v4_source.requires_v6());
+
+        let empty_zone_source = TargetRequirement::StackAbility {
+            kind: StackAbilityKind::Any,
+            source_predicate: Some(ObjectPredicate {
+                zones: Vec::new(),
+                ..ObjectPredicate::default()
+            }),
+        };
+        assert!(empty_zone_source.validate().is_err());
+
+        assert!(
+            serde_json::from_str::<TargetRequirement>(r#"{"stack_ability":{"exclude_self":true}}"#)
+                .is_err()
+        );
     }
 }

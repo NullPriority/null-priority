@@ -3,14 +3,14 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::definition;
-use super::facts::CharacteristicRead;
+use super::facts::{CharacteristicFacts, CharacteristicRead};
 use super::soulbond::live_soulbond_partner;
 use super::forms::{
     CopyValues, EarlyFacts, FaceDownValues, NameStickerEdit, TextBoxSnapshot, TextTransferMode,
     early_facts, is_non_creature_subtype,
 };
 use super::keyword_order::{KeywordEdit, StampedKeywordEdit, apply_keyword_edits, grant_keywords};
-use super::predicates::{MatchContext, PredicateFacts};
+use super::predicates::{MatchContext, PredicateFacts, matches_with_state};
 use super::quantities::{
     base_values, public_condition_holds, quantity_stat_deltas_excluding_recipient,
 };
@@ -1004,12 +1004,7 @@ impl AdditiveValues {
     }
 
     fn finish(self) -> Result<ResultValues, Error> {
-        let narrow = |value: Option<i64>| {
-            value
-                .map(i32::try_from)
-                .transpose()
-                .map_err(|_| stat_range_error())
-        };
+        let (power, toughness) = narrow_stats(self.stats)?;
         let toxic_value = if !self.keywords.contains(&Keyword::Toxic) {
             0
         } else if self.granted_toxic > 0 {
@@ -1018,8 +1013,8 @@ impl AdditiveValues {
             count_toxic_keywords(&self.keywords)
         };
         Ok(ResultValues {
-            power: narrow(self.stats.0)?,
-            toughness: narrow(self.stats.1)?,
+            power,
+            toughness,
             keywords: self.keywords,
             protection: self.protection,
             hexproof_from: self.hexproof_from,
@@ -1313,6 +1308,330 @@ fn binding_matches(
     })
 }
 
+fn narrow_stats(stats: Stats) -> Result<(Option<i32>, Option<i32>), Error> {
+    let narrow = |value: Option<i64>| {
+        value
+            .map(i32::try_from)
+            .transpose()
+            .map_err(|_| stat_range_error())
+    };
+    Ok((narrow(stats.0)?, narrow(stats.1)?))
+}
+
+fn static_effect_modifies_keywords(active: StaticEffect<'_>) -> bool {
+    if !active.base().modifier.keywords.is_empty() {
+        return true;
+    }
+    matches!(
+        active,
+        StaticEffect::Qualified(qualified)
+            if qualified
+                .granted_abilities
+                .iter()
+                .any(|granted| granted_ability_keyword(granted).is_some())
+    )
+}
+
+fn snapshot_keywords(
+    base_keywords: &[Keyword],
+    edits: Option<&[StampedKeywordEdit<'_>]>,
+) -> Vec<Keyword> {
+    let mut keywords = base_keywords.to_vec();
+    if let Some(edits) = edits {
+        let mut ordered = edits.to_vec();
+        apply_keyword_edits(&mut keywords, &mut ordered);
+    }
+    keywords
+}
+
+struct DeferredStatic<'a> {
+    source: &'a Card,
+    active: StaticEffect<'a>,
+    timestamp: u64,
+    modifies_keywords: bool,
+    applied: bool,
+    condition_ok: Option<bool>,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn apply_matched_static_effect<'e, 'k>(
+    state: &State,
+    card: &Card,
+    early: &EarlyFacts<'_>,
+    sources: &StaticSources<'_>,
+    source: &'e Card,
+    active: StaticEffect<'e>,
+    timestamp: u64,
+    opcode: u8,
+    last_hexproof_loss: Option<u64>,
+    values: &mut AdditiveValues,
+    keyword_edits: &mut Option<Vec<StampedKeywordEdit<'k>>>,
+) -> Result<bool, Error>
+where
+    'e: 'k,
+{
+    let effect = active.base();
+    let context = MatchContext {
+        controller: source.controller,
+        source: Some(source.reference()),
+    };
+    if let StaticEffect::Qualified(qualified) = active {
+        if let Some(condition) = &qualified.condition
+            && !public_condition_holds(
+                state,
+                sources.catalog,
+                condition,
+                context,
+                Some(card.reference()),
+            )?
+        {
+            return Ok(false);
+        }
+        if let Some(quantity) = &qualified.quantity {
+            let excluded = qualified
+                .exclude_recipient_from_quantity
+                .then_some(card.reference());
+            if let Some((power, toughness)) = quantity_stat_deltas_excluding_recipient(
+                state,
+                sources.catalog,
+                quantity,
+                context,
+                excluded,
+            )? {
+                values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
+            }
+        }
+        if let Some(recipient_quantity) = &qualified.recipient_quantity {
+            let (power, toughness) = recipient_quantity_stat_deltas(
+                state,
+                sources.catalog,
+                card,
+                early,
+                recipient_quantity,
+                context,
+            )?;
+            values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
+        }
+        if early.ability_loss_at.is_none_or(|loss| timestamp >= loss) {
+            values.apply_protection(&qualified.protection);
+            if last_hexproof_loss.is_none_or(|loss| timestamp > loss) {
+                extend_unique(&mut values.hexproof_from, &qualified.hexproof_from);
+                extend_unique(
+                    &mut values.hexproof_from_qualities,
+                    &qualified.hexproof_from_qualities,
+                );
+                for quality in &qualified.hexproof_from_qualities {
+                    if let HexproofQuality::Color { color } = quality {
+                        push_unique(&mut values.hexproof_from, *color);
+                    }
+                }
+            }
+            for granted in &qualified.granted_abilities {
+                if let GrantedAbility::Toxic { value } = granted {
+                    values.granted_toxic = values.granted_toxic.saturating_add(*value);
+                }
+                push_unique(&mut values.granted_abilities, granted.clone());
+            }
+        }
+        for granted in &qualified.granted_abilities {
+            if let Some(keyword) = granted_ability_keyword(granted) {
+                if let Some(edits) = keyword_edits {
+                    edits.push(StampedKeywordEdit {
+                        timestamp,
+                        edit: KeywordEdit::GrantOne(keyword),
+                    });
+                } else {
+                    grant_keywords(&mut values.keywords, &[keyword]);
+                }
+            }
+        }
+        for rule in &qualified.declaration_rules {
+            values.apply_declaration_rule(rule);
+        }
+    }
+    values.apply_stats(&effect.modifier, opcode)?;
+    if let Some(edits) = keyword_edits {
+        if !effect.modifier.keywords.is_empty() {
+            edits.push(StampedKeywordEdit {
+                timestamp,
+                edit: KeywordEdit::Grant(&effect.modifier.keywords),
+            });
+        }
+    } else {
+        grant_keywords(&mut values.keywords, &effect.modifier.keywords);
+    }
+    Ok(true)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn evaluate_deferred_battlefield_statics<'e, 'k>(
+    state: &State,
+    card: &Card,
+    early: &EarlyFacts<'_>,
+    sources: &StaticSources<'_>,
+    deferred: &mut [DeferredStatic<'e>],
+    opcode: u8,
+    last_hexproof_loss: Option<u64>,
+    values: &mut AdditiveValues,
+    keyword_edits: &mut Option<Vec<StampedKeywordEdit<'k>>>,
+) -> Result<(), Error>
+where
+    'e: 'k,
+{
+    let mut snapshot = CharacteristicFacts {
+        reference: card.reference(),
+        zone: card.zone,
+        controller: card.controller,
+        name: early.name().to_owned(),
+        legendary: early.legendary,
+        basic: early.basic,
+        snow: early.snow,
+        world: early.world,
+        types: early.types.to_vec(),
+        subtypes: early.subtypes.to_vec(),
+        all_creature_types: early.all_creature_types,
+        colors: early.colors.to_vec(),
+        mana_value: Some(early.mana_value()),
+        power: None,
+        toughness: None,
+        keywords: Vec::new(),
+        protection: Vec::new(),
+        hexproof_from: Vec::new(),
+        hexproof_from_qualities: Vec::new(),
+        toxic_value: 0,
+        declaration_rules: Vec::new(),
+        band_qualities: Vec::new(),
+    };
+
+    // Each iteration transitions at least one entry from unapplied to applied,
+    // bounding runtime strictly to deferred.len() + 1 passes.
+    loop {
+        let (power, toughness) = narrow_stats(values.stats)?;
+        snapshot.power = power;
+        snapshot.toughness = toughness;
+        snapshot.keywords = snapshot_keywords(&values.keywords, keyword_edits.as_deref());
+
+        // CR 613.1: Evaluate Layer 6 (keyword-modifying) deferred effects strictly
+        // before Layer 7 stat/declaration deferred effects so granted keywords feed
+        // downstream keyword predicates without spurious cycle failures.
+        let mut applied_layer6 = false;
+        for entry in deferred.iter_mut() {
+            if entry.applied || !entry.modifies_keywords || entry.condition_ok == Some(false) {
+                continue;
+            }
+            let context = MatchContext {
+                controller: entry.source.controller,
+                source: Some(entry.source.reference()),
+            };
+            if !matches_with_state(
+                state,
+                sources.catalog,
+                card,
+                &snapshot,
+                entry.active.base().recipients.predicate(),
+                context,
+            ) {
+                continue;
+            }
+            if apply_matched_static_effect(
+                state,
+                card,
+                early,
+                sources,
+                entry.source,
+                entry.active,
+                entry.timestamp,
+                opcode,
+                last_hexproof_loss,
+                values,
+                keyword_edits,
+            )? {
+                entry.applied = true;
+                applied_layer6 = true;
+            } else {
+                entry.condition_ok = Some(false);
+            }
+        }
+        if applied_layer6 {
+            continue;
+        }
+
+        let mut applied_layer7 = false;
+        for entry in deferred.iter_mut() {
+            if entry.applied || entry.modifies_keywords || entry.condition_ok == Some(false) {
+                continue;
+            }
+            let context = MatchContext {
+                controller: entry.source.controller,
+                source: Some(entry.source.reference()),
+            };
+            if !matches_with_state(
+                state,
+                sources.catalog,
+                card,
+                &snapshot,
+                entry.active.base().recipients.predicate(),
+                context,
+            ) {
+                continue;
+            }
+            if apply_matched_static_effect(
+                state,
+                card,
+                early,
+                sources,
+                entry.source,
+                entry.active,
+                entry.timestamp,
+                opcode,
+                last_hexproof_loss,
+                values,
+                keyword_edits,
+            )? {
+                entry.applied = true;
+                applied_layer7 = true;
+            } else {
+                entry.condition_ok = Some(false);
+            }
+        }
+        if !applied_layer7 {
+            break;
+        }
+    }
+
+    // Verify the converged assignment is a true fixed point; any entry whose
+    // completed-characteristic predicate flipped after application is a genuine
+    // self-invalidating or cross-layer dependency cycle and must fail closed.
+    let (power, toughness) = narrow_stats(values.stats)?;
+    snapshot.power = power;
+    snapshot.toughness = toughness;
+    snapshot.keywords = snapshot_keywords(&values.keywords, keyword_edits.as_deref());
+    for entry in deferred.iter() {
+        if entry.condition_ok == Some(false) {
+            continue;
+        }
+        let context = MatchContext {
+            controller: entry.source.controller,
+            source: Some(entry.source.reference()),
+        };
+        let still_matches = matches_with_state(
+            state,
+            sources.catalog,
+            card,
+            &snapshot,
+            entry.active.base().recipients.predicate(),
+            context,
+        );
+        if entry.applied != still_matches {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "continuous effect completed-characteristic predicate formed a dependency cycle",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Earlier facts establish membership, and layer 7a precedes additive stats.
 pub(super) fn current_values(
     state: &State,
@@ -1438,6 +1757,7 @@ pub(super) fn current_values(
             edit: KeywordEdit::RemoveAll,
         });
     }
+    let mut deferred = Vec::new();
     for &(source, active) in &sources.sources {
         let effect = active.base();
         if !binding_matches(state, sources.catalog, source, card, &effect.recipients)? {
@@ -1450,6 +1770,17 @@ pub(super) fn current_values(
         };
         let predicate = effect.recipients.predicate();
         if predicate.needs_completed_facts() {
+            if matches!(effect.recipients, RecipientBinding::Battlefield { .. }) {
+                deferred.push(DeferredStatic {
+                    source,
+                    active,
+                    timestamp,
+                    modifies_keywords: static_effect_modifies_keywords(active),
+                    applied: false,
+                    condition_ok: None,
+                });
+                continue;
+            }
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
                 "static modifier requires unavailable completed characteristic dependencies",
@@ -1476,91 +1807,19 @@ pub(super) fn current_values(
                 continue;
             }
         }
-        if let StaticEffect::Qualified(qualified) = active {
-            if let Some(condition) = &qualified.condition
-                && !public_condition_holds(
-                    state,
-                    sources.catalog,
-                    condition,
-                    context,
-                    Some(card.reference()),
-                )?
-            {
-                continue;
-            }
-            if let Some(quantity) = &qualified.quantity {
-                let excluded = qualified
-                    .exclude_recipient_from_quantity
-                    .then_some(card.reference());
-                if let Some((power, toughness)) = quantity_stat_deltas_excluding_recipient(
-                    state,
-                    sources.catalog,
-                    quantity,
-                    context,
-                    excluded,
-                )? {
-                    values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
-                }
-            }
-            if let Some(recipient_quantity) = &qualified.recipient_quantity {
-                let (power, toughness) = recipient_quantity_stat_deltas(
-                    state,
-                    sources.catalog,
-                    card,
-                    early,
-                    recipient_quantity,
-                    context,
-                )?;
-                values.adjust_stats(opcode, i64::from(power), i64::from(toughness))?;
-            }
-            if early.ability_loss_at.is_none_or(|loss| timestamp >= loss) {
-                values.apply_protection(&qualified.protection);
-                if last_hexproof_loss.is_none_or(|loss| timestamp > loss) {
-                    extend_unique(&mut values.hexproof_from, &qualified.hexproof_from);
-                    extend_unique(
-                        &mut values.hexproof_from_qualities,
-                        &qualified.hexproof_from_qualities,
-                    );
-                    for quality in &qualified.hexproof_from_qualities {
-                        if let HexproofQuality::Color { color } = quality {
-                            push_unique(&mut values.hexproof_from, *color);
-                        }
-                    }
-                }
-                for granted in &qualified.granted_abilities {
-                    if let GrantedAbility::Toxic { value } = granted {
-                        values.granted_toxic = values.granted_toxic.saturating_add(*value);
-                    }
-                    push_unique(&mut values.granted_abilities, granted.clone());
-                }
-            }
-            for granted in &qualified.granted_abilities {
-                if let Some(keyword) = granted_ability_keyword(granted) {
-                    if let Some(edits) = &mut keyword_edits {
-                        edits.push(StampedKeywordEdit {
-                            timestamp,
-                            edit: KeywordEdit::GrantOne(keyword),
-                        });
-                    } else {
-                        grant_keywords(&mut values.keywords, &[keyword]);
-                    }
-                }
-            }
-            for rule in &qualified.declaration_rules {
-                values.apply_declaration_rule(rule);
-            }
-        }
-        values.apply_stats(&effect.modifier, opcode)?;
-        if let Some(edits) = &mut keyword_edits {
-            if !effect.modifier.keywords.is_empty() {
-                edits.push(StampedKeywordEdit {
-                    timestamp,
-                    edit: KeywordEdit::Grant(&effect.modifier.keywords),
-                });
-            }
-        } else {
-            grant_keywords(&mut values.keywords, &effect.modifier.keywords);
-        }
+        apply_matched_static_effect(
+            state,
+            card,
+            early,
+            sources,
+            source,
+            active,
+            timestamp,
+            opcode,
+            last_hexproof_loss,
+            &mut values,
+            &mut keyword_edits,
+        )?;
     }
     for &(source, recipients, quality) in &sources.band_grants {
         let context = MatchContext {
@@ -1602,6 +1861,19 @@ pub(super) fn current_values(
         if let Some(rule) = &effect.declaration_rule {
             values.apply_declaration_rule(rule);
         }
+    }
+    if !deferred.is_empty() {
+        evaluate_deferred_battlefield_statics(
+            state,
+            card,
+            early,
+            sources,
+            &mut deferred,
+            opcode,
+            last_hexproof_loss,
+            &mut values,
+            &mut keyword_edits,
+        )?;
     }
     if let Some(edits) = &mut keyword_edits {
         apply_keyword_edits(&mut values.keywords, edits);
@@ -2624,7 +2896,7 @@ mod tests {
         .unwrap_err();
         assert_eq!(err.code, ErrorCode::UnsupportedCapability);
 
-        // Static modifier predicate requiring completed facts fails closed.
+        // Battlefield static modifier predicate requiring completed facts evaluates cleanly.
         let early = early_facts(&state, &catalog, card).unwrap();
         let completed_mod = ContinuousModifier {
             recipients: RecipientBinding::Battlefield {
@@ -2644,6 +2916,588 @@ mod tests {
         let sources = StaticSources {
             catalog: &catalog,
             sources: vec![(card, StaticEffect::Fixed(&completed_mod))],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let result = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((result.power, result.toughness), (Some(4), Some(4)));
+
+        // Non-Battlefield binding requiring completed facts still fails closed.
+        let non_battlefield_completed = ContinuousModifier {
+            recipients: RecipientBinding::SourceObject {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_all: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 1,
+                toughness: 1,
+                keywords: Vec::new(),
+            },
+        };
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![(card, StaticEffect::Fixed(&non_battlefield_completed))],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let err = current_values(&state, card, &early, &sources).err().unwrap();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+    }
+
+    #[test]
+    fn completed_predicate_gravitational_shift_tracks_flying_grants_and_losses() {
+        use crate::game::artifacts::ObjectPredicate;
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let seat_a = SeatId(0);
+        let creature = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let shift_src = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let grant_src = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+
+        let with_flying = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_all: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 2,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        };
+        let without_flying = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_none: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: -2,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        };
+        let grant_flying = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: vec![Keyword::Flying],
+            },
+        };
+
+        // Without flying: -2/-0 applies (2/2 -> 0/2).
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(shift_src).unwrap(), StaticEffect::Fixed(&with_flying)),
+                (
+                    state.object(shift_src).unwrap(),
+                    StaticEffect::Fixed(&without_flying),
+                ),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((res.power, res.toughness), (Some(0), Some(2)));
+
+        // Static flying grant: +2/+0 applies (2/2 -> 4/2).
+        let sources_with_grant = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(shift_src).unwrap(), StaticEffect::Fixed(&with_flying)),
+                (
+                    state.object(shift_src).unwrap(),
+                    StaticEffect::Fixed(&without_flying),
+                ),
+                (state.object(grant_src).unwrap(), StaticEffect::Fixed(&grant_flying)),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources_with_grant).unwrap();
+        assert_eq!((res.power, res.toughness), (Some(4), Some(2)));
+        assert!(res.keywords.contains(&Keyword::Flying));
+
+        // Timed flying grant without static flying: +2/+0 applies (2/2 -> 4/2).
+        add_until_end_of_turn(
+            &mut state,
+            &catalog,
+            creature,
+            Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: vec![Keyword::Flying],
+            },
+        )
+        .unwrap();
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(shift_src).unwrap(), StaticEffect::Fixed(&with_flying)),
+                (
+                    state.object(shift_src).unwrap(),
+                    StaticEffect::Fixed(&without_flying),
+                ),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((res.power, res.toughness), (Some(4), Some(2)));
+
+        // Newer timed flying loss overrides earlier static flying grant: -2/-0 applies (2/2 -> 0/2).
+        remove_keywords_until_end_of_turn_set(&mut state, &catalog, &[creature], vec![Keyword::Flying])
+            .unwrap();
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources_with_grant = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(shift_src).unwrap(), StaticEffect::Fixed(&with_flying)),
+                (
+                    state.object(shift_src).unwrap(),
+                    StaticEffect::Fixed(&without_flying),
+                ),
+                (state.object(grant_src).unwrap(), StaticEffect::Fixed(&grant_flying)),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources_with_grant).unwrap();
+        assert_eq!((res.power, res.toughness), (Some(0), Some(2)));
+        assert!(!res.keywords.contains(&Keyword::Flying));
+    }
+
+    #[test]
+    fn completed_predicate_skrelvs_hive_grants_lifelink_conditionally_on_toxic() {
+        use crate::game::artifacts::quantity::PublicCondition;
+        use crate::game::artifacts::ObjectPredicate;
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let seat_a = SeatId(0);
+        let seat_b = SeatId(1);
+        let creature = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let hive_src = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let toxic_src = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+
+        let hive = QualifiedContinuousModifier {
+            base: ContinuousModifier {
+                recipients: RecipientBinding::Battlefield {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Creature],
+                        keywords_all: vec![Keyword::Toxic],
+                        ..ObjectPredicate::default()
+                    },
+                },
+                modifier: Modifier {
+                    power: 0,
+                    toughness: 0,
+                    keywords: Vec::new(),
+                },
+            },
+            condition: Some(PublicCondition::OpponentPoisonAtLeast { minimum: 3 }),
+            quantity: None,
+            exclude_recipient_from_quantity: false,
+            recipient_quantity: None,
+            protection: Vec::new(),
+            declaration_rules: Vec::new(),
+            form: None,
+            form_changes: Vec::new(),
+            hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            granted_abilities: vec![GrantedAbility::Keyword(Keyword::Lifelink)],
+            all_creature_types: false,
+            leveler_bands: None,
+        };
+        let grant_toxic = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: vec![Keyword::Toxic],
+            },
+        };
+
+        // Poison < 3 with toxic: no lifelink.
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(hive_src).unwrap(), StaticEffect::Qualified(&hive)),
+                (state.object(toxic_src).unwrap(), StaticEffect::Fixed(&grant_toxic)),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources).unwrap();
+        assert!(res.keywords.contains(&Keyword::Toxic));
+        assert!(!res.keywords.contains(&Keyword::Lifelink));
+
+        // Poison >= 3 without toxic: no lifelink.
+        state.player_mut(seat_b).unwrap().poison = 3;
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources_no_toxic = StaticSources {
+            catalog: &catalog,
+            sources: vec![(state.object(hive_src).unwrap(), StaticEffect::Qualified(&hive))],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources_no_toxic).unwrap();
+        assert!(!res.keywords.contains(&Keyword::Lifelink));
+
+        // Poison >= 3 with toxic: grants lifelink.
+        let sources_with_toxic = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(hive_src).unwrap(), StaticEffect::Qualified(&hive)),
+                (state.object(toxic_src).unwrap(), StaticEffect::Fixed(&grant_toxic)),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources_with_toxic).unwrap();
+        assert!(res.keywords.contains(&Keyword::Toxic));
+        assert!(res.keywords.contains(&Keyword::Lifelink));
+    }
+
+    #[test]
+    fn completed_predicate_power_bounds_and_layer_order_converge_cleanly() {
+        use crate::game::artifacts::{ObjectPredicate, PowerBound};
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let seat_a = SeatId(0);
+        let creature = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let src = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+
+        // Challenger Troll-style: creatures with power >= 4 gain BlockCap { maximum: 1 }.
+        let troll = QualifiedContinuousModifier {
+            base: ContinuousModifier {
+                recipients: RecipientBinding::Battlefield {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::ContextController,
+                        types_all: vec![CardType::Creature],
+                        power: Some(PowerBound::AtLeast(4)),
+                        ..ObjectPredicate::default()
+                    },
+                },
+                modifier: Modifier {
+                    power: 0,
+                    toughness: 0,
+                    keywords: Vec::new(),
+                },
+            },
+            condition: None,
+            quantity: None,
+            exclude_recipient_from_quantity: false,
+            recipient_quantity: None,
+            protection: Vec::new(),
+            declaration_rules: vec![DeclarationRestriction::BlockCap { maximum: 1 }],
+            form: None,
+            form_changes: Vec::new(),
+            hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            granted_abilities: Vec::new(),
+            all_creature_types: false,
+            leveler_bands: None,
+        };
+        // Monotonic power-bound buff (Flopsie-style): power >= 4 gets +1/+1.
+        let power_buff = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    power: Some(PowerBound::AtLeast(4)),
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 1,
+                toughness: 1,
+                keywords: Vec::new(),
+            },
+        };
+
+        // At 3/3 (2/2 + one +1/+1 counter): neither applies.
+        state.add_counters(creature, "+1/+1", 1).unwrap();
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(src).unwrap(), StaticEffect::Qualified(&troll)),
+                (state.object(src).unwrap(), StaticEffect::Fixed(&power_buff)),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((res.power, res.toughness), (Some(3), Some(3)));
+        assert!(res.declaration_rules.is_empty());
+
+        // At 4/4 (2/2 + two +1/+1 counters): both apply cleanly (fixed point 5/5 + BlockCap).
+        state.add_counters(creature, "+1/+1", 1).unwrap();
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(src).unwrap(), StaticEffect::Qualified(&troll)),
+                (state.object(src).unwrap(), StaticEffect::Fixed(&power_buff)),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources).unwrap();
+        assert_eq!((res.power, res.toughness), (Some(5), Some(5)));
+        assert_eq!(
+            res.declaration_rules,
+            vec![DeclarationRestriction::BlockCap { maximum: 1 }]
+        );
+
+        // Layer 6 before Layer 7: power >= 4 grants Flying, feeding Gravitational Shift.
+        let power_flying = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    power: Some(PowerBound::AtLeast(4)),
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: vec![Keyword::Flying],
+            },
+        };
+        let with_flying = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_all: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 2,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        };
+        let without_flying = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_none: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: -2,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        };
+        let sources_cross = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(src).unwrap(), StaticEffect::Fixed(&with_flying)),
+                (state.object(src).unwrap(), StaticEffect::Fixed(&without_flying)),
+                (state.object(src).unwrap(), StaticEffect::Fixed(&power_flying)),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res = current_values(&state, card, &early, &sources_cross).unwrap();
+        assert_eq!((res.power, res.toughness), (Some(6), Some(4)));
+        assert!(res.keywords.contains(&Keyword::Flying));
+
+        // Chained Layer 7 -> Layer 6: Flying => +2/+0 => power 4 => Trample.
+        let (mut state2, catalog2) = test_state_and_catalog();
+        let c2 = insert_bf(&mut state2, "91000000-0000-0000-0000-000000000001", seat_a);
+        let s2 = insert_bf(&mut state2, "91000000-0000-0000-0000-000000000001", seat_a);
+        add_until_end_of_turn(
+            &mut state2,
+            &catalog2,
+            c2,
+            Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: vec![Keyword::Flying],
+            },
+        )
+        .unwrap();
+        let power_trample = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    power: Some(PowerBound::AtLeast(4)),
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: vec![Keyword::Trample],
+            },
+        };
+        let card2 = state2.object(c2).unwrap();
+        let early2 = early_facts(&state2, &catalog2, card2).unwrap();
+        let sources2 = StaticSources {
+            catalog: &catalog2,
+            sources: vec![
+                (state2.object(s2).unwrap(), StaticEffect::Fixed(&power_trample)),
+                (state2.object(s2).unwrap(), StaticEffect::Fixed(&with_flying)),
+            ],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let res2 = current_values(&state2, card2, &early2, &sources2).unwrap();
+        assert_eq!((res2.power, res2.toughness), (Some(4), Some(2)));
+        assert!(res2.keywords.contains(&Keyword::Flying));
+        assert!(res2.keywords.contains(&Keyword::Trample));
+    }
+
+    #[test]
+    fn completed_predicate_dependency_cycles_fail_closed() {
+        use crate::game::artifacts::{ObjectPredicate, PowerBound};
+        use crate::game::state::SeatId;
+
+        let (mut state, catalog) = test_state_and_catalog();
+        let seat_a = SeatId(0);
+        let creature = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let src = insert_bf(&mut state, "91000000-0000-0000-0000-000000000001", seat_a);
+        let card = state.object(creature).unwrap();
+        let early = early_facts(&state, &catalog, card).unwrap();
+
+        // Self-invalidating keyword cycle: creatures without flying have flying.
+        let kw_cycle = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_none: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: vec![Keyword::Flying],
+            },
+        };
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![(state.object(src).unwrap(), StaticEffect::Fixed(&kw_cycle))],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let err = current_values(&state, card, &early, &sources).err().unwrap();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+
+        // Self-invalidating power cycle: creatures with power <= 3 get +2/+2 (2/2 -> 4/4).
+        let pt_cycle = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    power: Some(PowerBound::AtMost(3)),
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 2,
+                toughness: 2,
+                keywords: Vec::new(),
+            },
+        };
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![(state.object(src).unwrap(), StaticEffect::Fixed(&pt_cycle))],
+            band_grants: Vec::new(),
+            equipment_grants: Vec::new(),
+        };
+        let err = current_values(&state, card, &early, &sources).err().unwrap();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+
+        // Cross-layer feedback cycle: power <= 3 grants flying + flying gives +2/+0 (2/2 -> 4/2).
+        let low_power_flying = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    power: Some(PowerBound::AtMost(3)),
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: vec![Keyword::Flying],
+            },
+        };
+        let flying_pump = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    types_all: vec![CardType::Creature],
+                    keywords_all: vec![Keyword::Flying],
+                    ..ObjectPredicate::default()
+                },
+            },
+            modifier: Modifier {
+                power: 2,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        };
+        let sources = StaticSources {
+            catalog: &catalog,
+            sources: vec![
+                (state.object(src).unwrap(), StaticEffect::Fixed(&low_power_flying)),
+                (state.object(src).unwrap(), StaticEffect::Fixed(&flying_pump)),
+            ],
             band_grants: Vec::new(),
             equipment_grants: Vec::new(),
         };

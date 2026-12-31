@@ -40,6 +40,9 @@ use crate::game::state::Zone;
 
 const SACRIFICE_CAPABILITY: &str = "casting.additional_cost.fixed_sacrifice";
 const DISCARD_CAPABILITY: &str = "casting.additional_cost.zone_change.fixed_discard";
+const FIXED_DISCARD_SACRIFICE_CAPABILITY: &str = "casting.additional_cost.fixed_discard_sacrifice";
+const AUTO_WHOLE_DISCARD_SACRIFICE_CAPABILITY: &str =
+    "casting.additional_cost.automatic_whole_discard_sacrifice";
 const EXILE_CAPABILITY: &str = "casting.additional_cost.zone_change.fixed_exile";
 const RETURN_TO_OWNER_HAND_CAPABILITY: &str =
     "casting.additional_cost.zone_change.fixed_return_to_owner_hand";
@@ -1435,6 +1438,93 @@ fn printed_x_units(
     if !complex_symbols.iter().any(|s| s == "X") {
         return Ok(0);
     }
+    if ctx.schema_version >= 6 {
+        if ability.event != "resolve" || ability.active_zone != "stack" {
+            return Err(LoweringError::native(
+                "Printed X lacks a closed native amount and fixed target shape",
+            ));
+        }
+        let x_units =
+            super::w8_ext_x_costs::parse_printed_x_units_v6(ctx.schema_version, complex_symbols)?;
+        return match ability.destination.as_deref() {
+            Some("battlefield") => {
+                let has_count_parameter = ability
+                    .target_schema
+                    .as_ref()
+                    .and_then(Value::as_object)
+                    .is_some_and(|obj| obj.contains_key("count_parameter"));
+                if has_count_parameter {
+                    return Err(LoweringError::native(
+                        "Printed X permanent spell with count_parameter target shape has no CostSpec::target_shape field yet",
+                    ));
+                }
+                Ok(x_units)
+            }
+            Some(dest @ ("graveyard" | "exile")) => {
+                let spec = super::w8_ext_x_costs::parse_printed_x_spell_cost_spec(
+                    ctx.schema_version,
+                    complex_symbols,
+                    dest,
+                    &ability.capability_dependencies,
+                    ability.target_schema.as_ref(),
+                )?;
+                match spec.target_shape {
+                    super::w8_ext_x_costs::PrintedXTargetShape::FixedTargets => {
+                        if ability.has_capability(DECLARED_AMOUNT_CAPABILITY) {
+                            Ok(spec.x_units)
+                        } else {
+                            Err(LoweringError::native(
+                                "Printed X lacks a closed native amount and fixed target shape",
+                            ))
+                        }
+                    }
+                    super::w8_ext_x_costs::PrintedXTargetShape::DamageAllocation(alloc) => {
+                        if alloc.schema_version == 2
+                            && alloc.amount.increment == 0
+                            && alloc.amount.double_from.is_none()
+                            && ability
+                                .has_capability("damage.batch.announced_variable_allocation")
+                        {
+                            Ok(spec.x_units)
+                        } else {
+                            Err(LoweringError::native(format!(
+                                "Printed X damage_allocation (schema_version={}, increment={}, double_from={:?}) has no lossless CostSpec/AllocatedDamage::SplitAmount representation yet",
+                                alloc.schema_version,
+                                alloc.amount.increment,
+                                alloc.amount.double_from
+                            )))
+                        }
+                    }
+                    super::w8_ext_x_costs::PrintedXTargetShape::AnnouncedCountParameter(cp) => {
+                        Err(LoweringError::native(format!(
+                            "Printed X count_parameter (selection={:?}, x_units={}) has no CostSpec::target_shape or runtime TargetCount::AnnouncedX admission support yet",
+                            cp.selection, spec.x_units
+                        )))
+                    }
+                    super::w8_ext_x_costs::PrintedXTargetShape::AnnouncedManaValueLimit(amvl) => {
+                        Err(LoweringError::native(format!(
+                            "Printed X announced_mana_value_limit (comparison={:?}, scope={:?}) has no CostSpec::target_shape or TargetRequirement representation yet",
+                            amvl.comparison, amvl.scope
+                        )))
+                    }
+                }
+            }
+            _ => {
+                let has_count_parameter = ability
+                    .target_schema
+                    .as_ref()
+                    .and_then(Value::as_object)
+                    .is_some_and(|obj| obj.contains_key("count_parameter"));
+                if ability.has_capability(DECLARED_AMOUNT_CAPABILITY) && !has_count_parameter {
+                    Ok(x_units)
+                } else {
+                    Err(LoweringError::native(
+                        "Printed X lacks a closed native amount and fixed target shape",
+                    ))
+                }
+            }
+        };
+    }
     let has_count_parameter = ability
         .target_schema
         .as_ref()
@@ -1442,11 +1532,10 @@ fn printed_x_units(
         .is_some_and(|obj| obj.contains_key("count_parameter"));
     let x_count = complex_symbols.iter().filter(|s| s.as_str() == "X").count();
     let all_x = x_count == complex_symbols.len();
-    let has_declared_amount = ability.has_capability(DECLARED_AMOUNT_CAPABILITY)
-        || (ctx.schema_version >= 6 && ability.destination.as_deref() == Some("battlefield"));
+    let has_declared_amount = ability.has_capability(DECLARED_AMOUNT_CAPABILITY);
     if ctx.schema_version < 4
         || !all_x
-        || (ctx.schema_version < 6 && x_count != 1)
+        || x_count != 1
         || ability.event != "resolve"
         || ability.active_zone != "stack"
         || !has_declared_amount
@@ -1474,14 +1563,7 @@ pub fn permanent_printed_x_units(
     if schema_version < 6 || !complex_symbols.iter().any(|s| s == "X") {
         return Ok(0);
     }
-    let x_count = complex_symbols.iter().filter(|s| s.as_str() == "X").count();
-    if x_count != complex_symbols.len() {
-        return Err(LoweringError::native(
-            "Printed {X} combined with hybrid/twobrid/Phyrexian/snow symbols is not yet supported in CostSpec",
-        ));
-    }
-    u16::try_from(x_count)
-        .map_err(|_| LoweringError::native("Printed X count exceeds supported u16 range"))
+    super::w8_ext_x_costs::parse_printed_x_units_v6(schema_version, complex_symbols)
 }
 
 fn separate_fixed_resolution(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> bool {
@@ -1634,8 +1716,51 @@ pub fn lower_spell_cost(
 
     let schema_obj = schema
         .as_object()
-        .filter(|obj| has_exact_keys(obj, &["additional_costs"]))
         .ok_or_else(|| LoweringError::native("Unsupported additional spell price envelope"))?;
+    if ctx.schema_version >= 6 && schema_obj.contains_key("entwine") {
+        let spec =
+            super::w8_cost_addons::parse_entwine_cost_carrier(ctx.schema_version, schema_obj)?;
+        return Err(LoweringError::native(format!(
+            "Entwine cost carrier (mode_ids={:?}) has no CostSpec::entwine field yet",
+            spec.mode_ids
+        )));
+    }
+    if ctx.schema_version >= 6 && schema_obj.contains_key("spree") {
+        let spec =
+            super::w8_cost_addons::parse_spree_cost_carrier(ctx.schema_version, schema_obj)?;
+        return Err(LoweringError::native(format!(
+            "Spree cost carrier ({} modes) has no CostSpec::spree field yet",
+            spec.mode_costs.len()
+        )));
+    }
+    if ctx.schema_version >= 6
+        && schema_obj.get("kind").and_then(Value::as_str) == Some("alternative_additional_cost")
+    {
+        let _spec = super::w8_cost_addons::parse_alternative_additional_cost(
+            ctx.schema_version,
+            schema_obj,
+        )?;
+        return Err(LoweringError::native(
+            "Alternative additional cost has no ObjectCost::Alternative variant yet",
+        ));
+    }
+    let is_fixed_discard_sacrifice =
+        has_exact_keys(schema_obj, &["additional_costs", "fixed_discard_sacrifice"]);
+    if !has_exact_keys(schema_obj, &["additional_costs"]) && !is_fixed_discard_sacrifice {
+        return Err(LoweringError::native(
+            "Unsupported additional spell price envelope",
+        ));
+    }
+    if is_fixed_discard_sacrifice
+        && (ctx.schema_version < 6
+            || schema_obj["fixed_discard_sacrifice"].as_u64() != Some(1)
+            || !ability.has_capability(FIXED_DISCARD_SACRIFICE_CAPABILITY)
+            || ability.has_capability(AUTO_WHOLE_DISCARD_SACRIFICE_CAPABILITY))
+    {
+        return Err(LoweringError::native(
+            "Unsupported additional spell price envelope",
+        ));
+    }
     if ctx.schema_version < 3
         || ability.event != "resolve"
         || ability.active_zone != "stack"
@@ -1649,7 +1774,9 @@ pub fn lower_spell_cost(
     let rows = schema_obj["additional_costs"]
         .as_array()
         .filter(|arr| {
-            if ctx.schema_version >= 6 {
+            if is_fixed_discard_sacrifice {
+                arr.len() == 2
+            } else if ctx.schema_version >= 6 {
                 !arr.is_empty()
             } else {
                 arr.len() == 1
@@ -1658,6 +1785,8 @@ pub fn lower_spell_cost(
         .ok_or_else(|| {
             LoweringError::native("Native additional prices require one or more exact object operands")
         })?;
+    let mut seen_discard = false;
+    let mut seen_sacrifice = false;
     for row in rows {
         let descriptor = row.as_object().ok_or_else(|| {
             LoweringError::native("Native additional prices require exact object operand records")
@@ -1719,13 +1848,99 @@ pub fn lower_spell_cost(
                     "Fixed mana additional cost has no ObjectCost::ManaPayment variant yet",
                 ));
             }
+            Some("alternative_additional_cost") if ctx.schema_version >= 6 => {
+                let _spec = super::w8_cost_addons::parse_alternative_additional_cost(
+                    ctx.schema_version,
+                    descriptor,
+                )?;
+                return Err(LoweringError::native(
+                    "Alternative additional cost has no ObjectCost::Alternative variant yet",
+                ));
+            }
             _ => {
                 return Err(LoweringError::native(
                     "Additional price lacks its admitted kind and capability",
                 ));
             }
         };
+        let payment = if is_fixed_discard_sacrifice {
+            match payment {
+                ObjectCost::Discard => {
+                    if seen_discard {
+                        return Err(LoweringError::native(
+                            "Fixed discard-and-sacrifice price requires exactly one discard and one sacrifice",
+                        ));
+                    }
+                    seen_discard = true;
+                    let term = SelectedCost {
+                        operation: SelectedOperation::Discard,
+                        access: PayerAccess::OwnHand,
+                        source_relation: SourceRelation::Another,
+                        count: 1,
+                        predicate: None,
+                    };
+                    term.validate()
+                        .map_err(|err| LoweringError::native(err.to_string()))?;
+                    ObjectCost::Selected { term }
+                }
+                ObjectCost::Sacrifice { predicate } => {
+                    if seen_sacrifice {
+                        return Err(LoweringError::native(
+                            "Fixed discard-and-sacrifice price requires exactly one discard and one sacrifice",
+                        ));
+                    }
+                    seen_sacrifice = true;
+                    let term = SelectedCost {
+                        operation: SelectedOperation::Sacrifice,
+                        access: PayerAccess::ControlledBattlefield,
+                        source_relation: SourceRelation::Eligible,
+                        count: 1,
+                        predicate: Some(ObjectPredicate {
+                            controller: ControllerRelation::Any,
+                            ..predicate
+                        }),
+                    };
+                    term.validate()
+                        .map_err(|err| LoweringError::native(err.to_string()))?;
+                    ObjectCost::Selected { term }
+                }
+                ObjectCost::Selected { term }
+                    if term.operation == SelectedOperation::Discard && term.count == 1 =>
+                {
+                    if seen_discard {
+                        return Err(LoweringError::native(
+                            "Fixed discard-and-sacrifice price requires exactly one discard and one sacrifice",
+                        ));
+                    }
+                    seen_discard = true;
+                    ObjectCost::Selected { term }
+                }
+                ObjectCost::Selected { term }
+                    if term.operation == SelectedOperation::Sacrifice && term.count == 1 =>
+                {
+                    if seen_sacrifice {
+                        return Err(LoweringError::native(
+                            "Fixed discard-and-sacrifice price requires exactly one discard and one sacrifice",
+                        ));
+                    }
+                    seen_sacrifice = true;
+                    ObjectCost::Selected { term }
+                }
+                _ => {
+                    return Err(LoweringError::native(
+                        "Fixed discard-and-sacrifice price requires exactly one discard and one sacrifice",
+                    ));
+                }
+            }
+        } else {
+            payment
+        };
         objects.push(payment);
+    }
+    if is_fixed_discard_sacrifice && (!seen_discard || !seen_sacrifice) {
+        return Err(LoweringError::native(
+            "Fixed discard-and-sacrifice price requires exactly one discard and one sacrifice",
+        ));
     }
 
     let spec = CostSpec {
@@ -2675,6 +2890,92 @@ fn is_creature_only_stack_query(raw: &Value) -> bool {
     types_all.is_some() && other_query_fields_are_default(map, &["types_all"])
 }
 
+fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> LoweringResult<()> {
+    if schema_version < 6 {
+        return Ok(());
+    }
+    for row in &ability.handlers {
+        let Some(handler_id) = row.get("handler_id").and_then(Value::as_str) else {
+            continue;
+        };
+        let Some(map) = row.as_object() else {
+            continue;
+        };
+        match handler_id {
+            super::w8_cost_addons::PAID_ENTRY_COPY_HANDLER_ID => {
+                let spec = super::w8_cost_addons::parse_paid_entry_copy_handler(
+                    schema_version,
+                    map,
+                )?;
+                return Err(LoweringError::native(format!(
+                    "Paid entry copy handler ({}, keyword={:?}) has no CostSpec/AbilityKind variant yet",
+                    super::w8_cost_addons::PAID_ENTRY_COPY_HANDLER_ID,
+                    spec.keyword
+                )));
+            }
+            super::w8_cost_addons::SPLICE_HANDLER_ID => {
+                let spec = super::w8_cost_addons::parse_splice_handler(schema_version, map)?;
+                return Err(LoweringError::native(format!(
+                    "Splice cost handler ({}, quality={:?}) has no CostSpec/AbilityKind variant yet",
+                    super::w8_cost_addons::SPLICE_HANDLER_ID,
+                    spec.quality
+                )));
+            }
+            super::w8_cost_addons::PER_TARGET_MANA_HANDLER_ID => {
+                let spec = super::w8_cost_addons::parse_per_target_mana_handler(
+                    schema_version,
+                    map,
+                )?;
+                return Err(LoweringError::native(format!(
+                    "Per-target mana cost handler ({}, free_targets={}) has no CostSpec::per_target_mana variant yet",
+                    super::w8_cost_addons::PER_TARGET_MANA_HANDLER_ID,
+                    spec.free_targets
+                )));
+            }
+            super::w8_cost_addons::BARGAIN_HANDLER_ID => {
+                let _spec = super::w8_cost_addons::parse_bargain_handler(schema_version, map)?;
+                return Err(LoweringError::native(format!(
+                    "Bargain optional-sacrifice handler ({}) has no CostSpec/ObjectCost::Bargain variant yet",
+                    super::w8_cost_addons::BARGAIN_HANDLER_ID
+                )));
+            }
+            super::w8_cost_addons::PAIRED_KICKER_HANDLER_ID => {
+                let _spec =
+                    super::w8_cost_addons::parse_paired_kicker_handler(schema_version, map)?;
+                return Err(LoweringError::native(format!(
+                    "Paired kicker handler ({}) has no CostSpec::paired_kicker variant yet",
+                    super::w8_cost_addons::PAIRED_KICKER_HANDLER_ID
+                )));
+            }
+            super::w8_cost_addons::REPLICATE_HANDLER_ID => {
+                let spec = super::w8_cost_addons::parse_replicate_handler(schema_version, map)?;
+                return Err(LoweringError::native(format!(
+                    "Replicate handler ({}, aura_spell={:?}) has no CostSpec/AbilityKind::Replicate variant yet",
+                    super::w8_cost_addons::REPLICATE_HANDLER_ID,
+                    spec.aura_spell
+                )));
+            }
+            super::w8_cost_addons::CASUALTY_HANDLER_ID => {
+                let spec = super::w8_cost_addons::parse_casualty_handler(schema_version, map)?;
+                return Err(LoweringError::native(format!(
+                    "Casualty handler ({}, minimum_power={}) has no CostSpec/AbilityKind::Casualty variant yet",
+                    super::w8_cost_addons::CASUALTY_HANDLER_ID,
+                    spec.minimum_power
+                )));
+            }
+            super::w8_cost_addons::CONSPIRE_HANDLER_ID => {
+                let _spec = super::w8_cost_addons::parse_conspire_handler(schema_version, map)?;
+                return Err(LoweringError::native(format!(
+                    "Conspire handler ({}) has no CostSpec/AbilityKind::Conspire variant yet",
+                    super::w8_cost_addons::CONSPIRE_HANDLER_ID
+                )));
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// Unified entry point for self-public count/sum reductions, fixed-query stack
 /// spell cost reductions, and validated mana-floor diagnostics (`cast.cost.modify`).
 pub fn lower_cost_modifier(
@@ -2685,19 +2986,64 @@ pub fn lower_cost_modifier(
         return Ok(None);
     }
 
-    if ability.event == "cast.cost"
-        && ability
-            .handlers
-            .iter()
-            .any(|row| row.get("handler_id").and_then(Value::as_str) == Some(NONMANA_KICKER_HANDLER_ID))
-    {
-        return Err(LoweringError::native(
-            "Nonmana kicker requires CostSpec optional nonmana kicker support",
-        ));
+    if ability.event == "cast.cost" {
+        if ability.handlers.iter().any(|row| {
+            row.get("handler_id").and_then(Value::as_str) == Some(NONMANA_KICKER_HANDLER_ID)
+        }) {
+            return Err(LoweringError::native(
+                "Nonmana kicker requires CostSpec optional nonmana kicker support",
+            ));
+        }
+        check_w8_cast_cost_addon(ctx.schema_version, ability)?;
     }
 
     if ability.event != FIXED_SPELL_COST_REDUCTION_EVENT {
         return Ok(None);
+    }
+
+    if ctx.schema_version >= 6 {
+        for row in &ability.handlers {
+            if row.get("handler_id").and_then(Value::as_str)
+                == Some(super::w8_cost_addons::TARGETED_FIXED_COST_HANDLER_ID)
+            {
+                let map = row.as_object().ok_or_else(|| {
+                    LoweringError::native(
+                        "Targeted fixed cast-cost modifier handler must be an object",
+                    )
+                })?;
+                let spec = super::w8_cost_addons::parse_targeted_fixed_cost_handler(
+                    ctx.schema_version,
+                    map,
+                )?;
+                let variant = match spec {
+                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V1 { .. } => {
+                        "v1(subject,generic)"
+                    }
+                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V2 { .. } => {
+                        "v2(subject,generic,target_schema)"
+                    }
+                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V3 { .. } => {
+                        "v3(subject,caster_relation,generic,target_schema)"
+                    }
+                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V4 { .. } => {
+                        "v4(subject,caster_relation,generic,spell_predicate,target_subject)"
+                    }
+                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V5 { .. } => {
+                        "v5(subject,caster_relation,counted_targets,generic,spell_predicate)"
+                    }
+                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V6 { .. } => {
+                        "v6(subject,life)"
+                    }
+                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V7 { .. } => {
+                        "v7(subject,mana_reduction,target_schema)"
+                    }
+                };
+                return Err(LoweringError::native(format!(
+                    "Targeted fixed cast-cost modifier ({} {variant}) has no CastCostModifier targeting/life/colored-reduction fields yet",
+                    super::w8_cost_addons::TARGETED_FIXED_COST_HANDLER_ID
+                )));
+            }
+        }
     }
 
     if ability.handlers.iter().any(|row| {
@@ -6627,5 +6973,324 @@ mod tests {
             ],
         );
         assert!(lower_cost_modifier(&ctx_v6, &bad_non_creature_ab).is_err());
+    }
+
+    #[test]
+    fn lowers_fixed_discard_sacrifice_v6_and_rejects_whole_board_or_malformed() {
+        let discard_row = json!({
+            "schema_version": 1,
+            "kind": "zone_change",
+            "operation": "discard_one",
+            "count": 1,
+            "choice_field": "discard_cards",
+            "predicate": {
+                "zones": ["hand"],
+                "owner": "$actor",
+                "known_to_actor": true
+            }
+        });
+        let sacrifice_row_all = json!({
+            "schema_version": 1,
+            "kind": "zone_change",
+            "operation": "sacrifice_one",
+            "count": 1,
+            "choice_field": "sacrifice_cards",
+            "predicate": {
+                "zones": ["battlefield"],
+                "controller": "$actor",
+                "known_to_actor": true,
+                "types_all": ["creature"]
+            }
+        });
+        let sacrifice_row_any = json!({
+            "schema_version": 1,
+            "kind": "zone_change",
+            "operation": "sacrifice_one",
+            "count": 1,
+            "choice_field": "sacrifice_cards",
+            "predicate": {
+                "zones": ["battlefield"],
+                "controller": "$actor",
+                "known_to_actor": true,
+                "types_any": ["creature"]
+            }
+        });
+        let oracle = "As an additional cost to cast this spell, discard a card and sacrifice a creature.\nTwo target creatures each get -13/-13 until end of turn.";
+        let rec = base_record("oid", oracle, Some("{4}{B}"));
+        let spell = AbilityIR {
+            key: "oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![
+                FIXED_DISCARD_SACRIFICE_CAPABILITY.to_string(),
+                DISCARD_CAPABILITY.to_string(),
+                SACRIFICE_CAPABILITY.to_string(),
+            ],
+            cost_schema: Some(json!({
+                "additional_costs": [discard_row.clone(), sacrifice_row_all],
+                "fixed_discard_sacrifice": 1
+            })),
+            ..AbilityIR::default()
+        };
+        let prog = base_program("oid", oracle, Some("{4}{B}"), vec![spell.clone()]);
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+
+        let spec = lower_spell_cost(&ctx_v6, &spell).unwrap().unwrap();
+        assert_eq!(spec.objects.len(), 2);
+        assert!(matches!(
+            &spec.objects[0],
+            ObjectCost::Selected { term }
+                if term.operation == SelectedOperation::Discard
+                    && term.access == PayerAccess::OwnHand
+                    && term.source_relation == SourceRelation::Another
+                    && term.count == 1
+                    && term.predicate.is_none()
+        ));
+        assert!(matches!(
+            &spec.objects[1],
+            ObjectCost::Selected { term }
+                if term.operation == SelectedOperation::Sacrifice
+                    && term.access == PayerAccess::ControlledBattlefield
+                    && term.source_relation == SourceRelation::Eligible
+                    && term.count == 1
+                    && term.predicate.as_ref().is_some_and(|p| {
+                        p.zones == [Zone::Battlefield]
+                            && p.controller == ControllerRelation::Any
+                            && p.types_all == [CardType::Creature]
+                    })
+        ));
+        assert!(spec.validate().is_ok());
+
+        // Legacy types_any sacrifice row also normalizes cleanly to ObjectCost::Selected.
+        let spell_any = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [discard_row.clone(), sacrifice_row_any.clone()],
+                "fixed_discard_sacrifice": 1
+            })),
+            ..spell.clone()
+        };
+        let spec_any = lower_spell_cost(&ctx_v6, &spell_any).unwrap().unwrap();
+        assert_eq!(spec_any.objects.len(), 2);
+        assert!(matches!(
+            &spec_any.objects[1],
+            ObjectCost::Selected { term }
+                if term.operation == SelectedOperation::Sacrifice
+                    && term.access == PayerAccess::ControlledBattlefield
+                    && term.source_relation == SourceRelation::Eligible
+                    && term.count == 1
+                    && term.predicate.as_ref().is_some_and(|p| {
+                        p.zones == [Zone::Battlefield]
+                            && p.controller == ControllerRelation::Any
+                            && p.types_any == [CardType::Creature]
+                    })
+        ));
+        assert!(spec_any.validate().is_ok());
+
+        // Reject: schema_version < 6.
+        assert!(lower_spell_cost(&ctx_v5, &spell).is_err());
+
+        // Reject: automatic_whole_discard_sacrifice (e.g. Kaervek's Spite).
+        let mut whole_caps = spell.capability_dependencies.clone();
+        whole_caps.push(AUTO_WHOLE_DISCARD_SACRIFICE_CAPABILITY.to_string());
+        let whole_spell = AbilityIR {
+            capability_dependencies: whole_caps,
+            ..spell.clone()
+        };
+        assert!(lower_spell_cost(&ctx_v6, &whole_spell).is_err());
+
+        // Reject: missing fixed_discard_sacrifice capability.
+        let no_cap_spell = AbilityIR {
+            capability_dependencies: vec![
+                DISCARD_CAPABILITY.to_string(),
+                SACRIFICE_CAPABILITY.to_string(),
+            ],
+            ..spell.clone()
+        };
+        assert!(lower_spell_cost(&ctx_v6, &no_cap_spell).is_err());
+
+        // Reject: marker != 1 or non-integer.
+        let bad_marker = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [discard_row.clone(), sacrifice_row_any.clone()],
+                "fixed_discard_sacrifice": 2
+            })),
+            ..spell.clone()
+        };
+        assert!(lower_spell_cost(&ctx_v6, &bad_marker).is_err());
+        let bool_marker = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [discard_row.clone(), sacrifice_row_any.clone()],
+                "fixed_discard_sacrifice": true
+            })),
+            ..spell.clone()
+        };
+        assert!(lower_spell_cost(&ctx_v6, &bool_marker).is_err());
+
+        // Reject: duplicate discard, wrong count, or extra row.
+        let dup_discard = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [discard_row.clone(), discard_row.clone()],
+                "fixed_discard_sacrifice": 1
+            })),
+            ..spell.clone()
+        };
+        assert!(lower_spell_cost(&ctx_v6, &dup_discard).is_err());
+        let mut sac_two = sacrifice_row_any.clone();
+        sac_two["count"] = json!(2);
+        let bad_count = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [discard_row.clone(), sac_two],
+                "fixed_discard_sacrifice": 1
+            })),
+            ..spell.clone()
+        };
+        assert!(lower_spell_cost(&ctx_v6, &bad_count).is_err());
+        let extra_row = AbilityIR {
+            cost_schema: Some(json!({
+                "additional_costs": [discard_row.clone(), sacrifice_row_any.clone(), discard_row],
+                "fixed_discard_sacrifice": 1
+            })),
+            ..spell
+        };
+        assert!(lower_spell_cost(&ctx_v6, &extra_row).is_err());
+    }
+
+    #[test]
+    fn w8_ext_x_costs_and_cost_addons_wire_lossless_and_fail_closed() {
+        // Lossless v6 plain variable damage_allocation (increment=0, double_from=None)
+        let dmg_x = AbilityIR {
+            key: "oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec!["damage.batch.announced_variable_allocation".to_string()],
+            target_schema: Some(json!({
+                "damage_allocation": {
+                    "amount": {
+                        "double_from": null,
+                        "increment": 0,
+                        "kind": "x"
+                    },
+                    "schema_version": 2
+                },
+                "groups": []
+            })),
+            ..AbilityIR::default()
+        };
+        let dmg_rec = base_record("oid", "X damage divided.", Some("{X}{R}"));
+        let dmg_prog = base_program("oid", "X damage divided.", Some("{X}{R}"), vec![dmg_x.clone()]);
+        let dmg_spec = lower_spell_cost(&LoweringContext::new(&dmg_rec, &dmg_prog, 6), &dmg_x)
+            .expect("plain variable damage_allocation should lower losslessly")
+            .expect("expected CostSpec");
+        assert_eq!(dmg_spec.x_units, 1);
+
+        // Fail closed on damage_allocation with increment > 0
+        let inc_x = AbilityIR {
+            target_schema: Some(json!({
+                "damage_allocation": {
+                    "amount": {
+                        "double_from": null,
+                        "increment": 1,
+                        "kind": "x"
+                    },
+                    "schema_version": 2
+                },
+                "groups": []
+            })),
+            ..dmg_x.clone()
+        };
+        let inc_err = lower_spell_cost(&LoweringContext::new(&dmg_rec, &dmg_prog, 6), &inc_x)
+            .expect_err("increment > 0 must fail closed")
+            .to_string();
+        assert!(inc_err.contains("increment=1"));
+
+        // Fail closed on count_parameter and announced_mana_value_limit
+        let cp_x = AbilityIR {
+            capability_dependencies: vec!["target.cardinality.mana_announced_x".to_string()],
+            target_schema: Some(json!({
+                "count_parameter": {
+                    "parameter": "x",
+                    "schema_version": 1,
+                    "selection": "exact"
+                }
+            })),
+            ..dmg_x.clone()
+        };
+        let cp_err = lower_spell_cost(&LoweringContext::new(&dmg_rec, &dmg_prog, 6), &cp_x)
+            .expect_err("count_parameter must fail closed")
+            .to_string();
+        assert!(cp_err.contains("CostSpec::target_shape"));
+
+        let amvl_x = AbilityIR {
+            capability_dependencies: vec!["target.mana_value.announced_cast_x_equal".to_string()],
+            target_schema: Some(json!({
+                "announced_mana_value_limit": {
+                    "comparison": "equal",
+                    "parameter": "x",
+                    "schema_version": 8,
+                    "scope": "stack_spell"
+                }
+            })),
+            ..dmg_x.clone()
+        };
+        let amvl_err = lower_spell_cost(&LoweringContext::new(&dmg_rec, &dmg_prog, 6), &amvl_x)
+            .expect_err("announced_mana_value_limit must fail closed")
+            .to_string();
+        assert!(amvl_err.contains("announced_mana_value_limit"));
+
+        // Fail closed on entwine, spree, alternative_additional_cost, and targeted-fixed
+        let plain_rec = base_record("oid", "Plain.", Some("{1}{U}"));
+        let entwine_ab = AbilityIR {
+            key: "oid:spell:front".to_string(),
+            ability_id: "spell:front".to_string(),
+            face_id: Some("front".to_string()),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            destination: Some("graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            cost_schema: Some(json!({
+                "entwine": {
+                    "mana": {"GENERIC": 2, "W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0},
+                    "mode_ids": ["mode_1", "mode_2"],
+                    "schema_version": 1
+                }
+            })),
+            ..AbilityIR::default()
+        };
+        let entwine_prog =
+            base_program("oid", "Plain.", Some("{1}{U}"), vec![entwine_ab.clone()]);
+        let entwine_err =
+            lower_spell_cost(&LoweringContext::new(&plain_rec, &entwine_prog, 6), &entwine_ab)
+                .expect_err("entwine must fail closed")
+                .to_string();
+        assert!(entwine_err.contains("CostSpec::entwine"));
+
+        let targeted_ab = AbilityIR {
+            event: "cast.cost.modify".to_string(),
+            active_zone: "battlefield".to_string(),
+            handlers: vec![json!({
+                "event": "cast.cost.modify",
+                "handler_id": "modification.cast-cost.targeted-fixed.v1",
+                "modifier": {"generic": 2, "schema_version": 1, "subject": "source"},
+                "schema_version": 1
+            })],
+            ..AbilityIR::default()
+        };
+        let targeted_prog =
+            base_program("oid", "Plain.", Some("{1}{U}"), vec![targeted_ab.clone()]);
+        let targeted_err = lower_cost_modifier(
+            &LoweringContext::new(&plain_rec, &targeted_prog, 6),
+            &targeted_ab,
+        )
+        .expect_err("targeted-fixed must fail closed")
+        .to_string();
+        assert!(targeted_err.contains("v1(subject,generic)"));
     }
 }

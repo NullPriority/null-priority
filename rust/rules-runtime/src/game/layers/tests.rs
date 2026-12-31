@@ -859,14 +859,29 @@ fn noncreature_keyword_grants_match_without_claiming_colors_or_stats() {
 
 #[test]
 fn static_additive_recipient_cannot_read_its_own_power_stage() {
-    let modifier = ContinuousModifier {
+    let power_predicate = ObjectPredicate {
+        zones: vec![Zone::Battlefield],
+        types_all: vec![CardType::Creature],
+        power: Some(PowerBound::AtLeast(4)),
+        ..ObjectPredicate::default()
+    };
+    let battlefield_modifier = ContinuousModifier {
         recipients: RecipientBinding::Battlefield {
-            predicate: ObjectPredicate {
-                zones: vec![Zone::Battlefield],
-                types_all: vec![CardType::Creature],
-                power: Some(PowerBound::AtLeast(4)),
-                ..ObjectPredicate::default()
-            },
+            predicate: power_predicate.clone(),
+        },
+        modifier: Modifier {
+            power: 1,
+            toughness: 1,
+            keywords: Vec::new(),
+        },
+    };
+    // Wave 8: Battlefield bindings with completed-fact predicates are deferred and require schema v6.
+    assert!(battlefield_modifier.validate().is_ok());
+    assert!(battlefield_modifier.requires_v6());
+
+    let attached_modifier = ContinuousModifier {
+        recipients: RecipientBinding::AttachedObject {
+            predicate: power_predicate,
         },
         modifier: Modifier {
             power: 1,
@@ -875,7 +890,7 @@ fn static_additive_recipient_cannot_read_its_own_power_stage() {
         },
     };
     assert_eq!(
-        modifier.validate().unwrap_err().code,
+        attached_modifier.validate().unwrap_err().code,
         ErrorCode::UnsupportedCapability
     );
 }

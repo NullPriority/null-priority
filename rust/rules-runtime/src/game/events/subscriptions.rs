@@ -15,6 +15,7 @@ use std::collections::BTreeSet;
 pub enum SourceRoster {
     Battlefield,
     Graveyard,
+    Command,
 }
 
 impl SourceRoster {
@@ -22,6 +23,7 @@ impl SourceRoster {
         match self {
             Self::Battlefield => Zone::Battlefield,
             Self::Graveyard => Zone::Graveyard,
+            Self::Command => Zone::Command,
         }
     }
 }
@@ -532,7 +534,8 @@ fn opponent_has_more_lands(
 
 impl Subscription {
     pub fn requires_v6(&self) -> bool {
-        matches!(
+        self.source == SourceRoster::Command
+            || matches!(
             self.timing,
             Timing::EquippedBlockedByCreature
                 | Timing::BlockPair { .. }
@@ -795,7 +798,7 @@ impl Subscription {
                 }
             }
             Timing::Step { step, player } => {
-                let valid_limit = if self.source == SourceRoster::Graveyard {
+                let valid_limit = if matches!(self.source, SourceRoster::Graveyard | SourceRoster::Command) {
                     self.limit.is_none()
                 } else {
                     valid_live_limit(self.limit)
@@ -882,7 +885,7 @@ impl Subscription {
                 }
             }
             Timing::SpellCast { subject, predicate } => {
-                if self.source != SourceRoster::Battlefield
+                if !matches!(self.source, SourceRoster::Battlefield | SourceRoster::Command)
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Stack]
@@ -3472,5 +3475,50 @@ mod tests {
             minimum: -1,
         });
         assert!(bad_bound.validate().is_err());
+    }
+
+    #[test]
+    fn source_roster_command_maps_to_command_zone_and_requires_v6() {
+        assert_eq!(SourceRoster::Battlefield.zone(), Zone::Battlefield);
+        assert_eq!(SourceRoster::Graveyard.zone(), Zone::Graveyard);
+        assert_eq!(SourceRoster::Command.zone(), Zone::Command);
+
+        let encoded = serde_json::to_string(&SourceRoster::Command).unwrap();
+        assert_eq!(encoded, "\"command\"");
+        let decoded: SourceRoster = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(decoded, SourceRoster::Command);
+
+        let spell_cast_command = Subscription {
+            source: SourceRoster::Command,
+            timing: Timing::SpellCast {
+                subject: SubjectRelation::Any,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Stack],
+                    ..Default::default()
+                },
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(spell_cast_command.requires_v6());
+        assert!(spell_cast_command.validate().is_ok());
+
+        let mut step_sub = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Step {
+                step: Step::Upkeep,
+                player: StepPlayer::Owner,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        assert!(!step_sub.requires_v6());
+        step_sub.source = SourceRoster::Graveyard;
+        assert!(!step_sub.requires_v6());
+        step_sub.source = SourceRoster::Command;
+        assert!(step_sub.requires_v6());
+        assert!(step_sub.validate().is_ok());
     }
 }

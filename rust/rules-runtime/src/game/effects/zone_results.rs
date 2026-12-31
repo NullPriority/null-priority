@@ -131,6 +131,16 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
         ] if target == slot => (*target, Vec::new()),
         [
             Operation::DestructionBatch { batch },
+            Operation::GainLifeAmount {
+                recipient: RecipientRef::TargetOwner { slot },
+                ..
+            },
+            ..,
+        ] if batch.recipients == (RecipientRef::AnnouncedTarget { slot: *slot }) => {
+            (*slot, Vec::new())
+        }
+        [
+            Operation::DestructionBatch { batch },
             Operation::CreateToken {
                 recipient: Some(RecipientRef::TargetController { slot }),
                 ..
@@ -142,6 +152,11 @@ fn departure_demands_for_body(body: &[Operation]) -> Option<(u8, Vec<QuantityDem
             ..,
         ] if batch.recipients == (RecipientRef::AnnouncedTarget { slot: *slot }) => {
             (*slot, Vec::new())
+        }
+        [Operation::ReturnToHand { target }, Operation::LifeBatch { batch }, ..]
+            if batch.losers == (RecipientRef::TargetController { slot: *target }) =>
+        {
+            (*target, Vec::new())
         }
         [
             Operation::Exile { target }
@@ -1596,5 +1611,112 @@ mod tests {
             },
         ];
         assert_eq!(departure_demands_for_body(&wrong_move), None);
+    }
+
+    #[test]
+    fn departure_demands_destruction_batch_then_target_owner_life_gain() {
+        use crate::game::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
+
+        let matching = [
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                    regeneration: RegenerationPolicy::Prohibited,
+                },
+            },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::TargetOwner { slot: 0 },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&matching), Some((0, Vec::new())));
+
+        // Adjacent reject: mismatched target slot.
+        let mismatched_slot = [
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                    regeneration: RegenerationPolicy::Prohibited,
+                },
+            },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::TargetOwner { slot: 1 },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&mismatched_slot), None);
+
+        // Adjacent reject: TargetController does not match TargetOwner arm.
+        let wrong_recipient = [
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::AnnouncedTarget { slot: 0 },
+                    regeneration: RegenerationPolicy::Prohibited,
+                },
+            },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::TargetController { slot: 0 },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&wrong_recipient), None);
+
+        // Adjacent reject: non-announced destruction batch does not match.
+        let non_announced = [
+            Operation::DestructionBatch {
+                batch: DestructionBatch {
+                    recipients: RecipientRef::AllPlayers,
+                    regeneration: RegenerationPolicy::Prohibited,
+                },
+            },
+            Operation::GainLifeAmount {
+                amount: AmountExpr::Fixed(4),
+                recipient: RecipientRef::TargetOwner { slot: 0 },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&non_announced), None);
+    }
+
+    #[test]
+    fn departure_demands_return_to_hand_then_target_controller_life_loss() {
+        use crate::game::artifacts::recipient::{CompanionGain, LifeBatch};
+
+        let vapor_snag = [
+            Operation::ReturnToHand { target: 0 },
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1),
+                    losers: RecipientRef::TargetController { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&vapor_snag), Some((0, Vec::new())));
+
+        // Adjacent reject: mismatched target slot.
+        let mismatched_slot = [
+            Operation::ReturnToHand { target: 0 },
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1),
+                    losers: RecipientRef::TargetController { slot: 1 },
+                    gain: CompanionGain::None,
+                },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&mismatched_slot), None);
+
+        // Adjacent reject: non-TargetController losers do not require departure receipt.
+        let wrong_losers = [
+            Operation::ReturnToHand { target: 0 },
+            Operation::LifeBatch {
+                batch: LifeBatch {
+                    amount: AmountExpr::Fixed(1),
+                    losers: RecipientRef::TargetOwner { slot: 0 },
+                    gain: CompanionGain::None,
+                },
+            },
+        ];
+        assert_eq!(departure_demands_for_body(&wrong_losers), None);
     }
 }

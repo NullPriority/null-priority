@@ -518,6 +518,28 @@ fn lower_prevent_all_rule(
     }
     for must_be_null in ["source_ref", "target_ref", "excluded_target_ref"] {
         if !matches!(scope.get(must_be_null), None | Some(Value::Null)) {
+            if must_be_null == "target_ref"
+                && ctx.schema_version >= super::w8_inst_damage_ext::MIN_W8_SCHEMA_VERSION
+                && matches!(
+                    scope.get("target_ref").and_then(Value::as_str),
+                    Some(
+                        super::w8_inst_damage_ext::SOURCE_SELF_TOKEN
+                            | super::w8_inst_damage_ext::TARGET_ATTACHED_TOKEN
+                    )
+                )
+            {
+                let spec = super::w8_inst_damage_ext::parse_prevent_all_target_ref_v6(
+                    ctx.schema_version,
+                    entry,
+                )?;
+                return Err(LoweringError::native(format!(
+                    "prevent-all scope target_ref {:?} (damage_kind={:?}) is unrepresented; \
+                     minimal artifact addition: `DamageRecipientPredicate::SelfSource` / \
+                     `DamageRecipientPredicate::SourceAttachedObject` (or `target_predicate` on `DamageRule::PreventAll`) \
+                     and `target_object` matching in `events/modifiers.rs`",
+                    spec.target_ref, spec.damage_kind
+                )));
+            }
             return Err(LoweringError::native(format!(
                 "prevent-all scope {must_be_null:?} must be null"
             )));
@@ -1891,5 +1913,79 @@ mod tests {
             &[],
         );
         assert!(lower_damage_rule(&ctx, &daunting_defender).is_err());
+    }
+
+    #[test]
+    fn validates_prevent_all_target_ref_v6_hook_fail_closed() {
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+
+        let make = |target_ref: &str| {
+            damage_ability(
+                json!({
+                    "handler_id": HANDLER_PREVENT_ALL_V1,
+                    "schema_version": 1,
+                    "event": "damage",
+                    "condition": {
+                        "scopes": [{
+                            "damage_kind": "combat",
+                            "source_controller_turn_only": false,
+                            "scope": {
+                                "source_controller_relation": "any",
+                                "target_controller_relation": "any",
+                                "target_kinds": [],
+                                "source_characteristics_all": [],
+                                "source_characteristics_any": [],
+                                "source_characteristics_none": [],
+                                "source_colors_any": [],
+                                "source_colors_none": [],
+                                "target_characteristics_all": [],
+                                "target_characteristics_any": [],
+                                "target_characteristics_none": [],
+                                "source_ref": null,
+                                "target_ref": target_ref,
+                                "excluded_source_ref": null,
+                                "excluded_target_ref": null,
+                            }
+                        }]
+                    },
+                    "modification": { "amount": "all" },
+                }),
+                EVENT_DAMAGE,
+                &[],
+            )
+        };
+
+        let src_ab = make("$source");
+        assert!(
+            lower_damage_rule(&ctx_v5, &src_ab)
+                .unwrap_err()
+                .message
+                .contains("must be null")
+        );
+        assert!(
+            lower_damage_rule(&ctx_v6, &src_ab)
+                .unwrap_err()
+                .message
+                .contains("is unrepresented")
+        );
+
+        let att_ab = make("$attached");
+        assert!(
+            lower_damage_rule(&ctx_v6, &att_ab)
+                .unwrap_err()
+                .message
+                .contains("is unrepresented")
+        );
+
+        let bad_ab = make("$opponent");
+        assert!(
+            lower_damage_rule(&ctx_v6, &bad_ab)
+                .unwrap_err()
+                .message
+                .contains("must be null")
+        );
     }
 }

@@ -30,8 +30,8 @@ use std::collections::BTreeSet;
 use serde_json::Value;
 
 use super::context::{
-    card_type_from_name, exact_bool, exact_str, exact_str_list, exact_u32, has_exact_keys,
-    LoweringError, LoweringResult,
+    card_type_from_name, exact_bool, exact_i32, exact_str, exact_str_list, exact_u32,
+    has_exact_keys, LoweringError, LoweringResult,
 };
 use super::input::{AbilityIR, CardRecord, FaceIR};
 use crate::game::artifacts::entry::{EntryRule, IntrinsicCounterType};
@@ -64,6 +64,10 @@ const SIEGE_DEFEAT_KEYS: &[&str] = &[
 ];
 
 const ADD_TYPES_UNTIL_EOT_KEYS: &[&str] = &["op", "card", "types"];
+const STATION_OP_KEYS: &[&str] = &["amount", "card", "op", "source"];
+const STATION_SYMBOLS_HANDLER_KEYS: &[&str] = &["event", "handler_id", "schema_version", "symbols"];
+const STATION_SYMBOL_ENTRY_KEYS: &[&str] =
+    &["keywords", "minimum", "power", "semantic_keys", "toughness"];
 
 // ---------------------------------------------------------------------------
 // Battle — Siege (CR 310)
@@ -649,6 +653,130 @@ pub fn is_station_op(effect: &Value) -> bool {
     effect.get("op").and_then(Value::as_str) == Some("station")
 }
 
+/// Corpus-verified `continuous.characteristics.station-symbols.v1` threshold entry.
+///
+/// Kept strictly fail-closed until `artifacts/` exposes a charge-counter-threshold
+/// continuous-effect/static-component-scope variant.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StationSymbolThreshold {
+    pub minimum: u32,
+    pub power: Option<i32>,
+    pub toughness: Option<i32>,
+    pub keywords: Vec<String>,
+    pub semantic_keys: Vec<String>,
+}
+
+/// Validate the exact closed corpus shape of a `station` effect node:
+/// `{"op": "station", "amount": "$station.power", "card": "$source.zone_object", "source": "$source"}`.
+///
+/// Validation only: actual lowering remains fail-closed via [`reject_station_ability`]
+/// until native Station cost and charge-counter `Operation` variants exist.
+pub fn validate_station_op(effect: &Value) -> LoweringResult<()> {
+    let map = has_exact_keys(effect, STATION_OP_KEYS, "station")?;
+    if exact_str(&map["op"], "station.op")? != "station" {
+        return Err(LoweringError::native("expected opcode `station`"));
+    }
+    if exact_str(&map["amount"], "station.amount")? != "$station.power" {
+        return Err(LoweringError::native(
+            "station.amount must be \"$station.power\"",
+        ));
+    }
+    if exact_str(&map["card"], "station.card")? != "$source.zone_object" {
+        return Err(LoweringError::native(
+            "station.card must be \"$source.zone_object\"",
+        ));
+    }
+    if exact_str(&map["source"], "station.source")? != "$source" {
+        return Err(LoweringError::native("station.source must be \"$source\""));
+    }
+    Ok(())
+}
+
+/// Validate the exact closed corpus shape of a `continuous.characteristics.station-symbols.v1`
+/// handler descriptor (`event == "characteristics.evaluate"`, `schema_version == 1`, non-empty
+/// `symbols` array).
+///
+/// Validation only: actual lowering remains fail-closed via [`reject_station_ability`]
+/// until `artifacts/` exposes a charge-counter-threshold static-component-scope variant.
+pub fn validate_station_symbols_handler(
+    handler: &Value,
+) -> LoweringResult<Vec<StationSymbolThreshold>> {
+    let map = has_exact_keys(
+        handler,
+        STATION_SYMBOLS_HANDLER_KEYS,
+        "station-symbols handler",
+    )?;
+    if exact_str(&map["handler_id"], "station-symbols.handler_id")? != STATION_SYMBOLS_HANDLER_ID {
+        return Err(LoweringError::native(
+            "station-symbols handler_id mismatch",
+        ));
+    }
+    if exact_u32(&map["schema_version"], "station-symbols.schema_version")? != 1 {
+        return Err(LoweringError::native(
+            "station-symbols handler schema_version must be 1",
+        ));
+    }
+    if exact_str(&map["event"], "station-symbols.event")? != "characteristics.evaluate" {
+        return Err(LoweringError::native(
+            "station-symbols handler event must be \"characteristics.evaluate\"",
+        ));
+    }
+    let raw_symbols = map["symbols"].as_array().ok_or_else(|| {
+        LoweringError::native("station-symbols handler `symbols` must be an array")
+    })?;
+    if raw_symbols.is_empty() {
+        return Err(LoweringError::native(
+            "station-symbols handler `symbols` must be non-empty",
+        ));
+    }
+    let mut parsed = Vec::with_capacity(raw_symbols.len());
+    for entry in raw_symbols {
+        let emap = has_exact_keys(entry, STATION_SYMBOL_ENTRY_KEYS, "station symbol entry")?;
+        let minimum = exact_u32(&emap["minimum"], "station symbol.minimum")?;
+        if minimum == 0 || minimum > i32::MAX as u32 {
+            return Err(LoweringError::native(format!(
+                "station symbol.minimum must be in 1..={}, got {minimum}",
+                i32::MAX
+            )));
+        }
+        let power = match &emap["power"] {
+            Value::Null => None,
+            val => Some(exact_i32(val, "station symbol.power")?),
+        };
+        let toughness = match &emap["toughness"] {
+            Value::Null => None,
+            val => Some(exact_i32(val, "station symbol.toughness")?),
+        };
+        if power.is_some() != toughness.is_some() {
+            return Err(LoweringError::native(
+                "station symbol power and toughness must both be present or both be null",
+            ));
+        }
+        let keywords = exact_str_list(&emap["keywords"], "station symbol.keywords")?
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        let semantic_keys: Vec<String> =
+            exact_str_list(&emap["semantic_keys"], "station symbol.semantic_keys")?
+                .into_iter()
+                .map(str::to_string)
+                .collect();
+        if semantic_keys.is_empty() || semantic_keys.iter().any(|k| k.trim().is_empty()) {
+            return Err(LoweringError::native(
+                "station symbol.semantic_keys must be non-empty strings",
+            ));
+        }
+        parsed.push(StationSymbolThreshold {
+            minimum,
+            power,
+            toughness,
+            keywords,
+            semantic_keys,
+        });
+    }
+    Ok(parsed)
+}
+
 /// Strictly fail closed on Station abilities until native Station tap-cost,
 /// charge-counter `Operation`, and threshold-symbol continuous-effect variants exist.
 pub fn reject_station_ability(ability: &AbilityIR) -> LoweringResult<()> {
@@ -1086,5 +1214,118 @@ mod tests {
             ..AbilityIR::default()
         };
         assert!(reject_station_ability(&crew_ability).is_ok());
+    }
+
+    #[test]
+    fn station_specs_validate_corpus_shapes_while_staying_fail_closed() {
+        let valid_op = json!({
+            "op": "station",
+            "amount": "$station.power",
+            "card": "$source.zone_object",
+            "source": "$source"
+        });
+        assert!(validate_station_op(&valid_op).is_ok());
+        assert!(validate_station_op(&json!({
+            "op": "station",
+            "amount": 1,
+            "card": "$source.zone_object",
+            "source": "$source"
+        }))
+        .is_err());
+        assert!(validate_station_op(&json!({
+            "op": "station",
+            "amount": "$station.power",
+            "card": "$target.0",
+            "source": "$source"
+        }))
+        .is_err());
+
+        let spacecraft_symbols = json!({
+            "event": "characteristics.evaluate",
+            "handler_id": STATION_SYMBOLS_HANDLER_ID,
+            "schema_version": 1,
+            "symbols": [{
+                "keywords": ["first strike", "flying"],
+                "minimum": 9,
+                "power": 3,
+                "semantic_keys": ["03259ab0-caa8-4620-b070-127e2c712252:static:front:n3"],
+                "toughness": 4
+            }]
+        });
+        let parsed = validate_station_symbols_handler(&spacecraft_symbols).unwrap();
+        assert_eq!(parsed.len(), 1);
+        assert_eq!(parsed[0].minimum, 9);
+        assert_eq!(parsed[0].power, Some(3));
+        assert_eq!(parsed[0].toughness, Some(4));
+        assert_eq!(parsed[0].keywords, vec!["first strike", "flying"]);
+
+        let unlock_symbols = json!({
+            "event": "characteristics.evaluate",
+            "handler_id": STATION_SYMBOLS_HANDLER_ID,
+            "schema_version": 1,
+            "symbols": [{
+                "keywords": [],
+                "minimum": 20,
+                "power": null,
+                "semantic_keys": ["11323af4-b8b8-4ca9-932f-377c7fd77dea:ability:ab3"],
+                "toughness": null
+            }]
+        });
+        let parsed_unlock = validate_station_symbols_handler(&unlock_symbols).unwrap();
+        assert_eq!(parsed_unlock[0].minimum, 20);
+        assert_eq!(parsed_unlock[0].power, None);
+        assert_eq!(parsed_unlock[0].toughness, None);
+
+        // Reject half-present P/T, zero minimum, empty semantic_keys.
+        let half_pt = json!({
+            "event": "characteristics.evaluate",
+            "handler_id": STATION_SYMBOLS_HANDLER_ID,
+            "schema_version": 1,
+            "symbols": [{
+                "keywords": [],
+                "minimum": 9,
+                "power": 3,
+                "semantic_keys": ["k1"],
+                "toughness": null
+            }]
+        });
+        assert!(validate_station_symbols_handler(&half_pt).is_err());
+
+        let zero_min = json!({
+            "event": "characteristics.evaluate",
+            "handler_id": STATION_SYMBOLS_HANDLER_ID,
+            "schema_version": 1,
+            "symbols": [{
+                "keywords": [],
+                "minimum": 0,
+                "power": null,
+                "semantic_keys": ["k1"],
+                "toughness": null
+            }]
+        });
+        assert!(validate_station_symbols_handler(&zero_min).is_err());
+
+        let empty_keys = json!({
+            "event": "characteristics.evaluate",
+            "handler_id": STATION_SYMBOLS_HANDLER_ID,
+            "schema_version": 1,
+            "symbols": [{
+                "keywords": [],
+                "minimum": 9,
+                "power": null,
+                "semantic_keys": [],
+                "toughness": null
+            }]
+        });
+        assert!(validate_station_symbols_handler(&empty_keys).is_err());
+
+        // Still strictly fail-closed on validated Station descriptors.
+        let validated_ability = AbilityIR {
+            capability_dependencies: vec![STATION_CAPABILITY.to_string()],
+            effects: vec![valid_op],
+            handlers: vec![spacecraft_symbols],
+            ..AbilityIR::default()
+        };
+        assert!(reject_station_ability(&validated_ability).is_err());
     }
 }

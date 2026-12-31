@@ -170,6 +170,39 @@ impl AttachedFormChange {
         matches!(self, Self::AddBasicLandTypes { .. })
     }
 
+    /// True for Layer 4/5/6 edits that `layers/forms.rs` evaluates accurately on
+    /// unconditional non-creature `RecipientBinding::AttachedObject` receivers.
+    pub fn applies_to_non_creature_attached_object(&self) -> bool {
+        matches!(
+            self,
+            Self::AddColor { .. }
+                | Self::SetColors { .. }
+                | Self::AddCardType { .. }
+                | Self::SetCardTypes { .. }
+                | Self::RemoveAllAbilities
+                | Self::RemoveKeywords { .. }
+                | Self::AddBasicLandTypes { .. }
+        )
+    }
+
+    /// True for Layer 4/5/6 edits that `layers/forms.rs` evaluates accurately on
+    /// unconditional global `RecipientBinding::Battlefield` modifiers.
+    /// Keep byte-for-byte in sync with `layers/forms.rs::is_global_form_change`.
+    pub fn is_global_form_change(&self) -> bool {
+        matches!(
+            self,
+            Self::AddCardType { .. }
+                | Self::SetCardTypes { .. }
+                | Self::AddColor { .. }
+                | Self::SetColors { .. }
+                | Self::AddCreatureSubtype { .. }
+                | Self::AllCreatureTypes
+                | Self::RemoveAllAbilities
+                | Self::RemoveKeywords { .. }
+                | Self::AddBasicLandTypes { .. }
+        )
+    }
+
     pub fn validate(&self) -> Result<(), Error> {
         match self {
             Self::CreatureForm { subtype, color, .. } => {
@@ -663,7 +696,9 @@ impl ContinuousModifier {
     }
 
     pub fn requires_v6(&self) -> bool {
-        self.modifier.requires_v6() || self.recipients.requires_v6()
+        self.modifier.requires_v6()
+            || self.recipients.requires_v6()
+            || self.recipients.predicate().needs_completed_facts()
     }
 
     pub fn validate(&self) -> Result<(), Error> {
@@ -709,7 +744,9 @@ impl ContinuousModifier {
         {
             return Err(invalid("malformed modifier or continuous recipient zone"));
         }
-        if predicate.needs_completed_facts() {
+        if predicate.needs_completed_facts()
+            && !matches!(self.recipients, RecipientBinding::Battlefield { .. })
+        {
             return Err(unsupported(
                 "live continuous recipients cannot depend on completed characteristics",
             ));
@@ -848,12 +885,47 @@ impl QualifiedContinuousModifier {
     }
 
     pub fn validate(&self, schema_version: u16) -> Result<(), Error> {
+        self.validate_with_group_policy(schema_version, false)
+    }
+
+    /// Validate a modifier that appears as a member of an
+    /// `AbilityKind::QualifiedContinuousGroup`.
+    ///
+    /// Callers must pass `allow_unqualified = true` only when the member is part
+    /// of a multi-member group that `layers/` evaluates alongside its siblings.
+    /// Standalone unqualified modifiers remain rejected by [`Self::validate`].
+    pub fn validate_in_group(
+        &self,
+        schema_version: u16,
+        allow_unqualified: bool,
+    ) -> Result<(), Error> {
+        self.validate_with_group_policy(schema_version, allow_unqualified)
+    }
+
+    /// Validate all members of an `AbilityKind::QualifiedContinuousGroup`.
+    ///
+    /// Permits unqualified base members only when `modifiers.len() >= 2` and at
+    /// least one sibling carries a qualifier.
+    pub fn validate_group(modifiers: &[Self], schema_version: u16) -> Result<(), Error> {
+        let has_qualified_sibling =
+            modifiers.len() >= 2 && modifiers.iter().any(Self::has_qualifier);
+        for modifier in modifiers {
+            modifier.validate_in_group(schema_version, has_qualified_sibling)?;
+        }
+        Ok(())
+    }
+
+    fn validate_with_group_policy(
+        &self,
+        schema_version: u16,
+        allow_unqualified: bool,
+    ) -> Result<(), Error> {
         if matches!(self.base.recipients, RecipientBinding::SoulbondPair { .. }) {
             return Err(unsupported(
                 "paired modifiers admit only fixed stats and keyword grants",
             ));
         }
-        if !self.has_qualifier() {
+        if !allow_unqualified && !self.has_qualifier() {
             return Err(invalid("qualified modifier has no qualifier"));
         }
         if self.exclude_recipient_from_quantity && self.quantity.is_none() {
@@ -880,6 +952,34 @@ impl QualifiedContinuousModifier {
             || self.quantity.is_some()
             || self.recipient_quantity.is_some()
             || !self.declaration_rules.is_empty();
+        // `layers/forms.rs` evaluates every `form`/`form_changes` entry unconditionally
+        // on `RecipientBinding::AttachedObject`, ignoring `condition`/`quantity`.
+        let has_attached_non_creature_form = matches!(
+            self.base.recipients,
+            RecipientBinding::AttachedObject { .. }
+        ) && self.condition.is_none()
+            && !has_creature_only_payload
+            && (self.form.is_some() || !self.form_changes.is_empty())
+            && self
+                .form
+                .iter()
+                .chain(self.form_changes.iter())
+                .all(AttachedFormChange::applies_to_non_creature_attached_object);
+        // `layers/forms.rs` evaluates unconditional global `RecipientBinding::Battlefield`
+        // modifiers whose non-empty `form_changes` all satisfy `is_global_form_change`,
+        // using `PredicateFacts::before_modifiers` (so completed-fact predicates stay out).
+        let has_global_non_creature_form = matches!(
+            self.base.recipients,
+            RecipientBinding::Battlefield { .. }
+        ) && self.condition.is_none()
+            && !has_creature_only_payload
+            && self.form.is_none()
+            && !self.form_changes.is_empty()
+            && !self.base.recipients.predicate().needs_completed_facts()
+            && self
+                .form_changes
+                .iter()
+                .all(AttachedFormChange::is_global_form_change);
         let allow_non_creature_receiver = schema_version >= 6
             && (self
                 .form
@@ -889,7 +989,9 @@ impl QualifiedContinuousModifier {
                     .form_changes
                     .iter()
                     .any(AttachedFormChange::adds_creature_type)
-                || (has_basic_land_type_addition && !has_creature_only_payload));
+                || (has_basic_land_type_addition && !has_creature_only_payload)
+                || has_attached_non_creature_form
+                || has_global_non_creature_form);
         self.base.validate_inner(
             self.quantity.is_some() || self.recipient_quantity.is_some(),
             !self.protection.is_empty()
@@ -1438,5 +1540,423 @@ mod tests {
         let mut land_with_decl = land_mod;
         land_with_decl.declaration_rules = vec![DeclarationRestriction::CantBlock];
         assert!(land_with_decl.validate(6).is_err());
+    }
+
+    #[test]
+    fn attached_non_creature_form_changes_validate_only_unconditional_without_creature_payload() {
+        let non_creature_permanent = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_any: vec![CardType::Artifact, CardType::Creature, CardType::Planeswalker],
+            ..ObjectPredicate::default()
+        };
+        let attached_base = ContinuousModifier {
+            recipients: RecipientBinding::AttachedObject {
+                predicate: non_creature_permanent.clone(),
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        };
+
+        // Tamiyo's Compleation / Stop Cold / Flood the Engine shape:
+        // unconditional AttachedObject + RemoveAllAbilities with no creature payload.
+        for change in [
+            AttachedFormChange::RemoveAllAbilities,
+            AttachedFormChange::RemoveKeywords {
+                keywords: vec![Keyword::Flying],
+            },
+            AttachedFormChange::AddColor {
+                color: ManaColor::Blue,
+            },
+            AttachedFormChange::SetColors { colors: Vec::new() },
+            AttachedFormChange::AddCardType {
+                card_type: CardType::Artifact,
+            },
+            AttachedFormChange::SetCardTypes {
+                card_types: vec![CardType::Enchantment],
+            },
+        ] {
+            let mut q = empty_qualified(attached_base.clone());
+            q.form_changes = vec![change];
+            assert!(q.validate(6).is_ok());
+            assert!(q.validate(5).is_err());
+        }
+
+        // Creature-only payload remains rejected.
+        let mut with_stats = empty_qualified(attached_base.clone());
+        with_stats.base.modifier.power = 1;
+        with_stats.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            with_stats.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        let mut with_decl = empty_qualified(attached_base.clone());
+        with_decl.declaration_rules = vec![DeclarationRestriction::CantBlock];
+        with_decl.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            with_decl.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        // Conditional AttachedObject form changes remain rejected because layers/forms.rs ignores condition.
+        let mut with_condition = empty_qualified(attached_base.clone());
+        with_condition.condition = Some(PublicCondition::ObjectMatches {
+            subject: ConditionSubject::Source,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+        });
+        with_condition.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            with_condition.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        // SetBasePowerToughness, AddCreatureSubtype, AllCreatureTypes remain rejected without Creature type.
+        for change in [
+            AttachedFormChange::SetBasePowerToughness {
+                base_power: 1,
+                base_toughness: 1,
+            },
+            AttachedFormChange::AddCreatureSubtype {
+                subtype: "zombie".into(),
+            },
+            AttachedFormChange::AllCreatureTypes,
+        ] {
+            let mut q = empty_qualified(attached_base.clone());
+            q.form_changes = vec![change];
+            assert_eq!(
+                q.validate(6).unwrap_err().detail,
+                "continuous stats and declaration rules require a creature receiver"
+            );
+        }
+
+        // Unconditional global Battlefield form changes are evaluated by layers/forms.rs on v6+.
+        let mut global_remove = empty_qualified(ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: non_creature_permanent,
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        });
+        global_remove.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert!(global_remove.validate(6).is_ok());
+        assert!(global_remove.validate(5).is_err());
+    }
+
+    #[test]
+    fn global_battlefield_form_changes_validate_only_unconditional_global_edits() {
+        let non_creature_permanent = ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            types_any: vec![CardType::Artifact, CardType::Enchantment, CardType::Land],
+            ..ObjectPredicate::default()
+        };
+        let global_base = ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: non_creature_permanent.clone(),
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        };
+
+        for change in [
+            AttachedFormChange::AddCardType {
+                card_type: CardType::Artifact,
+            },
+            AttachedFormChange::SetCardTypes {
+                card_types: vec![CardType::Enchantment],
+            },
+            AttachedFormChange::AddColor {
+                color: ManaColor::Black,
+            },
+            AttachedFormChange::SetColors { colors: Vec::new() },
+            AttachedFormChange::AddCreatureSubtype {
+                subtype: "zombie".into(),
+            },
+            AttachedFormChange::AllCreatureTypes,
+            AttachedFormChange::RemoveAllAbilities,
+            AttachedFormChange::RemoveKeywords {
+                keywords: vec![Keyword::Flying],
+            },
+            AttachedFormChange::AddBasicLandTypes {
+                basic_types: vec![BasicLandType::Island],
+            },
+        ] {
+            assert!(change.is_global_form_change());
+            let mut q = empty_qualified(global_base.clone());
+            q.form_changes = vec![change];
+            assert!(q.validate(6).is_ok());
+            assert!(q.validate(5).is_err());
+        }
+
+        // Non-global form variants remain excluded from is_global_form_change.
+        let creature_form = AttachedFormChange::CreatureForm {
+            subtype: "insect".into(),
+            color: Some(ManaColor::Green),
+            base_power: 1,
+            base_toughness: 1,
+        };
+        assert!(!creature_form.is_global_form_change());
+        let set_pt = AttachedFormChange::SetBasePowerToughness {
+            base_power: 1,
+            base_toughness: 1,
+        };
+        assert!(!set_pt.is_global_form_change());
+        let mut with_set_pt = empty_qualified(global_base.clone());
+        with_set_pt.form_changes = vec![set_pt];
+        assert_eq!(
+            with_set_pt.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        // Conditional, quantified, and creature-payload modifiers remain rejected.
+        let mut with_condition = empty_qualified(global_base.clone());
+        with_condition.condition = Some(PublicCondition::ObjectMatches {
+            subject: ConditionSubject::Source,
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+        });
+        with_condition.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            with_condition.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        let mut with_stats = empty_qualified(global_base.clone());
+        with_stats.base.modifier.power = 1;
+        with_stats.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            with_stats.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        let mut with_decl = empty_qualified(global_base.clone());
+        with_decl.declaration_rules = vec![DeclarationRestriction::CantBlock];
+        with_decl.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            with_decl.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        let mut with_quantity = empty_qualified(global_base.clone());
+        with_quantity.quantity = Some(QuantityModifier {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: exact_battlefield_creature_predicate(),
+                reduction: QueryReduction::Count,
+            },
+            power_per: 1,
+            toughness_per: 1,
+        });
+        with_quantity.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            with_quantity.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        let mut with_recipient_quantity = empty_qualified(global_base);
+        with_recipient_quantity.recipient_quantity = Some(RecipientQuantityModifier {
+            kind: RecipientQuantityKind::Colors,
+            maximum: None,
+            power_per: 1,
+            toughness_per: 1,
+        });
+        with_recipient_quantity.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            with_recipient_quantity.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        // Non-Battlefield global-ish binding remains rejected.
+        let mut chosen_color = empty_qualified(ContinuousModifier {
+            recipients: RecipientBinding::BattlefieldOfChosenColor {
+                predicate: non_creature_permanent.clone(),
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        });
+        chosen_color.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            chosen_color.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+
+        // Global form changes cannot depend on completed facts (layers/forms.rs uses before_modifiers).
+        let mut completed_global = empty_qualified(ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: ObjectPredicate {
+                    keywords_all: vec![Keyword::Flying],
+                    ..non_creature_permanent
+                },
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        });
+        completed_global.form_changes = vec![AttachedFormChange::RemoveAllAbilities];
+        assert_eq!(
+            completed_global.validate(6).unwrap_err().detail,
+            "continuous stats and declaration rules require a creature receiver"
+        );
+    }
+
+    #[test]
+    fn completed_facts_predicates_allowed_only_on_battlefield_and_v6() {
+        use crate::game::artifacts::object_predicate::PowerBound;
+
+        let base_creature = exact_battlefield_creature_predicate();
+        let predicates = [
+            ObjectPredicate {
+                power: Some(PowerBound::AtLeast(4)),
+                ..base_creature.clone()
+            },
+            ObjectPredicate {
+                keywords_all: vec![Keyword::Flying],
+                ..base_creature.clone()
+            },
+            ObjectPredicate {
+                keywords_none: vec![Keyword::Flying],
+                ..base_creature.clone()
+            },
+        ];
+
+        for predicate in predicates {
+            assert!(predicate.needs_completed_facts());
+
+            // Battlefield binding passes validation and requires schema-v6.
+            let cm = ContinuousModifier {
+                recipients: RecipientBinding::Battlefield {
+                    predicate: predicate.clone(),
+                },
+                modifier: Modifier {
+                    power: 2,
+                    toughness: 0,
+                    keywords: Vec::new(),
+                },
+            };
+            assert!(cm.validate().is_ok());
+            assert!(cm.requires_v6());
+
+            let mut q = empty_qualified(cm);
+            q.declaration_rules = vec![DeclarationRestriction::CantBlock];
+            assert!(q.validate(6).is_ok());
+            assert!(q.validate(5).is_err());
+
+            // Non-Battlefield bindings with completed-fact predicates stay rejected.
+            for binding in [
+                RecipientBinding::BattlefieldOfChosenColor {
+                    predicate: predicate.clone(),
+                },
+                RecipientBinding::AttachedObject {
+                    predicate: predicate.clone(),
+                },
+            ] {
+                let rejected = ContinuousModifier {
+                    recipients: binding,
+                    modifier: Modifier {
+                        power: 2,
+                        toughness: 0,
+                        keywords: Vec::new(),
+                    },
+                };
+                assert_eq!(
+                    rejected.validate().unwrap_err().detail,
+                    "live continuous recipients cannot depend on completed characteristics"
+                );
+            }
+
+            let mut source_rejected = empty_qualified(ContinuousModifier {
+                recipients: RecipientBinding::SourceObject { predicate },
+                modifier: Modifier {
+                    power: 1,
+                    toughness: 1,
+                    keywords: Vec::new(),
+                },
+            });
+            source_rejected.protection = vec![ProtectionQuality::Artifact];
+            assert_eq!(
+                source_rejected.validate(6).unwrap_err().detail,
+                "live continuous recipients cannot depend on completed characteristics"
+            );
+        }
+    }
+
+    #[test]
+    fn validate_group_allows_unqualified_base_only_with_qualified_sibling() {
+        let base = empty_qualified(ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: exact_battlefield_creature_predicate(),
+            },
+            modifier: Modifier {
+                power: 1,
+                toughness: 1,
+                keywords: Vec::new(),
+            },
+        });
+        let mut bound_rule = empty_qualified(ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: exact_battlefield_creature_predicate(),
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        });
+        bound_rule.declaration_rules = vec![DeclarationRestriction::CantBlock];
+
+        // Standalone validate() and singleton/all-unqualified validate_group() remain rejected.
+        assert_eq!(
+            base.validate(6).unwrap_err().detail,
+            "qualified modifier has no qualifier"
+        );
+        assert_eq!(
+            QualifiedContinuousModifier::validate_group(std::slice::from_ref(&base), 6)
+                .unwrap_err()
+                .detail,
+            "qualified modifier has no qualifier"
+        );
+        assert_eq!(
+            QualifiedContinuousModifier::validate_group(&[base.clone(), base.clone()], 6)
+                .unwrap_err()
+                .detail,
+            "qualified modifier has no qualifier"
+        );
+
+        // Multi-member group pairing unqualified base with qualified sibling passes.
+        assert!(
+            QualifiedContinuousModifier::validate_group(&[base.clone(), bound_rule], 6).is_ok()
+        );
+        assert!(base.validate_in_group(6, true).is_ok());
+
+        // Empty unqualified modifier remains rejected even inside a group.
+        let empty = empty_qualified(ContinuousModifier {
+            recipients: RecipientBinding::Battlefield {
+                predicate: exact_battlefield_creature_predicate(),
+            },
+            modifier: Modifier {
+                power: 0,
+                toughness: 0,
+                keywords: Vec::new(),
+            },
+        });
+        assert!(empty.validate_in_group(6, true).is_err());
     }
 }

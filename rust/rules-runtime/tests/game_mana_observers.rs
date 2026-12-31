@@ -1667,6 +1667,7 @@ fn v6_gold_token_sacrifice_only_five_color_profile_and_runtime_gap() {
                         },
                         tap_source: false,
                         sacrifice_source: true,
+                        exile_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,

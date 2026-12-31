@@ -10,7 +10,9 @@ use crate::game::artifacts::{CardDefinition, CardId, CardType, Catalog, CounterK
 use crate::game::combat::{
     self, AttackRecipient, AttackedPermanentKind, EnteringAttack, EntryAim,
 };
-use crate::game::events::{self, CounterDirection, EventId, ResolvedCounterLeg};
+use crate::game::events::{
+    self, CounterDirection, EventId, PaidDepartureKind, ResolvedCounterLeg,
+};
 use crate::game::layers;
 use crate::game::scheduler::{self, StackEntry, Step};
 use crate::game::state::{CopiedTokenForm, ObjectKind, ObjectRef, SeatId, State, Zone};
@@ -310,21 +312,82 @@ fn resolve_attacking_entry_context(
     }
 }
 
+/// Return the authoritative `PaidDepartureKind::Exile` receipt when `entry`
+/// is an activated ability whose `entry.object.source` departed
+/// `Zone::Graveyard` to `Zone::Exile` as part of paying its own cost (e.g.
+/// Embalm / Eternalize / graveyard-copy abilities with `exile_source: true`).
+fn verified_graveyard_exile_departure<'a>(
+    state: &'a State,
+    entry: &StackEntry,
+) -> Option<&'a events::DepartureReceipt> {
+    let source = entry.object.source?;
+    let paid = entry.paid_cost.as_ref()?;
+    if paid.payer != entry.object.controller
+        || entry.object.program.ability.as_deref() != Some(paid.ability.as_str())
+        || paid.announced_source != source
+    {
+        return None;
+    }
+    let payment = paid.departure_for_source()?;
+    if payment.object != source {
+        return None;
+    }
+    let receipt = events::paid_departure(
+        state,
+        source,
+        payment.departure_event,
+        paid.payer,
+        &paid.ability,
+        payment.slot,
+        PaidDepartureKind::Exile,
+    )
+    .ok()?;
+    let expected_arrival = source.incarnation.checked_add(1)?;
+    (receipt.before.object == source
+        && receipt.before.origin == Zone::Graveyard
+        && receipt.destination == Zone::Exile
+        && receipt.arrival.id == source.id
+        && receipt.arrival.incarnation == expected_arrival)
+        .then_some(receipt)
+}
+
+fn is_verified_graveyard_exile_copy_source(
+    state: &State,
+    entry: &StackEntry,
+    form: &CopiedTokenForm,
+) -> bool {
+    let Some(receipt) = verified_graveyard_exile_departure(state, entry) else {
+        return false;
+    };
+    if form.source != receipt.before.object && form.source != receipt.arrival {
+        return false;
+    }
+    if receipt.before.definition != form.definition {
+        return false;
+    }
+    state.object(receipt.arrival).is_ok_and(|exiled| {
+        exiled.zone == Zone::Exile
+            && exiled.kind == ObjectKind::Card
+            && !exiled.face_down
+            && exiled.definition == form.definition
+    })
+}
+
 fn plan_graveyard_copy(
     state: &State,
     catalog: &Catalog,
     entry: &StackEntry,
     form: CopiedTokenForm,
 ) -> Result<CopyPlan, Error> {
-    let origin = state
-        .object(form.source)
-        .map_err(|error| effect_error(entry, error))?;
-    if origin.zone != Zone::Graveyard
-        || origin.kind != ObjectKind::Card
-        || origin.face_down
-        || origin.definition != form.definition
-        || !matches!(form.additional_type, None | Some(CardType::Artifact))
-    {
+    let in_graveyard = state.object(form.source).is_ok_and(|origin| {
+        origin.zone == Zone::Graveyard
+            && origin.kind == ObjectKind::Card
+            && !origin.face_down
+            && origin.definition == form.definition
+    });
+    let valid_source =
+        in_graveyard || is_verified_graveyard_exile_copy_source(state, entry, &form);
+    if !valid_source || !matches!(form.additional_type, None | Some(CardType::Artifact)) {
         return Err(Error::new(
             ErrorCode::UnsupportedCapability,
             "token copy source does not satisfy state::create_copied_token graveyard creature invariants",
@@ -374,12 +437,35 @@ fn plan_token_copy(
                     "copy_spec origin=source requires a source object on the stack entry",
                 ));
             }
-            super::bindings::live_battlefield_source(state, entry).ok_or_else(|| {
-                Error::new(
+            if let Some(live) = super::bindings::live_battlefield_source(state, entry) {
+                live
+            } else if let Some(receipt) = verified_graveyard_exile_departure(state, entry) {
+                let exiled = state
+                    .object(receipt.arrival)
+                    .map_err(|error| effect_error(entry, error))?;
+                if exiled.zone != Zone::Exile
+                    || exiled.kind != ObjectKind::Card
+                    || exiled.face_down
+                    || exiled.definition != receipt.before.definition
+                {
+                    return Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "copy_spec origin=source departed graveyard card is no longer available in exile",
+                    ));
+                }
+                let form = CopiedTokenForm {
+                    definition: exiled.definition.clone(),
+                    source: receipt.arrival,
+                    additional_type: None,
+                    exception,
+                };
+                return plan_graveyard_copy(state, catalog, entry, form);
+            } else {
+                return Err(Error::new(
                     ErrorCode::UnsupportedCapability,
                     "copy_spec origin=source requires a live phased-in battlefield source (departed LKI copy requires state support)",
-                )
-            })?
+                ));
+            }
         }
         CopySpecOrigin::Target | CopySpecOrigin::GraveyardTarget => source,
     };
@@ -1234,5 +1320,215 @@ mod tests {
         assert_eq!(end_due[0].object, tok_end_sac);
         assert_eq!(end_due[1].object, tok_end_exile);
         assert!(state.scheduler.end_cleanups.is_empty());
+    }
+
+    fn graveyard_card_state(catalog: &Catalog, zone: Zone) -> (State, ObjectRef) {
+        let state = State::from_fixture(
+            catalog,
+            Fixture {
+                game_id: "graveyard-copy-test".into(),
+                seed: 11,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![crate::game::state::FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let id = state.objects_in(SeatId(0), zone)[0];
+        let object = state.card(id).unwrap().reference();
+        (state, object)
+    }
+
+    fn graveyard_copy_entry(
+        source: ObjectRef,
+        paid_cost: Option<crate::game::artifacts::cost::PaidCostReceipt>,
+    ) -> StackEntry {
+        StackEntry {
+            id: crate::game::state::StackId(1),
+            note: None,
+            public_announcement: None,
+            paid_cost,
+            previous_effect_result: None,
+            action_announcement: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            object: crate::game::scheduler::StackObject {
+                controller: SeatId(0),
+                kind: crate::game::scheduler::StackKind::ActivatedAbility,
+                source: Some(source),
+                program: crate::game::scheduler::ProgramRef {
+                    card: SPELL_ID.into(),
+                    ability: Some(format!("{SPELL_ID}:spell")),
+                },
+                targets: vec![],
+            },
+            instruction: 0,
+            targets_checked: true,
+        }
+    }
+
+    #[test]
+    fn plan_graveyard_copy_accepts_source_exiled_from_graveyard_via_paid_departure() {
+        let catalog = fixture_catalog_v6(vec![dummy_card(SPELL_ID)]).unwrap();
+        let (mut state, grave_ref) = graveyard_card_state(&catalog, Zone::Graveyard);
+        let ability = format!("{SPELL_ID}:spell");
+        let arrivals = events::move_zones_for_cost(
+            &mut state,
+            &catalog,
+            vec![(
+                events::ZoneProposal {
+                    object: grave_ref,
+                    origin: Zone::Graveyard,
+                    owner: SeatId(0),
+                    destination: Zone::Exile,
+                    controller: None,
+                    discard_actor: None,
+                },
+                events::DepartureCause::PaidCost {
+                    payer: SeatId(0),
+                    ability: ability.clone(),
+                    cost_slot: crate::game::artifacts::cost::CostSlotId::SOURCE,
+                    operation: PaidDepartureKind::Exile,
+                },
+                events::DepartureDemand::default(),
+            )],
+        )
+        .unwrap();
+        let exiled = &arrivals[0];
+        assert_eq!(exiled.destination, Zone::Exile);
+        assert_eq!(exiled.previous, grave_ref);
+
+        let paid = crate::game::artifacts::cost::PaidCostReceipt {
+            payer: SeatId(0),
+            announced_source: grave_ref,
+            ability,
+            declaration: crate::game::artifacts::cost::CostDeclaration::default(),
+            mana_spent: [0; 6],
+            spent_sources: vec![],
+            default_destination: None,
+            intrinsic_counter_prohibition: false,
+            objects: vec![],
+            source_damage: None,
+            source_payment: Some(crate::game::artifacts::cost::PaidObjectCost {
+                slot: crate::game::artifacts::cost::CostSlotId::SOURCE,
+                occurrence: 0,
+                object: grave_ref,
+                departure_event: exiled.event,
+                tap_paid: false,
+            }),
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        };
+        let entry = graveyard_copy_entry(grave_ref, Some(paid));
+
+        // Departed graveyard incarnation is accepted via verified paid departure receipt.
+        let plan_prior = plan_graveyard_copy(
+            &state,
+            &catalog,
+            &entry,
+            CopiedTokenForm {
+                definition: SPELL_ID.into(),
+                source: grave_ref,
+                additional_type: None,
+                exception: None,
+            },
+        )
+        .expect("departed graveyard source with exile paid_departure must be accepted");
+        assert!(matches!(plan_prior, CopyPlan::GraveyardCopiedForm(_)));
+
+        // New exiled arrival incarnation is also accepted for the same verified entry.
+        let plan_arrival = plan_graveyard_copy(
+            &state,
+            &catalog,
+            &entry,
+            CopiedTokenForm {
+                definition: SPELL_ID.into(),
+                source: exiled.object,
+                additional_type: None,
+                exception: None,
+            },
+        )
+        .expect("exiled arrival matching verified paid_departure must be accepted");
+        assert!(matches!(plan_arrival, CopyPlan::GraveyardCopiedForm(_)));
+
+        // CopySpecOrigin::Source routes through plan_graveyard_copy using the exiled arrival incarnation.
+        let plan_origin = plan_token_copy(
+            &state,
+            &catalog,
+            &entry,
+            grave_ref,
+            CopySpecOrigin::Source,
+            None,
+        )
+        .expect("origin=source graveyard-exile copy must plan as GraveyardCopiedForm");
+        match plan_origin {
+            CopyPlan::GraveyardCopiedForm(form) => {
+                assert_eq!(
+                    form.source, exiled.object,
+                    "plan_token_copy must use receipt.arrival instead of stale graveyard ref"
+                );
+                assert_eq!(form.definition, SPELL_ID);
+            }
+            _ => panic!("expected CopyPlan::GraveyardCopiedForm"),
+        }
+    }
+
+    #[test]
+    fn plan_graveyard_copy_rejects_arbitrary_exiled_card_without_paid_departure() {
+        let catalog = fixture_catalog_v6(vec![dummy_card(SPELL_ID)]).unwrap();
+        let (state, exiled_ref) = graveyard_card_state(&catalog, Zone::Exile);
+        let entry = graveyard_copy_entry(exiled_ref, None);
+
+        let err = plan_graveyard_copy(
+            &state,
+            &catalog,
+            &entry,
+            CopiedTokenForm {
+                definition: SPELL_ID.into(),
+                source: exiled_ref,
+                additional_type: None,
+                exception: None,
+            },
+        )
+        .err()
+        .expect("arbitrary exiled card without paid_departure must be rejected");
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
+
+        let origin_err = plan_token_copy(
+            &state,
+            &catalog,
+            &entry,
+            exiled_ref,
+            CopySpecOrigin::Source,
+            None,
+        )
+        .err()
+        .expect("origin=source arbitrary exiled card must be rejected");
+        assert_eq!(origin_err.code, ErrorCode::UnsupportedCapability);
     }
 }

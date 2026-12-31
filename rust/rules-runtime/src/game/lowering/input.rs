@@ -136,6 +136,8 @@ pub struct AbilityIR {
     pub coverage: Vec<String>,
     pub capability_dependencies: Vec<String>,
     pub effects: Vec<Value>,
+    #[serde(default)]
+    pub modes: Vec<Value>,
     pub handlers: Vec<Value>,
     pub target_schema: Option<Value>,
     pub cost_schema: Option<Value>,

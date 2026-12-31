@@ -10,13 +10,15 @@ use super::{
     ActionOutcome, PaidCostReceipt, PriorityContext, TargetContext, choice_values, definition,
     live_player, reject,
 };
+use crate::game::artifacts::activation::{ActivationCost, ActivationSpec};
 use crate::game::artifacts::activation_requirements::{
-    ActivationPriceOption, ActivationUseLimit, PaidActivationPrice,
+    ActivationPriceOption, ActivationRequirements, ActivationUseLimit, PaidActivationPrice,
 };
 use crate::game::artifacts::cost::{CostSlotId, PaidObjectCost};
+use crate::game::artifacts::entry::BasicLandType;
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, ActivationSpec,
-    ActivationTiming, CardType, Catalog, CounterKind, Keyword, ManaBundle, ManaOutput,
+    AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, ActivationTiming,
+    CardType, Catalog, CounterKind, Keyword, ManaBundle, ManaColor, ManaCost, ManaOutput,
 };
 use crate::game::events::{
     CounterDirection, DepartureCause, DepartureDemand, EventKind, PaidCounterRemoval,
@@ -25,7 +27,7 @@ use crate::game::events::{
     move_zone, move_zone_for_cost, pay_activation_life, pay_selected_tap, prepare_counter_payment,
     prepare_mana_production, prepare_resolved_counters, publish_action_event,
 };
-use crate::game::layers::{CharacteristicRead, effective_creature};
+use crate::game::layers::{CharacteristicRead, active_source_abilities, effective_creature};
 use crate::game::scheduler::{ProgramRef, StackKind, StackObject, priority_window_clock, turn};
 use crate::game::state::{
     Card, ManaSourceLot, ObjectRef, Player, ReversibleManaStamp, SeatId, SpentManaPortion, State,
@@ -38,6 +40,180 @@ use crate::game::wire::{
 pub(super) const OUTPUT_SLOT: &str = "mana_output";
 const PRICE_SLOT: &str = "price_option";
 pub(super) const CREW_SLOT: &str = "crew_tap";
+const INTRINSIC_MANA_INFIX: &str = ":static:front:intrinsic-mana-";
+pub(super) const CANONICAL_BASIC_LAND_TYPES: [BasicLandType; 5] = [
+    BasicLandType::Plains,
+    BasicLandType::Island,
+    BasicLandType::Swamp,
+    BasicLandType::Mountain,
+    BasicLandType::Forest,
+];
+
+pub(super) fn basic_land_mana_color(basic: BasicLandType) -> ManaColor {
+    match basic {
+        BasicLandType::Plains => ManaColor::White,
+        BasicLandType::Island => ManaColor::Blue,
+        BasicLandType::Swamp => ManaColor::Black,
+        BasicLandType::Mountain => ManaColor::Red,
+        BasicLandType::Forest => ManaColor::Green,
+    }
+}
+
+pub(super) fn basic_land_mana_bundle(basic: BasicLandType) -> ManaBundle {
+    let mut bundle = [0u32; 6];
+    bundle[basic_land_mana_color(basic).index()] = 1;
+    bundle
+}
+
+pub(super) fn intrinsic_mana_ability_id(card_id: &str, basic: BasicLandType) -> String {
+    format!("{card_id}{INTRINSIC_MANA_INFIX}{}", basic.as_str())
+}
+
+pub(super) fn parse_intrinsic_mana_ability_id(
+    card_id: &str,
+    ability_id: &str,
+) -> Option<BasicLandType> {
+    let rest = ability_id.strip_prefix(card_id)?;
+    let subtype = rest.strip_prefix(INTRINSIC_MANA_INFIX)?;
+    BasicLandType::parse(subtype)
+}
+
+pub(super) fn intrinsic_mana_spec(basic: BasicLandType) -> ActivationSpec {
+    ActivationSpec {
+        access: ActivationAccess::BattlefieldController,
+        timing: ActivationTiming::Priority,
+        cost: ActivationCost {
+            mana: ManaCost {
+                generic: 0,
+                colored: [0; 6],
+            },
+            tap_source: true,
+            sacrifice_source: false,
+            exile_source: false,
+            life_payment: 0,
+            loyalty_delta: None,
+            crew_power: None,
+        },
+        result: ActivationResult::Mana(ManaOutput::FixedBundle(basic_land_mana_bundle(basic))),
+        spend_restriction: None,
+        requirements: ActivationRequirements::default(),
+    }
+}
+
+fn matches_intrinsic_mana_ability(
+    ability: &AbilityDefinition,
+    card_id: &str,
+    basic: BasicLandType,
+) -> bool {
+    if ability.id == intrinsic_mana_ability_id(card_id, basic) {
+        return true;
+    }
+    let bundle = basic_land_mana_bundle(basic);
+    ability.targets.is_empty()
+        && ability.instructions.is_empty()
+        && ability.costs.is_none()
+        && ability.modes.is_empty()
+        && ability.target_groups.is_empty()
+        && matches!(
+            &ability.kind,
+            AbilityKind::Activated { activation }
+                if activation.access == ActivationAccess::BattlefieldController
+                    && activation.timing == ActivationTiming::Priority
+                    && activation.cost.tap_source
+                    && !activation.cost.sacrifice_source
+                    && !activation.cost.exile_source
+                    && !activation.cost.costs_mana()
+                    && !activation.cost.has_non_mana_payment()
+                    && activation.requirements.is_empty()
+                    && activation.spend_restriction.is_none()
+                    && activation.result
+                        == ActivationResult::Mana(ManaOutput::FixedBundle(bundle))
+        )
+}
+
+/// CR 305.6: Synthesize `{T}: Add {C}` intrinsic mana abilities for a schema-v6
+/// battlefield permanent that currently has the Land card type and one or more
+/// basic land subtypes (including those gained via `AttachedFormChange::AddBasicLandTypes`
+/// from *Stormtide Leviathan*, *Dryad of the Ilysian Grove*, *Prismatic Omen*,
+/// *Nylea's Presence*, *Ashaya*, *Swampbenders*, *Khod*, etc.), omitting any
+/// basic land type already covered by an active printed intrinsic mana ability
+/// and failing closed when the permanent has lost all abilities (Layer 6).
+#[allow(dead_code)]
+pub(super) fn synthesized_intrinsic_mana_abilities(
+    frame: &CharacteristicRead<'_>,
+    card: &Card,
+) -> Result<Vec<AbilityDefinition>, Error> {
+    if frame.catalog().schema_version() < 6
+        || card.zone != Zone::Battlefield
+        || card.phased_out
+        || card.face_down
+        || frame.state().synthetic_token_form(card.reference()).is_some()
+    {
+        return Ok(Vec::new());
+    }
+    let Some(active) = active_source_abilities(frame, card.reference())? else {
+        return Ok(Vec::new());
+    };
+    let Some(facts) = frame.current(card.reference())? else {
+        return Ok(Vec::new());
+    };
+    if !facts.has_type(CardType::Land) {
+        return Ok(Vec::new());
+    }
+    let mut present = [false; 5];
+    for subtype in &facts.subtypes {
+        if let Some(basic) = BasicLandType::parse(&subtype.to_ascii_lowercase()) {
+            let slot = match basic {
+                BasicLandType::Plains => 0,
+                BasicLandType::Island => 1,
+                BasicLandType::Swamp => 2,
+                BasicLandType::Mountain => 3,
+                BasicLandType::Forest => 4,
+            };
+            present[slot] = true;
+        }
+    }
+    let card_id = active.registry_owner.id.as_str();
+    let mut synthesized = Vec::new();
+    for (slot, &basic) in CANONICAL_BASIC_LAND_TYPES.iter().enumerate() {
+        if !present[slot] {
+            continue;
+        }
+        if active
+            .programs
+            .iter()
+            .any(|ability| matches_intrinsic_mana_ability(ability, card_id, basic))
+        {
+            continue;
+        }
+        synthesized.push(AbilityDefinition {
+            id: intrinsic_mana_ability_id(card_id, basic),
+            kind: AbilityKind::Activated {
+                activation: intrinsic_mana_spec(basic),
+            },
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        });
+    }
+    Ok(synthesized)
+}
+
+pub(crate) fn synthesized_intrinsic_mana_ability(
+    frame: &CharacteristicRead<'_>,
+    card: &Card,
+    ability_id: &str,
+) -> Result<Option<AbilityDefinition>, Error> {
+    if parse_intrinsic_mana_ability_id(card.definition.as_str(), ability_id).is_none() {
+        return Ok(None);
+    }
+    Ok(synthesized_intrinsic_mana_abilities(frame, card)?
+        .into_iter()
+        .find(|ability| ability.id == ability_id))
+}
 
 pub(super) fn is_crew_slot(slot_id: &str) -> bool {
     slot_id == CREW_SLOT
@@ -302,7 +478,15 @@ fn battlefield_available(
     if catalog.schema_version() >= 6
         && !crate::game::layers::activation_available(state, catalog, card.reference(), ability)?
     {
-        return Ok(false);
+        let synthesized = synthesized_intrinsic_mana_ability(
+            &CharacteristicRead::new(state, catalog),
+            card,
+            ability,
+        )?
+        .is_some();
+        if !synthesized {
+            return Ok(false);
+        }
     }
     if !super::activation_requirements::limits_permit(
         state,
@@ -417,6 +601,25 @@ pub(super) fn available(
             return Ok(false);
         }
         if spec.requirements.mana_self_damage.is_some() {
+            return Ok(false);
+        }
+        // Off-battlefield sources cannot be tapped or sacrificed as activation costs.
+        if spec.cost.tap_source || spec.cost.sacrifice_source {
+            return Ok(false);
+        }
+        // `exile_source` requires schema-v6, a stack ability, and an owner zone that
+        // admits `PaidDepartureKind::Exile` (`OwnGraveyard`, `GraveyardOwner`, `HandOwner`;
+        // never `CyclingHand` discard or `ExileOwner`).
+        if spec.cost.exile_source
+            && (catalog.schema_version() < 6
+                || !matches!(spec.result, ActivationResult::Stack)
+                || !matches!(
+                    spec.access,
+                    ActivationAccess::OwnGraveyard
+                        | ActivationAccess::GraveyardOwner
+                        | ActivationAccess::HandOwner
+                ))
+        {
             return Ok(false);
         }
         // `events::pay_activation_life` admits schema-v6 owner-zone life payments
@@ -661,20 +864,29 @@ pub(crate) fn validate_paid_activation_price(
     let AbilityKind::Activated { activation } = &ability.kind else {
         if let Some(choice) = choice {
             let paid = paid.ok_or_else(invalid)?;
-            if !ability
+            let has_announced_x_life = ability
                 .costs
                 .as_ref()
-                .is_some_and(crate::game::artifacts::cost::CostSpec::has_announced_x_life)
-            {
+                .is_some_and(crate::game::artifacts::cost::CostSpec::has_announced_x_life);
+            let is_flashback_spell = entry.object.kind == StackKind::Spell
+                && paid.declaration.cast_method
+                    == crate::game::artifacts::cast_permissions::CastMethod::Flashback;
+            if !has_announced_x_life && !is_flashback_spell {
                 return Err(invalid());
             }
-            let required = paid
+            let base_required = paid
                 .validate_life_payment_receipt(ability.costs.as_ref())
                 .map_err(|_| invalid())?;
             let Some(event_id) = choice.life_payment else {
                 return Err(invalid());
             };
-            if required == 0 || choice.option.0 != 0 {
+            if event_id.0 == 0 || choice.option.0 != 0 {
+                return Err(invalid());
+            }
+            if !is_flashback_spell && base_required == 0 {
+                return Err(invalid());
+            }
+            if paid.payer != entry.object.controller {
                 return Err(invalid());
             }
             if !entry
@@ -683,18 +895,37 @@ pub(crate) fn validate_paid_activation_price(
             {
                 return Err(invalid());
             }
-            let valid_event = crate::game::events::event_at(state, event_id).is_some_and(|event| {
+            let observed = crate::game::events::event_at(state, event_id).and_then(|event| {
                 match &event.kind {
-                    EventKind::LifeChanged { seat, delta } => {
-                        *seat == paid.payer && *delta < 0 && delta.unsigned_abs() == required
+                    EventKind::LifeChanged { seat, delta } if *seat == paid.payer && *delta < 0 => {
+                        u32::try_from(-i64::from(*delta)).ok()
                     }
-                    EventKind::LifeLost { seat, amount, .. } => {
-                        *seat == paid.payer && *amount == required
+                    EventKind::LifeLost { seat, amount, .. } if *seat == paid.payer => {
+                        Some(*amount)
                     }
-                    _ => false,
+                    _ => None,
                 }
             });
-            return if valid_event { Ok(()) } else { Err(invalid()) };
+            let Some(observed) = observed else {
+                return Err(invalid());
+            };
+            if observed == 0 || observed > i32::MAX as u32 {
+                return Err(invalid());
+            }
+            let matches_total = if has_announced_x_life && observed == base_required {
+                base_required > 0
+            } else if is_flashback_spell {
+                // `validate_paid_activation_price` has no `Catalog` parameter, so
+                // it cannot read `CastPermission::Flashback.life_payment` directly.
+                // Allow a strictly positive excess above `base_required` here;
+                // `validate_cast_method_receipt` -> `validate_flashback_life_payment_event`
+                // enforces schema v6+ and exact equality against
+                // `flashback_life + ability_fixed_life + ability_x_life`.
+                observed > base_required
+            } else {
+                false
+            };
+            return if matches_total { Ok(()) } else { Err(invalid()) };
         }
         if let Some(paid) = paid {
             paid.validate_life_payment_receipt(ability.costs.as_ref())
@@ -912,14 +1143,14 @@ struct CommittedStackSourceCosts {
     counter: Option<crate::game::artifacts::activation_requirements::PaidCounterCost>,
 }
 
-fn lookup_activation<'a>(
-    state: &'a State,
-    catalog: &'a Catalog,
+fn lookup_activation(
+    state: &State,
+    catalog: &Catalog,
     actor: SeatId,
     source: ObjectRef,
     ability_id: &str,
     context: PriorityContext,
-) -> Result<(&'a Player, &'a Card, &'a crate::game::artifacts::CardDefinition, &'a AbilityDefinition, &'a ActivationSpec), Error> {
+) -> Result<(crate::game::artifacts::CardId, AbilityDefinition, ActivationSpec), Error> {
     let player = live_player(state, actor)?;
     let card = state
         .object(source)
@@ -928,18 +1159,23 @@ fn lookup_activation<'a>(
         return Err(reject("Ability is no longer available"));
     }
     let def = definition(catalog, card)?;
-    let ability = def
-        .abilities
-        .iter()
-        .find(|ability| ability.id == ability_id)
-        .ok_or_else(|| reject("The activation no longer belongs to the source"))?;
+    let ability = match def.abilities.iter().find(|ability| ability.id == ability_id) {
+        Some(printed) => printed.clone(),
+        None => synthesized_intrinsic_mana_ability(
+            &CharacteristicRead::new(state, catalog),
+            card,
+            ability_id,
+        )?
+        .ok_or_else(|| reject("The activation no longer belongs to the source"))?,
+    };
     let AbilityKind::Activated { activation: spec } = &ability.kind else {
         return Err(reject("The selected ability cannot be activated"));
     };
-    if !available(state, catalog, player, card, spec, &ability.id, Some(context))? {
+    let spec = spec.clone();
+    if !available(state, catalog, player, card, &spec, &ability.id, Some(context))? {
         return Err(reject("The selected ability is no longer usable"));
     }
-    Ok((player, card, def, ability, spec))
+    Ok((def.id.clone(), ability, spec))
 }
 
 fn activate_mana(
@@ -1246,8 +1482,32 @@ fn commit_source_departure(
 ) -> Result<Option<PaidObjectCost>, Error> {
     let cycling = spec.access == ActivationAccess::CyclingHand;
     let exiling = spec.cost.exile_source;
-    if !spec.cost.sacrifice_source && !exiling && !cycling {
+    let sacrificing = spec.cost.sacrifice_source;
+    if !sacrificing && !exiling && !cycling {
         return Ok(None);
+    }
+    if exiling {
+        if catalog.schema_version() < 6 {
+            return Err(reject(
+                "Exiling the source as a cost requires schema version 6",
+            ));
+        }
+        if cycling || sacrificing {
+            return Err(reject(
+                "Source exile cost cannot combine with cycling discard or sacrifice",
+            ));
+        }
+        if !matches!(
+            spec.access,
+            ActivationAccess::BattlefieldController
+                | ActivationAccess::OwnGraveyard
+                | ActivationAccess::GraveyardOwner
+                | ActivationAccess::HandOwner
+        ) {
+            return Err(reject(
+                "Source exile cost is unsupported for this activation zone",
+            ));
+        }
     }
     let (destination, operation) = if cycling {
         (Zone::Graveyard, PaidDepartureKind::Discard)
@@ -1405,11 +1665,8 @@ pub(super) fn activate(
     ability_id: &str,
     selection: &Selection,
 ) -> Result<ActionOutcome, Error> {
-    let (_, _, def, ability, spec) =
+    let (card_id, ability, spec) =
         lookup_activation(state, catalog, actor, source, ability_id, context)?;
-    let card_id = def.id.clone();
-    let ability = ability.clone();
-    let spec = spec.clone();
     match &spec.result {
         ActivationResult::Mana(output) => {
             activate_mana(state, catalog, actor, source, &ability, &spec, output, selection)
@@ -2014,5 +2271,1172 @@ mod tests {
         )
         .expect("record exhaust on new incarnation");
         assert!(state.activation_exhausted(returned, &ability_id));
+    }
+
+    #[test]
+    fn cr_305_6_synthesized_intrinsic_mana_for_add_basic_land_types_and_ability_loss() {
+        use crate::game::artifacts::continuous::{
+            AttachedFormChange, ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
+        };
+        use crate::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
+        use crate::game::artifacts::{
+            AuraEnchant, CardDefinition, CardProvenance, fixture_ability, fixture_catalog,
+            fixture_catalog_v6,
+        };
+        use crate::game::layers::Modifier;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+
+        let prov = || CardProvenance {
+            oracle_source_hash: "a".repeat(64),
+            rulings_source_hash: "b".repeat(64),
+            card_program_fingerprint: "c".repeat(64),
+            commander_legal: true,
+        };
+        let spell_ab = |id: &str, targets: Vec<crate::game::artifacts::TargetRequirement>| {
+            fixture_ability(
+                format!("{id}:fixture:spell"),
+                AbilityKind::Spell,
+                targets,
+                Vec::new(),
+            )
+        };
+        let make_form_ability =
+            |id: &str, recipients: RecipientBinding, form_changes: Vec<AttachedFormChange>| {
+                fixture_ability(
+                    id.to_string(),
+                    AbilityKind::QualifiedContinuous {
+                        modifier: QualifiedContinuousModifier {
+                            base: ContinuousModifier {
+                                recipients,
+                                modifier: Modifier {
+                                    power: 0,
+                                    toughness: 0,
+                                    keywords: Vec::new(),
+                                },
+                            },
+                            condition: None,
+                            quantity: None,
+                            exclude_recipient_from_quantity: false,
+                            recipient_quantity: None,
+                            protection: Vec::new(),
+                            declaration_rules: Vec::new(),
+                            form: None,
+                            form_changes,
+                            hexproof_from: Vec::new(),
+                            hexproof_from_qualities: Vec::new(),
+                            granted_abilities: Vec::new(),
+                            all_creature_types: false,
+                            leveler_bands: None,
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                )
+            };
+        let cost_2 = || {
+            Some(ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            })
+        };
+        let tap_fixed_mana = |id: &str, bundle: ManaBundle| {
+            fixture_ability(
+                id.to_string(),
+                AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: zero_mana(),
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle(bundle)),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                Vec::new(),
+                Vec::new(),
+            )
+        };
+        let insert_bf = |state: &mut State, def_id: &str, owner: SeatId| {
+            state
+                .insert_card(
+                    FixtureCard {
+                        definition: def_id.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    ObjectKind::Card,
+                )
+                .expect("insert permanent")
+        };
+
+        let ashaya_id = "94000000-0000-0000-0000-000000000001";
+        let stormtide_id = "94000000-0000-0000-0000-000000000002";
+        let omen_id = "94000000-0000-0000-0000-000000000003";
+        let wastes_id = "94000000-0000-0000-0000-000000000004";
+        let bear_id = "94000000-0000-0000-0000-000000000005";
+        let presence_id = "94000000-0000-0000-0000-000000000006";
+        let forest_id = "94000000-0000-0000-0000-000000000007";
+        let lose_abilities_id = "94000000-0000-0000-0000-000000000008";
+
+        let ashaya = CardDefinition {
+            id: ashaya_id.into(),
+            name: "Ashaya".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: true,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["Elemental".into()],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            colors: vec![ManaColor::Green],
+            mana_cost: cost_2(),
+            aura_enchant: None,
+            abilities: vec![
+                spell_ab(ashaya_id, Vec::new()),
+                make_form_ability(
+                    "94000000-0000-0000-0000-000000000001:static:front:n1",
+                    RecipientBinding::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Creature],
+                            token: Some(false),
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    vec![
+                        AttachedFormChange::AddCardType {
+                            card_type: CardType::Land,
+                        },
+                        AttachedFormChange::AddBasicLandTypes {
+                            basic_types: vec![BasicLandType::Forest],
+                        },
+                    ],
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let stormtide = CardDefinition {
+            id: stormtide_id.into(),
+            name: "Stormtide".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["Leviathan".into()],
+            power: Some(8),
+            toughness: Some(8),
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Blue],
+            colors: vec![ManaColor::Blue],
+            mana_cost: cost_2(),
+            aura_enchant: None,
+            abilities: vec![
+                spell_ab(stormtide_id, Vec::new()),
+                make_form_ability(
+                    "94000000-0000-0000-0000-000000000002:static:front:n1",
+                    RecipientBinding::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    vec![AttachedFormChange::AddBasicLandTypes {
+                        basic_types: vec![BasicLandType::Island],
+                    }],
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let omen = CardDefinition {
+            id: omen_id.into(),
+            name: "Dryad Omen".into(),
+            card_types: vec![CardType::Enchantment],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            colors: vec![ManaColor::Green],
+            mana_cost: cost_2(),
+            aura_enchant: None,
+            abilities: vec![
+                spell_ab(omen_id, Vec::new()),
+                make_form_ability(
+                    "94000000-0000-0000-0000-000000000003:static:front:n1",
+                    RecipientBinding::Battlefield {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            types_all: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    vec![AttachedFormChange::AddBasicLandTypes {
+                        basic_types: vec![
+                            BasicLandType::Forest,
+                            BasicLandType::Island,
+                            BasicLandType::Mountain,
+                            BasicLandType::Plains,
+                            BasicLandType::Swamp,
+                        ],
+                    }],
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let wastes = CardDefinition {
+            id: wastes_id.into(),
+            name: "Desert Wastes".into(),
+            card_types: vec![CardType::Land],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["desert".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: Vec::new(),
+            colors: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![tap_fixed_mana(
+                "94000000-0000-0000-0000-000000000004:mana",
+                [0, 0, 0, 0, 0, 1],
+            )],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let bear = CardDefinition {
+            id: bear_id.into(),
+            name: "Grizzly".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["bear".into()],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            colors: vec![ManaColor::Green],
+            mana_cost: cost_2(),
+            aura_enchant: None,
+            abilities: vec![spell_ab(bear_id, Vec::new())],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let enchant_land = AuraEnchant {
+            ability: "94000000-0000-0000-0000-000000000006:static:front:n1".into(),
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_all: vec![CardType::Land],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            player: None,
+        };
+        let presence = CardDefinition {
+            id: presence_id.into(),
+            name: "Presence".into(),
+            card_types: vec![CardType::Enchantment],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["aura".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            colors: vec![ManaColor::Green],
+            mana_cost: cost_2(),
+            aura_enchant: Some(enchant_land.clone()),
+            abilities: vec![
+                spell_ab(presence_id, vec![enchant_land.target_requirement()]),
+                make_form_ability(
+                    "94000000-0000-0000-0000-000000000006:static:front:n2",
+                    RecipientBinding::AttachedObject {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            types_all: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    vec![AttachedFormChange::AddBasicLandTypes {
+                        basic_types: vec![BasicLandType::Swamp, BasicLandType::Mountain],
+                    }],
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let forest = CardDefinition {
+            id: forest_id.into(),
+            name: "Printed Forest".into(),
+            card_types: vec![CardType::Land],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: true,
+            token: false,
+            subtypes: vec!["forest".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Green],
+            colors: Vec::new(),
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![tap_fixed_mana(
+                "94000000-0000-0000-0000-000000000007:mana",
+                [0, 0, 0, 0, 1, 0],
+            )],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+        let enchant_any_perm = AuraEnchant {
+            ability: "94000000-0000-0000-0000-000000000008:static:front:n1".into(),
+            predicate: Some(ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                exclude_source: true,
+                ..ObjectPredicate::default()
+            }),
+            player: None,
+        };
+        let lose_abilities = CardDefinition {
+            id: lose_abilities_id.into(),
+            name: "Blanking Aura".into(),
+            card_types: vec![CardType::Enchantment],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["aura".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Blue],
+            colors: vec![ManaColor::Blue],
+            mana_cost: cost_2(),
+            aura_enchant: Some(enchant_any_perm.clone()),
+            abilities: vec![
+                spell_ab(lose_abilities_id, vec![enchant_any_perm.target_requirement()]),
+                make_form_ability(
+                    "94000000-0000-0000-0000-000000000008:static:front:n2",
+                    RecipientBinding::AttachedObject {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    vec![AttachedFormChange::RemoveAllAbilities],
+                ),
+            ],
+            source: prov(),
+            saga_final_chapter: None,
+        };
+
+        assert_eq!(
+            parse_intrinsic_mana_ability_id(
+                wastes_id,
+                &intrinsic_mana_ability_id(wastes_id, BasicLandType::Island)
+            ),
+            Some(BasicLandType::Island)
+        );
+        assert_eq!(
+            parse_intrinsic_mana_ability_id(
+                forest_id,
+                &intrinsic_mana_ability_id(wastes_id, BasicLandType::Island)
+            ),
+            None
+        );
+        assert_eq!(
+            parse_intrinsic_mana_ability_id(wastes_id, &format!("{wastes_id}{INTRINSIC_MANA_INFIX}desert")),
+            None
+        );
+
+        let v6 = fixture_catalog_v6(vec![
+            ashaya,
+            stormtide,
+            omen,
+            wastes.clone(),
+            bear,
+            presence,
+            forest,
+            lose_abilities,
+        ])
+        .expect("v6 catalog");
+        let v3 = fixture_catalog(vec![wastes]).expect("v3 catalog");
+        let ctx = PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        };
+        let ids = |items: &[AbilityDefinition]| -> Vec<String> {
+            items.iter().map(|a| a.id.clone()).collect()
+        };
+
+        let mut state = State::empty(
+            "cr-305-6-intrinsic".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("A".into(), 40), ("B".into(), 40)],
+        )
+        .expect("empty state");
+        let a_wastes = insert_bf(&mut state, wastes_id, SeatId(0));
+        let b_wastes = insert_bf(&mut state, wastes_id, SeatId(1));
+        let a_forest = insert_bf(&mut state, forest_id, SeatId(0));
+        let a_bear = insert_bf(&mut state, bear_id, SeatId(0));
+        let a_token = state
+            .insert_card(
+                FixtureCard {
+                    definition: bear_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Token,
+            )
+            .expect("insert token");
+
+        // Adjacent reject: non-basic land subtype ("desert") and plain creature synthesize nothing.
+        {
+            let frame = CharacteristicRead::new(&state, &v6);
+            assert!(
+                synthesized_intrinsic_mana_abilities(&frame, state.object(a_wastes).unwrap())
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(
+                synthesized_intrinsic_mana_abilities(&frame, state.object(a_bear).unwrap())
+                    .unwrap()
+                    .is_empty()
+            );
+            assert!(
+                synthesized_intrinsic_mana_abilities(&frame, state.object(a_forest).unwrap())
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+
+        // Stormtide Leviathan grants Island to all lands; Wastes synthesizes {T}: Add {U}.
+        let a_stormtide = insert_bf(&mut state, stormtide_id, SeatId(0));
+        let island_id = intrinsic_mana_ability_id(wastes_id, BasicLandType::Island);
+        let mountain_id = intrinsic_mana_ability_id(wastes_id, BasicLandType::Mountain);
+        {
+            let frame = CharacteristicRead::new(&state, &v6);
+            assert_eq!(
+                ids(&synthesized_intrinsic_mana_abilities(
+                    &frame,
+                    state.object(a_wastes).unwrap()
+                )
+                .unwrap()),
+                vec![island_id.clone()]
+            );
+            assert_eq!(
+                ids(&synthesized_intrinsic_mana_abilities(
+                    &frame,
+                    state.object(b_wastes).unwrap()
+                )
+                .unwrap()),
+                vec![island_id.clone()]
+            );
+            // Schema v3 fails closed.
+            let frame_v3 = CharacteristicRead::new(&state, &v3);
+            assert!(
+                synthesized_intrinsic_mana_abilities(&frame_v3, state.object(a_wastes).unwrap())
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        let (_, looked_up, looked_up_spec) =
+            lookup_activation(&state, &v6, SeatId(0), a_wastes, &island_id, ctx)
+                .expect("synthesized island mana resolves");
+        assert_eq!(looked_up.id, island_id);
+        assert_eq!(
+            looked_up_spec.result,
+            ActivationResult::Mana(ManaOutput::FixedBundle([0, 1, 0, 0, 0, 0]))
+        );
+        assert!(lookup_activation(&state, &v6, SeatId(0), a_wastes, &mountain_id, ctx).is_err());
+
+        // Ability-loss removal on the grantor (Stormtide) removes Island from Wastes.
+        let grantor_blank = insert_bf(&mut state, lose_abilities_id, SeatId(1));
+        state
+            .attach_to_object(grantor_blank, a_stormtide)
+            .expect("attach blank to stormtide");
+        {
+            let frame = CharacteristicRead::new(&state, &v6);
+            assert!(
+                synthesized_intrinsic_mana_abilities(&frame, state.object(a_wastes).unwrap())
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert!(lookup_activation(&state, &v6, SeatId(0), a_wastes, &island_id, ctx).is_err());
+
+        // Move grantor blank away via zone change so Stormtide applies again, then add
+        // Ashaya, Dryad Omen (controller A), and Nylea's Presence (attached to B's Wastes).
+        state
+            .move_object(grantor_blank, Zone::Graveyard, None)
+            .expect("remove blank from stormtide");
+        let _a_ashaya = insert_bf(&mut state, ashaya_id, SeatId(0));
+        let _a_omen = insert_bf(&mut state, omen_id, SeatId(0));
+        let b_presence = insert_bf(&mut state, presence_id, SeatId(1));
+        state
+            .attach_to_object(b_presence, b_wastes)
+            .expect("attach presence to b_wastes");
+
+        let frame = CharacteristicRead::new(&state, &v6);
+        // A's Wastes: all 5 basic land types in canonical WUBRG order.
+        assert_eq!(
+            ids(&synthesized_intrinsic_mana_abilities(&frame, state.object(a_wastes).unwrap())
+                .unwrap()),
+            vec![
+                intrinsic_mana_ability_id(wastes_id, BasicLandType::Plains),
+                intrinsic_mana_ability_id(wastes_id, BasicLandType::Island),
+                intrinsic_mana_ability_id(wastes_id, BasicLandType::Swamp),
+                intrinsic_mana_ability_id(wastes_id, BasicLandType::Mountain),
+                intrinsic_mana_ability_id(wastes_id, BasicLandType::Forest),
+            ]
+        );
+        // A's printed Forest skips forest (no duplicate {T}: Add {G}) and synthesizes W/U/B/R.
+        assert_eq!(
+            ids(&synthesized_intrinsic_mana_abilities(&frame, state.object(a_forest).unwrap())
+                .unwrap()),
+            vec![
+                intrinsic_mana_ability_id(forest_id, BasicLandType::Plains),
+                intrinsic_mana_ability_id(forest_id, BasicLandType::Island),
+                intrinsic_mana_ability_id(forest_id, BasicLandType::Swamp),
+                intrinsic_mana_ability_id(forest_id, BasicLandType::Mountain),
+            ]
+        );
+        // B's enchanted Wastes: Island (Stormtide) + Swamp & Mountain (Presence), not Plains/Forest.
+        assert_eq!(
+            ids(&synthesized_intrinsic_mana_abilities(&frame, state.object(b_wastes).unwrap())
+                .unwrap()),
+            vec![
+                intrinsic_mana_ability_id(wastes_id, BasicLandType::Island),
+                intrinsic_mana_ability_id(wastes_id, BasicLandType::Swamp),
+                intrinsic_mana_ability_id(wastes_id, BasicLandType::Mountain),
+            ]
+        );
+        // A's nontoken Bear gets Land + Forest (Ashaya) + all 5 basics (Omen).
+        assert_eq!(
+            ids(&synthesized_intrinsic_mana_abilities(&frame, state.object(a_bear).unwrap())
+                .unwrap()),
+            vec![
+                intrinsic_mana_ability_id(bear_id, BasicLandType::Plains),
+                intrinsic_mana_ability_id(bear_id, BasicLandType::Island),
+                intrinsic_mana_ability_id(bear_id, BasicLandType::Swamp),
+                intrinsic_mana_ability_id(bear_id, BasicLandType::Mountain),
+                intrinsic_mana_ability_id(bear_id, BasicLandType::Forest),
+            ]
+        );
+        // Adjacent reject: token Bear does NOT gain Land under Ashaya.
+        assert!(
+            synthesized_intrinsic_mana_abilities(&frame, state.object(a_token).unwrap())
+                .unwrap()
+                .is_empty()
+        );
+        drop(frame);
+
+        // Ability-loss removal directly on A's Wastes suppresses all synthesized intrinsic mana.
+        let land_blank = insert_bf(&mut state, lose_abilities_id, SeatId(1));
+        state
+            .attach_to_object(land_blank, a_wastes)
+            .expect("attach blank to a_wastes");
+        {
+            let frame = CharacteristicRead::new(&state, &v6);
+            assert!(
+                synthesized_intrinsic_mana_abilities(&frame, state.object(a_wastes).unwrap())
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert!(lookup_activation(&state, &v6, SeatId(0), a_wastes, &island_id, ctx).is_err());
+    }
+
+    #[test]
+    fn graveyard_exile_source_cost_payment_and_adjacent_rejects() {
+        use crate::game::artifacts::{
+            CardDefinition, CardProvenance, fixture_ability, fixture_catalog, fixture_catalog_v6,
+        };
+        use crate::game::events::paid_departure;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+
+        let card_id = "95000000-0000-0000-0000-000000000001";
+        let def = CardDefinition {
+            id: card_id.into(),
+            name: "Grave Exile Fixture".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["zombie".into()],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Black],
+            colors: vec![ManaColor::Black],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 1, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![fixture_ability(
+                format!("{card_id}:fixture:spell"),
+                AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: CardProvenance {
+                oracle_source_hash: "a".repeat(64),
+                rulings_source_hash: "b".repeat(64),
+                card_program_fingerprint: "c".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let v6 = fixture_catalog_v6(vec![def.clone()]).expect("v6 catalog");
+        let v3 = fixture_catalog(vec![def]).expect("v3 catalog");
+        let ctx = PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        };
+        let empty_selection = Selection { choices: Vec::new() };
+
+        for access in [ActivationAccess::OwnGraveyard, ActivationAccess::GraveyardOwner] {
+            let mut state = State::empty(
+                "graveyard-exile-source".into(),
+                1,
+                SeatId(0),
+                GameConfig::default(),
+                [("p0".into(), 20), ("p1".into(), 20)],
+            )
+            .expect("empty state");
+            let grave_card = state
+                .insert_card(
+                    FixtureCard {
+                        definition: card_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Graveyard,
+                        tapped: false,
+                        commander: false,
+                    },
+                    ObjectKind::Card,
+                )
+                .expect("insert graveyard card");
+            let spec = ActivationSpec {
+                access,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: zero_mana(),
+                    tap_source: false,
+                    sacrifice_source: false,
+                    exile_source: true,
+                    life_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                },
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+                requirements: ActivationRequirements::default(),
+            };
+            let ability = fixture_ability(
+                format!("{card_id}:gy-exile"),
+                AbilityKind::Activated {
+                    activation: spec.clone(),
+                },
+                Vec::new(),
+                Vec::new(),
+            );
+            let p0 = live_player(&state, SeatId(0)).unwrap();
+            let p1 = live_player(&state, SeatId(1)).unwrap();
+            let card_ref = state.object(grave_card).unwrap();
+
+            assert!(available(&state, &v6, p0, card_ref, &spec, &ability.id, Some(ctx)).unwrap());
+            // Adjacent rejects: opponent, pre-v6, tap/sacrifice, combined exile+sacrifice, mana result.
+            assert!(!available(&state, &v6, p1, card_ref, &spec, &ability.id, Some(ctx)).unwrap());
+            assert!(!available(&state, &v3, p0, card_ref, &spec, &ability.id, Some(ctx)).unwrap());
+
+            let mut exile_and_sac = spec.clone();
+            exile_and_sac.cost.sacrifice_source = true;
+            assert!(
+                !available(&state, &v6, p0, card_ref, &exile_and_sac, &ability.id, Some(ctx))
+                    .unwrap()
+            );
+            let mut tap_gy = spec.clone();
+            tap_gy.cost.exile_source = false;
+            tap_gy.cost.tap_source = true;
+            assert!(!available(&state, &v6, p0, card_ref, &tap_gy, &ability.id, Some(ctx)).unwrap());
+            let mut sac_gy = spec.clone();
+            sac_gy.cost.exile_source = false;
+            sac_gy.cost.sacrifice_source = true;
+            assert!(!available(&state, &v6, p0, card_ref, &sac_gy, &ability.id, Some(ctx)).unwrap());
+            let mut mana_exile = spec.clone();
+            mana_exile.result = ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 1, 0, 0, 0]));
+            assert!(
+                !available(&state, &v6, p0, card_ref, &mana_exile, &ability.id, Some(ctx)).unwrap()
+            );
+            let mut cycling_exile = spec.clone();
+            cycling_exile.access = ActivationAccess::CyclingHand;
+            let mut exile_owner_exile = spec.clone();
+            exile_owner_exile.access = ActivationAccess::ExileOwner;
+
+            assert!(
+                commit_source_departure(
+                    &mut state,
+                    &v3,
+                    SeatId(0),
+                    grave_card,
+                    &ability,
+                    &spec,
+                    &DepartureDemand::default(),
+                )
+                .is_err()
+            );
+            assert!(
+                commit_source_departure(
+                    &mut state,
+                    &v6,
+                    SeatId(0),
+                    grave_card,
+                    &ability,
+                    &exile_and_sac,
+                    &DepartureDemand::default(),
+                )
+                .is_err()
+            );
+            assert!(
+                commit_source_departure(
+                    &mut state,
+                    &v6,
+                    SeatId(0),
+                    grave_card,
+                    &ability,
+                    &cycling_exile,
+                    &DepartureDemand::default(),
+                )
+                .is_err()
+            );
+            assert!(
+                commit_source_departure(
+                    &mut state,
+                    &v6,
+                    SeatId(0),
+                    grave_card,
+                    &ability,
+                    &exile_owner_exile,
+                    &DepartureDemand::default(),
+                )
+                .is_err()
+            );
+
+            // Commit the stack activation and verify the exile receipt is preserved verbatim.
+            let outcome = activate_stack(
+                &mut state,
+                &v6,
+                SeatId(0),
+                grave_card,
+                card_id.into(),
+                &ability,
+                &spec,
+                &empty_selection,
+            )
+            .expect("graveyard exile_source activation succeeds");
+            assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 0);
+            assert_eq!(state.objects_in(SeatId(0), Zone::Exile).len(), 1);
+            let stack_obj = outcome.stack.expect("stack object created");
+            assert_eq!(stack_obj.kind, StackKind::ActivatedAbility);
+            assert_eq!(stack_obj.source, Some(grave_card));
+            let paid = outcome.paid_cost.expect("paid cost receipt created");
+            let source_payment = paid.source_payment.expect("exile source receipt preserved");
+            assert_eq!(source_payment.slot, CostSlotId::SOURCE);
+            assert_eq!(source_payment.occurrence, 0);
+            assert_eq!(source_payment.object, grave_card);
+            assert!(!source_payment.tap_paid);
+            let departure = paid_departure(
+                &state,
+                grave_card,
+                source_payment.departure_event,
+                SeatId(0),
+                &ability.id,
+                CostSlotId::SOURCE,
+                PaidDepartureKind::Exile,
+            )
+            .expect("authoritative exile departure receipt recorded");
+            assert_eq!(departure.before.origin, Zone::Graveyard);
+            assert_eq!(departure.destination, Zone::Exile);
+        }
+    }
+
+    #[test]
+    fn flashback_life_payment_receipt_validation_and_non_flashback_rejects() {
+        use crate::game::artifacts::activation_requirements::PriceOptionId;
+        use crate::game::artifacts::cast_permissions::CastMethod;
+        use crate::game::artifacts::cost::{CostDeclaration, CostSpec, ObjectCost};
+        use crate::game::artifacts::fixture_ability;
+        use crate::game::events::{DamageKeywords, DamageSource, EventId, SourceColors, TriggerContext, emit};
+        use crate::game::scheduler::StackEntry;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind, StackId};
+
+        let card_id = "95000000-0000-0000-0000-000000000002";
+        let mut state = State::empty(
+            "flashback-life-price-validation".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 20), ("p1".into(), 20)],
+        )
+        .expect("empty state");
+        let source = state
+            .insert_card(
+                FixtureCard {
+                    definition: card_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Stack,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert spell");
+        let life_changed = emit(
+            &mut state,
+            EventKind::LifeChanged {
+                seat: SeatId(0),
+                delta: -3,
+            },
+        )
+        .expect("emit life changed");
+        let life_lost = emit(
+            &mut state,
+            EventKind::LifeLost {
+                seat: SeatId(0),
+                amount: 3,
+                source: DamageSource {
+                    object: Some(source),
+                    controller: SeatId(0),
+                    keywords: DamageKeywords {
+                        lifelink: false,
+                        deathtouch: false,
+                        infect: false,
+                        wither: false,
+                        toxic: 0,
+                        commander: None,
+                        prevention_prohibited: false,
+                    },
+                    colors: SourceColors::default(),
+                    protection_creature: None,
+                },
+            },
+        )
+        .expect("emit life lost");
+        let wrong_actor = emit(
+            &mut state,
+            EventKind::LifeChanged {
+                seat: SeatId(1),
+                delta: -3,
+            },
+        )
+        .expect("emit wrong actor");
+        let zero_delta = emit(
+            &mut state,
+            EventKind::LifeChanged {
+                seat: SeatId(0),
+                delta: 0,
+            },
+        )
+        .expect("emit zero delta");
+        let positive_delta = emit(
+            &mut state,
+            EventKind::LifeChanged {
+                seat: SeatId(0),
+                delta: 3,
+            },
+        )
+        .expect("emit positive delta");
+        let min_delta = emit(
+            &mut state,
+            EventKind::LifeChanged {
+                seat: SeatId(0),
+                delta: i32::MIN,
+            },
+        )
+        .expect("emit min delta");
+        let entry_life = emit(
+            &mut state,
+            EventKind::EntryLifePaid {
+                seat: SeatId(0),
+                amount: 3,
+            },
+        )
+        .expect("emit entry life paid");
+        let announced = EventId(entry_life.0 + 1);
+
+        let spell_ability = fixture_ability(
+            format!("{card_id}:spell"),
+            AbilityKind::Spell,
+            Vec::new(),
+            Vec::new(),
+        );
+        let make_entry = |cast_method: CastMethod,
+                          kind: StackKind,
+                          controller: SeatId,
+                          payer: SeatId,
+                          announced_x: Option<u32>,
+                          action_announcement: Option<EventId>,
+                          choice: Option<PaidActivationPrice>| StackEntry {
+            id: StackId(1),
+            trigger_context: TriggerContext::None,
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: Some(PaidCostReceipt {
+                payer,
+                announced_source: source,
+                ability: spell_ability.id.clone(),
+                declaration: CostDeclaration {
+                    cast_method,
+                    announced_x,
+                    ..CostDeclaration::default()
+                },
+                mana_spent: [0; 6],
+                spent_sources: Vec::new(),
+                default_destination: Some(Zone::Graveyard),
+                intrinsic_counter_prohibition: false,
+                objects: Vec::new(),
+                source_damage: None,
+                source_payment: None,
+                counter: None,
+                activation_price: choice,
+                granted_play: None,
+            }),
+            action_announcement,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            ward_payment: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            object: StackObject {
+                controller,
+                kind,
+                source: Some(source),
+                program: ProgramRef {
+                    card: card_id.into(),
+                    ability: Some(spell_ability.id.clone()),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: false,
+        };
+        let price = |id: Option<EventId>| {
+            Some(PaidActivationPrice {
+                option: PriceOptionId(0),
+                life_payment: id,
+            })
+        };
+
+        // Positive Flashback life payments (LifeChanged and LifeLost) pass.
+        assert!(
+            validate_paid_activation_price(
+                &state,
+                &make_entry(
+                    CastMethod::Flashback,
+                    StackKind::Spell,
+                    SeatId(0),
+                    SeatId(0),
+                    None,
+                    Some(announced),
+                    price(Some(life_changed)),
+                ),
+                &spell_ability,
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_paid_activation_price(
+                &state,
+                &make_entry(
+                    CastMethod::Flashback,
+                    StackKind::Spell,
+                    SeatId(0),
+                    SeatId(0),
+                    None,
+                    Some(announced),
+                    price(Some(life_lost)),
+                ),
+                &spell_ability,
+            )
+            .is_ok()
+        );
+
+        // Non-Flashback spells and non-spell stack entries stay strictly rejected.
+        assert!(
+            validate_paid_activation_price(
+                &state,
+                &make_entry(
+                    CastMethod::Printed,
+                    StackKind::Spell,
+                    SeatId(0),
+                    SeatId(0),
+                    None,
+                    Some(announced),
+                    price(Some(life_changed)),
+                ),
+                &spell_ability,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_paid_activation_price(
+                &state,
+                &make_entry(
+                    CastMethod::Flashback,
+                    StackKind::TriggeredAbility,
+                    SeatId(0),
+                    SeatId(0),
+                    None,
+                    Some(announced),
+                    price(Some(life_changed)),
+                ),
+                &spell_ability,
+            )
+            .is_err()
+        );
+
+        // Reject missing event, nonzero option, late/missing announcement, wrong actor,
+        // non-negative/overflowing deltas, and wrong event kinds.
+        for bad_entry in [
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(0), None, Some(announced), price(None)),
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(0), None, Some(announced), price(Some(EventId(0)))),
+            make_entry(
+                CastMethod::Flashback,
+                StackKind::Spell,
+                SeatId(0),
+                SeatId(0),
+                None,
+                Some(announced),
+                Some(PaidActivationPrice {
+                    option: PriceOptionId(1),
+                    life_payment: Some(life_changed),
+                }),
+            ),
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(0), None, None, price(Some(life_changed))),
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(0), None, Some(life_changed), price(Some(life_changed))),
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(1), None, Some(announced), price(Some(wrong_actor))),
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(0), None, Some(announced), price(Some(wrong_actor))),
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(0), None, Some(announced), price(Some(zero_delta))),
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(0), None, Some(announced), price(Some(positive_delta))),
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(0), None, Some(announced), price(Some(min_delta))),
+            make_entry(CastMethod::Flashback, StackKind::Spell, SeatId(0), SeatId(0), None, Some(announced), price(Some(entry_life))),
+        ] {
+            assert!(validate_paid_activation_price(&state, &bad_entry, &spell_ability).is_err());
+        }
+
+        // Flashback combined with AnnouncedXLife requires observed > base_required
+        // (or == base_required when flashback_life == 0), while non-Flashback keeps exact equality.
+        let mut x_ability = spell_ability.clone();
+        x_ability.costs = Some(CostSpec {
+            objects: vec![ObjectCost::AnnouncedXLife],
+            x_units: 0,
+            kicker: None,
+            addons: Vec::new(),
+            payment_modifiers: Vec::new(),
+            extended_mana: None,
+        });
+        assert!(
+            validate_paid_activation_price(
+                &state,
+                &make_entry(
+                    CastMethod::Flashback,
+                    StackKind::Spell,
+                    SeatId(0),
+                    SeatId(0),
+                    Some(2),
+                    Some(announced),
+                    price(Some(life_changed)),
+                ),
+                &x_ability,
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_paid_activation_price(
+                &state,
+                &make_entry(
+                    CastMethod::Printed,
+                    StackKind::Spell,
+                    SeatId(0),
+                    SeatId(0),
+                    Some(2),
+                    Some(announced),
+                    price(Some(life_changed)),
+                ),
+                &x_ability,
+            )
+            .is_err()
+        );
+        assert!(
+            validate_paid_activation_price(
+                &state,
+                &make_entry(
+                    CastMethod::Printed,
+                    StackKind::Spell,
+                    SeatId(0),
+                    SeatId(0),
+                    Some(3),
+                    Some(announced),
+                    price(Some(life_changed)),
+                ),
+                &x_ability,
+            )
+            .is_ok()
+        );
     }
 }

@@ -1,5 +1,6 @@
 // W7_HOOKLIST:
 // - `mod.rs`: `pub mod w7_inst_life;`
+// - `instructions.rs` (`lower_life` / `op: "life"` fallback): `super::w7_inst_life::lower_life_op_w8(ctx, map, targets, derivatives)`
 // - `instructions.rs` (`lower_lose_life` fallback): `super::w7_inst_life::lower_lose_life_w7(ctx, map, targets, derivatives)`
 // - `instructions.rs` (`lower_life_batch` fallback): `super::w7_inst_life::lower_life_batch_w7(ctx, map, targets, derivatives)`
 // - `instructions.rs` (`lower_optional_mana_payment`, already routes non-mana to `batch_ops`): `super::w7_inst_life::lower_offer_optional_life_payment_w7(ctx, map, targets, derivatives)`
@@ -60,9 +61,12 @@ use serde_json::{Map, Value};
 
 use crate::game::artifacts::action_targets::TargetRequirement;
 use crate::game::artifacts::instruction::Operation;
-use crate::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+use crate::game::artifacts::quantity::{
+    AmountExpr, BoundAmountRef, ObjectRead, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
+    ZoneScope,
+};
 use crate::game::artifacts::recipient::{CompanionGain, LifeBatch, RecipientRef};
-use crate::game::artifacts::TokenDefinition;
+use crate::game::artifacts::{ObjectPredicate, TokenDefinition};
 
 use super::context::{LoweringContext, LoweringError, LoweringResult};
 use super::quantities::lower_amount_with_bindings;
@@ -130,25 +134,180 @@ fn require_announced_x(ctx: &LoweringContext<'_>, label: &str) -> LoweringResult
 }
 
 fn reject_unrepresented_amount_kind(raw: &Value, label: &str) -> LoweringResult<()> {
-    if let Some(kind) = raw
-        .as_object()
-        .and_then(|obj| obj.get("kind"))
-        .and_then(Value::as_str)
-    {
-        match kind {
-            "half_quantity"
-            | "third_quantity"
-            | "per_player_public_query_life_loss_amount"
-            | "target_player_public_query_amount"
-            | "current_turn_spell_count_life" => {
+    if let Some(obj) = raw.as_object() {
+        if let Some(kind) = obj.get("kind").and_then(Value::as_str) {
+            if let Some(diag) = classify_w8_amount_descriptor_gap(kind) {
+                return Err(err(format!("{label}: {diag}")));
+            }
+            if kind == "cast_x_effect_amount"
+                && obj.get("schema_version").and_then(as_u16) == Some(5)
+            {
                 return Err(err(format!(
-                    "{label} uses unrepresented amount kind `{kind}`"
+                    "{label}: `cast_x_effect_amount` schema_version 5 requires explicit half-X rounding metadata before lowering to `BoundAmountRef::AnnouncedX`"
                 )));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Returns the canonical fail-closed diagnostic for Wave 8 `unrepresented effect amount descriptor`
+/// kinds that have no faithful `AmountExpr` / `QueryDomain` / `BoundAmountRef` representation yet.
+pub(super) fn classify_w8_amount_descriptor_gap(kind: &str) -> Option<&'static str> {
+    match kind {
+        "half_quantity" => Some(
+            "unrepresented amount kind `half_quantity`: requires player-life operand on `AmountExpr` with `RoundingMode` (12 corpus occ, e.g. Quietus Spike)",
+        ),
+        "target_player_public_query_amount" => Some(
+            "unrepresented amount kind `target_player_public_query_amount`: requires `ZoneScope::TargetPlayer { slot }` on `QueryDomain` (13+ corpus occ, e.g. Theft of Dreams, Corpse Augur, Honorable Scout)",
+        ),
+        "per_player_public_query_damage_amount" => Some(
+            "unrepresented amount kind `per_player_public_query_damage_amount`: requires per-player evaluated `AmountExpr` (4 corpus occ, e.g. Sunspine Lynx)",
+        ),
+        "per_player_public_query_life_loss_amount" => Some(
+            "unrepresented amount kind `per_player_public_query_life_loss_amount`: requires per-player evaluated `AmountExpr` (6 corpus occ, e.g. Archfiend of Despair, Netherborn Phalanx)",
+        ),
+        "source_entry_x_amount" => Some(
+            "unrepresented amount kind `source_entry_x_amount`: requires `BoundAmountRef::SourceEntryX` variant for permanent ETB X (6 corpus occ, e.g. Morlun, The Meathook Massacre, Gadwick)",
+        ),
+        "devoured_entry_creatures_amount" => Some(
+            "unrepresented amount kind `devoured_entry_creatures_amount`: requires `BoundAmountRef` devoured-entry count binding (3 corpus occ, e.g. Skullmulcher, Voracious Dragon)",
+        ),
+        "nonhand_spells_cast_this_turn" => Some(
+            "unrepresented amount kind `nonhand_spells_cast_this_turn`: requires `TurnMetric::NonhandSpellsCast` variant (e.g. Surge of Brilliance)",
+        ),
+        "paid_exile_creature_power" => Some(
+            "unrepresented amount kind `paid_exile_creature_power`: requires paid-exile creature power binding (e.g. Corpse Explosion)",
+        ),
+        "per_player_current_life_damage_amount" => Some(
+            "unrepresented amount kind `per_player_current_life_damage_amount`: requires per-player current-life `AmountExpr` (e.g. Heartless Hidetsugu)",
+        ),
+        _ => None,
+    }
+}
+
+/// Lowers Wave 8 life-gain/life-loss amount descriptors that ARE faithfully
+/// expressible on existing `artifacts::quantity::AmountExpr` variants, and
+/// fails closed with exact diagnostics for unrepresented kinds.
+///
+/// Faithfully lowers:
+/// - `current_turn_spell_count_life` (`recipient: "controller"`, `schema_version: 1`)
+///   -> `TurnMetric::SpellsCast { scope: ZoneScope::Controller }` (Aetherflux Reservoir)
+/// - `all_player_turn_life_loss_amount` (`schema_version: 1`)
+///   -> `TurnMetric::LifeLost { scope: ZoneScope::AllPlayers }` (Tainted Sigil)
+fn lower_amount_w8_life(
+    ctx: &LoweringContext<'_>,
+    raw: &Value,
+    label: &str,
+) -> LoweringResult<AmountExpr> {
+    if let Some(obj) = raw.as_object() {
+        match obj.get("kind").and_then(Value::as_str) {
+            Some("current_turn_spell_count_life") => {
+                if ctx.schema_version < 6 {
+                    return Err(err(format!(
+                        "{label}: `current_turn_spell_count_life` requires schema version 6+"
+                    )));
+                }
+                require_exact_keys(obj, &["kind", "recipient", "schema_version"], label)?;
+                if as_u16(req_field(obj, "schema_version", label)?) != Some(1) {
+                    return Err(err(format!(
+                        "{label}: `current_turn_spell_count_life` requires schema_version 1"
+                    )));
+                }
+                match req_str(obj, "recipient", label)? {
+                    "controller" => {
+                        let quantity = QueryQuantity {
+                            domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                                scope: ZoneScope::Controller,
+                            }),
+                            predicate: ObjectPredicate::default(),
+                            reduction: QueryReduction::Count,
+                        };
+                        quantity.validate().map_err(|e| err(e.to_string()))?;
+                        return Ok(AmountExpr::PublicQuery {
+                            quantity,
+                            read: ObjectRead::Current,
+                        });
+                    }
+                    "event_caster" => {
+                        return Err(err(format!(
+                            "{label}: `current_turn_spell_count_life` for `recipient: \"event_caster\"` requires per-event-player `TurnMetric::SpellsCast` scope (e.g. Rug of Smothering)"
+                        )));
+                    }
+                    other => {
+                        return Err(err(format!(
+                            "{label}: `current_turn_spell_count_life` has unsupported recipient `{other}`"
+                        )));
+                    }
+                }
+            }
+            Some("all_player_turn_life_loss_amount") => {
+                if ctx.schema_version < 6 {
+                    return Err(err(format!(
+                        "{label}: `all_player_turn_life_loss_amount` requires schema version 6+"
+                    )));
+                }
+                require_exact_keys(obj, &["kind", "schema_version"], label)?;
+                if as_u16(req_field(obj, "schema_version", label)?) != Some(1) {
+                    return Err(err(format!(
+                        "{label}: `all_player_turn_life_loss_amount` requires schema_version 1"
+                    )));
+                }
+                let quantity = QueryQuantity {
+                    domain: QueryDomain::TurnHistory(TurnMetric::LifeLost {
+                        scope: ZoneScope::AllPlayers,
+                    }),
+                    predicate: ObjectPredicate::default(),
+                    reduction: QueryReduction::Count,
+                };
+                quantity.validate().map_err(|e| err(e.to_string()))?;
+                return Ok(AmountExpr::PublicQuery {
+                    quantity,
+                    read: ObjectRead::Current,
+                });
             }
             _ => {}
         }
     }
-    Ok(())
+    lower_dynamic_life_amount(ctx, raw, label)
+}
+
+/// Wave 8 handler for `op: "life"` with `player: "$controller"` and a typed
+/// `delta` operand expressible on existing `AmountExpr::PublicQuery` turn-history
+/// metrics (e.g. Aetherflux Reservoir, Tainted Sigil).
+pub(super) fn lower_life_op_w8(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("life op requires schema version 6+"));
+    }
+    if req_str(map, "op", "life")? != "life" {
+        return Err(err("life op mismatch"));
+    }
+    if ctx.current_ability.is_none() {
+        return Err(err("life op requires an enclosing ability context"));
+    }
+    if !targets.is_empty() {
+        return Err(err(format!(
+            "controller life op cannot bind {} additional target(s)",
+            targets.len()
+        )));
+    }
+    require_exact_keys(map, &["op", "player", "delta"], "life")?;
+    let player = req_str(map, "player", "life")?;
+    if player != "$controller" {
+        return Err(err(format!(
+            "life_op_w8 requires player `$controller`, got `{player}`"
+        )));
+    }
+    let amount = lower_amount_w8_life(ctx, req_field(map, "delta", "life")?, "life.delta")?;
+    Ok(Operation::GainLifeAmount {
+        amount,
+        recipient: RecipientRef::Controller,
+    })
 }
 
 fn lower_dynamic_life_amount(
@@ -1150,6 +1309,172 @@ mod tests {
             assert!(
                 classify_w7_inst_life_non_instruction_gap(key).is_some(),
                 "missing gap classifier for `{key}`"
+            );
+        }
+    }
+
+    #[test]
+    fn wave8_life_op_lowers_aetherflux_and_tainted_sigil_and_rejects_adjacent() {
+        let rec = test_record(Some("{4}"));
+        let prog = test_program_with_event("spell.cast");
+        let ctx = ctx_for(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        // Accept: Aetherflux Reservoir shape
+        let aetherflux = lower_life_op_w8(
+            &ctx,
+            &obj(json!({
+                "op": "life",
+                "player": "$controller",
+                "delta": {
+                    "kind": "current_turn_spell_count_life",
+                    "recipient": "controller",
+                    "schema_version": 1
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .expect("Aetherflux Reservoir shape lowers on v6");
+        assert!(matches!(
+            aetherflux,
+            Operation::GainLifeAmount {
+                recipient: RecipientRef::Controller,
+                amount: AmountExpr::PublicQuery {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                            scope: ZoneScope::Controller,
+                        }),
+                        reduction: QueryReduction::Count,
+                        ..
+                    },
+                    read: ObjectRead::Current,
+                },
+            }
+        ));
+
+        // Accept: Tainted Sigil shape
+        let tainted_sigil = lower_life_op_w8(
+            &ctx,
+            &obj(json!({
+                "op": "life",
+                "player": "$controller",
+                "delta": {
+                    "kind": "all_player_turn_life_loss_amount",
+                    "schema_version": 1
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .expect("Tainted Sigil shape lowers on v6");
+        assert!(matches!(
+            tainted_sigil,
+            Operation::GainLifeAmount {
+                recipient: RecipientRef::Controller,
+                amount: AmountExpr::PublicQuery {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::LifeLost {
+                            scope: ZoneScope::AllPlayers,
+                        }),
+                        reduction: QueryReduction::Count,
+                        ..
+                    },
+                    read: ObjectRead::Current,
+                },
+            }
+        ));
+
+        // Reject: event_caster (Rug of Smothering)
+        let rug_err = lower_life_op_w8(
+            &ctx,
+            &obj(json!({
+                "op": "life",
+                "player": "$controller",
+                "delta": {
+                    "kind": "current_turn_spell_count_life",
+                    "recipient": "event_caster",
+                    "schema_version": 1
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(rug_err.contains("event_caster"));
+
+        // Reject: target_player_public_query_amount (Honorable Scout / Theft of Dreams / Corpse Augur)
+        let tp_err = lower_life_op_w8(
+            &ctx,
+            &obj(json!({
+                "op": "life",
+                "player": "$controller",
+                "delta": {
+                    "kind": "target_player_public_query_amount",
+                    "schema_version": 1,
+                    "target_index": 0,
+                    "amount": { "kind": "public_query_effect_amount" }
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(tp_err.contains("ZoneScope::TargetPlayer"));
+
+        // Reject: cast_x_effect_amount sv=5 (Hydroid Krasis half-X rounding)
+        let krasis_err = lower_life_op_w8(
+            &ctx,
+            &obj(json!({
+                "op": "life",
+                "player": "$controller",
+                "delta": {
+                    "kind": "cast_x_effect_amount",
+                    "coefficient": 1,
+                    "schema_version": 5
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(krasis_err.contains("half-X"));
+
+        // Reject: schema v5
+        let v5_ctx = ctx_for(&rec, &prog, 5);
+        assert!(lower_life_op_w8(
+            &v5_ctx,
+            &obj(json!({
+                "op": "life",
+                "player": "$controller",
+                "delta": {
+                    "kind": "all_player_turn_life_loss_amount",
+                    "schema_version": 1
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .is_err());
+
+        // Reject: all remaining Wave 8 unrepresented amount descriptor kinds
+        for kind in [
+            "half_quantity",
+            "target_player_public_query_amount",
+            "per_player_public_query_damage_amount",
+            "per_player_public_query_life_loss_amount",
+            "source_entry_x_amount",
+            "devoured_entry_creatures_amount",
+            "nonhand_spells_cast_this_turn",
+            "paid_exile_creature_power",
+            "per_player_current_life_damage_amount",
+        ] {
+            assert!(
+                classify_w8_amount_descriptor_gap(kind).is_some(),
+                "missing Wave 8 gap classifier for `{kind}`"
             );
         }
     }

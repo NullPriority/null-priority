@@ -353,6 +353,19 @@ impl Occurrence<'_> {
             .find(|subscription| self.matches_subscription(subscription, source, controller))
     }
 
+    fn matching_subscription_in<'e>(
+        self,
+        event: &'e TriggerEvent,
+        source: ObjectRef,
+        controller: SeatId,
+        roster: super::SourceRoster,
+    ) -> Option<&'e super::Subscription> {
+        event.subscriptions().iter().find(|subscription| {
+            subscription.source == roster
+                && self.matches_subscription(subscription, source, controller)
+        })
+    }
+
     fn matches_subscription(
         self,
         subscription: &super::Subscription,
@@ -729,10 +742,11 @@ fn active_programs<'a>(
 }
 
 /// Resolve trigger source programs for a roster zone that explicitly supports
-/// non-battlefield observation (`Zone::Graveyard`). Battlefield sources still
-/// go through `source_programs` (`layers::active_source_abilities`, including
-/// ability-loss checks); graveyard sources mirror `events::zone`'s v6 lookup
-/// and exclude face-down, phased-out, mismatched-zone, and synthetic tokens.
+/// non-battlefield observation (`Zone::Graveyard`, or `Zone::Command` under
+/// schema-v6). Battlefield sources still go through `source_programs`
+/// (`layers::active_source_abilities`, including ability-loss checks);
+/// graveyard and v6 command sources mirror `events::zone`'s lookup and exclude
+/// face-down, phased-out, mismatched-zone, and synthetic tokens.
 fn observer_programs<'a>(
     state: &State,
     read: &crate::game::layers::CharacteristicRead<'a>,
@@ -759,6 +773,14 @@ fn observer_programs<'a>(
             "trigger source has no loaded definition",
         ))?;
         return Ok(Some((definition, &definition.abilities)));
+    }
+    if zone == Zone::Command {
+        if catalog.schema_version() < 6 || state.synthetic_token_form(card.reference()).is_some() {
+            return Ok(None);
+        }
+        return Ok(catalog
+            .card(&card.definition)
+            .map(|definition| (definition, definition.abilities.as_slice())));
     }
     Ok(None)
 }
@@ -891,8 +913,12 @@ fn discover(
                     let AbilityKind::Triggered { event: trigger_event } = &ability.kind else {
                         continue;
                     };
-                    if let Some(sub) =
-                        occurrence.matching_subscription(trigger_event, reference, card.controller)
+                    if let Some(sub) = occurrence.matching_subscription_in(
+                        trigger_event,
+                        reference,
+                        card.controller,
+                        super::SourceRoster::Battlefield,
+                    )
                     {
                         let first_ok = match occurrence {
                             Occurrence::Attack(_, member, _)
@@ -1058,6 +1084,72 @@ fn discover(
                             TriggerSpec {
                                 source: Some(facts.reference),
                                 controller: facts.controller,
+                                card: definition.id.clone(),
+                                ability: ability.id.clone(),
+                            },
+                            source_damage,
+                            observer,
+                            limit,
+                        ));
+                    }
+                }
+            }
+        }
+        if catalog.schema_version() >= 6 && matches!(occurrence, Occurrence::Cast(_)) {
+            for seat in state.live_seats() {
+                for &id in state.objects_in(seat, Zone::Command) {
+                    let card = state
+                        .card(id)
+                        .ok_or(EventError::Invalid("trigger source roster is stale"))?;
+                    let Some((definition, programs)) =
+                        observer_programs(state, &read, catalog, card, Zone::Command)?
+                    else {
+                        continue;
+                    };
+                    let reference = card.reference();
+                    let observer = Observer {
+                        source: reference,
+                        owner: card.owner,
+                        controller: card.controller,
+                        zone: Zone::Command,
+                    };
+                    let mut matched = Vec::new();
+                    for ability in programs {
+                        let AbilityKind::Triggered {
+                            event: trigger_event,
+                        } = &ability.kind
+                        else {
+                            continue;
+                        };
+                        let Some(sub) = occurrence.matching_subscription_in(
+                            trigger_event,
+                            reference,
+                            card.controller,
+                            super::SourceRoster::Command,
+                        ) else {
+                            continue;
+                        };
+                        if matches!(sub.timing, super::Timing::SpellCast { .. })
+                            && condition_holds(
+                                state,
+                                catalog,
+                                sub,
+                                card.controller,
+                                Some(reference),
+                            )?
+                        {
+                            matched.push((ability, sub.limit));
+                        }
+                    }
+                    if matched.is_empty() {
+                        continue;
+                    }
+                    let source_damage = damage_source_for_object(state, catalog, reference)?;
+                    for (ability, limit) in matched {
+                        pending.push((
+                            TriggerSpec {
+                                source: Some(reference),
+                                controller: card.controller,
                                 card: definition.id.clone(),
                                 ability: ability.id.clone(),
                             },
@@ -1298,6 +1390,677 @@ fn trigger_multiplier_additional_count(
     Ok(additional)
 }
 
+#[allow(dead_code)]
+fn w8_has_subtype(facts: &CharacteristicFacts, subtype: &str) -> bool {
+    facts
+        .subtypes
+        .iter()
+        .any(|existing| existing.eq_ignore_ascii_case(subtype))
+        || (facts.all_creature_types && facts.has_type(CardType::Creature))
+}
+
+#[allow(dead_code)]
+fn w8_is_colorless(facts: &CharacteristicFacts) -> bool {
+    !facts
+        .colors
+        .iter()
+        .any(|&color| color != crate::game::artifacts::ManaColor::Colorless)
+}
+
+#[allow(dead_code)]
+fn w8_event_matches_zone_entry(
+    state: &State,
+    cause: EventId,
+    context: TriggerContext,
+    predicate: impl Fn(&CharacteristicFacts) -> bool,
+) -> bool {
+    let matches_zone_change = |event: EventId, expected: Option<ObjectRef>| -> bool {
+        matches!(
+            event_kind_at(state, event),
+            Some(EventKind::ZoneChanged {
+                origin,
+                destination: Zone::Battlefield,
+                to: Some(to),
+                entry: Some(facts),
+                ..
+            }) if *origin != Zone::Battlefield
+                && expected.is_none_or(|subject| subject == *to)
+                && facts.reference == *to
+                && predicate(facts)
+        )
+    };
+    match context {
+        TriggerContext::Entry { permanent } => matches_zone_change(cause, Some(permanent)),
+        TriggerContext::SubscribedZone { subject, event } if event == cause => {
+            match event_kind_at(state, event) {
+                Some(EventKind::ZoneChanged { .. }) => matches_zone_change(event, Some(subject)),
+                Some(EventKind::ZoneCohort { members }) => members
+                    .iter()
+                    .any(|member| matches_zone_change(member.event, Some(member.subject))),
+                _ => false,
+            }
+        }
+        _ => match event_kind_at(state, cause) {
+            Some(EventKind::ZoneChanged { .. }) => matches_zone_change(cause, None),
+            Some(EventKind::ZoneCohort { members }) => members
+                .iter()
+                .any(|member| matches_zone_change(member.event, Some(member.subject))),
+            _ => false,
+        },
+    }
+}
+
+#[allow(dead_code)]
+fn w8_event_matches_zone_departure(
+    state: &State,
+    cause: EventId,
+    context: TriggerContext,
+    destination_filter: impl Fn(Zone) -> bool,
+    predicate: impl Fn(&CharacteristicFacts) -> bool,
+) -> bool {
+    let matches_zone_change = |event: EventId, expected: Option<ObjectRef>| -> bool {
+        match event_kind_at(state, event) {
+            Some(EventKind::ZoneChanged {
+                from,
+                origin: Zone::Battlefield,
+                destination,
+                details,
+                ..
+            }) if destination_filter(*destination)
+                && expected.is_none_or(|subject| *from == Some(subject)) =>
+            {
+                let before = details
+                    .as_ref()
+                    .and_then(|d| d.before.as_ref())
+                    .or_else(|| {
+                        from.and_then(|obj| state.events.departures.get(obj))
+                            .and_then(|receipt| receipt.effective())
+                    });
+                before.is_some_and(&predicate)
+            }
+            _ => false,
+        }
+    };
+    match context {
+        TriggerContext::SubscribedZone { subject, event } if event == cause => {
+            match event_kind_at(state, event) {
+                Some(EventKind::ZoneChanged { .. }) => matches_zone_change(event, Some(subject)),
+                Some(EventKind::ZoneCohort { members }) => members
+                    .iter()
+                    .any(|member| matches_zone_change(member.event, Some(member.subject))),
+                _ => false,
+            }
+        }
+        _ => match event_kind_at(state, cause) {
+            Some(EventKind::ZoneChanged { .. }) => matches_zone_change(cause, None),
+            Some(EventKind::ZoneCohort { members }) => members
+                .iter()
+                .any(|member| matches_zone_change(member.event, Some(member.subject))),
+            _ => false,
+        },
+    }
+}
+
+#[allow(dead_code)]
+fn w8_event_is_creature_dies(state: &State, cause: EventId, context: TriggerContext) -> bool {
+    w8_event_matches_zone_departure(
+        state,
+        cause,
+        context,
+        |destination| destination == Zone::Graveyard,
+        |facts| facts.has_type(CardType::Creature),
+    )
+}
+
+#[allow(dead_code)]
+fn w8_event_is_creature_attack(
+    state: &State,
+    cause: EventId,
+    context: TriggerContext,
+    controller_filter: Option<SeatId>,
+) -> bool {
+    let matches_member = |member: &DeclaredAttack| -> bool {
+        member.facts.has_type(CardType::Creature)
+            && controller_filter.is_none_or(|controller| member.facts.controller == controller)
+    };
+    match context {
+        TriggerContext::Attack {
+            declaration,
+            member,
+            ..
+        } if declaration == cause => event_kind_at(state, declaration)
+            .and_then(attack_declaration)
+            .and_then(|decl| decl.members.get(member as usize))
+            .is_some_and(matches_member),
+        _ => event_kind_at(state, cause)
+            .and_then(attack_declaration)
+            .is_some_and(|decl| decl.members.iter().any(matches_member)),
+    }
+}
+
+#[allow(dead_code)]
+fn w8_damage_event_is_controlled_combat_damage_player(
+    state: &State,
+    read: &crate::game::layers::CharacteristicRead<'_>,
+    event: EventId,
+    controller: SeatId,
+) -> Result<bool, EventError> {
+    let Some(EventKind::Damage {
+        source,
+        target: DamageTarget::Player(_),
+        dealt,
+        combat: true,
+        ..
+    }) = event_kind_at(state, event)
+    else {
+        return Ok(false);
+    };
+    if *dealt == 0 || source.controller != controller {
+        return Ok(false);
+    }
+    if let Some(is_creature) = source.protection_creature {
+        return Ok(is_creature);
+    }
+    let Some(source_ref) = source.object else {
+        return Ok(false);
+    };
+    if let Some(facts) = read.current(source_ref).map_err(facts_error)?
+        && facts.zone == Zone::Battlefield
+    {
+        return Ok(facts.has_type(CardType::Creature));
+    }
+    Ok(state
+        .events
+        .departures
+        .get(source_ref)
+        .and_then(|receipt| receipt.effective())
+        .is_some_and(|facts| facts.has_type(CardType::Creature)))
+}
+
+#[allow(dead_code)]
+fn w8_event_is_controlled_combat_damage_player(
+    state: &State,
+    read: &crate::game::layers::CharacteristicRead<'_>,
+    cause: EventId,
+    context: TriggerContext,
+    controller: SeatId,
+) -> Result<bool, EventError> {
+    let event = match context {
+        TriggerContext::Damage { event } | TriggerContext::CombatHits { event, .. } => event,
+        _ => cause,
+    };
+    match event_kind_at(state, event) {
+        Some(EventKind::Damage { .. }) => {
+            w8_damage_event_is_controlled_combat_damage_player(state, read, event, controller)
+        }
+        Some(EventKind::Combat(CombatEvent::DamageCommitted { damage, .. })) => {
+            for &dmg_event in damage {
+                if w8_damage_event_is_controlled_combat_damage_player(
+                    state, read, dmg_event, controller,
+                )? {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+        _ => Ok(false),
+    }
+}
+
+#[allow(dead_code)]
+fn w8_event_is_controlled_instant_or_sorcery_cast(
+    state: &State,
+    read: &crate::game::layers::CharacteristicRead<'_>,
+    cause: EventId,
+    context: TriggerContext,
+    controller: SeatId,
+) -> Result<bool, EventError> {
+    let (seat, spell_ref, facts) = match event_kind_at(state, cause) {
+        Some(EventKind::SpellCast {
+            seat,
+            source,
+            facts,
+            ..
+        }) => (*seat, *source, facts.as_ref()),
+        _ => return Ok(false),
+    };
+    if seat != controller {
+        return Ok(false);
+    }
+    if let TriggerContext::Cast { spell, caster } = context
+        && (spell != spell_ref || caster != seat)
+    {
+        return Ok(false);
+    }
+    let is_instant_or_sorcery = |f: &CharacteristicFacts| {
+        f.has_type(CardType::Instant) || f.has_type(CardType::Sorcery)
+    };
+    if let Some(spell_facts) = facts {
+        return Ok(is_instant_or_sorcery(spell_facts));
+    }
+    Ok(read
+        .current(spell_ref)
+        .map_err(facts_error)?
+        .is_some_and(|spell_facts| is_instant_or_sorcery(&spell_facts)))
+}
+
+#[allow(dead_code)]
+fn w8_event_is_player_draws_card(state: &State, cause: EventId, context: TriggerContext) -> bool {
+    let event = match context {
+        TriggerContext::Draw { event } => event,
+        _ => cause,
+    };
+    matches!(event_kind_at(state, event), Some(EventKind::CardDrawn { .. }))
+}
+
+#[allow(dead_code)]
+fn w8_is_active_equipment_attached_to(
+    state: &State,
+    read: &crate::game::layers::CharacteristicRead<'_>,
+    equipment: ObjectRef,
+    host: ObjectRef,
+) -> Result<bool, EventError> {
+    let Ok(card) = state.object(equipment) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield
+        || card.face_down
+        || card.phased_out
+        || card.attached_to != Some(AttachmentTarget::Object(host))
+    {
+        return Ok(false);
+    }
+    let Some(facts) = read.current(equipment).map_err(facts_error)? else {
+        return Ok(false);
+    };
+    Ok(facts.has_type(CardType::Artifact) && w8_has_subtype(&facts, "equipment"))
+}
+
+#[allow(dead_code)]
+fn w8_permanent_is_equipped(
+    state: &State,
+    read: &crate::game::layers::CharacteristicRead<'_>,
+    permanent: ObjectRef,
+) -> Result<bool, EventError> {
+    let Ok(card) = state.object(permanent) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield || card.phased_out {
+        return Ok(false);
+    }
+    for &attachment in &card.attachments {
+        if w8_is_active_equipment_attached_to(state, read, attachment, permanent)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Pure additive CR 603.2d evaluator for `lowering::w8_static_rules::TriggerParticipationV2Spec`
+/// (`ability.static.trigger-participation.v2`).
+///
+/// Covers all 22 corpus rules including *Katara, the Fearless* (`SourceSubtype`),
+/// *Twinflame Travelers* (`AnotherSourceSubtype`), *Echoes of Eternity*
+/// (`ColorlessSpellOrAnotherPermanent`), *Harmonic Prodigy* (`ShamanOrAnotherWizard`),
+/// *Ancient Greenwarden* (`LandEnters`), and *Cloud, Midgar Mercenary*
+/// (`EquippedSourceOrAttachedEquipment`).
+///
+/// Note on incomplete upstream event/state hooks:
+/// - `CastOrCopyInstantSorcery` (*Veyran*): evaluates `EventKind::SpellCast`; spell-copy
+///   events will also match once a dedicated copy `EventKind` is emitted.
+/// - `CreatureAttacks` with `required_faction: Some(Mardu)` (*Windcrag Siege*): fails
+///   closed until `State` stores a distinct Mardu/Jeskai entry designation.
+#[allow(dead_code)]
+pub(crate) fn trigger_multiplier_v2_additional(
+    state: &State,
+    catalog: &Catalog,
+    spec: &TriggerSpec,
+    cause: EventId,
+    context: TriggerContext,
+    active_rules: &[(
+        ObjectRef,
+        &crate::game::lowering::w8_static_rules::TriggerParticipationV2Spec,
+    )],
+) -> Result<u32, EventError> {
+    use crate::game::lowering::w8_static_rules::{
+        TriggerParticipationFaction, TriggerParticipationRuleV2,
+    };
+
+    if catalog.schema_version() < 6 || active_rules.is_empty() {
+        return Ok(0);
+    }
+    let Some(trigger_source) = spec.source else {
+        return Ok(0);
+    };
+    let read = crate::game::layers::CharacteristicRead::new(state, catalog);
+    let source_card = state.object(trigger_source).ok();
+    let source_is_live_bf = source_card.is_some_and(|card| card.zone == Zone::Battlefield);
+    let source_is_live_stack = source_card.is_some_and(|card| card.zone == Zone::Stack);
+    let departure = state.events.departures.get(trigger_source);
+    let source_facts = if source_is_live_bf || source_is_live_stack {
+        read.current(trigger_source).map_err(facts_error)?
+    } else {
+        departure.and_then(|receipt| receipt.effective()).cloned()
+    };
+    let Some(source_facts) = source_facts else {
+        return Ok(0);
+    };
+    let source_owner = source_card
+        .map(|card| card.owner)
+        .or_else(|| departure.map(|receipt| receipt.before.owner));
+    let source_was_on_battlefield = source_facts.zone == Zone::Battlefield;
+    let source_controlled_permanent =
+        source_was_on_battlefield && source_facts.controller == spec.controller;
+
+    let mut additional: u32 = 0;
+    let mut cached_any_entry: Option<bool> = None;
+    let mut cached_land_entry: Option<bool> = None;
+    let mut cached_legendary_or_artifact_etb_ltb: Option<bool> = None;
+    let mut cached_creature_dies: Option<bool> = None;
+    let mut cached_any_creature_attack: Option<bool> = None;
+    let mut cached_controlled_creature_attack: Option<bool> = None;
+    let mut cached_controlled_combat_damage_player: Option<bool> = None;
+    let mut cached_controlled_instant_sorcery_cast: Option<bool> = None;
+    let mut cached_player_draws_card: Option<bool> = None;
+
+    for &(mult_ref, rule_spec) in active_rules {
+        let Ok(mult_card) = state.object(mult_ref) else {
+            continue;
+        };
+        if mult_card.zone != Zone::Battlefield
+            || mult_card.controller != spec.controller
+            || mult_card.face_down
+            || mult_card.phased_out
+        {
+            continue;
+        }
+        let applies = match rule_spec.rule {
+            TriggerParticipationRuleV2::AnotherSourceSubtype => {
+                source_controlled_permanent
+                    && trigger_source != mult_ref
+                    && rule_spec
+                        .subtype
+                        .as_deref()
+                        .is_some_and(|sub| w8_has_subtype(&source_facts, sub))
+            }
+            TriggerParticipationRuleV2::BorrowedPermanentSource => {
+                source_controlled_permanent
+                    && source_owner.is_some_and(|owner| owner != spec.controller)
+            }
+            TriggerParticipationRuleV2::CastOrCopyInstantSorcery => {
+                if !source_controlled_permanent {
+                    false
+                } else {
+                    match cached_controlled_instant_sorcery_cast {
+                        Some(cached) => cached,
+                        None => {
+                            let value = w8_event_is_controlled_instant_or_sorcery_cast(
+                                state,
+                                &read,
+                                cause,
+                                context,
+                                spec.controller,
+                            )?;
+                            cached_controlled_instant_sorcery_cast = Some(value);
+                            value
+                        }
+                    }
+                }
+            }
+            TriggerParticipationRuleV2::ColorlessSpellOrAnotherPermanent => {
+                source_facts.controller == spec.controller
+                    && w8_is_colorless(&source_facts)
+                    && (source_facts.zone == Zone::Stack
+                        || (source_facts.zone == Zone::Battlefield && trigger_source != mult_ref))
+            }
+            TriggerParticipationRuleV2::ControlledCombatDamagePlayer => {
+                if !source_controlled_permanent {
+                    false
+                } else {
+                    match cached_controlled_combat_damage_player {
+                        Some(cached) => cached,
+                        None => {
+                            let value = w8_event_is_controlled_combat_damage_player(
+                                state,
+                                &read,
+                                cause,
+                                context,
+                                spec.controller,
+                            )?;
+                            cached_controlled_combat_damage_player = Some(value);
+                            value
+                        }
+                    }
+                }
+            }
+            TriggerParticipationRuleV2::ControlledCreatureAttacks => {
+                source_controlled_permanent
+                    && *cached_controlled_creature_attack.get_or_insert_with(|| {
+                        w8_event_is_creature_attack(state, cause, context, Some(spec.controller))
+                    })
+            }
+            TriggerParticipationRuleV2::ControlledEnteringLandOrSubtype => {
+                source_controlled_permanent
+                    && rule_spec.subtype.as_deref().is_some_and(|sub| {
+                        w8_event_matches_zone_entry(state, cause, context, |facts| {
+                            facts.controller == spec.controller
+                                && (facts.has_type(CardType::Land) || w8_has_subtype(facts, sub))
+                        })
+                    })
+            }
+            TriggerParticipationRuleV2::ControlledPermanentSource => source_controlled_permanent,
+            TriggerParticipationRuleV2::CreatureAttacks => {
+                if !source_controlled_permanent {
+                    false
+                } else {
+                    let faction_ok = match rule_spec.required_faction {
+                        None => true,
+                        // Fail closed until `State` stores a distinct Mardu/Jeskai designation
+                        // separate from `SiegeMode::{Khans, Dragons}`.
+                        Some(TriggerParticipationFaction::Mardu) => false,
+                    };
+                    faction_ok
+                        && *cached_any_creature_attack.get_or_insert_with(|| {
+                            w8_event_is_creature_attack(state, cause, context, None)
+                        })
+                }
+            }
+            TriggerParticipationRuleV2::CreatureDies => {
+                source_controlled_permanent
+                    && *cached_creature_dies
+                        .get_or_insert_with(|| w8_event_is_creature_dies(state, cause, context))
+            }
+            TriggerParticipationRuleV2::EnteringSubtype => {
+                source_controlled_permanent
+                    && rule_spec.subtype.as_deref().is_some_and(|sub| {
+                        w8_event_matches_zone_entry(state, cause, context, |facts| {
+                            facts.controller == spec.controller && w8_has_subtype(facts, sub)
+                        })
+                    })
+            }
+            TriggerParticipationRuleV2::EquippedCreatureSource => {
+                if !source_was_on_battlefield {
+                    false
+                } else if source_is_live_bf {
+                    mult_card.attached_to == Some(AttachmentTarget::Object(trigger_source))
+                } else {
+                    departure.is_some_and(|receipt| receipt.had_attachment(mult_ref))
+                }
+            }
+            TriggerParticipationRuleV2::EquippedSourceOrAttachedEquipment => {
+                if !source_was_on_battlefield
+                    || !w8_permanent_is_equipped(state, &read, mult_ref)?
+                {
+                    false
+                } else if trigger_source == mult_ref {
+                    true
+                } else if source_is_live_bf {
+                    w8_is_active_equipment_attached_to(state, &read, trigger_source, mult_ref)?
+                } else {
+                    source_facts.has_type(CardType::Artifact)
+                        && w8_has_subtype(&source_facts, "equipment")
+                        && departure.is_some_and(|receipt| {
+                            receipt.was_attached_to(AttachmentTarget::Object(mult_ref))
+                        })
+                }
+            }
+            TriggerParticipationRuleV2::LandEnters => {
+                source_controlled_permanent
+                    && *cached_land_entry.get_or_insert_with(|| {
+                        w8_event_matches_zone_entry(state, cause, context, |facts| {
+                            facts.has_type(CardType::Land)
+                        })
+                    })
+            }
+            TriggerParticipationRuleV2::LegendaryCreatureSource => {
+                source_controlled_permanent
+                    && source_facts.legendary
+                    && source_facts.has_type(CardType::Creature)
+            }
+            TriggerParticipationRuleV2::LegendaryOrArtifactEntersLeaves => {
+                source_controlled_permanent
+                    && *cached_legendary_or_artifact_etb_ltb.get_or_insert_with(|| {
+                        let matches_card = |facts: &CharacteristicFacts| {
+                            facts.legendary || facts.has_type(CardType::Artifact)
+                        };
+                        w8_event_matches_zone_entry(state, cause, context, matches_card)
+                            || w8_event_matches_zone_departure(
+                                state,
+                                cause,
+                                context,
+                                |dest| dest != Zone::Battlefield,
+                                matches_card,
+                            )
+                    })
+            }
+            TriggerParticipationRuleV2::NinjaCreatureSource => {
+                source_controlled_permanent
+                    && source_facts.has_type(CardType::Creature)
+                    && w8_has_subtype(&source_facts, "ninja")
+            }
+            TriggerParticipationRuleV2::PermanentEnters => {
+                source_controlled_permanent
+                    && *cached_any_entry.get_or_insert_with(|| {
+                        w8_event_matches_zone_entry(state, cause, context, |_| true)
+                    })
+            }
+            TriggerParticipationRuleV2::PlayerDrawsCard => {
+                source_controlled_permanent
+                    && *cached_player_draws_card
+                        .get_or_insert_with(|| w8_event_is_player_draws_card(state, cause, context))
+            }
+            TriggerParticipationRuleV2::PowerAtMostTwoCreatureSource => {
+                source_controlled_permanent
+                    && source_facts.has_type(CardType::Creature)
+                    && source_facts.power.is_some_and(|power| power <= 2)
+            }
+            TriggerParticipationRuleV2::ShamanOrAnotherWizard => {
+                source_controlled_permanent
+                    && (w8_has_subtype(&source_facts, "shaman")
+                        || (trigger_source != mult_ref && w8_has_subtype(&source_facts, "wizard")))
+            }
+            TriggerParticipationRuleV2::SourceSubtype => {
+                source_controlled_permanent
+                    && rule_spec
+                        .subtype
+                        .as_deref()
+                        .is_some_and(|sub| w8_has_subtype(&source_facts, sub))
+            }
+        };
+        if applies {
+            additional = additional
+                .checked_add(1)
+                .ok_or(EventError::Invalid("trigger multiplier v2 overflow"))?;
+        }
+    }
+    Ok(additional)
+}
+
+/// Pure additive CR 603.2 evaluator for `lowering::w8_static_rules::TriggerProhibitionV2Spec`
+/// (`ability.static.trigger-prohibition.v2`).
+///
+/// Suppresses matching ETB/LTB/dies triggers for *Torpor Orb*, *Hushwing Gryff*,
+/// *Tocatli Honor Guard*, *Doorkeeper Thrull*, *Karn, Argent Defender*, *Hushbringer*,
+/// and *Elesh Norn, Mother of Machines*.
+#[allow(dead_code)]
+pub(crate) fn trigger_prohibition_blocks(
+    state: &State,
+    catalog: &Catalog,
+    spec: &TriggerSpec,
+    cause: EventId,
+    context: TriggerContext,
+    active_rules: &[(
+        ObjectRef,
+        &crate::game::lowering::w8_static_rules::TriggerProhibitionV2Spec,
+    )],
+) -> bool {
+    use crate::game::lowering::w8_static_rules::TriggerProhibitionRuleV2;
+
+    if catalog.schema_version() < 6 || active_rules.is_empty() {
+        return false;
+    }
+    let source_is_permanent = spec.source.is_some_and(|source| {
+        state
+            .object(source)
+            .ok()
+            .is_some_and(|card| card.zone == Zone::Battlefield)
+            || state
+                .events
+                .departures
+                .get(source)
+                .is_some_and(|receipt| receipt.before.origin == Zone::Battlefield)
+    });
+
+    let mut cached_any_permanent_entry: Option<bool> = None;
+    let mut cached_creature_entry: Option<bool> = None;
+    let mut cached_artifact_or_creature_entry: Option<bool> = None;
+    let mut cached_creature_dies: Option<bool> = None;
+
+    for &(prohibitor_ref, rule_spec) in active_rules {
+        let Ok(prohibitor) = state.object(prohibitor_ref) else {
+            continue;
+        };
+        if prohibitor.zone != Zone::Battlefield || prohibitor.face_down || prohibitor.phased_out {
+            continue;
+        }
+        let blocked = match rule_spec.rule {
+            TriggerProhibitionRuleV2::PreventArtifactCreatureEnters => {
+                *cached_artifact_or_creature_entry.get_or_insert_with(|| {
+                    w8_event_matches_zone_entry(state, cause, context, |facts| {
+                        facts.has_type(CardType::Artifact) || facts.has_type(CardType::Creature)
+                    })
+                })
+            }
+            TriggerProhibitionRuleV2::PreventCreatureEnters => {
+                *cached_creature_entry.get_or_insert_with(|| {
+                    w8_event_matches_zone_entry(state, cause, context, |facts| {
+                        facts.has_type(CardType::Creature)
+                    })
+                })
+            }
+            TriggerProhibitionRuleV2::PreventCreatureEntersDies => {
+                *cached_creature_entry.get_or_insert_with(|| {
+                    w8_event_matches_zone_entry(state, cause, context, |facts| {
+                        facts.has_type(CardType::Creature)
+                    })
+                }) || *cached_creature_dies
+                    .get_or_insert_with(|| w8_event_is_creature_dies(state, cause, context))
+            }
+            TriggerProhibitionRuleV2::PreventOpponentPermanentEnters => {
+                source_is_permanent
+                    && spec.controller != prohibitor.controller
+                    && *cached_any_permanent_entry.get_or_insert_with(|| {
+                        w8_event_matches_zone_entry(state, cause, context, |_| true)
+                    })
+            }
+        };
+        if blocked {
+            return true;
+        }
+    }
+    false
+}
+
 fn enqueue_discovery_with_multipliers(
     state: &mut State,
     catalog: &Catalog,
@@ -1463,11 +2226,16 @@ pub fn publish_step(
     } else {
         Vec::new()
     };
+    let step_zones: &[Zone] = if catalog.schema_version() >= 6 {
+        &[Zone::Battlefield, Zone::Graveyard, Zone::Command]
+    } else {
+        &[Zone::Battlefield, Zone::Graveyard]
+    };
     publish_timing_subscribers(
         state,
         catalog,
         event,
-        &[Zone::Battlefield, Zone::Graveyard],
+        step_zones,
         |subscription, observer| {
             if subscription.timing == super::Timing::Echo {
                 return Ok((observer.zone == Zone::Battlefield
@@ -1958,6 +2726,9 @@ fn bound_timing_subscription(
     source: ObjectRef,
 ) -> Result<bool, EventError> {
     let event = trigger.cause;
+    if subscription.source == super::SourceRoster::Command && catalog.schema_version() < 6 {
+        return Ok(false);
+    }
     if matches!(
         subscription.timing,
         super::Timing::EquippedBlockedByCreature
@@ -6158,6 +6929,58 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+        let cmd_observer = Observer {
+            zone: Zone::Command,
+            ..gy_observer
+        };
+        let cmd_upkeep = Subscription {
+            source: SourceRoster::Command,
+            ..gy_upkeep.clone()
+        };
+        assert!(
+            match_actual_step(&cmd_upkeep, cmd_observer, EventId(7), 1, SeatId(0), Step::Upkeep)
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            match_actual_step(&cmd_upkeep, gy_observer, EventId(7), 1, SeatId(0), Step::Upkeep)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            match_actual_step(&bf_upkeep, cmd_observer, EventId(7), 1, SeatId(0), Step::Upkeep)
+                .unwrap()
+                .is_none()
+        );
+        assert!(
+            match_actual_step(&gy_upkeep, cmd_observer, EventId(7), 1, SeatId(0), Step::Upkeep)
+                .unwrap()
+                .is_none()
+        );
+        let stack_spell = facts(90, SeatId(0), Zone::Stack, vec![CardType::Creature]);
+        let cmd_cast_event = TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Command,
+            timing: Timing::SpellCast {
+                subject: super::super::SubjectRelation::Any,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Stack],
+                    ..Default::default()
+                },
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        });
+        assert!(
+            Occurrence::Cast(&stack_spell)
+                .matching_subscription_in(&cmd_cast_event, obj(50, 2), SeatId(0), SourceRoster::Command)
+                .is_some()
+        );
+        assert!(
+            Occurrence::Cast(&stack_spell)
+                .matching_subscription_in(&cmd_cast_event, obj(50, 2), SeatId(0), SourceRoster::Battlefield)
+                .is_none()
+        );
     }
 
     #[test]
@@ -6834,5 +7657,717 @@ mod tests {
             .unwrap()
             .reference();
         assert_eq!(fire_entry(&mut s_rt_bear, bear, bear, &bear_etb), 1);
+    }
+
+    fn w8_base_card(
+        id: &str,
+        name: &str,
+        types: Vec<CardType>,
+        subtypes: Vec<&str>,
+        colors: Vec<crate::game::artifacts::ManaColor>,
+        legendary: bool,
+        power: Option<i32>,
+    ) -> CardDefinition {
+        use crate::game::artifacts::{
+            ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult,
+            ActivationSpec, ActivationTiming, CardProvenance, ManaCost, ManaOutput, Operation,
+        };
+        let is_land = types.contains(&CardType::Land);
+        let is_spell = types.contains(&CardType::Instant) || types.contains(&CardType::Sorcery);
+        let abilities = if is_land {
+            vec![AbilityDefinition {
+                id: format!("{id}:mana"),
+                kind: AbilityKind::Activated {
+                    activation: ActivationSpec {
+                        access: ActivationAccess::BattlefieldController,
+                        timing: ActivationTiming::Priority,
+                        cost: ActivationCost {
+                            mana: ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            },
+                            tap_source: true,
+                            sacrifice_source: false,
+                            exile_source: false,
+                            life_payment: 0,
+                            loyalty_delta: None,
+                            crew_power: None,
+                        },
+                        result: ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 0, 0, 1])),
+                        spend_restriction: None,
+                        requirements: ActivationRequirements::default(),
+                    },
+                },
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }]
+        } else {
+            vec![AbilityDefinition {
+                id: format!("{id}:fixture:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: if is_spell {
+                    vec![Operation::Draw { amount: 1 }]
+                } else {
+                    Vec::new()
+                },
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }]
+        };
+        CardDefinition {
+            id: id.into(),
+            name: name.into(),
+            card_types: types,
+            world: false,
+            legendary,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: subtypes.into_iter().map(Into::into).collect(),
+            power,
+            toughness: power,
+            keywords: Vec::new(),
+            color_identity: colors.clone(),
+            colors,
+            mana_cost: if is_land {
+                None
+            } else {
+                Some(ManaCost {
+                    generic: 2,
+                    colored: [0; 6],
+                })
+            },
+            aura_enchant: None,
+            abilities,
+            source: CardProvenance {
+                oracle_source_hash: "a".repeat(64),
+                rulings_source_hash: "b".repeat(64),
+                card_program_fingerprint: "c".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    fn w8_state(catalog: &Catalog, cards: Vec<(&str, SeatId, Zone)>) -> State {
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
+        let mut stack_cards = Vec::new();
+        let fixture_cards = cards
+            .into_iter()
+            .map(|(definition, controller, zone)| {
+                let fixture_zone = if zone == Zone::Stack {
+                    stack_cards.push((definition, controller));
+                    Zone::Hand
+                } else {
+                    zone
+                };
+                FixtureCard {
+                    definition: definition.into(),
+                    owner: controller,
+                    controller,
+                    zone: fixture_zone,
+                    tapped: false,
+                    commander: false,
+                }
+            })
+            .collect();
+        let mut state = State::from_fixture(
+            catalog,
+            Fixture {
+                game_id: "w8-occurrences-tests".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: ["A", "B"]
+                    .into_iter()
+                    .map(|label| FixturePlayer {
+                        label: label.into(),
+                        life: 40,
+                    })
+                    .collect(),
+                cards: fixture_cards,
+            },
+        )
+        .unwrap();
+        for (definition, controller) in stack_cards {
+            let reference = state
+                .objects_in(controller, Zone::Hand)
+                .iter()
+                .copied()
+                .filter_map(|id| state.card(id))
+                .find(|card| card.definition == definition)
+                .unwrap()
+                .reference();
+            state
+                .move_object(reference, Zone::Stack, Some(controller))
+                .unwrap();
+        }
+        state
+    }
+
+    fn w8_spec(source: ObjectRef, controller: SeatId, card: &str) -> TriggerSpec {
+        TriggerSpec {
+            source: Some(source),
+            controller,
+            card: card.into(),
+            ability: format!("{card}:fixture:trig"),
+        }
+    }
+
+    fn w8_emit_entry(state: &mut State, catalog: &Catalog, entered: ObjectRef) -> (EventId, TriggerContext) {
+        let entry_facts = current_characteristics(state, catalog, entered)
+            .unwrap()
+            .unwrap();
+        let event = emit(
+            state,
+            EventKind::ZoneChanged {
+                from: None,
+                origin: Zone::Hand,
+                to: Some(entered),
+                destination: Zone::Battlefield,
+                entry: Some(entry_facts),
+                details: None,
+            },
+        )
+        .unwrap();
+        (event, TriggerContext::Entry { permanent: entered })
+    }
+
+    fn w8_emit_departure(
+        state: &mut State,
+        catalog: &Catalog,
+        departed: ObjectRef,
+        destination: Zone,
+    ) -> EventId {
+        let before = current_characteristics(state, catalog, departed)
+            .unwrap()
+            .unwrap();
+        emit(
+            state,
+            EventKind::ZoneChanged {
+                from: Some(departed),
+                origin: Zone::Battlefield,
+                to: None,
+                destination,
+                entry: None,
+                details: Some(super::super::ZoneDetails {
+                    before: Some(before),
+                    token: false,
+                    mana_value: Some(2),
+                    commander: None,
+                    kicked_entry: None,
+                    equipped: None,
+                    sacrificed: false,
+                    participants: None,
+                }),
+            },
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn trigger_multiplier_v2_covers_named_staples_and_cr603_2d_guards() {
+        use crate::game::artifacts::{ManaColor, fixture_catalog, fixture_catalog_v6};
+        use crate::game::lowering::w8_static_rules::{
+            TriggerParticipationFaction, TriggerParticipationRuleV2, TriggerParticipationV2Spec,
+        };
+
+        const A: SeatId = SeatId(0);
+        const B: SeatId = SeatId(1);
+        const ALLY: &str = "60000000-0000-0000-0000-000000000001";
+        const ELEMENTAL: &str = "60000000-0000-0000-0000-000000000002";
+        const COLORLESS_PERM: &str = "60000000-0000-0000-0000-000000000003";
+        const COLORED_SPELL: &str = "60000000-0000-0000-0000-000000000004";
+        const SHAMAN: &str = "60000000-0000-0000-0000-000000000005";
+        const WIZARD: &str = "60000000-0000-0000-0000-000000000006";
+        const LAND: &str = "60000000-0000-0000-0000-000000000007";
+        const CLOUD: &str = "60000000-0000-0000-0000-000000000008";
+        const EQUIPMENT: &str = "60000000-0000-0000-0000-000000000009";
+        const COLORLESS_SPELL: &str = "60000000-0000-0000-0000-00000000000a";
+
+        let defs = vec![
+            w8_base_card(ALLY, "Ally Creature", vec![CardType::Creature], vec!["Ally"], vec![ManaColor::White], false, Some(2)),
+            w8_base_card(ELEMENTAL, "Elemental", vec![CardType::Creature], vec!["Elemental"], vec![ManaColor::Red], false, Some(3)),
+            w8_base_card(COLORLESS_PERM, "Echoes Permanent", vec![CardType::Enchantment], vec![], vec![], false, None),
+            w8_base_card(COLORED_SPELL, "Colored Instant", vec![CardType::Instant], vec![], vec![ManaColor::Blue], false, None),
+            w8_base_card(SHAMAN, "Shaman", vec![CardType::Creature], vec!["Shaman"], vec![ManaColor::Red], false, Some(1)),
+            w8_base_card(WIZARD, "Wizard", vec![CardType::Creature], vec!["Wizard"], vec![ManaColor::Blue], false, Some(1)),
+            w8_base_card(LAND, "Forest", vec![CardType::Land], vec!["Forest"], vec![], false, None),
+            w8_base_card(CLOUD, "Cloud", vec![CardType::Creature], vec!["Human", "Soldier"], vec![ManaColor::White], true, Some(2)),
+            w8_base_card(EQUIPMENT, "Sword", vec![CardType::Artifact], vec!["Equipment"], vec![], false, None),
+            w8_base_card(COLORLESS_SPELL, "Eldrazi Instant", vec![CardType::Instant], vec![], vec![], false, None),
+        ];
+        let catalog = fixture_catalog_v6(defs.clone()).unwrap();
+        let catalog_v3 = fixture_catalog(defs).unwrap();
+
+        let mut state = w8_state(
+            &catalog,
+            vec![
+                (ALLY, A, Zone::Battlefield),
+                (ALLY, B, Zone::Battlefield),
+                (ELEMENTAL, A, Zone::Battlefield),
+                (ELEMENTAL, A, Zone::Battlefield),
+                (COLORLESS_PERM, A, Zone::Battlefield),
+                (COLORLESS_PERM, A, Zone::Battlefield),
+                (COLORLESS_SPELL, A, Zone::Stack),
+                (COLORED_SPELL, A, Zone::Stack),
+                (SHAMAN, A, Zone::Battlefield),
+                (WIZARD, A, Zone::Battlefield),
+                (WIZARD, A, Zone::Battlefield),
+                (LAND, B, Zone::Battlefield),
+                (CLOUD, A, Zone::Battlefield),
+                (EQUIPMENT, A, Zone::Battlefield),
+            ],
+        );
+
+        let ally_a = state.battlefield().find(|c| c.definition == ALLY && c.controller == A).unwrap().reference();
+        let ally_b = state.battlefield().find(|c| c.definition == ALLY && c.controller == B).unwrap().reference();
+        let elems: Vec<_> = state.battlefield().filter(|c| c.definition == ELEMENTAL).map(|c| c.reference()).collect();
+        let (elem_1, elem_2) = (elems[0], elems[1]);
+        let echoes: Vec<_> = state.battlefield().filter(|c| c.definition == COLORLESS_PERM).map(|c| c.reference()).collect();
+        let (echoes_1, echoes_2) = (echoes[0], echoes[1]);
+        let colorless_spell = state
+            .cards()
+            .find(|card| {
+                card.zone == Zone::Stack
+                    && card.controller == A
+                    && card.definition == COLORLESS_SPELL
+            })
+            .unwrap()
+            .reference();
+        let colored_spell = state
+            .cards()
+            .find(|card| {
+                card.zone == Zone::Stack
+                    && card.controller == A
+                    && card.definition == COLORED_SPELL
+            })
+            .unwrap()
+            .reference();
+        let shaman = state.battlefield().find(|c| c.definition == SHAMAN).unwrap().reference();
+        let wizards: Vec<_> = state.battlefield().filter(|c| c.definition == WIZARD).map(|c| c.reference()).collect();
+        let (wiz_1, wiz_2) = (wizards[0], wizards[1]);
+        let opp_land = state.battlefield().find(|c| c.definition == LAND).unwrap().reference();
+        let cloud = state.battlefield().find(|c| c.definition == CLOUD).unwrap().reference();
+        let equip = state.battlefield().find(|c| c.definition == EQUIPMENT).unwrap().reference();
+
+        let (land_evt, land_ctx) = w8_emit_entry(&mut state, &catalog, opp_land);
+        let (ally_evt, ally_ctx) = w8_emit_entry(&mut state, &catalog, ally_a);
+
+        // Katara, the Fearless (SourceSubtype: "ally")
+        let katara = TriggerParticipationV2Spec {
+            rule: TriggerParticipationRuleV2::SourceSubtype,
+            subtype: Some("ally".into()),
+            required_faction: None,
+        };
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(ally_a, A, ALLY), ally_evt, ally_ctx, &[(ally_a, &katara)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(shaman, A, SHAMAN), ally_evt, ally_ctx, &[(ally_a, &katara)]).unwrap(), 0);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(ally_b, B, ALLY), ally_evt, ally_ctx, &[(ally_a, &katara)]).unwrap(), 0);
+
+        // Twinflame Travelers (AnotherSourceSubtype: "elemental")
+        let twinflame = TriggerParticipationV2Spec {
+            rule: TriggerParticipationRuleV2::AnotherSourceSubtype,
+            subtype: Some("elemental".into()),
+            required_faction: None,
+        };
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(elem_1, A, ELEMENTAL), ally_evt, ally_ctx, &[(elem_1, &twinflame)]).unwrap(), 0);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(elem_2, A, ELEMENTAL), ally_evt, ally_ctx, &[(elem_1, &twinflame)]).unwrap(), 1);
+
+        // Echoes of Eternity (ColorlessSpellOrAnotherPermanent)
+        let echoes_rule = TriggerParticipationV2Spec {
+            rule: TriggerParticipationRuleV2::ColorlessSpellOrAnotherPermanent,
+            subtype: None,
+            required_faction: None,
+        };
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(echoes_1, A, COLORLESS_PERM), ally_evt, ally_ctx, &[(echoes_1, &echoes_rule)]).unwrap(), 0);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(echoes_2, A, COLORLESS_PERM), ally_evt, ally_ctx, &[(echoes_1, &echoes_rule)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(colorless_spell, A, COLORLESS_SPELL), ally_evt, TriggerContext::Cast { spell: colorless_spell, caster: A }, &[(echoes_1, &echoes_rule)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(colored_spell, A, COLORED_SPELL), ally_evt, TriggerContext::Cast { spell: colored_spell, caster: A }, &[(echoes_1, &echoes_rule)]).unwrap(), 0);
+
+        // Harmonic Prodigy (ShamanOrAnotherWizard)
+        let prodigy = TriggerParticipationV2Spec {
+            rule: TriggerParticipationRuleV2::ShamanOrAnotherWizard,
+            subtype: None,
+            required_faction: None,
+        };
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(shaman, A, SHAMAN), ally_evt, ally_ctx, &[(wiz_1, &prodigy)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(wiz_1, A, WIZARD), ally_evt, ally_ctx, &[(wiz_1, &prodigy)]).unwrap(), 0);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(wiz_2, A, WIZARD), ally_evt, ally_ctx, &[(wiz_1, &prodigy)]).unwrap(), 1);
+
+        // Ancient Greenwarden (LandEnters) — including opponent's land causing A's permanent trigger.
+        let greenwarden = TriggerParticipationV2Spec {
+            rule: TriggerParticipationRuleV2::LandEnters,
+            subtype: None,
+            required_faction: None,
+        };
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(ally_a, A, ALLY), land_evt, land_ctx, &[(echoes_1, &greenwarden)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(ally_a, A, ALLY), ally_evt, ally_ctx, &[(echoes_1, &greenwarden)]).unwrap(), 0);
+
+        // Cloud, Midgar Mercenary (EquippedSourceOrAttachedEquipment)
+        let cloud_rule = TriggerParticipationV2Spec {
+            rule: TriggerParticipationRuleV2::EquippedSourceOrAttachedEquipment,
+            subtype: None,
+            required_faction: None,
+        };
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(cloud, A, CLOUD), ally_evt, ally_ctx, &[(cloud, &cloud_rule)]).unwrap(), 0);
+        state.attach_to_object(equip, cloud).unwrap();
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(cloud, A, CLOUD), ally_evt, ally_ctx, &[(cloud, &cloud_rule)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(equip, A, EQUIPMENT), ally_evt, ally_ctx, &[(cloud, &cloud_rule)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(ally_a, A, ALLY), ally_evt, ally_ctx, &[(cloud, &cloud_rule)]).unwrap(), 0);
+
+        // Windcrag Siege (Mardu faction gate fails closed until designation exists on State).
+        let windcrag = TriggerParticipationV2Spec {
+            rule: TriggerParticipationRuleV2::CreatureAttacks,
+            subtype: None,
+            required_faction: Some(TriggerParticipationFaction::Mardu),
+        };
+        let ally_a_facts = current_characteristics(&state, &catalog, ally_a).unwrap().unwrap();
+        let atk_evt = emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: A,
+                attackers: Vec::new(),
+                declaration: Some(AttackDeclaration {
+                    active: A,
+                    members: vec![DeclaredAttack {
+                        facts: ally_a_facts,
+                        recipient: AttackRecipient::Player(B),
+                        commander: None,
+                        token: None,
+                        equipment: Vec::new(),
+                    }],
+                }),
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            trigger_multiplier_v2_additional(
+                &state,
+                &catalog,
+                &w8_spec(ally_a, A, ALLY),
+                atk_evt,
+                TriggerContext::Attack {
+                    declaration: atk_evt,
+                    member: 0,
+                    attacker: ally_a,
+                    recipient: AttackRecipient::Player(B),
+                },
+                &[(echoes_1, &windcrag)],
+            )
+            .unwrap(),
+            0
+        );
+
+        // Additive stacking + schema v3 gate + phased-out guard.
+        assert_eq!(
+            trigger_multiplier_v2_additional(
+                &state,
+                &catalog,
+                &w8_spec(ally_a, A, ALLY),
+                land_evt,
+                land_ctx,
+                &[(ally_a, &katara), (echoes_1, &greenwarden)],
+            )
+            .unwrap(),
+            2
+        );
+        assert_eq!(
+            trigger_multiplier_v2_additional(
+                &state,
+                &catalog_v3,
+                &w8_spec(ally_a, A, ALLY),
+                land_evt,
+                land_ctx,
+                &[(ally_a, &katara)],
+            )
+            .unwrap(),
+            0
+        );
+        state.object_mut(echoes_1).unwrap().phased_out = true;
+        assert_eq!(
+            trigger_multiplier_v2_additional(
+                &state,
+                &catalog,
+                &w8_spec(ally_a, A, ALLY),
+                land_evt,
+                land_ctx,
+                &[(ally_a, &katara), (echoes_1, &greenwarden)],
+            )
+            .unwrap(),
+            1
+        );
+    }
+
+    #[test]
+    fn trigger_multiplier_v2_covers_remaining_event_rules() {
+        use crate::game::artifacts::{ManaColor, fixture_catalog_v6};
+        use crate::game::lowering::w8_static_rules::{
+            TriggerParticipationRuleV2, TriggerParticipationV2Spec,
+        };
+
+        const A: SeatId = SeatId(0);
+        const B: SeatId = SeatId(1);
+        const LEGEND_CREATURE: &str = "61000000-0000-0000-0000-000000000001";
+        const ARTIFACT: &str = "61000000-0000-0000-0000-000000000002";
+        const NINJA: &str = "61000000-0000-0000-0000-000000000003";
+        const WIZARD: &str = "61000000-0000-0000-0000-000000000004";
+        const BIRD: &str = "61000000-0000-0000-0000-000000000005";
+        const BIG_BEAR: &str = "61000000-0000-0000-0000-000000000006";
+        const SORCERY: &str = "61000000-0000-0000-0000-000000000007";
+        const ENCHANTMENT: &str = "61000000-0000-0000-0000-000000000008";
+
+        let catalog = fixture_catalog_v6(vec![
+            w8_base_card(LEGEND_CREATURE, "Legend", vec![CardType::Creature], vec!["Human"], vec![ManaColor::White], true, Some(2)),
+            w8_base_card(ARTIFACT, "Relic", vec![CardType::Artifact], vec![], vec![], false, None),
+            w8_base_card(NINJA, "Ninja", vec![CardType::Creature], vec!["Ninja"], vec![ManaColor::Blue], false, Some(2)),
+            w8_base_card(WIZARD, "Wizard", vec![CardType::Creature], vec!["Wizard"], vec![ManaColor::Blue], false, Some(1)),
+            w8_base_card(BIRD, "Bird", vec![CardType::Creature], vec!["Bird"], vec![ManaColor::Green], false, Some(1)),
+            w8_base_card(BIG_BEAR, "Big Bear", vec![CardType::Creature], vec!["Bear"], vec![ManaColor::Green], false, Some(4)),
+            w8_base_card(SORCERY, "Ponder", vec![CardType::Sorcery], vec![], vec![ManaColor::Blue], false, None),
+            w8_base_card(ENCHANTMENT, "Plain Enchant", vec![CardType::Enchantment], vec![], vec![ManaColor::White], false, None),
+        ])
+        .unwrap();
+
+        let mut state = w8_state(
+            &catalog,
+            vec![
+                (LEGEND_CREATURE, A, Zone::Battlefield),
+                (ARTIFACT, A, Zone::Battlefield),
+                (NINJA, A, Zone::Battlefield),
+                (WIZARD, A, Zone::Battlefield),
+                (WIZARD, B, Zone::Battlefield),
+                (BIRD, A, Zone::Battlefield),
+                (BIG_BEAR, B, Zone::Battlefield),
+                (SORCERY, A, Zone::Stack),
+                (ENCHANTMENT, A, Zone::Battlefield),
+            ],
+        );
+
+        let legend = state.battlefield().find(|c| c.definition == LEGEND_CREATURE).unwrap().reference();
+        let artifact = state.battlefield().find(|c| c.definition == ARTIFACT).unwrap().reference();
+        let ninja = state.battlefield().find(|c| c.definition == NINJA).unwrap().reference();
+        let wiz_a = state.battlefield().find(|c| c.definition == WIZARD && c.controller == A).unwrap().reference();
+        let wiz_b = state.battlefield().find(|c| c.definition == WIZARD && c.controller == B).unwrap().reference();
+        let bird = state.battlefield().find(|c| c.definition == BIRD).unwrap().reference();
+        let bear_b = state.battlefield().find(|c| c.definition == BIG_BEAR).unwrap().reference();
+        let ench = state.battlefield().find(|c| c.definition == ENCHANTMENT).unwrap().reference();
+        let sorcery = state
+            .cards()
+            .find(|card| {
+                card.zone == Zone::Stack && card.controller == A && card.definition == SORCERY
+            })
+            .unwrap()
+            .reference();
+
+        let spec_a = w8_spec(ench, A, ENCHANTMENT);
+        let mult_rule = |rule, subtype: Option<&str>| TriggerParticipationV2Spec {
+            rule,
+            subtype: subtype.map(Into::into),
+            required_faction: None,
+        };
+
+        // CreatureDies (Teysa / Drivnod)
+        let dies_evt = w8_emit_departure(&mut state, &catalog, bear_b, Zone::Graveyard);
+        let ench_dies = w8_emit_departure(&mut state, &catalog, ench, Zone::Graveyard);
+        let teysa = mult_rule(TriggerParticipationRuleV2::CreatureDies, None);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(legend, A, LEGEND_CREATURE), dies_evt, TriggerContext::None, &[(artifact, &teysa)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(legend, A, LEGEND_CREATURE), ench_dies, TriggerContext::None, &[(artifact, &teysa)]).unwrap(), 0);
+
+        // LegendaryOrArtifactEntersLeaves (Gandalf the White)
+        let (art_etb, art_ctx) = w8_emit_entry(&mut state, &catalog, artifact);
+        let leg_ltb = w8_emit_departure(&mut state, &catalog, legend, Zone::Exile);
+        let gandalf = mult_rule(TriggerParticipationRuleV2::LegendaryOrArtifactEntersLeaves, None);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, art_etb, art_ctx, &[(artifact, &gandalf)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, leg_ltb, TriggerContext::None, &[(artifact, &gandalf)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, ench_dies, TriggerContext::None, &[(artifact, &gandalf)]).unwrap(), 0);
+
+        // EnteringSubtype (Naban) & ControlledEnteringLandOrSubtype (Traveling Chocobo)
+        let (wiz_a_etb, wiz_a_ctx) = w8_emit_entry(&mut state, &catalog, wiz_a);
+        let (wiz_b_etb, wiz_b_ctx) = w8_emit_entry(&mut state, &catalog, wiz_b);
+        let (bird_etb, bird_ctx) = w8_emit_entry(&mut state, &catalog, bird);
+        let naban = mult_rule(TriggerParticipationRuleV2::EnteringSubtype, Some("wizard"));
+        let chocobo = mult_rule(TriggerParticipationRuleV2::ControlledEnteringLandOrSubtype, Some("bird"));
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, wiz_a_etb, wiz_a_ctx, &[(artifact, &naban)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, wiz_b_etb, wiz_b_ctx, &[(artifact, &naban)]).unwrap(), 0);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, bird_etb, bird_ctx, &[(artifact, &chocobo)]).unwrap(), 1);
+
+        // Isshin vs Wulfgar
+        let bear_b_facts = current_characteristics(&state, &catalog, bear_b).unwrap().unwrap();
+        let opp_atk = emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: B,
+                attackers: Vec::new(),
+                declaration: Some(AttackDeclaration {
+                    active: B,
+                    members: vec![DeclaredAttack {
+                        facts: bear_b_facts,
+                        recipient: AttackRecipient::Player(A),
+                        commander: None,
+                        token: None,
+                        equipment: Vec::new(),
+                    }],
+                }),
+            }),
+        )
+        .unwrap();
+        let isshin = mult_rule(TriggerParticipationRuleV2::CreatureAttacks, None);
+        let wulfgar = mult_rule(TriggerParticipationRuleV2::ControlledCreatureAttacks, None);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, opp_atk, TriggerContext::None, &[(artifact, &isshin)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, opp_atk, TriggerContext::None, &[(artifact, &wulfgar)]).unwrap(), 0);
+
+        // Felix Five-Boots (ControlledCombatDamagePlayer)
+        let dmg_evt = emit(
+            &mut state,
+            EventKind::Damage {
+                source: DamageSource {
+                    object: Some(ninja),
+                    controller: A,
+                    keywords: super::super::DamageKeywords::default(),
+                    colors: super::super::SourceColors::default(),
+                    protection_creature: Some(true),
+                },
+                target: DamageTarget::Player(B),
+                attempted: 2,
+                dealt: 2,
+                combat: true,
+                assigned_target: None,
+                combat_source: None,
+                affected: Some(B),
+                equipment: Vec::new(),
+            },
+        )
+        .unwrap();
+        let felix = mult_rule(TriggerParticipationRuleV2::ControlledCombatDamagePlayer, None);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, dmg_evt, TriggerContext::Damage { event: dmg_evt }, &[(artifact, &felix)]).unwrap(), 1);
+
+        // Veyran (CastOrCopyInstantSorcery) & Krang (PlayerDrawsCard)
+        let sorcery_facts = current_characteristics(&state, &catalog, sorcery).unwrap();
+        let cast_evt = emit(
+            &mut state,
+            EventKind::SpellCast {
+                seat: A,
+                source: sorcery,
+                origin: Zone::Hand,
+                ability: format!("{SORCERY}:fixture:spell"),
+                targets: Vec::new(),
+                spent: [0; 6],
+                spent_sources: Vec::new(),
+                kicker_paid: false,
+                announced_x: None,
+                addons: Vec::new(),
+                default_destination: None,
+                facts: sorcery_facts,
+            },
+        )
+        .unwrap();
+        let veyran = mult_rule(TriggerParticipationRuleV2::CastOrCopyInstantSorcery, None);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, cast_evt, TriggerContext::Cast { spell: sorcery, caster: A }, &[(artifact, &veyran)]).unwrap(), 1);
+        let draw_evt = emit(&mut state, EventKind::CardDrawn { seat: B, facts: None }).unwrap();
+        let krang = mult_rule(TriggerParticipationRuleV2::PlayerDrawsCard, None);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &spec_a, draw_evt, TriggerContext::Draw { event: draw_evt }, &[(artifact, &krang)]).unwrap(), 1);
+
+        // Annie Joins Up, Delney, Splinter
+        let annie = mult_rule(TriggerParticipationRuleV2::LegendaryCreatureSource, None);
+        let delney = mult_rule(TriggerParticipationRuleV2::PowerAtMostTwoCreatureSource, None);
+        let splinter = mult_rule(TriggerParticipationRuleV2::NinjaCreatureSource, None);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(legend, A, LEGEND_CREATURE), draw_evt, TriggerContext::None, &[(artifact, &annie)]).unwrap(), 1);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(ninja, A, NINJA), draw_evt, TriggerContext::None, &[(artifact, &annie)]).unwrap(), 0);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(ninja, A, NINJA), draw_evt, TriggerContext::None, &[(artifact, &delney), (artifact, &splinter)]).unwrap(), 2);
+        assert_eq!(trigger_multiplier_v2_additional(&state, &catalog, &w8_spec(legend, A, LEGEND_CREATURE), draw_evt, TriggerContext::None, &[(artifact, &splinter)]).unwrap(), 0);
+    }
+
+    #[test]
+    fn trigger_prohibition_blocks_suppresses_etb_ltb_and_dies_rules() {
+        use crate::game::artifacts::{ManaColor, fixture_catalog, fixture_catalog_v6};
+        use crate::game::lowering::w8_static_rules::{
+            TriggerProhibitionRuleV2, TriggerProhibitionV2Spec,
+        };
+
+        const A: SeatId = SeatId(0);
+        const B: SeatId = SeatId(1);
+        const CREATURE: &str = "62000000-0000-0000-0000-000000000001";
+        const ARTIFACT: &str = "62000000-0000-0000-0000-000000000002";
+        const ENCHANTMENT: &str = "62000000-0000-0000-0000-000000000003";
+        const PROHIBITOR: &str = "62000000-0000-0000-0000-000000000004";
+        const STACK_SPELL: &str = "62000000-0000-0000-0000-000000000005";
+
+        let defs = vec![
+            w8_base_card(CREATURE, "Creature", vec![CardType::Creature], vec!["Bear"], vec![ManaColor::Green], false, Some(2)),
+            w8_base_card(ARTIFACT, "Artifact", vec![CardType::Artifact], vec![], vec![], false, None),
+            w8_base_card(ENCHANTMENT, "Enchantment", vec![CardType::Enchantment], vec![], vec![ManaColor::White], false, None),
+            w8_base_card(PROHIBITOR, "Prohibitor", vec![CardType::Artifact], vec![], vec![], false, None),
+            w8_base_card(STACK_SPELL, "Spell", vec![CardType::Instant], vec![], vec![ManaColor::Blue], false, None),
+        ];
+        let catalog = fixture_catalog_v6(defs.clone()).unwrap();
+        let catalog_v3 = fixture_catalog(defs).unwrap();
+
+        let mut state = w8_state(
+            &catalog,
+            vec![
+                (PROHIBITOR, A, Zone::Battlefield),
+                (CREATURE, A, Zone::Battlefield),
+                (CREATURE, B, Zone::Battlefield),
+                (ARTIFACT, A, Zone::Battlefield),
+                (ENCHANTMENT, B, Zone::Battlefield),
+                (STACK_SPELL, B, Zone::Stack),
+            ],
+        );
+        let prohibitor = state.battlefield().find(|c| c.definition == PROHIBITOR).unwrap().reference();
+        let creature_a = state.battlefield().find(|c| c.definition == CREATURE && c.controller == A).unwrap().reference();
+        let creature_b = state.battlefield().find(|c| c.definition == CREATURE && c.controller == B).unwrap().reference();
+        let artifact = state.battlefield().find(|c| c.definition == ARTIFACT).unwrap().reference();
+        let ench_b = state.battlefield().find(|c| c.definition == ENCHANTMENT).unwrap().reference();
+        let spell_b = state
+            .cards()
+            .find(|card| {
+                card.zone == Zone::Stack && card.controller == B && card.definition == STACK_SPELL
+            })
+            .unwrap()
+            .reference();
+
+        let (cr_etb, cr_ctx) = w8_emit_entry(&mut state, &catalog, creature_b);
+        let (art_etb, art_ctx) = w8_emit_entry(&mut state, &catalog, artifact);
+        let (ench_etb, ench_ctx) = w8_emit_entry(&mut state, &catalog, ench_b);
+        let cr_dies = w8_emit_departure(&mut state, &catalog, creature_b, Zone::Graveyard);
+        let ench_dies = w8_emit_departure(&mut state, &catalog, ench_b, Zone::Graveyard);
+
+        let torpor_orb = TriggerProhibitionV2Spec { rule: TriggerProhibitionRuleV2::PreventCreatureEnters };
+        let doorkeeper = TriggerProhibitionV2Spec { rule: TriggerProhibitionRuleV2::PreventArtifactCreatureEnters };
+        let hushbringer = TriggerProhibitionV2Spec { rule: TriggerProhibitionRuleV2::PreventCreatureEntersDies };
+        let elesh_norn = TriggerProhibitionV2Spec { rule: TriggerProhibitionRuleV2::PreventOpponentPermanentEnters };
+
+        // Torpor Orb / Hushwing Gryff / Tocatli Honor Guard
+        assert!(trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), cr_etb, cr_ctx, &[(prohibitor, &torpor_orb)]));
+        assert!(!trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), art_etb, art_ctx, &[(prohibitor, &torpor_orb)]));
+        assert!(!trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), cr_dies, TriggerContext::None, &[(prohibitor, &torpor_orb)]));
+
+        // Doorkeeper Thrull / Karn, Argent Defender
+        assert!(trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), art_etb, art_ctx, &[(prohibitor, &doorkeeper)]));
+        assert!(trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), cr_etb, cr_ctx, &[(prohibitor, &doorkeeper)]));
+        assert!(!trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), ench_etb, ench_ctx, &[(prohibitor, &doorkeeper)]));
+
+        // Hushbringer
+        assert!(trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), cr_etb, cr_ctx, &[(prohibitor, &hushbringer)]));
+        assert!(trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), cr_dies, TriggerContext::None, &[(prohibitor, &hushbringer)]));
+        assert!(!trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), ench_dies, TriggerContext::None, &[(prohibitor, &hushbringer)]));
+
+        // Elesh Norn, Mother of Machines
+        assert!(trigger_prohibition_blocks(&state, &catalog, &w8_spec(ench_b, B, ENCHANTMENT), ench_etb, ench_ctx, &[(prohibitor, &elesh_norn)]));
+        assert!(!trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), ench_etb, ench_ctx, &[(prohibitor, &elesh_norn)]));
+        assert!(!trigger_prohibition_blocks(&state, &catalog, &w8_spec(spell_b, B, STACK_SPELL), ench_etb, ench_ctx, &[(prohibitor, &elesh_norn)]));
+        assert!(!trigger_prohibition_blocks(&state, &catalog, &w8_spec(ench_b, B, ENCHANTMENT), cr_dies, TriggerContext::None, &[(prohibitor, &elesh_norn)]));
+
+        // Schema v3 gate and phased-out guard
+        assert!(!trigger_prohibition_blocks(&state, &catalog_v3, &w8_spec(creature_a, A, CREATURE), cr_etb, cr_ctx, &[(prohibitor, &torpor_orb)]));
+        state.object_mut(prohibitor).unwrap().phased_out = true;
+        assert!(!trigger_prohibition_blocks(&state, &catalog, &w8_spec(creature_a, A, CREATURE), cr_etb, cr_ctx, &[(prohibitor, &torpor_orb)]));
     }
 }
