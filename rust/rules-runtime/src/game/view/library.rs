@@ -456,6 +456,24 @@ impl<'a> LibraryChoice<'a> {
                         None,
                         None,
                     ),
+                    PrivateOperand::VariableSelection {
+                        remainder_destination,
+                        ..
+                    } => {
+                        let rest = match remainder_destination {
+                            crate::game::artifacts::LibraryRestDestination::Bottom => Some("bottom"),
+                            crate::game::artifacts::LibraryRestDestination::Graveyard => {
+                                Some("graveyard")
+                            }
+                        };
+                        (
+                            "library",
+                            "variable_selection",
+                            "Choose cards from the top of your library",
+                            None,
+                            rest,
+                        )
+                    }
                 };
                 let mut context = json!({
                     "operation": "private_selection",

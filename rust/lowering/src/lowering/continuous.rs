@@ -491,6 +491,38 @@ pub fn lower_continuous(
         (HANDLER_CONTROLLER_EXPERIENCE, 1) if ctx.schema_version >= 6 => {
             lower_controller_experience(ctx, ability, handler).map(Some)
         }
+        (static_effects::combat_assignment::HANDLER_TOUGHNESS_ASSIGNMENT_V1, 1)
+            if ctx.schema_version >= 6 =>
+        {
+            use _np_rules_native::game::artifacts::{
+                ToughnessAssignmentRule, ToughnessAssignmentScope,
+            };
+            let spec = static_effects::combat_assignment::lower_toughness_assignment_v1(
+                ctx, ability, handler,
+            )?;
+            let scope = match spec.scope {
+                static_effects::combat_assignment::ToughnessAssignmentScope::Controller => {
+                    ToughnessAssignmentScope::Controller
+                }
+                static_effects::combat_assignment::ToughnessAssignmentScope::Attached => {
+                    ToughnessAssignmentScope::Attached
+                }
+                static_effects::combat_assignment::ToughnessAssignmentScope::All => {
+                    ToughnessAssignmentScope::All
+                }
+                static_effects::combat_assignment::ToughnessAssignmentScope::SelfPermanent => {
+                    ToughnessAssignmentScope::SelfPermanent
+                }
+            };
+            Ok(Some(AbilityKind::ToughnessAssignment {
+                rule: ToughnessAssignmentRule {
+                    scope,
+                    during_controller_turn: spec.during_controller_turn,
+                    toughness_greater_than_power: spec.toughness_greater_than_power,
+                    predicate: spec.predicate,
+                },
+            }))
+        }
         _ => {
             let map = has_exact_keys(
                 handler,

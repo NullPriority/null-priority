@@ -124,6 +124,32 @@ fn division_group_bounds(
         let maximum = u16::try_from(max_targets).unwrap_or(u16::MAX);
         return Ok(Some((minimum, maximum)));
     }
+    if let TargetCount::AnnouncedX {
+        minimum,
+        coefficient,
+        up_to,
+    } = group.count
+    {
+        if coefficient == 0 {
+            return Err(invalid(
+                "Announced X target count requires a positive coefficient",
+            ));
+        }
+        let Some(x) = announced_x else {
+            return Ok(None);
+        };
+        let scaled = x
+            .checked_mul(u32::from(coefficient))
+            .ok_or_else(|| invalid("Announced X target count overflows"))?;
+        let maximum = u16::try_from(scaled)
+            .map_err(|_| invalid("Announced X target count exceeds representable range"))?;
+        let bound_min = if up_to {
+            minimum
+        } else {
+            maximum.max(minimum)
+        };
+        return Ok(Some((bound_min, maximum)));
+    }
     group_bounds(group.count, addons)
 }
 
@@ -542,11 +568,13 @@ pub(super) fn quote_groups(
             division_group_bounds(group, addons, announced_x)?
         else {
             if !choice_values(selection, &target_slot(group.id)).is_empty() {
-                return Err(invalid(if has_division(group) {
-                    "Choose the announced X value before its targets"
-                } else {
-                    "Choose the repeatable price before its targets"
-                }));
+                return Err(invalid(
+                    if has_division(group) || matches!(group.count, TargetCount::AnnouncedX { .. }) {
+                        "Choose the announced X value before its targets"
+                    } else {
+                        "Choose the repeatable price before its targets"
+                    },
+                ));
             }
             quote.complete = false;
             quote
@@ -689,6 +717,8 @@ pub(super) fn announce_groups(
             .ok_or_else(|| {
                 invalid(if has_division(group) {
                     "Division requires its announced X value"
+                } else if matches!(group.count, TargetCount::AnnouncedX { .. }) {
+                    "Target group requires its announced X value"
                 } else {
                     "Missing paid addon target count"
                 })
@@ -837,6 +867,8 @@ pub(super) fn validate_locked_groups_with_x(
             .ok_or_else(|| {
                 invalid(if has_division(group) {
                     "Saved division_spec requires its announced X value"
+                } else if matches!(group.count, TargetCount::AnnouncedX { .. }) {
+                    "Saved target group requires its announced X value"
                 } else {
                     "Saved target group lost its paid count"
                 })
@@ -1671,6 +1703,174 @@ mod tests {
         assert!(
             validate_locked_groups_with_x(&[g1], &ok_decl, &[t1, t2], &[], &wrong_sum, None)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn announced_x_target_bounds_distinguish_exact_up_to_zero_and_missing_x() {
+        use crate::game::artifacts::action_targets::TargetRequirement;
+        use crate::game::state::{ObjectId, ObjectRef};
+
+        let t1 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(1),
+                incarnation: 1,
+            },
+        };
+        let t2 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(2),
+                incarnation: 1,
+            },
+        };
+        let t3 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(3),
+                incarnation: 1,
+            },
+        };
+
+        let exact_group = TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::AnyTarget,
+            TargetCount::AnnouncedX {
+                minimum: 0,
+                coefficient: 1,
+                up_to: false,
+            },
+        );
+        let up_to_group = TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::AnyTarget,
+            TargetCount::AnnouncedX {
+                minimum: 0,
+                coefficient: 1,
+                up_to: true,
+            },
+        );
+
+        let decl_n = |count: u16| {
+            [DeclaredTargetGroup {
+                group: TargetGroupId(0),
+                count,
+                controllers: Vec::new(),
+            }]
+        };
+
+        // Missing announced X must fail closed for both Exact and UpTo.
+        assert!(
+            validate_locked_groups_with_x(&[exact_group.clone()], &decl_n(0), &[], &[], &[], None)
+                .is_err()
+        );
+        assert!(
+            validate_locked_groups_with_x(&[up_to_group.clone()], &decl_n(0), &[], &[], &[], None)
+                .is_err()
+        );
+
+        // X=0 allows 0 targets and rejects 1 target.
+        assert!(
+            validate_locked_groups_with_x(&[exact_group.clone()], &decl_n(0), &[], &[], &[], Some(0))
+                .is_ok()
+        );
+        assert!(
+            validate_locked_groups_with_x(
+                &[exact_group.clone()],
+                &decl_n(1),
+                &[t1],
+                &[],
+                &[],
+                Some(0),
+            )
+            .is_err()
+        );
+
+        // X=2 Exact accepts 2 targets and rejects missing (1) or extra (3).
+        assert!(
+            validate_locked_groups_with_x(
+                &[exact_group.clone()],
+                &decl_n(2),
+                &[t1, t2],
+                &[],
+                &[],
+                Some(2),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_locked_groups_with_x(
+                &[exact_group.clone()],
+                &decl_n(1),
+                &[t1],
+                &[],
+                &[],
+                Some(2),
+            )
+            .is_err()
+        );
+        assert!(
+            validate_locked_groups_with_x(
+                &[exact_group],
+                &decl_n(3),
+                &[t1, t2, t3],
+                &[],
+                &[],
+                Some(2),
+            )
+            .is_err()
+        );
+
+        // X=2 UpTo accepts 0..=2 targets and rejects 3 selections.
+        assert!(
+            validate_locked_groups_with_x(&[up_to_group.clone()], &decl_n(0), &[], &[], &[], Some(2))
+                .is_ok()
+        );
+        assert!(
+            validate_locked_groups_with_x(
+                &[up_to_group.clone()],
+                &decl_n(1),
+                &[t1],
+                &[],
+                &[],
+                Some(2),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_locked_groups_with_x(
+                &[up_to_group.clone()],
+                &decl_n(2),
+                &[t1, t2],
+                &[],
+                &[],
+                Some(2),
+            )
+            .is_ok()
+        );
+        assert!(
+            validate_locked_groups_with_x(
+                &[up_to_group],
+                &decl_n(3),
+                &[t1, t2, t3],
+                &[],
+                &[],
+                Some(2),
+            )
+            .is_err()
+        );
+
+        // Explicit coefficient=2 scales bounds to 4 at X=2.
+        let coeff2_group = TargetGroup::new(
+            TargetGroupId(0),
+            TargetRequirement::AnyTarget,
+            TargetCount::AnnouncedX {
+                minimum: 0,
+                coefficient: 2,
+                up_to: false,
+            },
+        );
+        assert_eq!(
+            division_group_bounds(&coeff2_group, &[], Some(2)).unwrap(),
+            Some((4, 4))
         );
     }
 }

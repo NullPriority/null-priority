@@ -1026,6 +1026,7 @@ pub(super) fn lower_v6_event_subscription(
                 lower_graveyard_permanent_enter_subscription(schema_version, ability)
             }
             "spell.cast" => lower_graveyard_spell_cast_subscription(schema_version, ability),
+            "creature.attacks" => lower_v6_attack_subscription(schema_version, ability),
             _ => Ok(None),
         };
     }

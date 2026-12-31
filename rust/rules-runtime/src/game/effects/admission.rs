@@ -155,6 +155,8 @@ pub(crate) fn admit_ability_body(
                     | Operation::AddCountersAmount { .. }
                     | Operation::AddSourceCountersAmount { .. }
                     | Operation::AddEventObjectCounters { .. }
+                    | Operation::ModifyBoundAttackerDynamic { .. }
+                    | Operation::ModifyBoundEntryObject { .. }
                     | Operation::PlaceCountersOnSetAmount { .. }
                     | Operation::PlacePlayerCountersAmount { .. }
                     | Operation::ModifySourceCharacteristics { .. }
@@ -212,6 +214,55 @@ pub(crate) fn admit_ability_body(
             ) {
                 operation.validate()?;
             }
+            let targets = if matches!(operation, Operation::AttachTargetToEntry { .. }) {
+                use crate::game::artifacts::action_targets::{
+                    TargetCount, TargetGroup, TargetGroupId,
+                };
+                use crate::game::artifacts::{ControllerRelation, ObjectPredicate, TargetRequirement};
+                use crate::game::events::{Cardinality, SourceRoster, Timing, ZoneTiming};
+                use crate::game::state::Zone;
+
+                let expected_group = TargetGroup::new(
+                    TargetGroupId(0),
+                    TargetRequirement::Object {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            controller: ControllerRelation::ContextController,
+                            subtypes_any: vec!["equipment".to_owned()],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                    TargetCount::UpTo(1),
+                );
+                let entry_trigger = matches!(&ability.kind, AbilityKind::Triggered { event }
+                    if !event.subscriptions().is_empty() && event.subscriptions().iter().all(|sub|
+                        sub.source == SourceRoster::Battlefield
+                            && sub.cardinality == Cardinality::EachMember
+                            && matches!(&sub.timing, Timing::Zone {
+                                transition: ZoneTiming::Enter, ..
+                            } | Timing::ZoneFiltered {
+                                transition: ZoneTiming::Enter, ..
+                            })
+                    ));
+                if catalog.schema_version() < 6
+                    || !entry_trigger
+                    || mode.is_some()
+                    || !path.children().is_empty()
+                    || ability.costs.is_some()
+                    || instructions != [Operation::AttachTargetToEntry { target: 0 }]
+                    || !targets.is_empty()
+                    || target_groups != [expected_group]
+                {
+                    return Err(invalid_artifact(
+                        "entry attachment needs one up-to-one controlled Equipment group and a per-entry trigger",
+                    ));
+                }
+                // Check the one *possible* slot using the existing scalar operand
+                // validators. Never flatten the actual zero-or-one declaration.
+                std::slice::from_ref(&target_groups[0].requirement)
+            } else {
+                targets
+            };
             if matches!(operation, Operation::SoulbondChoice)
                 && (mode.is_some()
                     || !path.children().is_empty()

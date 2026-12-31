@@ -433,7 +433,7 @@ pub(super) fn operation_target_is_supported(
         Operation::ChooseCreatureType { effect, .. } if schema_version >= 6 => match effect {
             CreatureTypeChoiceEffect::SetSubtypes {
                 targets: CreatureTypeTargetSet::Target0,
-            } => permanent,
+            } => creature,
             CreatureTypeChoiceEffect::Result {
                 kind: ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss,
                 target_player: Some(_),
@@ -441,6 +441,10 @@ pub(super) fn operation_target_is_supported(
                 requirement,
                 TargetRequirement::Player | TargetRequirement::OpponentPlayer
             ),
+            CreatureTypeChoiceEffect::Result {
+                kind: ChosenCreatureTypeResult::ControlledCreatureTreasure,
+                ..
+            } => false,
             _ => false,
         },
         Operation::Connive { card, player, .. }

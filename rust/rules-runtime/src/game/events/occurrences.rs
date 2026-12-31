@@ -1958,11 +1958,13 @@ pub(super) fn enqueue_discoveries(
     Ok(())
 }
 
-fn event_is_artifact_or_creature_entry_for(
+// CR 603.2d and Panharmonicon ruling 2021-03-19 (row 37381): the entering
+// artifact or creature may be controlled by any player; multiplier eligibility
+// is governed by the controller of the triggered permanent.
+fn event_is_artifact_or_creature_entry(
     state: &State,
     cause: EventId,
     context: TriggerContext,
-    controller: SeatId,
 ) -> bool {
     let matches_zone_change = |event: EventId, expected: Option<ObjectRef>| -> bool {
         matches!(
@@ -1976,7 +1978,6 @@ fn event_is_artifact_or_creature_entry_for(
             }) if *origin != Zone::Battlefield
                 && expected.is_none_or(|subject| subject == *to)
                 && facts.reference == *to
-                && facts.controller == controller
                 && (facts.has_type(CardType::Artifact) || facts.has_type(CardType::Creature))
         )
     };
@@ -2062,12 +2063,7 @@ fn trigger_multiplier_additional_count(
                         false
                     } else {
                         *cached_entry_match.get_or_insert_with(|| {
-                            event_is_artifact_or_creature_entry_for(
-                                state,
-                                cause,
-                                context,
-                                spec.controller,
-                            )
+                            event_is_artifact_or_creature_entry(state, cause, context)
                         })
                     }
                 }
@@ -9214,26 +9210,63 @@ mod tests {
             .reference();
         assert_eq!(fire_entry(&mut s_ench, ench, watcher_e, &watcher_ability), 1);
 
-        // Opponent creature entering is NOT multiplied by A's Panharmonicon -> 1x.
-        let mut s_opp = make_state(vec![
-            (PANHARMONICON, A, Zone::Battlefield),
-            (ETB_WATCHER, A, Zone::Battlefield),
-            (ETB_WIZARD, B, Zone::Battlefield),
-        ]);
-        let watcher_o = s_opp
-            .battlefield()
-            .find(|c| c.definition == ETB_WATCHER)
-            .unwrap()
-            .reference();
-        let opp_w = s_opp
-            .battlefield()
-            .find(|c| c.definition == ETB_WIZARD)
-            .unwrap()
-            .reference();
-        assert_eq!(
-            fire_entry(&mut s_opp, opp_w, watcher_o, &watcher_ability),
-            1
-        );
+        // CR 603.2d and Panharmonicon ruling 2021-03-19 (row 37381): controller
+        // of the triggered permanent matters. The entrant may belong to either seat.
+        // Each row emits one entry. Inspect both the watcher and the entrant's
+        // own trigger so granting an extra trigger to every player also fails.
+        for (multiplier, observer, entrant, watcher_count, self_count) in [
+            (A, B, A, 1, 2),
+            (A, B, B, 1, 1),
+            (A, A, A, 2, 2),
+            (A, A, B, 2, 1),
+            (B, B, A, 2, 1),
+        ] {
+            let mut state = make_state(vec![
+                (PANHARMONICON, multiplier, Zone::Battlefield),
+                (ETB_WATCHER, observer, Zone::Battlefield),
+                (ETB_WIZARD, entrant, Zone::Battlefield),
+            ]);
+            let watcher = state
+                .battlefield()
+                .find(|card| card.definition == ETB_WATCHER)
+                .unwrap()
+                .reference();
+            let wizard = state
+                .battlefield()
+                .find(|card| card.definition == ETB_WIZARD)
+                .unwrap()
+                .reference();
+            assert_eq!(state.events.triggers.waiting().count(), 0);
+            assert_eq!(
+                fire_entry(&mut state, wizard, watcher, &watcher_ability),
+                watcher_count,
+                "watcher count: multiplier {multiplier:?}, watcher {observer:?}, entrant {entrant:?}"
+            );
+            let waiting = state.events.triggers.waiting().collect::<Vec<_>>();
+            assert_eq!(waiting.len(), watcher_count + self_count);
+            let cause = waiting[0].cause;
+            for trigger in &waiting {
+                assert_eq!(trigger.cause, cause);
+                assert_eq!(trigger.context, TriggerContext::Entry { permanent: wizard });
+            }
+            for (source, controller, ability, expected) in [
+                (watcher, observer, &watcher_ability, watcher_count),
+                (wizard, entrant, &self_etb_ability, self_count),
+            ] {
+                assert_eq!(
+                    waiting
+                        .iter()
+                        .filter(|t| {
+                            t.source == Some(source)
+                                && t.controller == controller
+                                && t.ability.as_str() == ability.as_str()
+                        })
+                        .count(),
+                    expected,
+                    "wrong source, controller or ability for {ability}"
+                );
+            }
+        }
 
         // Roaming Throne fails closed without chosen_creature_type -> 1x.
         let mut s_rt_unset = make_state(vec![
@@ -10453,6 +10486,7 @@ mod tests {
             previous_effect_result: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             ward_payment: None,
             counter_target_snapshot: None,

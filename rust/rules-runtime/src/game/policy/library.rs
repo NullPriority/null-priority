@@ -206,6 +206,9 @@ pub(super) fn private_selection(
                 PrivateOperand::Hand(
                     HandSelection::DiscardAll | HandSelection::PutCardToLibraryTop { .. },
                 ) => -draw_card_value(row, hand_lands, board_lands, false),
+                PrivateOperand::VariableSelection { .. } => {
+                    draw_card_value(row, hand_lands, board_lands, false)
+                }
             };
             Some((value, &row.issued))
         })
@@ -256,6 +259,7 @@ pub(super) fn private_selection(
                 .min(ranked.len())
                 .max(usize::from(slot.min))
         }
+        PrivateOperand::VariableSelection { .. } => usize::from(slot.min),
     };
     if !(usize::from(slot.min)..=usize::from(slot.max)).contains(&desired) || desired > ranked.len()
     {

@@ -312,9 +312,13 @@ mod tests {
             "remainder_order": "random"
         }));
         assert!(selection::lower_variable_library_selection(&ctx_v5, &var_sel, &[], &mut derivs).is_err());
-        let err = selection::lower_variable_library_selection(&ctx_v6, &var_sel, &[], &mut derivs)
-            .expect_err("variable_library_selection must fail closed on fixed u16 look count");
-        assert!(format!("{err:?}").contains("fixed u16 look counts"));
+        assert!(matches!(
+            selection::lower_variable_library_selection(&ctx_v6, &var_sel, &[], &mut derivs)
+                .expect("variable_library_selection lowers closed cast_x shape in v6"),
+            _np_rules_native::game::artifacts::instruction::Operation::Library {
+                instruction: _np_rules_native::game::artifacts::LibraryInstruction::VariableSelection { .. },
+            }
+        ));
 
         // 2. exile_fixed_library_tops_and_cast (Party Thrasher chosen-impulse shape).
         let exile_tops = obj(json!({

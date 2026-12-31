@@ -546,7 +546,8 @@ pub fn observe(
             .ok_or_else(library::unscoped_candidate)?;
         let zone = match &prompt.operand {
             super::effects::PrivateOperand::Hand(_) => Zone::Hand,
-            super::effects::PrivateOperand::Library(_) => Zone::Library,
+            super::effects::PrivateOperand::Library(_)
+            | super::effects::PrivateOperand::VariableSelection { .. } => Zone::Library,
         };
         let options = selection_previews(
             catalog,

@@ -183,6 +183,238 @@ impl FaceState {
     }
 }
 
+/// Identifies one door (half) of a Room split permanent (CR 709.5).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RoomDoor {
+    Left,
+    Right,
+}
+
+impl RoomDoor {
+    pub const fn other(self) -> Self {
+        match self {
+            Self::Left => Self::Right,
+            Self::Right => Self::Left,
+        }
+    }
+
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Left => 0,
+            Self::Right => 1,
+        }
+    }
+
+    pub const fn bit(self) -> u8 {
+        match self {
+            Self::Left => 0b01,
+            Self::Right => 0b10,
+        }
+    }
+}
+
+/// Outcome of unlocking or locking one door on a `SharedTypeDoors` state.
+///
+/// `changed` is `false` when the door was already in the requested state so callers
+/// never emit duplicate door-unlock or full-unlock events. `became_fully_unlocked`
+/// is `true` only on the transition from one unlocked door to both doors unlocked.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct RoomDoorTransition {
+    pub door: RoomDoor,
+    pub door_name: String,
+    pub unlocked: bool,
+    pub changed: bool,
+    pub became_fully_unlocked: bool,
+}
+
+/// Per-object shared-type door state for a Room split permanent (CR 709.5).
+///
+/// Matches the closed admission schema in `read_shared_type_doors`:
+/// `faces` holds the two distinct printed door names `[left, right]`,
+/// `unlocked_mask` stores the active door bitmask (`0b00..=0b11`), and
+/// `printed` tracks whether the doors come from a printed Room definition.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SharedTypeDoors {
+    pub faces: [String; 2],
+    #[serde(default)]
+    pub unlocked_mask: u8,
+    pub printed: bool,
+}
+
+impl SharedTypeDoors {
+    const ALL_DOORS_MASK: u8 = RoomDoor::Left.bit() | RoomDoor::Right.bit();
+
+    /// Construct a new door state with both doors locked.
+    pub fn new(
+        left_face: impl Into<String>,
+        right_face: impl Into<String>,
+        printed: bool,
+    ) -> Result<Self, StateError> {
+        let doors = Self {
+            faces: [left_face.into(), right_face.into()],
+            unlocked_mask: 0,
+            printed,
+        };
+        doors.validate()?;
+        Ok(doors)
+    }
+
+    /// Construct a door state for battlefield entry.
+    ///
+    /// Cast-side arrivals pass `Some(RoomDoor::Left)` or `Some(RoomDoor::Right)` (CR 709.5b);
+    /// uncast arrivals pass `None` so both doors enter locked (CR 709.5c).
+    pub fn with_initial_door(
+        faces: [String; 2],
+        initial: Option<RoomDoor>,
+        printed: bool,
+    ) -> Result<Self, StateError> {
+        let doors = Self {
+            faces,
+            unlocked_mask: initial.map_or(0, RoomDoor::bit),
+            printed,
+        };
+        doors.validate()?;
+        Ok(doors)
+    }
+
+    /// Construct from canonical unlocked door names (parity with `read_shared_type_doors`).
+    pub fn from_unlocked_names(
+        faces: [String; 2],
+        unlocked: &[String],
+        printed: bool,
+    ) -> Result<Self, StateError> {
+        let mut mask = 0u8;
+        for name in unlocked {
+            if name == &faces[0] {
+                mask |= RoomDoor::Left.bit();
+            } else if name == &faces[1] {
+                mask |= RoomDoor::Right.bit();
+            } else {
+                return Err(StateError::InvalidMutation(
+                    "unlocked door name does not match either Room face",
+                ));
+            }
+        }
+        let doors = Self {
+            faces,
+            unlocked_mask: mask,
+            printed,
+        };
+        doors.validate()?;
+        let canonical: Vec<&str> = doors.unlocked_names();
+        let actual: Vec<&str> = unlocked.iter().map(String::as_str).collect();
+        if actual != canonical {
+            return Err(StateError::InvalidMutation(
+                "unlocked door names must be unique and in printed door order",
+            ));
+        }
+        Ok(doors)
+    }
+
+    pub fn validate(&self) -> Result<(), StateError> {
+        if self.faces[0].is_empty()
+            || self.faces[1].is_empty()
+            || self.faces[0].trim() != self.faces[0]
+            || self.faces[1].trim() != self.faces[1]
+            || self.faces[0] == self.faces[1]
+            || (self.unlocked_mask & !Self::ALL_DOORS_MASK) != 0
+        {
+            return Err(StateError::InvalidSnapshot(
+                "invalid shared-type Room door faces or unlock mask",
+            ));
+        }
+        Ok(())
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.unlocked_mask == 0
+    }
+
+    pub const fn is_unlocked(&self, door: RoomDoor) -> bool {
+        (self.unlocked_mask & door.bit()) != 0
+    }
+
+    pub const fn is_fully_unlocked(&self) -> bool {
+        self.unlocked_mask == Self::ALL_DOORS_MASK
+    }
+
+    pub fn face_name(&self, door: RoomDoor) -> &str {
+        &self.faces[door.index()]
+    }
+
+    pub fn door_for_name(&self, name: &str) -> Option<RoomDoor> {
+        if name == self.faces[0] {
+            Some(RoomDoor::Left)
+        } else if name == self.faces[1] {
+            Some(RoomDoor::Right)
+        } else {
+            None
+        }
+    }
+
+    pub fn unlocked_names(&self) -> Vec<&str> {
+        let mut names = Vec::with_capacity(2);
+        if self.is_unlocked(RoomDoor::Left) {
+            names.push(self.faces[0].as_str());
+        }
+        if self.is_unlocked(RoomDoor::Right) {
+            names.push(self.faces[1].as_str());
+        }
+        names
+    }
+
+    pub fn unlock_door(&mut self, door: RoomDoor) -> RoomDoorTransition {
+        let was_unlocked = self.is_unlocked(door);
+        let was_full = self.is_fully_unlocked();
+        self.unlocked_mask |= door.bit();
+        let changed = !was_unlocked;
+        RoomDoorTransition {
+            door,
+            door_name: self.faces[door.index()].clone(),
+            unlocked: true,
+            changed,
+            became_fully_unlocked: changed && !was_full && self.is_fully_unlocked(),
+        }
+    }
+
+    pub fn lock_door(&mut self, door: RoomDoor) -> RoomDoorTransition {
+        let was_unlocked = self.is_unlocked(door);
+        self.unlocked_mask &= !door.bit();
+        RoomDoorTransition {
+            door,
+            door_name: self.faces[door.index()].clone(),
+            unlocked: false,
+            changed: was_unlocked,
+            became_fully_unlocked: false,
+        }
+    }
+
+    pub fn unlock_by_name(&mut self, name: &str) -> Result<RoomDoorTransition, StateError> {
+        let door = self
+            .door_for_name(name)
+            .ok_or(StateError::InvalidMutation(
+                "door name does not match either Room face",
+            ))?;
+        Ok(self.unlock_door(door))
+    }
+
+    pub fn lock_by_name(&mut self, name: &str) -> Result<RoomDoorTransition, StateError> {
+        let door = self
+            .door_for_name(name)
+            .ok_or(StateError::InvalidMutation(
+                "door name does not match either Room face",
+            ))?;
+        Ok(self.lock_door(door))
+    }
+
+    /// Clear all unlocked doors (used when leaving the battlefield / flickering).
+    pub fn clear_all(&mut self) {
+        self.unlocked_mask = 0;
+    }
+}
+
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FaceDownForm {
@@ -2201,5 +2433,97 @@ mod tests {
             state.create_copied_token(&v6, alice, alice, exiled_form),
             Err(StateError::Unsupported(_))
         ));
+    }
+
+    #[test]
+    fn shared_type_doors_mask_transitions_and_serde_round_trip() {
+        let faces = ["Charred Foyer".to_owned(), "Warped Space".to_owned()];
+
+        // Uncast arrival starts with both doors locked.
+        let uncast = SharedTypeDoors::with_initial_door(faces.clone(), None, true).unwrap();
+        assert!(uncast.is_empty());
+        assert!(!uncast.is_fully_unlocked());
+        assert!(uncast.unlocked_names().is_empty());
+
+        // Cast-side arrival unlocks only the chosen door.
+        let mut doors =
+            SharedTypeDoors::with_initial_door(faces.clone(), Some(RoomDoor::Left), true).unwrap();
+        assert!(doors.is_unlocked(RoomDoor::Left));
+        assert!(!doors.is_unlocked(RoomDoor::Right));
+        assert_eq!(doors.unlocked_names(), vec!["Charred Foyer"]);
+        assert_eq!(doors.door_for_name("Warped Space"), Some(RoomDoor::Right));
+        assert_eq!(doors.door_for_name("Other"), None);
+
+        // Re-unlocking an already-unlocked door is a no-op with changed=false.
+        let repeat = doors.unlock_door(RoomDoor::Left);
+        assert!(!repeat.changed);
+        assert!(!repeat.became_fully_unlocked);
+        assert!(repeat.unlocked);
+
+        // Unlocking the second door sets changed=true and became_fully_unlocked=true.
+        let second = doors.unlock_by_name("Warped Space").unwrap();
+        assert!(second.changed);
+        assert!(second.became_fully_unlocked);
+        assert_eq!(second.door, RoomDoor::Right);
+        assert_eq!(second.door_name, "Warped Space");
+        assert!(doors.is_fully_unlocked());
+        assert_eq!(
+            doors.unlocked_names(),
+            vec!["Charred Foyer", "Warped Space"]
+        );
+
+        // Serde round-trip preserves exact bitmask and faces.
+        let json = serde_json::to_string(&doors).unwrap();
+        let round: SharedTypeDoors = serde_json::from_str(&json).unwrap();
+        assert_eq!(round, doors);
+        round.validate().unwrap();
+
+        // Locking and re-unlocking tracks exact transition flags.
+        let locked = doors.lock_by_name("Charred Foyer").unwrap();
+        assert!(locked.changed);
+        assert!(!locked.unlocked);
+        assert!(!locked.became_fully_unlocked);
+        assert!(!doors.is_fully_unlocked());
+        let relocked = doors.lock_door(RoomDoor::Left);
+        assert!(!relocked.changed);
+        let reunlocked = doors.unlock_door(RoomDoor::Left);
+        assert!(reunlocked.changed);
+        assert!(reunlocked.became_fully_unlocked);
+
+        // Flicker/departure clear resets both doors to locked.
+        doors.clear_all();
+        assert!(doors.is_empty());
+
+        // Canonical name ordering validation matches read_shared_type_doors.
+        assert!(SharedTypeDoors::from_unlocked_names(faces.clone(), &[], true).is_ok());
+        assert!(
+            SharedTypeDoors::from_unlocked_names(
+                faces.clone(),
+                &["Charred Foyer".to_owned(), "Warped Space".to_owned()],
+                true,
+            )
+            .is_ok()
+        );
+        assert!(
+            SharedTypeDoors::from_unlocked_names(
+                faces.clone(),
+                &["Warped Space".to_owned(), "Charred Foyer".to_owned()],
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            SharedTypeDoors::from_unlocked_names(
+                faces.clone(),
+                &["Charred Foyer".to_owned(), "Charred Foyer".to_owned()],
+                true,
+            )
+            .is_err()
+        );
+        assert!(
+            SharedTypeDoors::from_unlocked_names(faces, &["Unknown".to_owned()], true).is_err()
+        );
+        assert!(SharedTypeDoors::new("Same", "Same", true).is_err());
+        assert!(SharedTypeDoors::new("", "Valid", true).is_err());
     }
 }

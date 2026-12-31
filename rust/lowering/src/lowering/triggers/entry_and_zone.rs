@@ -656,16 +656,34 @@ pub(super) fn lower_entry_trigger_extension(
         && let Some(condition) = condition_opt(ability)
     {
         let clauses = conjuncts(Some(condition));
-        let counter_indices: Vec<usize> = clauses
+        let counter_guards: Vec<(usize, InterveningCondition)> = clauses
             .iter()
             .enumerate()
-            .filter_map(|(i, clause)| fixed_source_counter_condition(clause).map(|_| i))
+            .filter_map(|(i, clause)| {
+                if let Some(raw) = fixed_source_counter_condition(clause)
+                    && let Some(guard @ InterveningCondition::SourceCounterAtLeast { .. }) =
+                        parse_source_counter_intervening(raw)
+                {
+                    return Some((i, guard));
+                }
+                if is_atom(clause, "source_has_loyalty_counters_for_movement", "eq")
+                    .and_then(Value::as_bool)
+                    == Some(true)
+                {
+                    return Some((
+                        i,
+                        InterveningCondition::SourceCounterAtLeast {
+                            counter: "loyalty".to_string(),
+                            minimum: 1,
+                        },
+                    ));
+                }
+                None
+            })
             .collect();
-        if counter_indices.len() == 1 {
-            let idx = counter_indices[0];
-            let raw = fixed_source_counter_condition(clauses[idx]).expect("checked Some");
-            if let Some(guard @ InterveningCondition::SourceCounterAtLeast { .. }) =
-                parse_source_counter_intervening(raw)
+        if let [(idx, guard)] = counter_guards.as_slice() {
+            let idx = *idx;
+            let guard = guard.clone();
             {
                 let fields = PredicateFields {
                     controller_fields: &["controller"],
@@ -695,10 +713,13 @@ pub(super) fn lower_entry_trigger_extension(
                         break;
                     }
                 }
-                if ok && acc.subject == Some(SubjectRelation::Other) {
+                if ok
+                    && matches!(acc.subject, Some(SubjectRelation::Other) | None)
+                {
+                    let subject = acc.subject.unwrap_or(SubjectRelation::Any);
                     let timing = Timing::Zone {
                         transition: ZoneTiming::Enter,
-                        subject: SubjectRelation::Other,
+                        subject,
                         predicate: acc.predicate,
                         token: acc.token,
                         mana_value_at_most: acc.mana_value_at_most,

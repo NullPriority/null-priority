@@ -2271,7 +2271,7 @@ mod tests {
             &[("a1", 2, 2), ("a2", 2, 2)],
             &[("lonely", 2, 2, false), ("partner", 2, 2, false)],
         );
-        let (a1, a2) = (attackers[0], attackers[1]);
+        let (a1, _a2) = (attackers[0], attackers[1]);
         let (lonely, partner) = (blockers[0], blockers[1]);
         add_declaration_restriction_until_end_of_turn(
             &mut state,

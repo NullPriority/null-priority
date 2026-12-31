@@ -149,6 +149,7 @@ pub enum TurnMetric {
     CardsDrawn { scope: ZoneScope },
     LifeGained { scope: ZoneScope },
     LifeLost { scope: ZoneScope },
+    MaxPlayerLifeLost { scope: ZoneScope },
     CreaturesDied { scope: ZoneScope },
     PermanentsLeft {
         scope: ZoneScope,
@@ -883,6 +884,26 @@ pub enum PowerAggregateReduction {
     DistinctCount,
 }
 
+/// Public per-player metric used by `unique_player_maximum` intervening checks
+/// (strictly greater than every other in-game player's value).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PlayerMaximumMetric {
+    Life,
+    HandCount,
+    CreatureCount,
+    Subtype { subtype: String },
+}
+
+/// Validates normalized lowercase creature subtype names for `PlayerMaximumMetric::Subtype`.
+pub fn is_valid_player_maximum_subtype(subtype: &str) -> bool {
+    !subtype.is_empty()
+        && subtype.len() <= 64
+        && subtype
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte == b'-')
+}
+
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PublicCondition {
@@ -982,6 +1003,9 @@ pub enum PublicCondition {
         color: ManaColor,
     },
     ControllerMoreLifeThanOpponent,
+    UniquePlayerMaximum {
+        metric: PlayerMaximumMetric,
+    },
 }
 
 impl PublicCondition {
@@ -1019,7 +1043,8 @@ impl PublicCondition {
             | Self::PublicPowerAggregateAtLeast { .. }
             | Self::SourceAttackedThisTurn
             | Self::PermanentColorIsMostCommon { .. }
-            | Self::ControllerMoreLifeThanOpponent => true,
+            | Self::ControllerMoreLifeThanOpponent
+            | Self::UniquePlayerMaximum { .. } => true,
         }
     }
 
@@ -1059,7 +1084,8 @@ impl PublicCondition {
             | Self::PublicPowerAggregateAtLeast { .. }
             | Self::SourceAttackedThisTurn
             | Self::PermanentColorIsMostCommon { .. }
-            | Self::ControllerMoreLifeThanOpponent => false,
+            | Self::ControllerMoreLifeThanOpponent
+            | Self::UniquePlayerMaximum { .. } => false,
         }
     }
 
@@ -1100,7 +1126,8 @@ impl PublicCondition {
             | Self::PublicPowerAggregateAtLeast { .. }
             | Self::SourceAttackedThisTurn
             | Self::PermanentColorIsMostCommon { .. }
-            | Self::ControllerMoreLifeThanOpponent => false,
+            | Self::ControllerMoreLifeThanOpponent
+            | Self::UniquePlayerMaximum { .. } => false,
         }
     }
 
@@ -1174,6 +1201,13 @@ impl PublicCondition {
                     "most common color condition requires an actual color",
                 ));
             }
+            Self::UniquePlayerMaximum {
+                metric: PlayerMaximumMetric::Subtype { subtype },
+            } if !is_valid_player_maximum_subtype(subtype) => {
+                return Err(unsupported(
+                    "unique player maximum subtype must be a normalized lowercase name",
+                ));
+            }
             Self::All { conditions } | Self::Any { conditions } => {
                 if conditions.is_empty() {
                     return Err(unsupported("compound public condition cannot be empty"));
@@ -1215,7 +1249,8 @@ impl PublicCondition {
             | Self::PublicPowerAggregateAtLeast { .. }
             | Self::SourceAttackedThisTurn
             | Self::PermanentColorIsMostCommon { .. }
-            | Self::ControllerMoreLifeThanOpponent => {}
+            | Self::ControllerMoreLifeThanOpponent
+            | Self::UniquePlayerMaximum { .. } => {}
         }
         Ok(())
     }
@@ -2722,6 +2757,14 @@ mod tests {
                 PublicCondition::ControllerMoreLifeThanOpponent,
                 "{\"kind\":\"controller_more_life_than_opponent\"}",
             ),
+            (
+                PublicCondition::UniquePlayerMaximum {
+                    metric: PlayerMaximumMetric::Subtype {
+                        subtype: "wizard".to_string(),
+                    },
+                },
+                "{\"kind\":\"unique_player_maximum\",\"metric\":{\"kind\":\"subtype\",\"subtype\":\"wizard\"}}",
+            ),
         ] {
             assert!(cond.validate_stable().is_ok());
             assert!(!cond.requires_v4());
@@ -2758,6 +2801,12 @@ mod tests {
                     scope: ZoneScope::Controller,
                 },
                 "{\"completed_dungeon\":{\"scope\":\"controller\"}}",
+            ),
+            (
+                TurnMetric::MaxPlayerLifeLost {
+                    scope: ZoneScope::AllPlayers,
+                },
+                "{\"max_player_life_lost\":{\"scope\":\"all_players\"}}",
             ),
         ] {
             let qty = QueryQuantity {

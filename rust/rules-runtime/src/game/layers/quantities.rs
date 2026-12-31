@@ -12,8 +12,9 @@ use super::{
 };
 use crate::game::artifacts::quantity::{
     ConditionSubject, EffectiveStat, HandCountComparison, NumericComparison,
-    PowerAggregateReduction, PreviousTurnSpellMode, PublicCondition, QuantityModifier, QueryDomain,
-    QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
+    PlayerMaximumMetric, PowerAggregateReduction, PreviousTurnSpellMode, PublicCondition,
+    QuantityModifier, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope,
+    is_valid_player_maximum_subtype,
 };
 use crate::game::artifacts::{AbilityKind, CardType, Catalog, ManaColor, ObjectPredicate};
 use crate::game::attachments::current_object_attachment;
@@ -1220,6 +1221,87 @@ pub fn public_condition_holds(
                         && controller.life > player.life
                 }))
         }
+        PublicCondition::UniquePlayerMaximum { metric } => {
+            let mut counts = BTreeMap::<SeatId, i64>::new();
+            for player in state.players() {
+                if player.in_game {
+                    counts.insert(player.id, 0);
+                }
+            }
+            if counts.len() < 2 {
+                return Ok(false);
+            }
+            match metric {
+                PlayerMaximumMetric::Life => {
+                    for player in state.players() {
+                        if let Some(slot) = counts.get_mut(&player.id) {
+                            *slot = i64::from(player.life);
+                        }
+                    }
+                }
+                PlayerMaximumMetric::HandCount => {
+                    for player in state.players() {
+                        if let Some(slot) = counts.get_mut(&player.id) {
+                            *slot = i64::try_from(state.objects_in(player.id, Zone::Hand).len())
+                                .map_err(|_| {
+                                    invalid_state("hand count exceeds the supported integer range")
+                                })?;
+                        }
+                    }
+                }
+                PlayerMaximumMetric::CreatureCount => {
+                    let frame = CharacteristicRead::new(state, catalog);
+                    for card in state.battlefield() {
+                        if card.phased_out {
+                            continue;
+                        }
+                        let Some(facts) = frame.current(card.reference())? else {
+                            continue;
+                        };
+                        if !facts.has_type(CardType::Creature) {
+                            continue;
+                        }
+                        if let Some(slot) = counts.get_mut(&facts.controller) {
+                            *slot = checked_add_i64(*slot, 1, "creature count overflow")?;
+                        }
+                    }
+                }
+                PlayerMaximumMetric::Subtype { subtype } => {
+                    if !is_valid_player_maximum_subtype(subtype) {
+                        return Err(unsupported(
+                            "unique player maximum subtype must be a normalized lowercase name",
+                        ));
+                    }
+                    let frame = CharacteristicRead::new(state, catalog);
+                    for card in state.battlefield() {
+                        if card.phased_out {
+                            continue;
+                        }
+                        let Some(facts) = frame.current(card.reference())? else {
+                            continue;
+                        };
+                        let matches_subtype = facts
+                            .subtypes
+                            .iter()
+                            .any(|actual| actual.eq_ignore_ascii_case(subtype))
+                            || (facts.all_creature_types
+                                && (facts.has_type(CardType::Creature)
+                                    || facts.has_type(CardType::Kindred))
+                                && !super::forms::is_non_creature_subtype(subtype));
+                        if !matches_subtype {
+                            continue;
+                        }
+                        if let Some(slot) = counts.get_mut(&facts.controller) {
+                            *slot = checked_add_i64(*slot, 1, "subtype count overflow")?;
+                        }
+                    }
+                }
+            }
+            let Some(&max_value) = counts.values().max() else {
+                return Ok(false);
+            };
+            Ok(counts.values().filter(|&&value| value == max_value).count() == 1)
+        }
     }
 }
 
@@ -1535,6 +1617,7 @@ fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
         | TurnMetric::CardsDrawn { scope }
         | TurnMetric::LifeGained { scope }
         | TurnMetric::LifeLost { scope }
+        | TurnMetric::MaxPlayerLifeLost { scope }
         | TurnMetric::CreaturesDied { scope }
         | TurnMetric::PermanentsLeft { scope, .. }
         | TurnMetric::PermanentsEntered { scope, .. }
@@ -1753,10 +1836,23 @@ fn read_turn_history(
             );
             return Ok(Some(i64::from(has_greatest)));
         }
-        TurnMetric::CommittedCrime { .. } => {
-            return Err(unsupported(
-                "committed crime turn history requires a crime event ledger",
-            ));
+        TurnMetric::CommittedCrime { scope } => {
+            let turn = state.turn_sequence();
+            let committed = match *scope {
+                ZoneScope::Controller => {
+                    events::has_committed_crime_in_turn(state, turn, active)
+                }
+                ZoneScope::Opponent => events::crime_events_in_turn(state, turn, None)
+                    .iter()
+                    .any(|record| record.actor != active),
+                ZoneScope::AllPlayers => {
+                    !events::crime_events_in_turn(state, turn, None).is_empty()
+                }
+                ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                    return Err(unsupported("unbound zone scope requires a seat binding"));
+                }
+            };
+            return Ok(Some(i64::from(committed)));
         }
         TurnMetric::CompletedDungeon { .. } => {
             return Err(unsupported(
@@ -1928,6 +2024,36 @@ fn read_turn_history(
                     .ok_or_else(|| invalid_state("life lost total overflow"))?;
             }
             total
+        }
+        TurnMetric::MaxPlayerLifeLost { scope } => {
+            let mut by_seat = BTreeMap::<SeatId, i64>::new();
+            for row in turn_rows {
+                let (seat, lost) = match &row.kind {
+                    EventKind::LifeLost { seat, amount, .. }
+                    | EventKind::EntryLifePaid { seat, amount }
+                    | EventKind::ActivationLifePaid { seat, amount, .. }
+                        if scope_matches(active, *scope, *seat) =>
+                    {
+                        (*seat, i64::from(*amount))
+                    }
+                    EventKind::LifeChanged { seat, delta }
+                        if *delta < 0 && scope_matches(active, *scope, *seat) =>
+                    {
+                        (
+                            *seat,
+                            i64::from(*delta)
+                                .checked_neg()
+                                .ok_or_else(|| invalid_state("life lost delta overflow"))?,
+                        )
+                    }
+                    _ => continue,
+                };
+                let entry = by_seat.entry(seat).or_insert(0);
+                *entry = entry
+                    .checked_add(lost)
+                    .ok_or_else(|| invalid_state("life lost total overflow"))?;
+            }
+            by_seat.into_values().max().unwrap_or(0)
         }
         TurnMetric::CreaturesDied { scope } => {
             let mut count = 0i64;
@@ -4886,18 +5012,27 @@ mod tests {
             Some(1)
         );
 
-        // Unimplemented crime/dungeon ledgers fail closed with UnsupportedCapability.
-        for metric in [
-            TurnMetric::CommittedCrime {
-                scope: ZoneScope::Controller,
-            },
+        // Crime ledger is now wired (returns 0 crimes in empty state); dungeon ledger remains fail-closed.
+        assert_eq!(
+            read_metric(
+                &state,
+                A,
+                TurnMetric::CommittedCrime {
+                    scope: ZoneScope::Controller,
+                },
+            )
+            .unwrap(),
+            Some(0)
+        );
+        let err = read_metric(
+            &state,
+            A,
             TurnMetric::CompletedDungeon {
                 scope: ZoneScope::Controller,
             },
-        ] {
-            let err = read_metric(&state, A, metric).unwrap_err();
-            assert_eq!(err.code, ErrorCode::UnsupportedCapability);
-        }
+        )
+        .unwrap_err();
+        assert_eq!(err.code, ErrorCode::UnsupportedCapability);
         for metric in [
             TurnMetric::CommittedCrime {
                 scope: ZoneScope::TargetPlayer,

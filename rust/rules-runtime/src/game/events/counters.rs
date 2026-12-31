@@ -298,6 +298,39 @@ pub(super) fn is_last_counter_removed(update: CounterAmountUpdate, counter: Coun
     update.counter == counter && update.before > 0 && update.after == 0
 }
 
+/// True when a committed counter placement transitions strictly across
+/// `threshold` (`before < threshold && after >= threshold`, `threshold > 0`)
+/// for the matching counter kind. Derived strictly from the transition delta
+/// rather than the final total alone.
+#[cfg(test)]
+pub(super) fn is_counter_threshold_crossed(
+    update: CounterAmountUpdate,
+    counter: CounterKind,
+    threshold: u32,
+) -> bool {
+    update.counter == counter
+        && threshold > 0
+        && update.before < threshold
+        && update.after >= threshold
+}
+
+/// Number of trigger occurrences implied by one committed counter update:
+/// `0` if counters did not increase, `after - before` for per-counter triggers
+/// (`counter.single_put`), and `1` for one-or-more batch triggers (`counter.put`).
+#[cfg(test)]
+pub(super) fn counter_placed_occurrence_count(
+    update: CounterAmountUpdate,
+    per_counter: bool,
+) -> u32 {
+    if update.after <= update.before {
+        0
+    } else if per_counter {
+        update.after - update.before
+    } else {
+        1
+    }
+}
+
 /// Commit prepared counter changes and discover placed-counter triggers for
 /// every actual positive placement without altering `commit_counters`'s
 /// signature for existing callers that lack a `&Catalog`.
@@ -503,5 +536,75 @@ mod tests {
             make(CounterKind::Time, 1, 0),
             CounterKind::Defense
         ));
+    }
+
+    #[test]
+    fn threshold_crossing_and_occurrence_multiplicity_follow_delta() {
+        let object = ObjectRef {
+            id: ObjectId(11),
+            incarnation: 1,
+        };
+        let make = |counter, before, after| CounterAmountUpdate {
+            object,
+            counter,
+            before,
+            after,
+        };
+
+        // Exact landing and overshoot (e.g., replacement doubler) cross threshold 12.
+        assert!(is_counter_threshold_crossed(
+            make(CounterKind::Hour, 11, 12),
+            CounterKind::Hour,
+            12
+        ));
+        assert!(is_counter_threshold_crossed(
+            make(CounterKind::Hour, 10, 13),
+            CounterKind::Hour,
+            12
+        ));
+        // Already at/above threshold, unchanged, unrelated kind, or threshold 0 never cross.
+        assert!(!is_counter_threshold_crossed(
+            make(CounterKind::Hour, 12, 13),
+            CounterKind::Hour,
+            12
+        ));
+        assert!(!is_counter_threshold_crossed(
+            make(CounterKind::Hour, 12, 12),
+            CounterKind::Hour,
+            12
+        ));
+        assert!(!is_counter_threshold_crossed(
+            make(CounterKind::PlusOnePlusOne, 11, 12),
+            CounterKind::Hour,
+            12
+        ));
+        assert!(!is_counter_threshold_crossed(
+            make(CounterKind::Hour, 0, 1),
+            CounterKind::Hour,
+            0
+        ));
+
+        // Two counters in one change: 2 per-counter occurrences vs 1 batch occurrence.
+        let batch_two = make(CounterKind::PlusOnePlusOne, 1, 3);
+        assert_eq!(counter_placed_occurrence_count(batch_two, true), 2);
+        assert_eq!(counter_placed_occurrence_count(batch_two, false), 1);
+
+        // Two separate single-counter changes: 1 + 1 = 2 under both modes.
+        let first = make(CounterKind::PlusOnePlusOne, 1, 2);
+        let second = make(CounterKind::PlusOnePlusOne, 2, 3);
+        assert_eq!(
+            counter_placed_occurrence_count(first, false)
+                + counter_placed_occurrence_count(second, false),
+            2
+        );
+        // Zero delta or removal emits zero placed occurrences.
+        assert_eq!(
+            counter_placed_occurrence_count(make(CounterKind::PlusOnePlusOne, 3, 3), true),
+            0
+        );
+        assert_eq!(
+            counter_placed_occurrence_count(make(CounterKind::PlusOnePlusOne, 3, 2), false),
+            0
+        );
     }
 }

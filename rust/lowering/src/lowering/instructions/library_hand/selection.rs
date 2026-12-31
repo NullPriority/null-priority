@@ -8,7 +8,8 @@ use _np_rules_native::game::artifacts::instruction::Operation;
 use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ObjectPredicate};
 use _np_rules_native::game::artifacts::{
     ImpulseDuration, LibraryInstruction, LibraryRestDestination, LibrarySelection,
-    TokenDefinition,
+    LibrarySelectionMax, RemainderOrder, TokenDefinition, VariableSelectedDestination,
+    VariableSelectionPolicy,
 };
 use _np_rules_native::game::state::Zone;
 
@@ -798,18 +799,155 @@ pub(crate) fn lower_reveal_until(
     )))
 }
 
-/// Fail-closed schema-v6 validator for `variable_library_selection`.
+/// Lower `variable_library_selection` to [`LibraryInstruction::VariableSelection`].
+///
+/// Closed shapes with `AmountExpr`-representable `look_count`, supported
+/// `selection_policy`, `selected_destination`, and `remainder_destination`
+/// lower directly. Extended variants (`stage`, `kicked`, non-null
+/// `mana_value_limit`, `random_matching`, hideaway/exile destinations, or
+/// alternate remainder destinations) fail closed until represented.
 pub(crate) fn lower_variable_library_selection(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
     _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    let spec = crate::lowering::instructions::library_hand::selection_lib_impulsive::parse_variable_library_selection(map, ctx.schema_version)?;
-    Err(err(format!(
-        "opcode `variable_library_selection` (`{}` / {:?}) is unrepresented: LibrarySelection only supports fixed u16 look counts",
-        spec.look_count.kind, spec.selection_policy
-    )))
+    use crate::lowering::instructions::library_hand::selection_lib_impulsive::{
+        RemainderDestination as SpecRemainderDest, RemainderOrder as SpecRemainderOrder,
+        SelectedDestination as SpecSelectedDest, SelectionMaxSpec,
+        SelectionPolicy as SpecPolicy, parse_variable_library_selection,
+    };
+    let spec = parse_variable_library_selection(map, ctx.schema_version)?;
+    require_library_event_zone(ctx, "variable_library_selection")?;
+
+    if spec.stage.is_some() {
+        return Err(err(
+            "opcode `variable_library_selection` (`stage`) is unrepresented on LibraryInstruction::VariableSelection",
+        ));
+    }
+    if spec.kicked.is_some() {
+        return Err(err(
+            "opcode `variable_library_selection` (`kicked`) is unrepresented on LibraryInstruction::VariableSelection",
+        ));
+    }
+    if spec.mana_value_limit.is_some() {
+        return Err(err(
+            "opcode `variable_library_selection` (`mana_value_limit`) is unrepresented on LibraryInstruction::VariableSelection",
+        ));
+    }
+
+    let selection_policy = match spec.selection_policy {
+        SpecPolicy::FixedAny => VariableSelectionPolicy::FixedAny,
+        SpecPolicy::UpToAny => VariableSelectionPolicy::UpToAny,
+        SpecPolicy::UpToMatching => VariableSelectionPolicy::UpToMatching,
+        SpecPolicy::AllMatching => VariableSelectionPolicy::AllMatching,
+        SpecPolicy::OptionalSlots => VariableSelectionPolicy::OptionalSlots,
+        SpecPolicy::RandomMatching => {
+            return Err(err(
+                "opcode `variable_library_selection` (`random_matching`) is unrepresented on LibraryInstruction::VariableSelection",
+            ));
+        }
+    };
+
+    let selected_destination = match spec.selected_destination {
+        None | Some(SpecSelectedDest::Hand) => VariableSelectedDestination::Hand,
+        Some(SpecSelectedDest::LibraryTop) => VariableSelectedDestination::LibraryTop,
+        Some(SpecSelectedDest::Battlefield) => VariableSelectedDestination::Battlefield,
+        Some(other) => {
+            return Err(err(format!(
+                "opcode `variable_library_selection` unsupported selected_destination {other:?}"
+            )));
+        }
+    };
+
+    let entry_tapped = spec.entry_tapped.unwrap_or(false);
+    if entry_tapped && selected_destination != VariableSelectedDestination::Battlefield {
+        return Err(err(
+            "opcode `variable_library_selection` cannot set entry_tapped=true when selected_destination is not `battlefield`",
+        ));
+    }
+
+    let remainder_destination = match spec.remainder_destination {
+        SpecRemainderDest::LibraryBottom => LibraryRestDestination::Bottom,
+        SpecRemainderDest::Graveyard => LibraryRestDestination::Graveyard,
+        other => {
+            return Err(err(format!(
+                "opcode `variable_library_selection` unsupported remainder_destination {other:?}"
+            )));
+        }
+    };
+
+    let remainder_order = match spec.remainder_order {
+        SpecRemainderOrder::Chosen => RemainderOrder::Chosen,
+        SpecRemainderOrder::Random => RemainderOrder::Random,
+    };
+
+    if remainder_order == RemainderOrder::Random
+        && remainder_destination != LibraryRestDestination::Bottom
+    {
+        return Err(err(
+            "opcode `variable_library_selection` random remainder_order is only supported for remainder_destination `library_bottom`",
+        ));
+    }
+
+    let maximum = match spec.maximum {
+        SelectionMaxSpec::Fixed(n) => LibrarySelectionMax::Fixed(n),
+        SelectionMaxSpec::AllLooked => LibrarySelectionMax::AllLooked,
+    };
+
+    let look_count =
+        crate::lowering::quantities::lower_amount(&spec.look_count.payload, ctx.schema_version)
+            .map_err(|e| {
+                err(format!(
+                    "opcode `variable_library_selection` unsupported look_count `{}`: {e}",
+                    spec.look_count.kind
+                ))
+            })?;
+
+    let mut predicate_groups = Vec::with_capacity(spec.predicate_groups.len());
+    for group in &spec.predicate_groups {
+        if group.is_empty() {
+            return Err(err(
+                "variable_library_selection predicate group must be non-empty",
+            ));
+        }
+        let mut lowered_group = Vec::with_capacity(group.len());
+        for raw_pred in group {
+            let pred = lower_object_predicate_ext(
+                raw_pred,
+                Some(&[Zone::Library]),
+                None,
+                None,
+                ctx.schema_version,
+                true,
+                true,
+                false,
+            )?;
+            pred.validate()
+                .map_err(|e| err(format!("invalid variable library predicate: {e}")))?;
+            lowered_group.push(pred);
+        }
+        predicate_groups.push(lowered_group);
+    }
+
+    let op = Operation::Library {
+        instruction: LibraryInstruction::VariableSelection {
+            look_count,
+            minimum: spec.minimum,
+            maximum,
+            predicate_groups,
+            selection_policy,
+            selected_destination,
+            entry_tapped,
+            public_reveal: spec.public_reveal,
+            selected_reveal: spec.selected_reveal,
+            remainder_destination,
+            remainder_order,
+        },
+    };
+    op.validate()
+        .map_err(|e| err(format!("invalid LibraryInstruction::VariableSelection: {e}")))?;
+    Ok(op)
 }
 
 /// Fail-closed schema-v6 validator for `discard_hands_then_draw`.
@@ -1701,16 +1839,41 @@ mod tests {
             )
             .is_err()
         );
-        assert!(
+        assert!(matches!(
             lower_variable_library_selection(
                 &v6_ctx,
                 var_sel.as_object().unwrap(),
                 &[],
                 &mut derivs
             )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::VariableSelection {
+                    minimum: 0,
+                    maximum: LibrarySelectionMax::AllLooked,
+                    selection_policy: VariableSelectionPolicy::UpToAny,
+                    selected_destination: VariableSelectedDestination::Hand,
+                    entry_tapped: false,
+                    public_reveal: false,
+                    selected_reveal: false,
+                    remainder_destination: LibraryRestDestination::Bottom,
+                    remainder_order: RemainderOrder::Random,
+                    ..
+                },
+            }
+        ));
+        let mut var_sel_kicked = var_sel;
+        var_sel_kicked["kicked"] = json!("$context.kicked");
+        assert!(
+            lower_variable_library_selection(
+                &v6_ctx,
+                var_sel_kicked.as_object().unwrap(),
+                &[],
+                &mut derivs
+            )
             .unwrap_err()
             .message
-            .contains("cast_x_effect_amount")
+            .contains("kicked")
         );
 
         let wheel = json!({

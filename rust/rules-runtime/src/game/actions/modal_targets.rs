@@ -25,6 +25,7 @@ pub(crate) struct DeclaredTriggerTargets {
     pub modes: Vec<ModeId>,
     pub targets: Vec<Target>,
     pub target_groups: Vec<DeclaredTargetGroup>,
+    pub damage_shares: Vec<DamageShare>,
 }
 pub(super) struct ModalAnnouncement {
     pub modes: Vec<ModeId>,
@@ -1017,15 +1018,11 @@ pub(crate) fn announced_trigger_declaration(
     let context = trigger_context(trigger);
     if !ability.modes.is_empty() {
         let result = declare_in(state, catalog, context, Some(trigger), ability, selection)?;
-        if !result.damage_shares.is_empty() {
-            return Err(invalid(
-                "This trigger cannot declare a cast damage division",
-            ));
-        }
         return Ok(DeclaredTriggerTargets {
             modes: result.modes,
             targets: result.targets,
             target_groups: result.target_groups,
+            damage_shares: result.damage_shares,
         });
     }
     if !ability.target_groups.is_empty() {
@@ -1037,20 +1034,17 @@ pub(crate) fn announced_trigger_declaration(
             &[],
             selection,
         )?;
-        if !result.shares.is_empty() {
-            return Err(invalid(
-                "This trigger cannot declare a cast damage division",
-            ));
-        }
         return Ok(DeclaredTriggerTargets {
             modes: Vec::new(),
             targets: result.targets,
             target_groups: result.groups,
+            damage_shares: result.shares,
         });
     }
     Ok(DeclaredTriggerTargets {
         modes: Vec::new(),
         target_groups: Vec::new(),
+        damage_shares: Vec::new(),
         targets: announced_scoped_requirements(
             state,
             catalog,
@@ -1198,9 +1192,18 @@ pub(crate) fn validate_stack_declaration(
             "Stack entry carries both triggered and paid target groups",
         ));
     }
+    if !entry.triggered_damage_shares.is_empty() && entry.paid_cost.is_some() {
+        return Err(saved(
+            "Stack entry carries both triggered damage shares and a paid cost receipt",
+        ));
+    }
     let parts = bound_mode_parts(ability, stack_mode_ids(entry))?;
     let (groups, shares, addons) = entry.paid_cost.as_ref().map_or(
-        (entry.triggered_target_groups.as_slice(), &[][..], &[][..]),
+        (
+            entry.triggered_target_groups.as_slice(),
+            entry.triggered_damage_shares.as_slice(),
+            &[][..],
+        ),
         |paid| {
             (
                 paid.declaration.target_groups.as_slice(),

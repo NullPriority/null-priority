@@ -200,7 +200,10 @@ impl PredicateAccumulator {
             return true;
         }
         if schema_version >= 6
-            && fields.zone_mode == Some(ZoneTiming::EnterGraveyard)
+            && matches!(
+                fields.zone_mode,
+                Some(ZoneTiming::EnterGraveyard | ZoneTiming::Enter)
+            )
             && let Some(rel) = parse_owner_relation(clause)
         {
             if self.predicate.owner.is_some() {

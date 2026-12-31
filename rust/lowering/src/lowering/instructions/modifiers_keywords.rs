@@ -307,6 +307,46 @@ fn build_modifier_with_abilities_and_removals(
     Ok(modifier)
 }
 
+fn parse_bound_entry_keyword_modifier(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    op: &str,
+    card: &str,
+) -> LoweringResult<Option<Modifier>> {
+    if op != "grant_keyword_until_end_of_turn"
+        || !matches!(card, "$event.entry_object" | "$event.permanent_object")
+    {
+        return Ok(None);
+    }
+    let Some(ab) = ctx.current_ability else {
+        return Ok(None);
+    };
+    if ab.active_zone != "battlefield"
+        || !matches!(ab.event.as_str(), "creature.enter" | "permanent.enter")
+    {
+        return Ok(None);
+    }
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "bound entry keyword modifier requires schema version 6+",
+        ));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "bound entry keyword modifier does not accept targets",
+        ));
+    }
+    if !ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn") {
+        return Err(err(
+            "bound entry keyword modifier lacks `continuous.resolution.fixed_characteristics_until_end_of_turn`",
+        ));
+    }
+    require_exact_keys(map, &["op", "card", "keyword"])?;
+    let kw = parse_single_keyword(req_str(map, "keyword")?, ctx.schema_version)?;
+    Ok(Some(build_modifier(0, 0, vec![kw])?))
+}
+
 fn lower_target_or_source_modifier_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -375,6 +415,10 @@ fn lower_target_or_source_modifier_base(
             _ => return Err(err("unexpected modifier opcode")),
         };
         return Ok(Operation::ModifySource { modifier });
+    }
+
+    if let Some(modifier) = parse_bound_entry_keyword_modifier(ctx, map, targets, op, card)? {
+        return Ok(Operation::ModifyBoundEntryObject { modifier });
     }
 
     let target_slot = if ctx.schema_version >= 6 {
@@ -1901,6 +1945,104 @@ mod tests {
             lower_source_modifier_base(&ctx, dup.as_object().unwrap(), &[], &mut derivatives)
                 .is_err(),
             "duplicate remove_keywords must fail closed"
+        );
+    }
+
+    #[test]
+    fn bound_entry_keyword_modifier_validates_and_fails_closed_pending_shared_patch() {
+        for (event, card, keyword) in [
+            ("permanent.enter", "$event.entry_object", "Vigilance"),
+            ("creature.enter", "$event.permanent_object", "Haste"),
+        ] {
+            let effect = json!({
+                "op": "grant_keyword_until_end_of_turn",
+                "card": card,
+                "keyword": keyword,
+            });
+            let (record, program) = make_modifier_ctx(
+                event,
+                "battlefield",
+                vec!["continuous.resolution.fixed_characteristics_until_end_of_turn"],
+                effect.clone(),
+            );
+            let base = LoweringContext::new(&record, &program, 6);
+            let ctx = base.for_ability(&program.abilities[0]).unwrap();
+            let parsed = parse_bound_entry_keyword_modifier(
+                &ctx,
+                effect.as_object().unwrap(),
+                &[],
+                "grant_keyword_until_end_of_turn",
+                card,
+            )
+            .expect("valid entry keyword modifier must parse")
+            .expect("entry trigger keyword modifier must match");
+            assert_eq!(parsed.power, 0);
+            assert_eq!(parsed.toughness, 0);
+            assert_eq!(parsed.keywords.len(), 1);
+
+            let mut derivatives = Vec::new();
+            let op_res = lower_target_or_source_modifier_base(
+                &ctx,
+                effect.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .expect("ModifyBoundEntryObject should now lower cleanly");
+            assert!(
+                matches!(op_res, Operation::ModifyBoundEntryObject { .. }),
+                "unexpected op: {op_res:?}"
+            );
+        }
+
+        // Attack triggers must not be hijacked as entry keyword modifiers.
+        let attack_effect = json!({
+            "op": "grant_keyword_until_end_of_turn",
+            "card": "$event.permanent_object",
+            "keyword": "Haste",
+        });
+        let (record, program) = make_modifier_ctx(
+            "creature.attacks",
+            "battlefield",
+            vec!["continuous.resolution.fixed_characteristics_until_end_of_turn"],
+            attack_effect.clone(),
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(
+            parse_bound_entry_keyword_modifier(
+                &ctx,
+                attack_effect.as_object().unwrap(),
+                &[],
+                "grant_keyword_until_end_of_turn",
+                "$event.permanent_object",
+            )
+            .unwrap()
+            .is_none()
+        );
+
+        // Missing capability must fail closed.
+        let no_cap_effect = json!({
+            "op": "grant_keyword_until_end_of_turn",
+            "card": "$event.entry_object",
+            "keyword": "Haste",
+        });
+        let (record, program) = make_modifier_ctx(
+            "creature.enter",
+            "battlefield",
+            vec![],
+            no_cap_effect.clone(),
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        assert!(
+            parse_bound_entry_keyword_modifier(
+                &ctx,
+                no_cap_effect.as_object().unwrap(),
+                &[],
+                "grant_keyword_until_end_of_turn",
+                "$event.entry_object",
+            )
+            .is_err()
         );
     }
 }

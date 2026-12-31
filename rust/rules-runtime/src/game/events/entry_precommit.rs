@@ -3211,6 +3211,7 @@ mod tests {
             previous_effect_result: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             ward_payment: None,
             counter_target_snapshot: None,

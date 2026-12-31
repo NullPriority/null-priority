@@ -2073,6 +2073,14 @@ fn lower_self_cast_restriction(ability: &AbilityIR) -> LoweringResult<Option<Abi
         };
         return wrap_permission(CastPermission::RestrictedWindow { window });
     }
+    if let Some(window) = static_rules::lower_extended_self_cast_restriction(
+        &Value::Object(checked.clone()),
+        cond,
+        cond_kind,
+        version,
+    )? {
+        return wrap_permission(CastPermission::RestrictedWindow { window });
+    }
     Err(LoweringError::native(format!(
         "self-cast restriction source_condition {cond_kind:?} (version {version:?}) is not yet represented on CastRestriction"
     )))

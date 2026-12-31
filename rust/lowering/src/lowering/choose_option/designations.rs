@@ -7,12 +7,13 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
     ChosenCreatureTypeResult, CreatureTypeAmount, CreatureTypeChoiceEffect,
     CreatureTypeTargetSet, Operation, RecipientRef,
 };
+use _np_rules_native::game::artifacts::{CardType, TokenDefinition};
+use _np_rules_native::game::state::Zone;
 
 use crate::lowering::context::{
     LoweringContext, LoweringError, LoweringResult, exact_bool, exact_i32,
@@ -29,6 +30,8 @@ pub(crate) const OP_CHOOSE_CREATURE_TYPE: &str = "choose_creature_type";
 pub(crate) const REF_CONTROLLER: &str = "$controller";
 pub(crate) const REF_TARGET_0: &str = "$target.0";
 pub(crate) const REF_SOURCE_ZONE_OBJECT: &str = "$source.zone_object";
+
+const MAX_CREATURE_TYPE_LEN: usize = 256;
 
 const CCT_CARD_KEYS: &[&str] = &["card", "excluded", "op", "schema_version"];
 const CCT_PREDICATE_KEYS: &[&str] = &["excluded", "op", "predicate", "schema_version"];
@@ -231,20 +234,17 @@ pub(crate) enum ChooseCreatureTypeSpec {
     },
 }
 
-impl ChooseCreatureTypeSpec {
-    pub(crate) fn missing_variant_diagnostic(&self) -> &'static str {
-        "choose_creature_type requires unimplemented runtime variant Operation::ChooseCreatureType"
-    }
-}
-
 fn parse_excluded_creature_type(value: &Value) -> LoweringResult<ExcludedCreatureType> {
     if value.is_null() {
         return Ok(ExcludedCreatureType::None);
     }
     let s = exact_nonempty_str(value, "choose_creature_type.excluded")?;
-    if s.trim().is_empty() {
+    if s.trim() != s
+        || s.chars().count() > MAX_CREATURE_TYPE_LEN
+        || s.chars().any(char::is_control)
+    {
         return Err(LoweringError::native(
-            "choose_creature_type.excluded must not be whitespace-only",
+            "choose_creature_type.excluded must be trimmed, bounded, and free of control characters",
         ));
     }
     Ok(ExcludedCreatureType::Subtype(s.to_owned()))
@@ -396,7 +396,7 @@ pub(crate) fn parse_choose_creature_type(
                 "choose_creature_type.predicate.zones: expected [\"battlefield\"], got {zones:?}"
             )));
         }
-        let _ = exact_bool(
+        let include_phased_out = exact_bool(
             require_field(
                 predicate_obj,
                 "include_phased_out",
@@ -404,6 +404,37 @@ pub(crate) fn parse_choose_creature_type(
             )?,
             "choose_creature_type.predicate.include_phased_out",
         )?;
+        if include_phased_out {
+            return Err(LoweringError::native(
+                "choose_creature_type.predicate.include_phased_out must be false",
+            ));
+        }
+        for key in [
+            "colors_all",
+            "colors_any",
+            "excluded_types",
+            "keywords_all",
+            "subtypes_all",
+            "supertypes_all",
+            "types_any",
+        ] {
+            let items = exact_str_list(
+                require_field(predicate_obj, key, "choose_creature_type.predicate")?,
+                "choose_creature_type.predicate list field",
+            )?;
+            if !items.is_empty() {
+                return Err(LoweringError::native(format!(
+                    "choose_creature_type.predicate.{key} must be empty"
+                )));
+            }
+        }
+        for key in ["exclude_ref", "known_to_actor", "owner", "tapped", "token"] {
+            if !require_field(predicate_obj, key, "choose_creature_type.predicate")?.is_null() {
+                return Err(LoweringError::native(format!(
+                    "choose_creature_type.predicate.{key} must be null"
+                )));
+            }
+        }
         return Ok(ChooseCreatureTypeSpec::PredicateChange {
             excluded,
             predicate_json: predicate_val.clone(),
@@ -614,6 +645,18 @@ pub(crate) fn parse_choose_creature_type(
     ))
 }
 
+fn is_battlefield_creature_target(requirement: &TargetRequirement) -> bool {
+    match requirement {
+        TargetRequirement::Creature => true,
+        TargetRequirement::Object { predicate } => {
+            predicate.zones == [Zone::Battlefield]
+                && (predicate.types_all.contains(&CardType::Creature)
+                    || predicate.types_any == [CardType::Creature])
+        }
+        _ => false,
+    }
+}
+
 /// Lower any validated corpus `choose_creature_type` instruction into `Operation::ChooseCreatureType`.
 pub(crate) fn lower_choose_creature_type(
     ctx: &LoweringContext<'_>,
@@ -638,6 +681,18 @@ pub(crate) fn lower_choose_creature_type(
                 "choose_creature_type (`$target.0`) requires exactly 1 target requirement, got {}",
                 targets.len()
             )));
+        }
+        if matches!(
+            spec,
+            ChooseCreatureTypeSpec::CardChange {
+                card: ChooseCreatureTypeCardRef::Target0,
+                ..
+            }
+        ) && !is_battlefield_creature_target(&targets[0])
+        {
+            return Err(LoweringError::native(
+                "choose_creature_type (`$target.0` card change) requires a battlefield creature target requirement",
+            ));
         }
     } else if !targets.is_empty() {
         return Err(LoweringError::native(format!(
@@ -749,7 +804,9 @@ pub(crate) fn lower_choose_creature_type(
                     ChosenCreatureTypeResult::OwnGraveyardCreatureReturn
                 }
                 ChosenCreatureTypeResultKind::ControlledCreatureTreasure => {
-                    ChosenCreatureTypeResult::ControlledCreatureTreasure
+                    return Err(LoweringError::native(
+                        "ControlledCreatureTreasure is excluded from runtime admission pending typechoice result executor",
+                    ));
                 }
                 ChosenCreatureTypeResultKind::OtherControlledPermanentProtection => {
                     ChosenCreatureTypeResult::OtherControlledPermanentProtection
@@ -1002,13 +1059,97 @@ mod tests {
         }));
         assert!(parse_choose_creature_type(6, &pred_bad).is_err());
 
-        // Whitespace-only excluded subtype must fail closed.
-        let ws_excl = as_map(json!({
+        // Whitespace-only, untrimmed, or control-char excluded subtype must fail closed.
+        for bad in ["   ", " wall", "wall ", "wa\nll"] {
+            let ws_excl = as_map(json!({
+                "op": "choose_creature_type",
+                "card": "$source.zone_object",
+                "excluded": bad,
+                "schema_version": 2
+            }));
+            assert!(parse_choose_creature_type(6, &ws_excl).is_err());
+        }
+
+        // Non-default predicate fields or include_phased_out=true must fail closed.
+        for (field, val) in [
+            ("include_phased_out", json!(true)),
+            ("colors_any", json!(["R"])),
+            ("owner", json!("$controller")),
+        ] {
+            let mut pred_nondefault = json!({
+                "op": "choose_creature_type",
+                "excluded": null,
+                "predicate": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": ["creature"],
+                    "types_any": [],
+                    "zones": ["battlefield"]
+                },
+                "schema_version": 2
+            });
+            pred_nondefault["predicate"][field] = val;
+            assert!(
+                parse_choose_creature_type(6, &as_map(pred_nondefault)).is_err(),
+                "expected reject for non-default predicate.{field}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_choose_creature_type_target0_requires_battlefield_creature() {
+        use crate::lowering::input::{CardProgram, CardRecord};
+        use _np_rules_native::game::artifacts::ObjectPredicate;
+
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let node = as_map(json!({
             "op": "choose_creature_type",
-            "card": "$source.zone_object",
-            "excluded": "   ",
+            "card": "$target.0",
+            "excluded": "wall",
             "schema_version": 2
         }));
-        assert!(parse_choose_creature_type(6, &ws_excl).is_err());
+        let mut derivatives = Vec::new();
+        assert!(
+            lower_choose_creature_type(
+                &ctx,
+                &node,
+                &[TargetRequirement::Creature],
+                &mut derivatives,
+            )
+            .is_ok()
+        );
+        let creature_pred = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                types_any: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(
+            lower_choose_creature_type(&ctx, &node, &[creature_pred], &mut derivatives).is_ok()
+        );
+        let unfiltered_permanent = TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+        };
+        assert!(
+            lower_choose_creature_type(&ctx, &node, &[unfiltered_permanent], &mut derivatives)
+                .is_err()
+        );
     }
 }

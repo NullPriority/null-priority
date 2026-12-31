@@ -2,7 +2,7 @@
 
 use super::AbilityId;
 use super::CommanderPermission;
-use super::action_targets::{CastCostModifier, TargetGroup, TargetRequirement};
+use super::action_targets::{ActivationCostModifier, CastCostModifier, TargetGroup, TargetRequirement};
 use super::activation::ActivationSpec;
 use super::cast_permissions::CastPermission;
 use super::continuous::{
@@ -480,6 +480,53 @@ impl LegendRuleExemptionScope {
     }
 }
 
+/// Scope of `ability.static.toughness-assignment.v1` (CR 510.1a).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToughnessAssignmentScope {
+    Controller,
+    Attached,
+    All,
+    #[serde(rename = "self")]
+    SelfPermanent,
+}
+
+/// Typed static rule for `ability.static.toughness-assignment.v1` (CR 510.1a).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToughnessAssignmentRule {
+    pub scope: ToughnessAssignmentScope,
+    pub during_controller_turn: bool,
+    pub toughness_greater_than_power: bool,
+    pub predicate: ObjectPredicate,
+}
+
+impl ToughnessAssignmentRule {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        self.predicate.validate()?;
+        if self.predicate.zones.as_slice() != [Zone::Battlefield] {
+            return Err(invalid_static_rule(
+                "toughness-assignment predicate must have exact zones == [\"battlefield\"]",
+            ));
+        }
+        if self.predicate.controller != ControllerRelation::Any {
+            return Err(invalid_static_rule(
+                "toughness-assignment predicate must leave controller unconstrained (scope carries seat relation)",
+            ));
+        }
+        if self.predicate.exclude_source || self.predicate.is_source {
+            return Err(invalid_static_rule(
+                "toughness-assignment predicate cannot restrict to or exclude source",
+            ));
+        }
+        Ok(())
+    }
+}
+
 /// Typed static rule for `ability.static.legend-rule-exemption.v1`
 /// (*Mirror Box*, *Sakashima of a Thousand Faces*, *The Master, Multiplied*, *Mirror Gallery*).
 #[allow(dead_code)]
@@ -555,6 +602,9 @@ pub enum AbilityKind {
     CastCost {
         modifier: CastCostModifier,
     },
+    ActivationCost {
+        modifier: ActivationCostModifier,
+    },
     DamageRule {
         rule: DamageRule,
     },
@@ -620,6 +670,10 @@ pub enum AbilityKind {
     CounterProhibition {
         rule: CounterProhibitionRule,
     },
+    /// CR 510.1a: Static rule causing matching creatures to assign combat damage equal to toughness.
+    ToughnessAssignment {
+        rule: ToughnessAssignmentRule,
+    },
 }
 
 impl AbilityKind {
@@ -638,6 +692,7 @@ impl AbilityKind {
             Self::Triggered { .. } => "triggered",
             Self::Continuous { .. } => "continuous",
             Self::CastCost { .. } => "cast_cost",
+            Self::ActivationCost { .. } => "activation_cost",
             Self::DamageRule { .. } => "damage_rule",
             Self::Entry { .. } => "entry",
             Self::StatDefinition { .. } => "stat_definition",
@@ -659,6 +714,7 @@ impl AbilityKind {
             Self::CastStaticRule { .. } => "cast_static_rule",
             Self::LegendRuleExemption { .. } => "legend_rule_exemption",
             Self::CounterProhibition { .. } => "counter_prohibition",
+            Self::ToughnessAssignment { .. } => "toughness_assignment",
         }
     }
 
@@ -684,6 +740,8 @@ impl AbilityKind {
                 | Self::TriggerProhibition { .. }
                 | Self::LegendRuleExemption { .. }
                 | Self::CounterProhibition { .. }
+                | Self::ToughnessAssignment { .. }
+                | Self::ActivationCost { .. }
         )
     }
 

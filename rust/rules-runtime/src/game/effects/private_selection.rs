@@ -3,13 +3,17 @@
 pub mod hand_inspection;
 use super::{effect_error, invalid_state, path};
 use crate::game::artifacts::instruction_path::InstructionPath;
-use crate::game::artifacts::library::LibraryInstruction;
+use crate::game::artifacts::library::{
+    LibraryInstruction, LibrarySelectionMax, RemainderOrder, VariableSelectedDestination,
+    VariableSelectionPolicy,
+};
 use crate::game::artifacts::private_selection::{
     ApnapAction, ApnapSelection, ApnapZone, HandSelection, LandPlacement, LandSearch,
     LandSelector, LibraryCardFilter, LibraryRestDestination, LibrarySearchDestination,
     LibrarySelection,
 };
-use crate::game::artifacts::{CardDefinition, CardType, Catalog, Operation};
+use crate::game::artifacts::quantity::AmountExpr;
+use crate::game::artifacts::{CardDefinition, CardType, Catalog, ObjectPredicate, Operation};
 use crate::game::scheduler::{StackEntry, replies};
 use crate::game::state::{
     ObjectRef, PrivateDomain, PrivateZoneScope, SeatId, StackId, State, Zone,
@@ -23,6 +27,19 @@ use std::collections::BTreeSet;
 pub(crate) enum PrivateOperand {
     Library(LibrarySelection),
     Hand(HandSelection),
+    VariableSelection {
+        look_count: AmountExpr,
+        minimum: u16,
+        maximum: LibrarySelectionMax,
+        predicate_groups: Vec<Vec<ObjectPredicate>>,
+        selection_policy: VariableSelectionPolicy,
+        selected_destination: VariableSelectedDestination,
+        entry_tapped: bool,
+        public_reveal: bool,
+        selected_reveal: bool,
+        remainder_destination: LibraryRestDestination,
+        remainder_order: RemainderOrder,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -117,6 +134,34 @@ impl PrivateOperand {
             Operation::Library {
                 instruction: instruction @ LibraryInstruction::SearchTargetControllerBasic { .. },
             } => instruction.clone().selection().map(Self::Library),
+            Operation::Library {
+                instruction:
+                    instruction @ LibraryInstruction::VariableSelection {
+                        look_count,
+                        minimum,
+                        maximum,
+                        predicate_groups,
+                        selection_policy,
+                        selected_destination,
+                        entry_tapped,
+                        public_reveal,
+                        selected_reveal,
+                        remainder_destination,
+                        remainder_order,
+                    },
+            } if instruction.clone().validate().is_ok() => Some(Self::VariableSelection {
+                look_count: look_count.clone(),
+                minimum: *minimum,
+                maximum: *maximum,
+                predicate_groups: predicate_groups.clone(),
+                selection_policy: *selection_policy,
+                selected_destination: *selected_destination,
+                entry_tapped: *entry_tapped,
+                public_reveal: *public_reveal,
+                selected_reveal: *selected_reveal,
+                remainder_destination: *remainder_destination,
+                remainder_order: *remainder_order,
+            }),
             Operation::SelectFromHand { instruction }
                 if is_executable_hand_selection(instruction.clone()) =>
             {
@@ -168,6 +213,7 @@ impl PrivateOperand {
                 LibrarySelection::SearchLand { .. } | LibrarySelection::SearchLibrary { .. },
             ) => PrivateZoneScope::Library,
             Self::Hand(_) => PrivateZoneScope::Hand,
+            Self::VariableSelection { .. } => PrivateZoneScope::LibraryTop { requested: 0 },
         }
     }
 
@@ -183,6 +229,26 @@ impl PrivateOperand {
             }
             Self::Library(selection) => selection.selection_bounds(eligible),
             Self::Hand(selection) => selection.selection_bounds(eligible),
+            Self::VariableSelection {
+                minimum,
+                maximum,
+                selection_policy,
+                ..
+            } => {
+                let max_cap = match maximum {
+                    LibrarySelectionMax::Fixed(m) => usize::from(*m).min(eligible),
+                    LibrarySelectionMax::AllLooked => eligible,
+                };
+                match selection_policy {
+                    VariableSelectionPolicy::AllMatching => (max_cap, max_cap, false),
+                    VariableSelectionPolicy::FixedAny
+                    | VariableSelectionPolicy::UpToAny
+                    | VariableSelectionPolicy::UpToMatching
+                    | VariableSelectionPolicy::OptionalSlots => {
+                        (usize::from(*minimum).min(max_cap), max_cap, false)
+                    }
+                }
+            }
         };
         ChoiceBounds {
             minimum,
@@ -440,6 +506,12 @@ fn effective_scope(
             }
         }
     }
+    if let PrivateOperand::VariableSelection { look_count, .. } = operand {
+        let resolved = super::amounts::magnitude(state, catalog, entry, look_count)?;
+        let requested = usize::try_from(resolved)
+            .map_err(|_| invalid_state("variable library look count exceeds platform usize"))?;
+        return Ok(PrivateZoneScope::LibraryTop { requested });
+    }
     Ok(operand.scope())
 }
 
@@ -505,14 +577,21 @@ impl PrivateChoice {
         entry: &StackEntry,
     ) -> Result<(), Error> {
         let actual = PrivateOperand::of(path::operation_at(catalog, entry, &self.path)?);
-        let expected_scope =
-            effective_scope(state, catalog, entry, self.domain.actor(), &self.operand)?;
+        let scope_ok = if matches!(&self.operand, PrivateOperand::VariableSelection { .. }) {
+            // The dynamic look count is frozen at resolution begin time; keep
+            // the captured LibraryTop window unchanged across resume/replay.
+            matches!(self.domain.scope(), PrivateZoneScope::LibraryTop { .. })
+        } else {
+            let expected_scope =
+                effective_scope(state, catalog, entry, self.domain.actor(), &self.operand)?;
+            self.domain.scope() == expected_scope
+        };
         if !entry.targets_checked
             || actual.as_ref() != Some(&self.operand)
             || entry.id != self.stack
             || Some(self.domain.actor()) != private_actor(state, catalog, entry, &self.path)?
             || self.domain.owner() != self.domain.actor()
-            || self.domain.scope() != expected_scope
+            || !scope_ok
         {
             return Err(invalid_state(
                 "private selection changed its source, actor, or authored scope",
@@ -599,6 +678,40 @@ impl PrivateChoice {
                     .iter()
                     .any(|predicate| crate::game::layers::matches(&facts, predicate, context))
                 {
+                    candidates.push(reference);
+                }
+            }
+            return Ok(candidates);
+        }
+        if let PrivateOperand::VariableSelection {
+            predicate_groups,
+            selection_policy,
+            ..
+        } = &self.operand
+        {
+            if matches!(
+                selection_policy,
+                VariableSelectionPolicy::FixedAny | VariableSelectionPolicy::UpToAny
+            ) || predicate_groups.is_empty()
+            {
+                return Ok(self.presentation_subjects());
+            }
+            let context = crate::game::layers::MatchContext {
+                controller: self.actor(),
+                source: entry.object.source,
+            };
+            let mut candidates = Vec::new();
+            for reference in self.presentation_subjects() {
+                let Some(facts) =
+                    crate::game::layers::current_characteristics(state, catalog, reference)?
+                else {
+                    continue;
+                };
+                if predicate_groups.iter().any(|group| {
+                    group
+                        .iter()
+                        .any(|predicate| crate::game::layers::matches(&facts, predicate, context))
+                }) {
                     candidates.push(reference);
                 }
             }
@@ -710,6 +823,53 @@ impl PrivateChoice {
                     .enumerate()
                     .filter_map(|(idx, predicate)| {
                         crate::game::layers::matches(&facts, predicate, context).then_some(idx)
+                    })
+                    .collect();
+                if matching.is_empty() {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "selected card does not match any authored slot predicate",
+                    ));
+                }
+                candidate_slots.push(matching);
+            }
+            if !can_assign_distinct_slots(&candidate_slots) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "selected cards cannot be assigned to distinct authored slots",
+                ));
+            }
+        }
+        if let PrivateOperand::VariableSelection {
+            predicate_groups,
+            selection_policy: VariableSelectionPolicy::OptionalSlots,
+            ..
+        } = &self.operand
+            && !selected.is_empty()
+            && !predicate_groups.is_empty()
+        {
+            let context = crate::game::layers::MatchContext {
+                controller: self.actor(),
+                source: entry.object.source,
+            };
+            let mut candidate_slots = Vec::with_capacity(selected.len());
+            for &reference in &selected {
+                let Some(facts) =
+                    crate::game::layers::current_characteristics(state, catalog, reference)?
+                else {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "selected slot card has no live characteristics",
+                    ));
+                };
+                let matching: Vec<usize> = predicate_groups
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(idx, group)| {
+                        group
+                            .iter()
+                            .any(|predicate| crate::game::layers::matches(&facts, predicate, context))
+                            .then_some(idx)
                     })
                     .collect();
                 if matching.is_empty() {
@@ -1077,6 +1237,72 @@ impl PrivateChoice {
                         .collect(),
                 ))
             }
+            PrivateOperand::VariableSelection {
+                selected_destination,
+                entry_tapped,
+                public_reveal,
+                selected_reveal,
+                remainder_destination,
+                ..
+            } => {
+                let mut seen = BTreeSet::new();
+                for &object in &selected {
+                    if !self.domain.subjects().contains(&object) || !seen.insert(object) {
+                        return Err(Error::new(
+                            ErrorCode::InvalidSelection,
+                            "selected variable library card is duplicate or outside frozen window",
+                        ));
+                    }
+                }
+                let reveal_selected = *selected_reveal && !*public_reveal;
+                let (chosen_moves, keep_top) = match selected_destination {
+                    VariableSelectedDestination::LibraryTop => (Vec::new(), selected),
+                    VariableSelectedDestination::Hand => (
+                        selected
+                            .into_iter()
+                            .map(|object| chosen(object, Placement::Hand, reveal_selected))
+                            .collect(),
+                        Vec::new(),
+                    ),
+                    VariableSelectedDestination::Battlefield => {
+                        let placement = if *entry_tapped {
+                            Placement::BattlefieldTapped
+                        } else {
+                            Placement::Battlefield
+                        };
+                        (
+                            selected
+                                .into_iter()
+                                .map(|object| chosen(object, placement, reveal_selected))
+                                .collect(),
+                            Vec::new(),
+                        )
+                    }
+                };
+                let remaining: Vec<ObjectRef> = self
+                    .domain
+                    .subjects()
+                    .iter()
+                    .copied()
+                    .filter(|object| !seen.contains(object))
+                    .collect();
+                let (put_bottom, put_graveyard) = match remainder_destination {
+                    LibraryRestDestination::Bottom => (remaining, Vec::new()),
+                    LibraryRestDestination::Graveyard => (
+                        Vec::new(),
+                        remaining
+                            .into_iter()
+                            .map(|object| chosen(object, Placement::Graveyard, false))
+                            .collect(),
+                    ),
+                };
+                Ok(AcceptedPrivateChoice::SelectTopAndRest {
+                    chosen: chosen_moves,
+                    keep_top,
+                    put_bottom,
+                    put_graveyard,
+                })
+            }
         }
     }
 }
@@ -1197,7 +1423,10 @@ impl PrivateChoice {
                     public_reveal: true,
                     ..
                 }
-            )
+            ) | PrivateOperand::VariableSelection {
+                public_reveal: true,
+                ..
+            }
         ) {
             crate::game::events::publish_selected_library_reveal(
                 state,
@@ -1326,7 +1555,10 @@ impl PrivateChoice {
                     random_remainder: true,
                     ..
                 }
-            )
+            ) | PrivateOperand::VariableSelection {
+                remainder_order: RemainderOrder::Random,
+                ..
+            }
         );
         let parcel = match &plan {
             AcceptedPrivateChoice::SelectTop { chosen, put_bottom } => {
@@ -2292,6 +2524,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {
@@ -2778,6 +3011,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {
@@ -3015,6 +3249,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {
@@ -3310,6 +3545,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {
@@ -3654,6 +3890,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {
@@ -3805,7 +4042,7 @@ mod tests {
             stack: entry.id,
             path: InstructionPath::flat(0).unwrap(),
             operand: PrivateOperand::Library(steelseeker),
-            domain,
+            domain: domain.clone(),
         };
         let steel_eligible = steel_choice.eligible(&state, &catalog, &entry).unwrap();
         assert_eq!(steel_eligible.len(), 2);
@@ -3830,5 +4067,71 @@ mod tests {
             }
             other => panic!("unexpected steelseeker plan: {other:?}"),
         }
+
+        // 5. VariableSelection freezes window, preserves private look, and rejects out-of-window / duplicate picks.
+        let var_operand = PrivateOperand::VariableSelection {
+            look_count: AmountExpr::Fixed(2),
+            minimum: 1,
+            maximum: LibrarySelectionMax::Fixed(1),
+            predicate_groups: Vec::new(),
+            selection_policy: VariableSelectionPolicy::FixedAny,
+            selected_destination: VariableSelectedDestination::Hand,
+            entry_tapped: false,
+            public_reveal: false,
+            selected_reveal: false,
+            remainder_destination: LibraryRestDestination::Bottom,
+            remainder_order: RemainderOrder::Chosen,
+        };
+        let var_domain = state
+            .inspect_private_domain(owner, owner, PrivateZoneScope::LibraryTop { requested: 2 })
+            .unwrap();
+        let var_subjects = var_domain.subjects().to_vec();
+        assert_eq!(var_subjects.len(), 2);
+        let outside = subjects
+            .iter()
+            .copied()
+            .find(|r| !var_subjects.contains(r))
+            .expect("card outside top-2 window");
+        let var_choice = PrivateChoice {
+            stack: entry.id,
+            path: InstructionPath::flat(0).unwrap(),
+            operand: var_operand,
+            domain: var_domain,
+        };
+        assert_eq!(var_choice.actor(), owner);
+        assert_eq!(
+            var_choice.plan(vec![outside]).unwrap_err().code,
+            ErrorCode::InvalidSelection
+        );
+        assert_eq!(
+            var_choice
+                .plan(vec![var_subjects[0], var_subjects[0]])
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidSelection
+        );
+        match var_choice.plan(vec![var_subjects[0]]).unwrap() {
+            AcceptedPrivateChoice::SelectTopAndRest {
+                chosen,
+                keep_top,
+                put_bottom,
+                put_graveyard,
+            } => {
+                assert_eq!(
+                    chosen,
+                    vec![ChosenMove {
+                        object: var_subjects[0],
+                        placement: Placement::Hand,
+                        reveal: false,
+                    }]
+                );
+                assert!(keep_top.is_empty());
+                assert_eq!(put_bottom, vec![var_subjects[1]]);
+                assert!(put_graveyard.is_empty());
+            }
+            other => panic!("unexpected variable selection plan: {other:?}"),
+        }
+        let empty_bounds = var_choice.operand.bounds(0);
+        assert_eq!((empty_bounds.minimum, empty_bounds.maximum), (0, 0));
     }
 }

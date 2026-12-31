@@ -431,4 +431,182 @@ mod tests {
             .expect("with ActivateEquipAtInstant")
         );
     }
+
+    #[test]
+    fn boast_attack_condition_and_once_per_turn_persist_and_reset() {
+        use crate::game::artifacts::fixture_catalog;
+        use crate::game::artifacts::quantity::PublicCondition;
+        use crate::game::combat::AttackAssignment;
+        use crate::game::combat::CombatEvent;
+        use crate::game::events::{EventKind, emit};
+        use crate::game::scheduler::SchedulerEvent;
+
+        let dummy = crate::game::artifacts::CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: "00000000-0000-0000-0000-000000000001".into(),
+            name: "Dummy Creature".into(),
+            card_types: vec![crate::game::artifacts::CardType::Creature],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: Vec::new(),
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            color_identity: Vec::new(),
+            colors: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 1,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![crate::game::artifacts::fixture_ability(
+                "00000000-0000-0000-0000-000000000001:fixture:spell",
+                crate::game::artifacts::AbilityKind::Spell,
+                Vec::new(),
+                Vec::new(),
+            )],
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog(vec![dummy]).expect("fixture catalog");
+        let mut state = State::empty(
+            "boast-requirements".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 20), ("p1".into(), 20)],
+        )
+        .expect("empty state");
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.active = SeatId(0);
+        emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: SeatId(0),
+                number: 1,
+            }),
+        )
+        .expect("turn 1 began");
+
+        let boaster = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-boaster".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert boaster");
+        let other = state
+            .insert_card(
+                FixtureCard {
+                    definition: "fixture-other".into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert other");
+
+        let boast_reqs = ActivationRequirements {
+            condition: Some(PublicCondition::SourceAttackedThisTurn),
+            limit: Some(ActivationUseLimit::OncePerTurn),
+            ..ActivationRequirements::default()
+        };
+        let ability_id = "boast-ab".to_string();
+        let combat_ctx = PriorityContext {
+            is_active_player: true,
+            in_main_phase: false,
+            stack_is_empty: true,
+        };
+
+        // Before attacking, holds is false even if another creature attacked.
+        emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: SeatId(0),
+                attackers: vec![AttackAssignment {
+                    attacker: other,
+                    defender: SeatId(1),
+                    permanent: None,
+                }],
+                declaration: None,
+            }),
+        )
+        .expect("other attacks");
+        let boaster_card = state.object(boaster).expect("boaster card");
+        assert!(!holds(&state, &catalog, SeatId(0), boaster_card, &boast_reqs).expect("holds"));
+
+        // After exact declaration for boaster, holds is true and first activation is permitted.
+        emit(
+            &mut state,
+            EventKind::Combat(CombatEvent::AttackersDeclared {
+                player: SeatId(0),
+                attackers: vec![AttackAssignment {
+                    attacker: boaster,
+                    defender: SeatId(1),
+                    permanent: None,
+                }],
+                declaration: None,
+            }),
+        )
+        .expect("boaster attacks");
+        let boaster_card = state.object(boaster).expect("boaster card");
+        assert!(holds(&state, &catalog, SeatId(0), boaster_card, &boast_reqs).expect("holds"));
+        assert!(
+            limits_permit(&state, boaster_card, &ability_id, &boast_reqs, Some(combat_ctx))
+                .expect("first boast permitted")
+        );
+
+        // Recording the use blocks repeats in the same turn (including extra combat phases).
+        state
+            .record_activation_use(boaster, &ability_id)
+            .expect("record boast use");
+        let boaster_card = state.object(boaster).expect("boaster card");
+        assert!(holds(&state, &catalog, SeatId(0), boaster_card, &boast_reqs).expect("holds"));
+        assert!(
+            !limits_permit(&state, boaster_card, &ability_id, &boast_reqs, Some(combat_ctx))
+                .expect("repeat boast blocked")
+        );
+
+        // Controller change on the same incarnation preserves both attack history and used limit.
+        state
+            .change_control(boaster, SeatId(1))
+            .expect("change control");
+        let boaster_card = state.object(boaster).expect("boaster card");
+        assert!(holds(&state, &catalog, SeatId(1), boaster_card, &boast_reqs).expect("holds"));
+        assert!(
+            !limits_permit(&state, boaster_card, &ability_id, &boast_reqs, Some(combat_ctx))
+                .expect("repeat still blocked after controller change")
+        );
+
+        // Next turn resets both the attack condition and once-per-turn usage counter.
+        state.scheduler.turn.number = 2;
+        state.scheduler.turn.active = SeatId(1);
+        emit(
+            &mut state,
+            EventKind::Scheduler(SchedulerEvent::TurnBegan {
+                active: SeatId(1),
+                number: 2,
+            }),
+        )
+        .expect("turn 2 began");
+        let boaster_card = state.object(boaster).expect("boaster card");
+        assert!(!holds(&state, &catalog, SeatId(1), boaster_card, &boast_reqs).expect("holds"));
+        assert!(
+            limits_permit(&state, boaster_card, &ability_id, &boast_reqs, Some(combat_ctx))
+                .expect("limit reset next turn")
+        );
+    }
 }

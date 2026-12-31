@@ -175,6 +175,9 @@ fn eval_public_condition(
         PublicCondition::ControllerMoreLifeThanOpponent => Err(unsupported(
             "controller more life than opponent condition requires runtime evaluation",
         )),
+        PublicCondition::UniquePlayerMaximum { .. } => Err(unsupported(
+            "unique player maximum condition requires runtime evaluation",
+        )),
         other => crate::game::layers::public_condition_holds(
             state,
             catalog,
@@ -661,6 +664,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {

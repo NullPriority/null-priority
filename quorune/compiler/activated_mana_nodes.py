@@ -255,6 +255,24 @@ def color_set_activated_mana_node(
     )
 
 
+def _residual_effect_text(
+    ability: Any,
+    *,
+    source_line: str | None = None,
+) -> str:
+    """Preserve original printed line text when effect text is stripped or synthesized."""
+    if getattr(ability, "quoted_children", ()) or getattr(
+        ability, "synthesized_effect_text", False
+    ):
+        raw_source = (
+            getattr(ability, "source_line", None)
+            or source_line
+            or ability.oracle_line
+        )
+        return str(raw_source)
+    return ability.effect_text
+
+
 def unresolved_activated_mana_residual(
     ability: Any,
     span: SourceSpan,
@@ -262,11 +280,13 @@ def unresolved_activated_mana_residual(
     *,
     source_line: str | None = None,
 ) -> str:
-    reminder_only = _reminder_only(str(source_line or ability.oracle_line))
+    reminder_only = _reminder_only(
+        str(source_line or getattr(ability, "source_line", None) or ability.oracle_line)
+    )
     return append_residual(
         residuals,
         kind="mana_ability",
-        text=ability.effect_text,
+        text=_residual_effect_text(ability, source_line=source_line),
         span=span,
         reason=(
             "parenthesized mana reminder text requires the separate intrinsic "
@@ -323,7 +343,7 @@ def _activated_effect_residuals(
             append_residual(
                 residuals,
                 kind="effect",
-                text=ability.effect_text,
+                text=_residual_effect_text(ability, source_line=line),
                 span=span,
                 reason="activated effect has no exact generic template",
             )

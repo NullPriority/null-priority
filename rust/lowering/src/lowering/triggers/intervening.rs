@@ -2,7 +2,7 @@
 
 use _np_rules_native::game::artifacts::CardType;
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
-use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PreviousTurnSpellMode, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
+use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PlayerMaximumMetric, PreviousTurnSpellMode, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope, is_valid_player_maximum_subtype};
 use _np_rules_native::game::artifacts::trigger::PlayerRelation;
 use _np_rules_native::game::events::{Cardinality, InterveningCondition, SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing, ZoneTiming};
 use _np_rules_native::game::scheduler::Step;
@@ -143,6 +143,11 @@ pub(super) fn lower_step_history_intervening(
         {
             TurnMetric::CardsDiscarded { scope }
         }
+        ("player_lost_life", "max_player_amount")
+            if !has_origin && types_all.is_empty() && types_any.is_empty() =>
+        {
+            TurnMetric::MaxPlayerLifeLost { scope }
+        }
         _ => return None,
     };
     let quantity = QueryQuantity {
@@ -249,6 +254,55 @@ pub(super) fn lower_previous_turn_spell_intervening(
         _ => return None,
     };
     let condition = PublicCondition::PreviousTurnSpellCondition { mode };
+    condition.validate_stable().ok()?;
+    let ic = InterveningCondition::Public { condition };
+    let sub = Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Step {
+            step: Step::Upkeep,
+            player: StepPlayer::Controller(PlayerRelation::Controller),
+            only_first_postcombat_main: false,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: Some(ic.clone()),
+    };
+    sub.validate().ok()?;
+    Some(ic)
+}
+
+pub(super) fn lower_unique_player_maximum_intervening(
+    schema_version: u16,
+    node: &Value,
+) -> Option<InterveningCondition> {
+    if schema_version < 6 {
+        return None;
+    }
+    let raw = fixed_public_condition(node, PUBLIC_FACT_CONDITION_KEYS)?;
+    if raw.get("kind")?.as_str()? != "public_fact_at_least"
+        || !raw.get("predicate")?.is_null()
+        || !raw.get("quantity")?.is_null()
+        || !matches!(exact_i32_value(raw.get("schema_version")?), Some(4 | 6))
+        || exact_nonneg_i32_value(raw.get("amount")?) != Some(1)
+        || raw.get("fact")?.as_str()? != "unique_player_maximum"
+    {
+        return None;
+    }
+    let metric = match raw.get("fact_parameter")?.as_str()? {
+        "life" => PlayerMaximumMetric::Life,
+        "hand_count" => PlayerMaximumMetric::HandCount,
+        "creature_count" => PlayerMaximumMetric::CreatureCount,
+        other => {
+            let subtype = other.strip_prefix("subtype:")?;
+            if !is_valid_player_maximum_subtype(subtype) {
+                return None;
+            }
+            PlayerMaximumMetric::Subtype {
+                subtype: subtype.to_string(),
+            }
+        }
+    };
+    let condition = PublicCondition::UniquePlayerMaximum { metric };
     condition.validate_stable().ok()?;
     let ic = InterveningCondition::Public { condition };
     let sub = Subscription {
@@ -825,7 +879,74 @@ mod tests {
                 "schema_version": 8,
             },
         });
-        assert_eq!(lower_step_history_intervening(6, &max_player_amount), None);
+        assert_eq!(
+            lower_step_history_intervening(6, &max_player_amount),
+            Some(InterveningCondition::Public {
+                condition: PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::MaxPlayerLifeLost {
+                            scope: ZoneScope::AllPlayers,
+                        }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    minimum: 4,
+                },
+            })
+        );
+        assert_eq!(lower_step_history_intervening(5, &max_player_amount), None);
+
+        let max_player_amount_with_origin = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "history_count_at_least",
+                "amount": 4,
+                "counter_name": null,
+                "history_query": {
+                    "event": "player_lost_life",
+                    "excluded_types": [],
+                    "origin": null,
+                    "reduction": "max_player_amount",
+                    "relation": "opponents",
+                    "schema_version": 1,
+                    "types_all": [],
+                    "types_any": [],
+                },
+                "schema_version": 8,
+            },
+        });
+        assert_eq!(
+            lower_step_history_intervening(6, &max_player_amount_with_origin),
+            None
+        );
+
+        let max_player_amount_with_type = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "history_count_at_least",
+                "amount": 2,
+                "counter_name": null,
+                "history_query": {
+                    "event": "player_lost_life",
+                    "excluded_types": [],
+                    "reduction": "max_player_amount",
+                    "relation": "opponents",
+                    "schema_version": 1,
+                    "types_all": [],
+                    "types_any": ["creature"],
+                },
+                "schema_version": 8,
+            },
+        });
+        assert_eq!(
+            lower_step_history_intervening(6, &max_player_amount_with_type),
+            None
+        );
 
         let zero_at_least = json!({
             "field": "fixed_public_state_condition",
@@ -848,5 +969,68 @@ mod tests {
             },
         });
         assert_eq!(lower_step_history_intervening(6, &zero_at_least), None);
+    }
+
+    #[test]
+    fn lowers_and_rejects_unique_player_maximum_intervening() {
+        let make_node = |param: &str, amount: i32, sv: i32| {
+            json!({
+                "field": "fixed_public_state_condition",
+                "op": "truthy",
+                "value": true,
+                "condition": {
+                    "kind": "public_fact_at_least",
+                    "amount": amount,
+                    "counter_name": null,
+                    "predicate": null,
+                    "quantity": null,
+                    "schema_version": sv,
+                    "fact": "unique_player_maximum",
+                    "fact_parameter": param,
+                },
+            })
+        };
+
+        for (param, expected) in [
+            ("life", PlayerMaximumMetric::Life),
+            ("hand_count", PlayerMaximumMetric::HandCount),
+            ("creature_count", PlayerMaximumMetric::CreatureCount),
+            (
+                "subtype:wizard",
+                PlayerMaximumMetric::Subtype {
+                    subtype: "wizard".to_string(),
+                },
+            ),
+        ] {
+            let node = make_node(param, 1, 4);
+            assert_eq!(
+                lower_unique_player_maximum_intervening(6, &node),
+                Some(InterveningCondition::Public {
+                    condition: PublicCondition::UniquePlayerMaximum { metric: expected },
+                })
+            );
+            assert_eq!(lower_unique_player_maximum_intervening(5, &node), None);
+        }
+
+        assert_eq!(
+            lower_unique_player_maximum_intervening(6, &make_node("life", 2, 4)),
+            None
+        );
+        assert_eq!(
+            lower_unique_player_maximum_intervening(6, &make_node("life", 1, 5)),
+            None
+        );
+        assert_eq!(
+            lower_unique_player_maximum_intervening(6, &make_node("land_count", 1, 4)),
+            None
+        );
+        assert_eq!(
+            lower_unique_player_maximum_intervening(6, &make_node("subtype:Wizard", 1, 4)),
+            None
+        );
+        assert_eq!(
+            lower_unique_player_maximum_intervening(6, &make_node("subtype:", 1, 4)),
+            None
+        );
     }
 }

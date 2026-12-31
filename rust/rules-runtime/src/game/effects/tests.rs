@@ -151,6 +151,7 @@ fn begin_fixture_resolution(state: &mut State, targets: Vec<Target>) -> StackEnt
         trigger_source_damage: None,
         triggered_modes: Vec::new(),
         triggered_target_groups: Vec::new(),
+        triggered_damage_shares: Vec::new(),
         trigger_declaration: None,
         trigger_occurrence: None,
         object: StackObject {
@@ -1634,6 +1635,7 @@ fn begin_triggered_resolution(
         trigger_source_damage: None,
         triggered_modes: Vec::new(),
         triggered_target_groups: Vec::new(),
+        triggered_damage_shares: Vec::new(),
         trigger_declaration: None,
         trigger_occurrence: None,
         object: StackObject {
@@ -1992,6 +1994,7 @@ fn optional_mana_payment_anchors_and_maps_answers_cleanly() {
         trigger_source_damage: None,
         triggered_modes: Vec::new(),
         triggered_target_groups: Vec::new(),
+        triggered_damage_shares: Vec::new(),
         trigger_declaration: None,
         trigger_occurrence: None,
         object: StackObject {

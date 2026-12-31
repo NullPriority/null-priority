@@ -167,14 +167,15 @@ fn has_single_allocated_damage_owner(ability: &AbilityIR, current: &Map<String, 
 /// - `AllocatedDamage::Split { group: TargetGroupId(0), total }` for any positive fixed `total`
 ///   with `min: 1` and `1 <= max <= total`, `count: 1..=total`, or `AnyNumber` (bounded by
 ///   `total / min_per_target` at runtime in `grouped_targets.rs`) on a damageable or creature
-///   group (`Flameshot`, `Boulderfall`, `Pyrotechnics`, etc.) from a resolving spell or V6
-///   battlefield activated ability, including multi-effect bodies where no other effect claims
-///   target slots or allocations.
+///   group (`Flameshot`, `Boulderfall`, `Pyrotechnics`, `Inferno Titan`, etc.) from a resolving
+///   spell, V6 battlefield activated ability, or V6 triggered ability (persisted on
+///   `StackEntry.triggered_damage_shares`), including multi-effect bodies where no other effect
+///   claims target slots or allocations.
 /// - `AllocatedDamage::SplitAmount { group: TargetGroupId(0), total: AnnouncedX }` for V2 X-damage
-///   allocated spells (`Rock Slide`, dist=4 solo=4 — matches `effects/admission.rs:1262-1280`).
+///   allocated spells (`Rock Slide`, dist=4 solo=4 — matches `effects/admission/result_operands.rs`).
 ///
-/// Fails closed on triggered abilities (no persisted `damage_shares` carrier on `StackEntry`
-/// yet), `min == 0` with `max > 0` / `combat_state` (`Arrow Volley Trap`, dist=9), `max > total`,
+/// Fails closed on triggered variable (`schema_version: 2` / `AnnouncedX`) allocations,
+/// `min == 0` with `max > 0` / `combat_state` (`Arrow Volley Trap`, dist=9), `max > total`,
 /// multi-effect bodies that reference target slots or duplicate allocations, non-zero `increment`,
 /// non-null `double_from`, or missing `{X}`.
 pub(crate) fn lower_allocated_damage_w7(
@@ -189,7 +190,8 @@ pub(crate) fn lower_allocated_damage_w7(
     let is_activated = ability.event == "activate"
         && ability.active_zone == "battlefield"
         && ctx.has_capability("damage.source.stack_current_or_lki");
-    let is_triggered = ability.event != "resolve" && ability.event != "activate";
+    let is_triggered =
+        !matches!(ability.event.as_str(), "" | "resolve" | "activate" | "static" | "replacement");
     require_exact_keys(map, &["op", "source", "amount", "announced_allocation"])?;
     if req_str(map, "op")? != "damage_fixed_set"
         || map.get("announced_allocation").and_then(Value::as_bool) != Some(true)
@@ -221,12 +223,10 @@ pub(crate) fn lower_allocated_damage_w7(
 
     match alloc.get("schema_version").and_then(as_u16) {
         Some(1) => {
-            if !is_spell && !is_activated {
-                return Err(err(if is_triggered {
-                    "triggered allocated damage requires persisted damage_shares carrier on StackEntry"
-                } else {
-                    "allocated damage requires a resolving spell or V6 battlefield activated ability"
-                }));
+            if !is_spell && !is_activated && !is_triggered {
+                return Err(err(
+                    "allocated damage requires a resolving spell, V6 battlefield activated ability, or V6 triggered ability",
+                ));
             }
             if !has_single_allocated_damage_owner(ability, map) {
                 return Err(err(
@@ -254,7 +254,7 @@ pub(crate) fn lower_allocated_damage_w7(
         Some(2) => {
             if !is_spell || ability.effects.len() != 1 {
                 return Err(err(if is_triggered {
-                    "triggered allocated damage requires persisted damage_shares carrier on StackEntry"
+                    "variable allocated damage requires a resolving spell body"
                 } else {
                     "variable allocated damage needs its exact single resolving spell body"
                 }));
@@ -597,18 +597,55 @@ mod tests {
             split_expected
         );
 
-        // 4. Triggered ability fails closed with explicit damage_shares carrier diagnostic.
+        // 4. V6 triggered fixed-total ability admitted (persisted on StackEntry.triggered_damage_shares).
         let trig_ab = AbilityIR {
             event: "creature.attacks".to_string(),
             active_zone: "battlefield".to_string(),
             ..range_lt.clone()
         };
-        let trig_err = lower_allocated_damage_w7(
-            &make_ctx(&record, &program, &trig_ab, 6),
-            eff.as_object().unwrap(),
-        )
-        .unwrap_err();
-        assert!(trig_err.message.contains("damage_shares"));
+        assert_eq!(
+            lower_allocated_damage_w7(
+                &make_ctx(&record, &program, &trig_ab, 6),
+                eff.as_object().unwrap()
+            )
+            .unwrap(),
+            split_expected
+        );
+        // Triggered variable X allocation still fails closed.
+        let (trig_x_rec, trig_x_prog) = base_record("Trigger X", Some("{X}{R}"));
+        let eff_x = json!({
+            "op": "damage_fixed_set",
+            "source": "$source",
+            "amount": { "schema_version": 2, "amount": { "kind": "x", "increment": 0, "double_from": null } },
+            "announced_allocation": true
+        });
+        let trig_x_ab = AbilityIR {
+            event: "creature.attacks".to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: caps(&["damage.batch.announced_variable_allocation"]),
+            effects: vec![eff_x.clone()],
+            target_schema: Some(json!({
+                "damage_allocation": {
+                    "schema_version": 2,
+                    "amount": { "kind": "x", "increment": 0, "double_from": null }
+                },
+                "groups": [{
+                    "categories": ["permanent"],
+                    "zones": ["battlefield"],
+                    "types_all": ["creature"],
+                    "min": 1,
+                    "max": 0
+                }]
+            })),
+            ..AbilityIR::default()
+        };
+        assert!(
+            lower_allocated_damage_w7(
+                &make_ctx(&trig_x_rec, &trig_x_prog, &trig_x_ab, 6),
+                eff_x.as_object().unwrap()
+            )
+            .is_err()
+        );
 
         // 5. Safe multi-effect body admitted; target-sharing and duplicate allocation rejected.
         let safe_multi = AbilityIR {

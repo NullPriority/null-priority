@@ -670,6 +670,27 @@ fn attack_choice_value(aim: AttackRecipient, dual_roles: &BTreeSet<ObjectRef>) -
     }
 }
 
+/// Enumerate legal entering-attack destinations for `actor` under CR 508.4c
+/// (skips declaration taxes, restrictions, goad, and summoning checks).
+pub fn attacking_entry_candidates(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+) -> Result<Vec<AttackRecipient>, CombatError> {
+    let read = super::layers::CharacteristicRead::new(state, catalog);
+    aims::candidates(&read, actor)
+}
+
+/// Map a filtered entering-attack candidate slice to stable wire values,
+/// emitting typed dual-role options only when both Planeswalker and Battle
+/// roles remain present in the filtered domain.
+pub fn attack_choice_values(aims: &[AttackRecipient]) -> Vec<ChoiceValue> {
+    let dual_roles = dual_role_attack_objects(aims);
+    aims.iter()
+        .map(|&aim| attack_choice_value(aim, &dual_roles))
+        .collect()
+}
+
 fn build_attack_choice_slot(option: &AttackOption) -> ChoiceSlot {
     let dual_roles = dual_role_attack_objects(&option.aims);
     ChoiceSlot {

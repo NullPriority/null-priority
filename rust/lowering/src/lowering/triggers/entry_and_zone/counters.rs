@@ -7,6 +7,9 @@ use crate::lowering::context::{LoweringResult, exact_bool, exact_str, exact_u64,
 use crate::lowering::instructions::control_stack_turns::counterspell::{
     CONTEXT_CARD_BINDING, CONTEXT_CARD_ZCC_BINDING, check_map_exact_keys, require_schema_v6,
 };
+use crate::lowering::triggers::common::{
+    conjuncts, exact_i32_value, is_atom, parse_normalized_counter_name,
+};
 
 const RETURN_GY_LKI_KEYS: &[&str] = &[
     "op",
@@ -132,6 +135,233 @@ pub(crate) fn lower_expected_zone_change_counter_ext(
     }
 }
 
+/// Returns `Some(true)` for per-counter placement triggers (`counter.single_put`),
+/// `Some(false)` for one-or-more batch placement triggers (`counter.put`,
+/// `counter.placed`, `counter.added`), and `None` for any other event.
+pub(crate) fn counter_put_is_per_counter(event: &str) -> Option<bool> {
+    match event {
+        "counter.single_put" => Some(true),
+        "counter.put" | "counter.placed" | "counter.added" => Some(false),
+        _ => None,
+    }
+}
+
+/// Strictly typed threshold-crossing specification for `counter.committed_transition.v1`
+/// triggers (`before < threshold && after >= threshold` on `$source.ref`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CounterThresholdTransition {
+    pub(crate) counter: String,
+    pub(crate) threshold: u32,
+}
+
+/// Parses a `counter.committed_transition.v1` condition requiring exact source identity,
+/// normalized counter name, and matching `before < K && after >= K` bounds (`K >= 1`).
+pub(crate) fn parse_counter_threshold_condition(
+    condition: &Value,
+) -> Option<CounterThresholdTransition> {
+    let clauses = conjuncts(Some(condition));
+    if clauses.is_empty() {
+        return None;
+    }
+    let mut seen_card = false;
+    let mut seen_identity = false;
+    let mut counter: Option<String> = None;
+    let mut before_lt: Option<u32> = None;
+    let mut after_gte: Option<u32> = None;
+
+    for clause in clauses {
+        if let Some(val) = is_atom(clause, "card", "eq") {
+            if seen_card || val.as_str() != Some("$source.ref") {
+                return None;
+            }
+            seen_card = true;
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "card_object_identity", "eq") {
+            if seen_identity || val.as_str() != Some("$source.logical_object_id") {
+                return None;
+            }
+            seen_identity = true;
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "counter", "eq") {
+            if counter.is_some() {
+                return None;
+            }
+            counter = Some(parse_normalized_counter_name(val.as_str()?)?);
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "before", "lt") {
+            if before_lt.is_some() {
+                return None;
+            }
+            let threshold = u32::try_from(exact_i32_value(val)?).ok()?;
+            if threshold == 0 {
+                return None;
+            }
+            before_lt = Some(threshold);
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "after", "gte") {
+            if after_gte.is_some() {
+                return None;
+            }
+            let threshold = u32::try_from(exact_i32_value(val)?).ok()?;
+            if threshold == 0 {
+                return None;
+            }
+            after_gte = Some(threshold);
+            continue;
+        }
+        return None;
+    }
+
+    if !seen_card || !seen_identity {
+        return None;
+    }
+    let threshold = before_lt?;
+    if after_gte != Some(threshold) {
+        return None;
+    }
+    Some(CounterThresholdTransition {
+        counter: counter?,
+        threshold,
+    })
+}
+
+/// Extra placement qualifiers carried on `counter.put` / `counter.single_put` envelopes
+/// beyond the base permanent predicate and counter kind.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub(crate) struct CounterPutQualifier {
+    pub(crate) placing_controller: bool,
+    pub(crate) any_counter_kind: bool,
+    pub(crate) amount_gte_one: bool,
+    pub(crate) excluded_subtypes: Vec<String>,
+}
+
+/// Extracts `counter.put` / `counter.single_put` qualifiers (`placing_player`,
+/// `counter_kind_index == 1`, `amount >= 1`, and negated `subtypes` `contains_any`),
+/// returning the remaining clauses for standard predicate lowering.
+pub(crate) fn extract_counter_put_qualifiers<'a>(
+    clauses: &[&'a Value],
+) -> Option<(CounterPutQualifier, Vec<&'a Value>)> {
+    let mut qualifier = CounterPutQualifier::default();
+    let mut rest = Vec::new();
+    for &clause in clauses {
+        if let Some(val) = is_atom(clause, "placing_player", "eq") {
+            if qualifier.placing_controller || val.as_str() != Some("$source.controller") {
+                return None;
+            }
+            qualifier.placing_controller = true;
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "counter_kind_index", "eq") {
+            if qualifier.any_counter_kind || exact_i32_value(val) != Some(1) {
+                return None;
+            }
+            qualifier.any_counter_kind = true;
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "amount", "gte") {
+            if qualifier.amount_gte_one || exact_i32_value(val) != Some(1) {
+                return None;
+            }
+            qualifier.amount_gte_one = true;
+            continue;
+        }
+        if let Some(map) = clause.as_object() {
+            if map.len() == 1 {
+                if let Some(inner) = map.get("not") {
+                    if let Some(vals) =
+                        is_atom(inner, "subtypes", "contains_any").and_then(Value::as_array)
+                    {
+                        if vals.is_empty() {
+                            return None;
+                        }
+                        for entry in vals {
+                            let subtype = entry.as_str()?.trim().to_ascii_lowercase();
+                            if subtype.is_empty() {
+                                return None;
+                            }
+                            if !qualifier.excluded_subtypes.contains(&subtype) {
+                                qualifier.excluded_subtypes.push(subtype);
+                            }
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        rest.push(clause);
+    }
+    Some((qualifier, rest))
+}
+
+/// Strictly typed exile `counter.removed` specification (`zone == "exile"`,
+/// `card == "$source.ref"`, normalized counter kind, optional `removing_player == "$source.owner"`).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct CounterRemovedExileSpec {
+    pub(crate) counter: String,
+    pub(crate) owner_only: bool,
+}
+
+/// Parses an exile self-card `counter.removed` trigger condition (e.g. time counters
+/// removed from an exiled card).
+pub(crate) fn parse_counter_removed_exile_condition(
+    condition: &Value,
+) -> Option<CounterRemovedExileSpec> {
+    let clauses = conjuncts(Some(condition));
+    if clauses.is_empty() {
+        return None;
+    }
+    let mut seen_card = false;
+    let mut seen_exile = false;
+    let mut counter: Option<String> = None;
+    let mut owner_only = false;
+
+    for clause in clauses {
+        if let Some(val) = is_atom(clause, "card", "eq") {
+            if seen_card || val.as_str() != Some("$source.ref") {
+                return None;
+            }
+            seen_card = true;
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "zone", "eq") {
+            if seen_exile || val.as_str() != Some("exile") {
+                return None;
+            }
+            seen_exile = true;
+            continue;
+        }
+        if let Some(val) =
+            is_atom(clause, "counter_name", "eq").or_else(|| is_atom(clause, "counter", "eq"))
+        {
+            if counter.is_some() {
+                return None;
+            }
+            counter = Some(parse_normalized_counter_name(val.as_str()?)?);
+            continue;
+        }
+        if let Some(val) = is_atom(clause, "removing_player", "eq") {
+            if owner_only || val.as_str() != Some("$source.owner") {
+                return None;
+            }
+            owner_only = true;
+            continue;
+        }
+        return None;
+    }
+
+    if !seen_card || !seen_exile {
+        return None;
+    }
+    Some(CounterRemovedExileSpec {
+        counter: counter?,
+        owner_only,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -163,5 +393,126 @@ mod tests {
         assert_eq!(rspec.op, ZoneChangeCounterOp::Reanimate);
         assert_eq!(rspec.tapped, Some(false));
         assert!(lower_expected_zone_change_counter_ext(5, ret.as_object().unwrap()).is_err());
+    }
+
+    #[test]
+    fn test_counter_threshold_condition_parsing_and_rejections() {
+        let valid = json!({
+            "all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+                {"field": "counter", "op": "eq", "value": "hour"},
+                {"field": "before", "op": "lt", "value": 12},
+                {"field": "after", "op": "gte", "value": 12}
+            ]
+        });
+        assert_eq!(
+            parse_counter_threshold_condition(&valid),
+            Some(CounterThresholdTransition {
+                counter: "hour".to_string(),
+                threshold: 12,
+            })
+        );
+
+        let mismatched = json!({
+            "all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+                {"field": "counter", "op": "eq", "value": "+1/+1"},
+                {"field": "before", "op": "lt", "value": 9},
+                {"field": "after", "op": "gte", "value": 10}
+            ]
+        });
+        assert!(parse_counter_threshold_condition(&mismatched).is_none());
+
+        let zero_threshold = json!({
+            "all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "card_object_identity", "op": "eq", "value": "$source.logical_object_id"},
+                {"field": "counter", "op": "eq", "value": "plan"},
+                {"field": "before", "op": "lt", "value": 0},
+                {"field": "after", "op": "gte", "value": 0}
+            ]
+        });
+        assert!(parse_counter_threshold_condition(&zero_threshold).is_none());
+
+        let missing_identity = json!({
+            "all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "counter", "op": "eq", "value": "hour"},
+                {"field": "before", "op": "lt", "value": 12},
+                {"field": "after", "op": "gte", "value": 12}
+            ]
+        });
+        assert!(parse_counter_threshold_condition(&missing_identity).is_none());
+    }
+
+    #[test]
+    fn test_counter_put_qualifiers_and_per_counter_mode() {
+        assert_eq!(counter_put_is_per_counter("counter.single_put"), Some(true));
+        assert_eq!(counter_put_is_per_counter("counter.put"), Some(false));
+        assert_eq!(counter_put_is_per_counter("counter.placed"), Some(false));
+        assert_eq!(counter_put_is_per_counter("counter.removed"), None);
+
+        let cond = json!({
+            "all": [
+                {"field": "placing_player", "op": "eq", "value": "$source.controller"},
+                {"field": "counter_kind_index", "op": "eq", "value": 1},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                {"not": {"field": "subtypes", "op": "contains_any", "value": ["kree"]}},
+                {"field": "amount", "op": "gte", "value": 1}
+            ]
+        });
+        let flat = conjuncts(Some(&cond));
+        let (qual, rest) = extract_counter_put_qualifiers(&flat).unwrap();
+        assert!(qual.placing_controller);
+        assert!(qual.any_counter_kind);
+        assert!(qual.amount_gte_one);
+        assert_eq!(qual.excluded_subtypes, vec!["kree".to_string()]);
+        assert_eq!(rest.len(), 2);
+    }
+
+    #[test]
+    fn test_counter_removed_exile_condition() {
+        let owner_cond = json!({
+            "all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "zone", "op": "eq", "value": "exile"},
+                {"field": "counter", "op": "eq", "value": "time"},
+                {"field": "removing_player", "op": "eq", "value": "$source.owner"}
+            ]
+        });
+        assert_eq!(
+            parse_counter_removed_exile_condition(&owner_cond),
+            Some(CounterRemovedExileSpec {
+                counter: "time".to_string(),
+                owner_only: true,
+            })
+        );
+
+        let any_remover = json!({
+            "all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "zone", "op": "eq", "value": "exile"},
+                {"field": "counter", "op": "eq", "value": "time"}
+            ]
+        });
+        assert_eq!(
+            parse_counter_removed_exile_condition(&any_remover),
+            Some(CounterRemovedExileSpec {
+                counter: "time".to_string(),
+                owner_only: false,
+            })
+        );
+
+        let wrong_zone = json!({
+            "all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "zone", "op": "eq", "value": "battlefield"},
+                {"field": "counter", "op": "eq", "value": "time"}
+            ]
+        });
+        assert!(parse_counter_removed_exile_condition(&wrong_zone).is_none());
     }
 }

@@ -2259,6 +2259,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {

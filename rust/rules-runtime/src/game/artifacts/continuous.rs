@@ -152,6 +152,18 @@ pub enum AttachedFormChange {
     },
     /// Remove the Creature card type (e.g. Theros God devotion condition).
     RemoveCreature,
+    /// Replace creature subtypes while preserving non-creature subtypes (CR 205.1a).
+    SetCreatureSubtypes {
+        subtypes: Vec<String>,
+    },
+    /// Remove the listed creature subtypes while preserving non-creature subtypes.
+    RemoveCreatureSubtypes {
+        subtypes: Vec<String>,
+    },
+    /// Add a supertype (`legendary`, `snow`, `world`, or `basic`).
+    AddSupertype {
+        supertype: String,
+    },
 }
 
 impl AttachedFormChange {
@@ -184,6 +196,7 @@ impl AttachedFormChange {
                 | Self::RemoveAllAbilities
                 | Self::RemoveKeywords { .. }
                 | Self::AddBasicLandTypes { .. }
+                | Self::AddSupertype { .. }
         )
     }
 
@@ -202,6 +215,9 @@ impl AttachedFormChange {
                 | Self::RemoveAllAbilities
                 | Self::RemoveKeywords { .. }
                 | Self::AddBasicLandTypes { .. }
+                | Self::SetCreatureSubtypes { .. }
+                | Self::RemoveCreatureSubtypes { .. }
+                | Self::AddSupertype { .. }
         )
     }
 
@@ -251,6 +267,32 @@ impl AttachedFormChange {
                     basic_types,
                     "duplicate attached basic land type addition",
                 )
+            }
+            Self::SetCreatureSubtypes { subtypes } => {
+                if subtypes.is_empty() {
+                    return Err(invalid("attached creature subtype override cannot be empty"));
+                }
+                validate_unique_valid(subtypes, "duplicate attached creature subtype", |s| {
+                    validate_normalized_subtype(s, "invalid attached creature subtype")
+                })
+            }
+            Self::RemoveCreatureSubtypes { subtypes } => {
+                if subtypes.is_empty() {
+                    return Err(invalid("attached creature subtype removal cannot be empty"));
+                }
+                validate_unique_valid(subtypes, "duplicate attached creature subtype", |s| {
+                    validate_normalized_subtype(s, "invalid attached creature subtype")
+                })
+            }
+            Self::AddSupertype { supertype } => {
+                if matches!(
+                    supertype.as_str(),
+                    "legendary" | "snow" | "world" | "basic"
+                ) {
+                    Ok(())
+                } else {
+                    Err(invalid("invalid attached supertype"))
+                }
             }
         }
     }

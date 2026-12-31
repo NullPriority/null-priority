@@ -11,10 +11,15 @@ use crate::lowering::costs::checked_mana_vector;
 use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
 use crate::lowering::quantities::lower_public_query;
+use _np_rules_native::game::artifacts::action_targets::AffectedSpellController;
 use _np_rules_native::game::artifacts::activation::{ManaBundle, ManaColorDomain, ManaOutput, ManaSpendRestriction};
 use _np_rules_native::game::artifacts::cost::ObjectCost;
 use _np_rules_native::game::artifacts::selected_cost::{SelectedOperation, SourceRelation};
-use _np_rules_native::game::artifacts::{CardType, ControllerRelation, ManaColor, ManaCost};
+use _np_rules_native::game::artifacts::{
+    AbilityKind, ActivationAbilityScope, ActivationCostModifier, ActivationSubjectRelation,
+    ActivationTargetCondition, ActivationTargetRelation, CardType, ControllerRelation, ManaColor,
+    ManaCost,
+};
 use _np_rules_native::game::state::Zone;
 
 use super::catalog::{CHOSEN_COLOR, CHOSEN_COLOR_CAPABILITY, COLOR_KEYS, CONTROLLED_CREATURE_THRESHOLD_CAPABILITY, CONTROLLED_LAND_SUBTYPE_PAIR_CAPABILITY, FIXED, FIXED_MANA_OUTPUT_CAPABILITY, FIXED_MANA_RESULT_CAPABILITY, FIXED_RESULT, IDENTITY, PUBLIC_QUANTITY, PUBLIC_QUANTITY_MANA_CAPABILITY, RESTRICTED_MANA_CAPABILITY, SourceMeta, handler_id, mana_cost_to_json, mana_is_nonzero, parse_color_bundle, parse_handler_envelope};
@@ -1024,6 +1029,229 @@ pub(super) fn parse_selected_cost_mana_v3(
         output,
         spend_restriction,
     })
+}
+
+const ACTIVATION_COST_FIXED_V1: &str = "modification.activation-cost.fixed-generic.v1";
+const ACTIVATION_COST_TARGETED_V2: &str = "modification.activation-cost.targeted-generic.v2";
+const ACTIVATION_COST_PUBLIC_QUANTITY_V3: &str = "modification.activation-cost.public-quantity.v3";
+
+fn parse_activation_ability_scope(raw: &str) -> Option<ActivationAbilityScope> {
+    match raw {
+        "all" => Some(ActivationAbilityScope::All),
+        "equip" => Some(ActivationAbilityScope::Equip),
+        "nonmana" => Some(ActivationAbilityScope::Nonmana),
+        "cycling" => Some(ActivationAbilityScope::Cycling),
+        _ => None,
+    }
+}
+
+fn parse_activation_controller_relation(raw: &str) -> Option<AffectedSpellController> {
+    match raw {
+        "source_controller" => Some(AffectedSpellController::SourceController),
+        "source_opponents" => Some(AffectedSpellController::Opponents),
+        "any" => Some(AffectedSpellController::AllPlayers),
+        _ => None,
+    }
+}
+
+fn parse_activation_subject_relation(raw: &str) -> Option<ActivationSubjectRelation> {
+    match raw {
+        "any" => Some(ActivationSubjectRelation::Any),
+        "query" => Some(ActivationSubjectRelation::Query),
+        "other_equipment" => Some(ActivationSubjectRelation::OtherEquipment),
+        "enchanted_object" => Some(ActivationSubjectRelation::EnchantedObject),
+        _ => None,
+    }
+}
+
+fn parse_activation_target_relation(raw: &str) -> Option<ActivationTargetRelation> {
+    match raw {
+        "source" => Some(ActivationTargetRelation::Source),
+        "attached" => Some(ActivationTargetRelation::Attached),
+        "query" => Some(ActivationTargetRelation::Query),
+        _ => None,
+    }
+}
+
+/// Lower static `activation.mana_cost.modify` envelopes (`fixed-generic.v1`,
+/// `targeted-generic.v2`, and `public-quantity.v3` source-power reductions).
+///
+/// Scopes without a dedicated runtime tag (`boast`, `ninjutsu`, `room_unlock`)
+/// fail closed by returning `Ok(None)`.
+pub(super) fn lower_activation_cost_modifier(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ctx.schema_version < 6
+        || ability.event != "activation.mana_cost.modify"
+        || ability.active_zone != "battlefield"
+        || !ability.effects.is_empty()
+        || ability.target_schema.is_some()
+    {
+        return Ok(None);
+    }
+    let Some(handler_row) = ability.handlers.iter().find(|row| {
+        matches!(
+            row.get("handler_id").and_then(Value::as_str),
+            Some(
+                ACTIVATION_COST_FIXED_V1
+                    | ACTIVATION_COST_TARGETED_V2
+                    | ACTIVATION_COST_PUBLIC_QUANTITY_V3
+            )
+        )
+    }) else {
+        return Ok(None);
+    };
+    let Some(handler) = handler_row.get("handler_id").and_then(Value::as_str) else {
+        return Ok(None);
+    };
+    let expected_version = match handler {
+        ACTIVATION_COST_FIXED_V1 => 1u64,
+        ACTIVATION_COST_TARGETED_V2 => 2u64,
+        ACTIVATION_COST_PUBLIC_QUANTITY_V3 => 3u64,
+        _ => return Ok(None),
+    };
+    if handler_row.get("schema_version").and_then(Value::as_u64) != Some(expected_version) {
+        return Ok(None);
+    }
+    let Some(mod_map) = handler_row.get("modifier").and_then(Value::as_object) else {
+        return Ok(None);
+    };
+    if mod_map.get("schema_version").and_then(Value::as_u64) != Some(expected_version) {
+        return Ok(None);
+    }
+    let Some(ability_scope) = mod_map
+        .get("ability_scope")
+        .and_then(Value::as_str)
+        .and_then(parse_activation_ability_scope)
+    else {
+        return Ok(None);
+    };
+    let Some(affected_controller) = mod_map
+        .get("controller_relation")
+        .and_then(Value::as_str)
+        .and_then(parse_activation_controller_relation)
+    else {
+        return Ok(None);
+    };
+    let Some(subject_relation) = mod_map
+        .get("subject_relation")
+        .and_then(Value::as_str)
+        .and_then(parse_activation_subject_relation)
+    else {
+        return Ok(None);
+    };
+    let Some(adj) = mod_map.get("generic_adjustment").and_then(Value::as_i64) else {
+        return Ok(None);
+    };
+    if adj == 0 {
+        return Ok(None);
+    }
+    let (generic_reduction, generic_increase) = if adj < 0 {
+        let Ok(amount) = u16::try_from(adj.unsigned_abs()) else {
+            return Ok(None);
+        };
+        (amount, 0u16)
+    } else {
+        let Ok(amount) = u16::try_from(adj) else {
+            return Ok(None);
+        };
+        (0u16, amount)
+    };
+    let Some(min_raw) = mod_map.get("minimum_mana").and_then(Value::as_u64) else {
+        return Ok(None);
+    };
+    let Ok(minimum_mana) = u16::try_from(min_raw) else {
+        return Ok(None);
+    };
+    let Some(pred_value) = mod_map.get("predicate") else {
+        return Ok(None);
+    };
+    let predicate = lower_object_predicate_ext(
+        pred_value,
+        Some(&[Zone::Battlefield]),
+        None,
+        None,
+        ctx.schema_version,
+        true,
+        false,
+        false,
+    )?;
+
+    let (source_is_provider, target_condition) = if handler == ACTIVATION_COST_TARGETED_V2 {
+        let Some(sip) = mod_map.get("source_is_provider").and_then(Value::as_bool) else {
+            return Ok(None);
+        };
+        let Some(tc_map) = mod_map.get("target_condition").and_then(Value::as_object) else {
+            return Ok(None);
+        };
+        let Some(relation) = tc_map
+            .get("relation")
+            .and_then(Value::as_str)
+            .and_then(parse_activation_target_relation)
+        else {
+            return Ok(None);
+        };
+        let Some(tc_ctrl) = tc_map
+            .get("controller_relation")
+            .and_then(Value::as_str)
+            .and_then(parse_activation_controller_relation)
+        else {
+            return Ok(None);
+        };
+        let Some(tc_pred_value) = tc_map.get("predicate") else {
+            return Ok(None);
+        };
+        let tc_pred = lower_object_predicate_ext(
+            tc_pred_value,
+            Some(&[Zone::Battlefield]),
+            None,
+            None,
+            ctx.schema_version,
+            true,
+            false,
+            false,
+        )?;
+        (
+            sip,
+            Some(ActivationTargetCondition {
+                relation,
+                controller_relation: tc_ctrl,
+                predicate: tc_pred,
+            }),
+        )
+    } else {
+        (false, None)
+    };
+
+    let scale_by_source_power = if handler == ACTIVATION_COST_PUBLIC_QUANTITY_V3 {
+        let Some(mult_map) = mod_map.get("multiplier").and_then(Value::as_object) else {
+            return Ok(None);
+        };
+        if mult_map.get("kind").and_then(Value::as_str) != Some("source_power")
+            || generic_increase > 0
+        {
+            return Ok(None);
+        }
+        true
+    } else {
+        false
+    };
+
+    let modifier = ActivationCostModifier {
+        ability_scope,
+        affected_controller,
+        subject_relation,
+        predicate,
+        generic_reduction,
+        generic_increase,
+        minimum_mana,
+        source_is_provider,
+        target_condition,
+        scale_by_source_power,
+    };
+    modifier.validate().map_err(LoweringError::native)?;
+    Ok(Some(AbilityKind::ActivationCost { modifier }))
 }
 
 #[cfg(test)]
@@ -2191,5 +2419,142 @@ mod selected_cost_v3_tests {
             false,
         )
         .is_err());
+    }
+
+    #[test]
+    fn activation_cost_modifier_lowers_v1_v2_v3_and_fails_closed_on_untagged_scopes() {
+        let empty_pred = json!({
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [],
+            "types_any": [],
+            "zones": []
+        });
+        let record = crate::lowering::input::CardRecord::default();
+        let program = crate::lowering::input::CardProgram::default();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let make_ab = |handler: Value| AbilityIR {
+            key: "k:static:front:n1".into(),
+            event: "activation.mana_cost.modify".into(),
+            active_zone: "battlefield".into(),
+            effects: vec![],
+            handlers: vec![handler],
+            target_schema: None,
+            ..test_ability(&[])
+        };
+
+        // v2 Dwarven Mauler: equip targeting source reduces generic by 2.
+        let v2 = make_ab(json!({
+            "event": "activation.mana_cost.modify",
+            "handler_id": ACTIVATION_COST_TARGETED_V2,
+            "schema_version": 2,
+            "modifier": {
+                "ability_scope": "equip",
+                "controller_relation": "source_controller",
+                "generic_adjustment": -2,
+                "minimum_mana": 0,
+                "predicate": empty_pred,
+                "schema_version": 2,
+                "source_is_provider": false,
+                "subject_relation": "any",
+                "target_condition": {
+                    "controller_relation": "any",
+                    "predicate": empty_pred,
+                    "relation": "source"
+                }
+            }
+        }));
+        let Some(AbilityKind::ActivationCost { modifier: m2 }) =
+            lower_activation_cost_modifier(&ctx_v6, &v2).expect("v2 lowers")
+        else {
+            panic!("expected ActivationCost");
+        };
+        assert_eq!(m2.ability_scope, ActivationAbilityScope::Equip);
+        assert_eq!(m2.generic_reduction, 2);
+        assert_eq!(m2.generic_increase, 0);
+        assert_eq!(
+            m2.target_condition.as_ref().map(|tc| tc.relation),
+            Some(ActivationTargetRelation::Source)
+        );
+
+        // v1 Training Grounds: creature abilities cost 2 less, floor 1.
+        let v1 = make_ab(json!({
+            "event": "activation.mana_cost.modify",
+            "handler_id": ACTIVATION_COST_FIXED_V1,
+            "schema_version": 1,
+            "modifier": {
+                "ability_scope": "all",
+                "controller_relation": "source_controller",
+                "generic_adjustment": -2,
+                "minimum_mana": 1,
+                "predicate": empty_pred,
+                "schema_version": 1,
+                "subject_relation": "query"
+            }
+        }));
+        let Some(AbilityKind::ActivationCost { modifier: m1 }) =
+            lower_activation_cost_modifier(&ctx_v6, &v1).expect("v1 lowers")
+        else {
+            panic!("expected ActivationCost");
+        };
+        assert_eq!(m1.minimum_mana, 1);
+
+        // v3 Agatha: source_power scaling.
+        let v3 = make_ab(json!({
+            "event": "activation.mana_cost.modify",
+            "handler_id": ACTIVATION_COST_PUBLIC_QUANTITY_V3,
+            "schema_version": 3,
+            "modifier": {
+                "ability_scope": "all",
+                "controller_relation": "source_controller",
+                "generic_adjustment": -1,
+                "minimum_mana": 1,
+                "multiplier": { "kind": "source_power" },
+                "predicate": empty_pred,
+                "schema_version": 3,
+                "subject_relation": "query"
+            }
+        }));
+        let Some(AbilityKind::ActivationCost { modifier: m3 }) =
+            lower_activation_cost_modifier(&ctx_v6, &v3).expect("v3 lowers")
+        else {
+            panic!("expected ActivationCost");
+        };
+        assert!(m3.scale_by_source_power);
+
+        // Untagged scopes fail closed.
+        for scope in ["boast", "ninjutsu", "room_unlock"] {
+            let ab = make_ab(json!({
+                "event": "activation.mana_cost.modify",
+                "handler_id": ACTIVATION_COST_FIXED_V1,
+                "schema_version": 1,
+                "modifier": {
+                    "ability_scope": scope,
+                    "controller_relation": "source_controller",
+                    "generic_adjustment": -1,
+                    "minimum_mana": 0,
+                    "predicate": empty_pred,
+                    "schema_version": 1,
+                    "subject_relation": "any"
+                }
+            }));
+            assert!(
+                lower_activation_cost_modifier(&ctx_v6, &ab)
+                    .expect("no error")
+                    .is_none(),
+                "scope {scope} must fail closed"
+            );
+        }
     }
 }

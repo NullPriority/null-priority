@@ -29,7 +29,7 @@ use self::granted::{is_catalogless_granted_battlefield_activation, lower_catalog
 use self::keywords::{crew_activation, level_up_activation, try_non_battlefield_access};
 use self::mana::{SELECTED_COST_V3, lower_mana_result, parse_mana_spend_restriction, public_quantity_mana, source_chosen_color};
 use self::pricing::{compact_cost_schema_matches, is_verified_gain_life_builtin_key, price_options};
-use self::requirements::{activation_limit_value, checked_life_payment, checked_power_up_descriptor, lower_activation_conditions, lower_legendary_creature_reduction, lower_local_mana_adjustment, loyalty_activation, push_activation_limit, source_counter_cost};
+use self::requirements::{activation_limit_value, checked_boast_descriptor, checked_life_payment, checked_power_up_descriptor, lower_activation_conditions, lower_legendary_creature_reduction, lower_local_mana_adjustment, loyalty_activation, push_activation_limit, source_counter_cost};
 use self::selected_costs::{basic_land_subtype_pair, is_fixed_basic_land_search, is_mana_tap_or_sacrifice_supplemental, selected_object_payment};
 use self::zone_returns::{is_aura_self_bounce_return, own_graveyard_return, parse_pending_announced_x_activation_cost, parse_pending_energy_activation_cost};
 
@@ -53,6 +53,14 @@ fn parse_wave5a_public_activation_timing(
         "opponents_sorcery" if flags.sorcery_speed => Some(ActivationTiming::OpponentsSorcery),
         _ => None,
     }
+}
+
+/// Lower static activation mana cost modifiers (`activation.mana_cost.modify`).
+pub fn lower_activation_cost_modifier(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    mana::lower_activation_cost_modifier(ctx, ability)
 }
 
 /// Emit the legacy fixed tap-for-one carrier for an intrinsic mana color.
@@ -483,6 +491,10 @@ pub fn lower_activation(
 
         if let Some(power_up) = checked_power_up_descriptor(ctx, ability, raw, &mut requirements)? {
             expected.insert("power_up".into(), power_up);
+        }
+
+        if checked_boast_descriptor(ctx, ability, raw, &mut requirements)? {
+            expected.insert("boast".into(), json!(true));
         }
 
         if let Some(raw_limit) = raw.get("activation_limit") {

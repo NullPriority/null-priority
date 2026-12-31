@@ -619,6 +619,9 @@ pub(crate) fn evaluate_restored_public_condition(
         PublicCondition::ControllerMoreLifeThanOpponent => {
             Err(unsupported("conditions.public.controller_more_life_than_opponent"))
         }
+        PublicCondition::UniquePlayerMaximum { .. } => {
+            Err(unsupported("conditions.public.unique_player_maximum"))
+        }
     }
 }
 

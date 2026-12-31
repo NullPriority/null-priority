@@ -755,6 +755,7 @@ mod tests {
             previous_effect_result: None,
             triggered_modes: vec![],
             triggered_target_groups: vec![],
+            triggered_damage_shares: vec![],
             trigger_declaration: None,
             ward_payment: None,
             counter_target_snapshot: None,

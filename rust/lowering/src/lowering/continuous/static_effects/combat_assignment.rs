@@ -254,4 +254,71 @@ mod tests {
             serde_json::from_str::<TakeInitiativeSpec>(r#"{"schema_version":1,"x":2}"#).is_err()
         );
     }
+
+    #[test]
+    fn toughness_assignment_lowers_all_four_scopes_and_rejects_unknown_scope() {
+        let record = CardRecord::default();
+        let program = sample_program();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+
+        let make_tough = |scope: &str, t_gt_p: bool, keywords: Value| {
+            let handler = json!({
+                "event": "characteristics.evaluate",
+                "fragment": {
+                    "kind": "toughness_assignment_rule",
+                    "value": {
+                        "during_controller_turn": false,
+                        "predicate": battlefield_predicate(keywords),
+                        "schema_version": 1,
+                        "scope": scope,
+                        "toughness_greater_than_power": t_gt_p
+                    }
+                },
+                "handler_id": HANDLER_TOUGHNESS_ASSIGNMENT_V1,
+                "schema_version": 1
+            });
+            make_ability(&[CAP_TOUGHNESS_ASSIGNMENT], handler)
+        };
+
+        // Ghalta the Immovable / Ancient Lumberknot / Bedrock Tortoise
+        let ghalta = make_tough("controller", true, json!([]));
+        let spec = lower_toughness_assignment_v1(&ctx_v6, &ghalta, &ghalta.handlers[0])
+            .expect("controller t>p toughness assignment lowers");
+        assert_eq!(spec.scope, ToughnessAssignmentScope::Controller);
+        assert!(spec.toughness_greater_than_power);
+        assert!(!spec.during_controller_turn);
+        assert!(lower_toughness_assignment_v1(&ctx_v5, &ghalta, &ghalta.handlers[0]).is_err());
+
+        // Doran, the Siege Tower
+        let doran = make_tough("all", false, json!([]));
+        let spec = lower_toughness_assignment_v1(&ctx_v6, &doran, &doran.handlers[0])
+            .expect("all toughness assignment lowers");
+        assert_eq!(spec.scope, ToughnessAssignmentScope::All);
+        assert!(!spec.toughness_greater_than_power);
+
+        // Bark of Doran / Solid Footing
+        let bark = make_tough("attached", true, json!([]));
+        let spec = lower_toughness_assignment_v1(&ctx_v6, &bark, &bark.handlers[0])
+            .expect("attached t>p toughness assignment lowers");
+        assert_eq!(spec.scope, ToughnessAssignmentScope::Attached);
+        assert!(spec.toughness_greater_than_power);
+
+        let solid = make_tough("attached", false, json!(["vigilance"]));
+        let spec = lower_toughness_assignment_v1(&ctx_v6, &solid, &solid.handlers[0])
+            .expect("attached vigilance toughness assignment lowers");
+        assert_eq!(spec.scope, ToughnessAssignmentScope::Attached);
+        assert!(!spec.toughness_greater_than_power);
+
+        // Streetwise Negotiator
+        let negotiator = make_tough("self", false, json!([]));
+        let spec = lower_toughness_assignment_v1(&ctx_v6, &negotiator, &negotiator.handlers[0])
+            .expect("self toughness assignment lowers");
+        assert_eq!(spec.scope, ToughnessAssignmentScope::SelfPermanent);
+        assert!(!spec.toughness_greater_than_power);
+
+        // Unsupported scope fails closed.
+        let bad = make_tough("opponents", false, json!([]));
+        assert!(lower_toughness_assignment_v1(&ctx_v6, &bad, &bad.handlers[0]).is_err());
+    }
 }

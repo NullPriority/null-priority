@@ -476,6 +476,28 @@ pub(super) fn validate_modifiers(
                 ));
             }
         }
+        Operation::ModifyBoundEntryObject { modifier } => {
+            if version < 6
+                || !matches!(ability.kind, AbilityKind::Triggered { .. })
+                || !targets.is_empty()
+                || !modifier.is_valid()
+            {
+                return Err(invalid_artifact(
+                    "bound entry object modifier requires an untargeted V6 triggered ability",
+                ));
+            }
+        }
+        Operation::ModifyBoundAttackerDynamic { keywords, .. } => {
+            if version < 6
+                || !matches!(ability.kind, AbilityKind::Triggered { .. })
+                || !targets.is_empty()
+                || !super::modifiers::keywords_unique(keywords)
+            {
+                return Err(invalid_artifact(
+                    "dynamic bound attacker modifier requires an untargeted V6 triggered ability",
+                ));
+            }
+        }
         Operation::ModifySource { modifier } => {
             let untargeted = targets.is_empty()
                 && (stack_activation(&ability.kind)

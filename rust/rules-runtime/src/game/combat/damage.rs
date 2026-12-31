@@ -1,13 +1,13 @@
 use super::{CombatError, SlotInputs, declaration_slot_id, invalid_selection, invalid_state};
 use crate::game::artifacts::{
-    AbilityKind, Catalog, GrantedAbility, Keyword, RecipientBinding,
+    AbilityKind, Catalog, GrantedAbility, Keyword, RecipientBinding, ToughnessAssignmentScope,
 };
 use crate::game::events::{self, DamageProposal, DamageSource, DamageTarget, EventId, EventKind};
 use crate::game::layers::{
     CharacteristicFacts, CharacteristicRead, EffectiveCreature, MatchContext,
     active_source_abilities, current_characteristics, effective_creature, public_condition_holds,
 };
-use crate::game::state::{ObjectRef, SeatId, State};
+use crate::game::state::{AttachmentTarget, ObjectRef, SeatId, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -587,12 +587,12 @@ fn build_options(
             continue;
         }
         let creature = &creatures[&source];
-        let power = creature.power.max(0) as u32;
+        let amount = combat_damage_assignment_amount(catalog, state, source, creature)?;
         let eligible = creature_participates_in_step(state, source, creature, step);
-        if eligible && power > 0 && !targets.is_empty() {
+        if eligible && amount > 0 && !targets.is_empty() {
             options.push(DamageAssignmentOption {
                 source,
-                amount: power,
+                amount,
                 targets,
                 suggested: Vec::new(),
                 spill_target,
@@ -600,6 +600,63 @@ fn build_options(
         }
     }
     Ok(options)
+}
+
+/// CR 510.1a: Compute a creature's combat damage assignment amount without
+/// mutating its power or caching eligibility across source departure.
+fn combat_damage_assignment_amount(
+    catalog: &Catalog,
+    state: &State,
+    subject: ObjectRef,
+    creature: &EffectiveCreature,
+) -> Result<u32, CombatError> {
+    let read = CharacteristicRead::new(state, catalog);
+    let subject_card = state.object(subject)?;
+    let Some(subject_facts) = read.current(subject)? else {
+        return Ok(creature.power.max(0) as u32);
+    };
+    let active_player = state.active_player();
+    for permanent in state.battlefield() {
+        let source_ref = permanent.reference();
+        let Some(abilities) = active_source_abilities(&read, source_ref)? else {
+            continue;
+        };
+        for ability in abilities.programs {
+            let AbilityKind::ToughnessAssignment { rule } = &ability.kind else {
+                continue;
+            };
+            if rule.during_controller_turn && active_player != permanent.controller {
+                continue;
+            }
+            let in_scope = match rule.scope {
+                ToughnessAssignmentScope::All => true,
+                ToughnessAssignmentScope::Controller => {
+                    subject_card.controller == permanent.controller
+                }
+                ToughnessAssignmentScope::SelfPermanent => subject == source_ref,
+                ToughnessAssignmentScope::Attached => {
+                    permanent.attached_to == Some(AttachmentTarget::Object(subject))
+                }
+            };
+            if !in_scope {
+                continue;
+            }
+            if rule.toughness_greater_than_power && creature.toughness <= creature.power {
+                continue;
+            }
+            if crate::game::layers::predicates::matches(
+                &subject_facts,
+                &rule.predicate,
+                MatchContext {
+                    controller: permanent.controller,
+                    source: Some(source_ref),
+                },
+            ) {
+                return Ok(creature.toughness.max(0) as u32);
+            }
+        }
+    }
+    Ok(creature.power.max(0) as u32)
 }
 
 pub fn automatic_damage(

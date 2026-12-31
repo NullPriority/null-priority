@@ -110,16 +110,12 @@ pub(super) fn validate_result_operands(
             let split_origin_ok = source
                 || (catalog.schema_version() >= 6
                     && matches!(allocation, AllocatedDamage::Split { .. })
-                    && stack_activation(&ability.kind));
+                    && (stack_activation(&ability.kind)
+                        || matches!(ability.kind, AbilityKind::Triggered { .. })));
             if !split_origin_ok {
-                return Err(invalid_artifact(if matches!(
-                    ability.kind,
-                    AbilityKind::Triggered { .. }
-                ) {
-                    "triggered allocated damage requires persisted damage_shares carrier on StackEntry"
-                } else {
-                    "allocated damage needs one exact resolving spell or V6 activated group"
-                }));
+                return Err(invalid_artifact(
+                    "allocated damage needs one exact resolving spell or V6 activated/triggered group",
+                ));
             }
             if !targets.is_empty() || instructions.is_empty() {
                 return Err(invalid_artifact(
@@ -625,7 +621,8 @@ pub(super) fn validate_result_operands(
                     CreatureTypeChoiceEffect::SetSubtypes {
                         targets: CreatureTypeTargetSet::Target0,
                     } => targets.first().is_some_and(|requirement| {
-                        is_permanent_target_requirement(requirement, catalog.schema_version())
+                        matches!(requirement, TargetRequirement::Creature)
+                            || matches!(requirement, TargetRequirement::Object { predicate } if battlefield_creature(predicate))
                     }),
                     CreatureTypeChoiceEffect::Result {
                         kind: ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss,
@@ -644,6 +641,10 @@ pub(super) fn validate_result_operands(
                     }
                     | CreatureTypeChoiceEffect::Result {
                         target_player: Some(_),
+                        ..
+                    }
+                    | CreatureTypeChoiceEffect::Result {
+                        kind: ChosenCreatureTypeResult::ControlledCreatureTreasure,
                         ..
                     } => false,
                     CreatureTypeChoiceEffect::SetSubtypes { .. }
@@ -1216,7 +1217,7 @@ mod tests {
             .is_err()
         );
 
-        // Triggered ability rejected with explicit damage_shares diagnostic.
+        // V6 triggered fixed-total Split admitted via StackEntry.triggered_damage_shares.
         let trig_ab = make_ability(
             AbilityKind::Triggered {
                 event: TriggerEvent::SelfAttacked,
@@ -1230,15 +1231,34 @@ mod tests {
                 false,
             ),
         );
-        let trig_err = validate_result_operands(
-            &v6,
-            &trig_ab,
-            &[],
-            &trig_ab.instructions,
-            &trig_ab.target_groups,
-            &split_op,
-        )
-        .unwrap_err();
-        assert!(trig_err.detail.contains("damage_shares"));
+        assert!(
+            validate_result_operands(
+                &v6,
+                &trig_ab,
+                &[],
+                &trig_ab.instructions,
+                &trig_ab.target_groups,
+                &split_op,
+            )
+            .is_ok()
+        );
+        // Triggered variable SplitAmount(AnnouncedX) still rejected.
+        let trig_x_op = Operation::AllocatedDamage {
+            allocation: AllocatedDamage::SplitAmount {
+                group: TargetGroupId(0),
+                total: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            },
+        };
+        assert!(
+            validate_result_operands(
+                &v6,
+                &trig_ab,
+                &[],
+                &[trig_x_op.clone()],
+                &trig_ab.target_groups,
+                &trig_x_op,
+            )
+            .is_err()
+        );
     }
 }

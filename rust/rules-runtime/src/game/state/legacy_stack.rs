@@ -180,6 +180,7 @@ impl LegacyStackRegion {
                 note: None,
                 triggered_modes: Vec::new(),
                 triggered_target_groups: Vec::new(),
+                triggered_damage_shares: Vec::new(),
                 trigger_declaration: None,
                 reflexive_body: Vec::new(),
                 reflexive_paid_x: None,

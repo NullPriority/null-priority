@@ -154,6 +154,7 @@ pub struct BlockPairInput<'a> {
 pub enum DeclarationRestriction {
     CantAttack,
     CantBlock,
+    CantAttackOrBlock,
     BlockOnly {
         allow: ObjectPredicate,
     },
@@ -232,6 +233,7 @@ impl DeclarationRestriction {
                         }))
             }
             Self::CantAttack
+            | Self::CantAttackOrBlock
             | Self::BlockOnly { .. }
             | Self::CantBeBlockedBy { .. }
             | Self::CantBeBlockedByColor { .. }
@@ -272,6 +274,7 @@ impl DeclarationRestriction {
         match self {
             Self::CantBlock | Self::CantBeBlocked => Ok(()),
             Self::CantAttack
+            | Self::CantAttackOrBlock
             | Self::CantBeBlockedByPowerGreater
             | Self::CantBeBlockedByPowerLess
             | Self::Flying
@@ -515,6 +518,9 @@ fn attacker_self_blocked(creature: &CharacteristicFacts) -> bool {
         || creature
             .declaration_rules
             .contains(&DeclarationRestriction::CantAttack)
+        || creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::CantAttackOrBlock)
 }
 
 /// Test whether a creature may be declared as an attacker under its own restrictions.
@@ -591,6 +597,9 @@ pub(super) fn blocker_allows_own_declaration(
     if creature
         .declaration_rules
         .contains(&DeclarationRestriction::CantBlock)
+        || creature
+            .declaration_rules
+            .contains(&DeclarationRestriction::CantAttackOrBlock)
     {
         return Ok(false);
     }
@@ -755,6 +764,9 @@ pub fn block_evasion_rejection(
     if blocker
         .declaration_rules
         .contains(&DeclarationRestriction::CantBlock)
+        || blocker
+            .declaration_rules
+            .contains(&DeclarationRestriction::CantAttackOrBlock)
     {
         return Some(BlockRejection::CantBlock);
     }
@@ -808,6 +820,7 @@ pub fn block_evasion_rejection(
         match rule {
             DeclarationRestriction::CantAttack
             | DeclarationRestriction::CantBlock
+            | DeclarationRestriction::CantAttackOrBlock
             | DeclarationRestriction::BlockOnly { .. }
             | DeclarationRestriction::CantAttackOrBlockUnless { .. }
             | DeclarationRestriction::CantAttackUnlessDefendingPlayerControls { .. }

@@ -793,6 +793,7 @@ impl CastCostModifier {
                     | TurnMetric::CardsDrawn { scope }
                     | TurnMetric::LifeGained { scope }
                     | TurnMetric::LifeLost { scope }
+                    | TurnMetric::MaxPlayerLifeLost { scope }
                     | TurnMetric::CreaturesDied { scope }
                     | TurnMetric::PermanentsLeft { scope, .. }
                     | TurnMetric::PermanentsEntered { scope, .. }
@@ -829,6 +830,94 @@ impl CastCostModifier {
             {
                 return Err("cast cost modifier quantity requires an admitted stable domain");
             }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationAbilityScope {
+    #[default]
+    All,
+    Equip,
+    Nonmana,
+    Cycling,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationSubjectRelation {
+    #[default]
+    Any,
+    Query,
+    OtherEquipment,
+    EnchantedObject,
+}
+
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ActivationTargetRelation {
+    #[default]
+    Source,
+    Attached,
+    Query,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActivationTargetCondition {
+    pub relation: ActivationTargetRelation,
+    #[serde(default)]
+    pub controller_relation: AffectedSpellController,
+    #[serde(default)]
+    pub predicate: ObjectPredicate,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActivationCostModifier {
+    #[serde(default)]
+    pub ability_scope: ActivationAbilityScope,
+    #[serde(default)]
+    pub affected_controller: AffectedSpellController,
+    #[serde(default)]
+    pub subject_relation: ActivationSubjectRelation,
+    #[serde(default)]
+    pub predicate: ObjectPredicate,
+    #[serde(default)]
+    pub generic_reduction: u16,
+    #[serde(default)]
+    pub generic_increase: u16,
+    #[serde(default)]
+    pub minimum_mana: u16,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub source_is_provider: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_condition: Option<ActivationTargetCondition>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub scale_by_source_power: bool,
+}
+
+impl ActivationCostModifier {
+    pub fn validate(&self) -> Result<(), &'static str> {
+        if self.generic_reduction == 0 && self.generic_increase == 0 {
+            return Err("activation cost modifiers must be positive");
+        }
+        if self.generic_reduction > 0 && self.generic_increase > 0 {
+            return Err("activation cost modifiers cannot both reduce and increase cost");
+        }
+        if self.scale_by_source_power && self.generic_increase > 0 {
+            return Err("source-power activation cost scaling only supports reductions");
+        }
+        self.predicate
+            .validate()
+            .map_err(|_| "invalid activation cost modifier predicate")?;
+        if let Some(target_condition) = &self.target_condition {
+            target_condition
+                .predicate
+                .validate()
+                .map_err(|_| "invalid activation cost modifier target_condition")?;
         }
         Ok(())
     }

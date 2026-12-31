@@ -209,6 +209,39 @@ pub(crate) fn lower_choose_fixed_attacking_token_destinations(
         )?,
     };
 
+    // Older V6 packs used the same destination enum for a free assignment
+    // and one assignment per opponent. Re-project the audited fixed shapes
+    // with explicit multiplicity. Leave unrelated forms on the legacy path.
+    let destination_scope = if player == "$controller"
+        && !declared_defender_token
+        && !other_attacker_token_result
+        && matches!(entry_ver, 1 | 2 | 3 | 5 | 8)
+    {
+        match (
+            entry_ver,
+            map.contains_key("opponent_scope"),
+            destination_scope,
+            map.contains_key("copy_of"),
+        ) {
+            (1 | 2 | 5, false, _, false) | (8, false, _, true) => {
+                AttackDestinationScope::ChooseAnyDefender
+            }
+            (3, true, AttackDestinationScope::OpponentPlayer, false) => {
+                AttackDestinationScope::EachOpponentPlayer
+            }
+            (3, true, AttackDestinationScope::OpponentPlayerOrPlaneswalker, false) => {
+                AttackDestinationScope::EachOpponentOrTheirPlaneswalker
+            }
+            _ => {
+                return Err(err(
+                    "inconsistent fixed attacking token entry version, source or opponent scope",
+                ));
+            }
+        }
+    } else {
+        destination_scope
+    };
+
     let source = if map.contains_key("copy_of") {
         if map.contains_key("name") || map.contains_key("characteristics") {
             return Err(err(
@@ -441,6 +474,86 @@ mod tests {
     }
 
     #[test]
+    fn attack_destination_scope_round_trip_distinguishes_free_and_each_opponent() {
+        let (rec, prog) = test_record_program(
+            "creature.attacks",
+            "battlefield",
+            vec![
+                "token.creation.fixed_definition",
+                "token.creation.fixed_attacking_definition",
+                "token.creation.fixed_per_opponent_attacking_definition",
+            ],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut effect = json!({
+            "op": "choose_fixed_attacking_token_destinations",
+            "player": "$controller",
+            "name": "Human Token",
+            "quantity": 1,
+            "tapped": true,
+            "token_entry_version": 1,
+            "characteristics": {
+                "colors": ["W"],
+                "literal_token_name_version": 1,
+                "power": "1",
+                "toughness": "1",
+                "type_line": "Token Creature \u{2014} Human"
+            }
+        });
+        let scope = |input: &serde_json::Value| {
+            let operation = lower_choose_fixed_attacking_token_destinations(
+                &ctx,
+                input.as_object().unwrap(),
+                &[],
+                &mut Vec::new(),
+            )
+            .unwrap();
+            let wire = serde_json::to_vec(&operation).unwrap();
+            match serde_json::from_slice::<Operation>(&wire).unwrap() {
+                Operation::ChooseAttackingTokenDestinations {
+                    destination_scope, ..
+                } => destination_scope,
+                other => panic!("expected an attack destination program, got {other:?}"),
+            }
+        };
+        let free = scope(&effect);
+        effect["token_entry_version"] = json!(3);
+        effect["opponent_scope"] = json!({
+            "schema_version": 1, "destination": "opponent_player_or_planeswalker"
+        });
+        let each = scope(&effect);
+        effect["opponent_scope"]["destination"] = json!("opponent_player");
+        let forced = scope(&effect);
+        assert_ne!(
+            free, each,
+            "one freely aimed token and one token per opponent need distinct semantics"
+        );
+        assert_ne!(each, forced);
+        assert_ne!(free, forced);
+        assert_ne!(forced, AttackDestinationScope::OpponentPlayer);
+        // Older packs encoded BOTH free and per-opponent rows as this
+        // value. Keep the old wire value unambiguous by requiring re-export.
+        assert_ne!(free, AttackDestinationScope::OpponentPlayerOrPlaneswalker);
+        assert_ne!(each, AttackDestinationScope::OpponentPlayerOrPlaneswalker);
+        effect.as_object_mut().unwrap().remove("opponent_scope");
+        let mut derivatives = Vec::new();
+        assert!(
+            lower_choose_fixed_attacking_token_destinations(
+                &ctx,
+                effect.as_object().unwrap(),
+                &[],
+                &mut derivatives,
+            )
+            .is_err()
+        );
+        assert!(derivatives.is_empty());
+    }
+
+    #[test]
     fn choose_myriad_token_destinations_lowers_exact_corpus_shape() {
         let (rec, prog) = test_record_program(
             "creature.attacks",
@@ -628,7 +741,7 @@ mod tests {
                 amount: AmountExpr::Fixed(1),
                 tapped: true,
                 cleanup: Some(TokenCleanup::SacrificeAtEndStep),
-                destination_scope: AttackDestinationScope::OpponentPlayerOrPlaneswalker,
+                destination_scope: AttackDestinationScope::ChooseAnyDefender,
                 declared_defender_token: false,
                 other_attacker_token_result: false,
             } => {

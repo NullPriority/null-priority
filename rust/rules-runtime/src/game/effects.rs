@@ -41,7 +41,7 @@ mod choose_mana;
 mod choose_option;
 mod conditional_counter;
 mod controlled_attachment_set;
-mod counter_followup;
+pub(crate) mod counter_followup;
 mod cumulative_upkeep;
 pub(crate) mod delayed;
 mod delayed_schedule;
@@ -1314,6 +1314,9 @@ fn movement_proposals(
     operation: &Operation,
     target: Option<Target>,
 ) -> Result<Vec<ZoneProposal>, Error> {
+    if let Operation::ReanimateControllerGraveyardTop { .. } = operation {
+        return zone_results::top_graveyard_creature(state, catalog, entry.object.controller);
+    }
     if let Operation::ReturnContextCardLkiToOwnerHand {
         require_graveyard,
         expected_zone_change_counter,
@@ -2729,6 +2732,7 @@ fn execute_v4_path(
             Operation::Library {
                 instruction:
                     LibraryInstruction::Selection { .. }
+                    | LibraryInstruction::VariableSelection { .. }
                     | LibraryInstruction::SearchTargetControllerBasic { .. },
             }
             | Operation::SelectFromHand { .. } => {
@@ -3769,6 +3773,28 @@ fn execute_instruction(
             }
             layers::add_until_end_of_turn(state, catalog, attacker, modifier.clone())?;
         }
+        Operation::ModifyBoundAttackerDynamic {
+            power,
+            toughness,
+            keywords,
+        } => {
+            return Ok(completed(modifiers::modify_bound_attacker_dynamic(
+                state,
+                catalog,
+                entry,
+                power,
+                toughness,
+                keywords,
+            )?));
+        }
+        Operation::ModifyBoundEntryObject { modifier } => {
+            return Ok(completed(modifiers::modify_bound_entry_object(
+                state,
+                catalog,
+                entry,
+                modifier,
+            )?));
+        }
         Operation::ModifyOtherDeclaredAttackers { modifier } => {
             if !modifier.is_valid() {
                 return Err(invalid_artifact("invalid other attackers modifier"));
@@ -4785,7 +4811,7 @@ fn execute_instruction(
                     counter_followup::CounterDestination::OwnerLibraryBottom
                 }
             };
-            let outcome = counter_followup::counter_target_with_destination(
+            let outcome = counter_followup::counter_context_target_with_destination(
                 catalog, state, entry, stack_id, dest,
             )?;
             let countered = matches!(outcome, counter_followup::CounterOutcome::Countered { .. });
@@ -5179,11 +5205,10 @@ fn execute_instruction(
                 "destroy_all_with_followup requires multi-step destroy-all followup helper",
             ));
         }
-        Operation::AttachTargetToEntry { .. } => {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "attach_target_to_entry requires entry-object attachment helper",
-            ));
+        Operation::AttachTargetToEntry { target } => {
+            return Ok(completed(modifiers::attach_target_to_entry(
+                state, catalog, entry, *target,
+            )?));
         }
         Operation::AttachSourceToEntry => {
             return Ok(completed(modifiers::attach_source_to_entry(
@@ -7777,6 +7802,7 @@ mod modify_selection_dynamic_tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {
@@ -7939,6 +7965,7 @@ mod p1_f_effect_tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {
@@ -8856,6 +8883,86 @@ mod p1_f_effect_tests {
         ));
         assert_eq!(hand_state.objects_in(opponent, Zone::Hand).len(), 1);
         assert!(hand_state.objects_in(CASTER, Zone::Hand).is_empty());
+    }
+
+    #[test]
+    fn reanimate_top_creature_is_read_at_resolution_from_the_correct_graveyard() {
+        use crate::game::artifacts::{
+            ReanimateDelayedDeparture, ReanimateDeparture, ReanimateEndStep,
+            ReanimateFollowup, ReanimateHasteDuration,
+        };
+        let op = Operation::ReanimateControllerGraveyardTop {
+            tapped: false,
+            followup: Some(Box::new(ReanimateFollowup {
+                haste_duration: Some(ReanimateHasteDuration::UntilEndOfTurn),
+                delayed_departure: Some(ReanimateDelayedDeparture {
+                    departure: ReanimateDeparture::Exile,
+                    end_step: ReanimateEndStep::Next,
+                    exile_on_leave: false,
+                }),
+                ..ReanimateFollowup::default()
+            })),
+        };
+        let catalog = fixture_catalog_v6(vec![
+            card_def(SPELL_ID, "Top Creature", CardType::Instant, vec![], vec![op.clone()]),
+            card_def(CREATURE_ID, "Bear", CardType::Creature, vec![], vec![]),
+        ]).unwrap();
+        let dead = |id: &str, owner| FixtureCard {
+            definition: id.into(), owner, controller: owner, zone: Zone::Graveyard,
+            tapped: false, commander: false,
+        };
+        for mask in 0_u32..16 {
+            let mut cards = vec![FixtureCard {
+                definition: SPELL_ID.into(), owner: CASTER, controller: CASTER,
+                zone: Zone::Hand, tapped: false, commander: false,
+            }];
+            for position in 0..4 {
+                cards.push(dead(if mask & (1_u32 << position) != 0 {
+                    CREATURE_ID
+                } else {
+                    SPELL_ID
+                }, CASTER));
+            }
+            cards.push(dead(CREATURE_ID, SeatId(1)));
+            let mut state = fixture_state(&catalog, "top-creature-mask", cards);
+            let spell = state.card(state.objects_in(CASTER, Zone::Hand)[0]).unwrap().reference();
+            let source = state.move_object(spell, Zone::Stack, Some(CASTER)).unwrap();
+            let entry = stack_entry(source, Vec::new());
+            let grave = state.objects_in(CASTER, Zone::Graveyard).to_vec();
+            let result = movement_proposals(&state, &catalog, &entry, &op, None).unwrap();
+            if mask == 0 {
+                assert!(result.is_empty());
+            } else {
+                let expected = grave[mask.ilog2() as usize];
+                assert_eq!(result.len(), 1);
+                assert_eq!(result[0].object, state.card(expected).unwrap().reference());
+                assert_eq!(result[0].origin, Zone::Graveyard);
+                assert_eq!(result[0].destination, Zone::Battlefield);
+                assert_eq!(result[0].controller, Some(CASTER));
+            }
+            assert_eq!(state.objects_in(CASTER, Zone::Graveyard), grave.as_slice());
+
+            // Removing the other seat’s newest creature cannot alter the result.
+            let newest = state.card(state.objects_in(SeatId(1), Zone::Graveyard)[0]).unwrap().reference();
+            let shift = ZoneProposal::for_object(&state, newest, Zone::Exile, None).unwrap();
+            let moved = commit_fixture_zone_moves(&mut state, &catalog, vec![shift]);
+            assert_eq!(moved.len(), 1);
+            assert_eq!(movement_proposals(&state, &catalog, &entry, &op, None).unwrap(), result);
+
+            if let Some(candidate) = result.first() {
+                let leave = ZoneProposal::for_object(&state, candidate.object, Zone::Exile, None).unwrap();
+                let removed = commit_fixture_zone_moves(&mut state, &catalog, vec![leave]);
+                assert_eq!(removed.len(), 1);
+                let remaining = mask ^ (1_u32 << mask.ilog2());
+                let again = movement_proposals(&state, &catalog, &entry, &op, None).unwrap();
+                if remaining == 0 {
+                    assert!(again.is_empty());
+                } else {
+                    assert_eq!(again.len(), 1);
+                    assert_eq!(again[0].object.id, grave[remaining.ilog2() as usize]);
+                }
+            }
+        }
     }
 
     #[test]

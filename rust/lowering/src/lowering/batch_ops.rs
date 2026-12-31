@@ -608,8 +608,8 @@ pub fn lower_cumulative_upkeep(
 // 6. counter_stack_followup / resolve_stack_counter_followup -> CounterStackFollowup
 // ============================================================================
 
-/// Lower `resolve_stack_counter_followup` (Phase A `schema_version == 1`) and
-/// `counter_stack_followup` shapes into [`Operation::CounterStackFollowup`].
+/// Lower `resolve_stack_counter_followup` and `counter_stack_followup` shapes
+/// into [`Operation::CounterStackFollowup`].
 ///
 /// Phase A accepts:
 /// - `resolve_stack_counter_followup` with exact keys
@@ -619,8 +619,9 @@ pub fn lower_cumulative_upkeep(
 ///   `["op", "stack", "followups"]`), target `"$target.0"` / `0`, non-empty body,
 ///   and `targets.len() == 1`.
 ///
-/// Schema versions `2 | 3 | 5 | 6 | 7 | 8` fail closed explicitly until their
-/// respective followup primitives land.
+/// Schema versions `2 | 3 | 5 | 6 | 7 | 8` validate their exact producer
+/// contract shapes and fail closed with the specific missing runtime primitive
+/// until the shared `stack_followup_shared.patch` runtime changes land.
 pub fn lower_counter_stack_followup(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -641,29 +642,39 @@ pub fn lower_counter_stack_followup(
             let ver = map.get("schema_version").and_then(as_u16).ok_or_else(|| {
                 err("resolve_stack_counter_followup requires integer `schema_version`")
             })?;
-            if ver != 1 {
-                return Err(err(format!(
-                    "resolve_stack_counter_followup schema_version {ver} is not supported yet (Phase A supports only schema_version 1)"
-                )));
+            match ver {
+                1 => {
+                    require_keys_with_optional(
+                        map,
+                        &["op", "schema_version", "stack", "followups"],
+                        &["counter_destination"],
+                    )?;
+                    let target = parse_stack_target_slot(req_field(map, "stack")?)?;
+                    let items = map
+                        .get("followups")
+                        .and_then(Value::as_array)
+                        .ok_or_else(|| {
+                            err("resolve_stack_counter_followup `followups` must be an array")
+                        })?;
+                    if items.is_empty() || items.len() > 2 {
+                        return Err(err(
+                            "resolve_stack_counter_followup requires 1 or 2 followups in Phase A",
+                        ));
+                    }
+                    (target, items)
+                }
+                2 => return Err(validate_counter_followup_v2_and_fail(map)),
+                3 => return Err(validate_counter_followup_v3_and_fail(map)),
+                5 => return Err(validate_counter_followup_v5_and_fail(map)),
+                6 => return Err(validate_counter_followup_v6_and_fail(map)),
+                7 => return Err(validate_counter_followup_v7_and_fail(map)),
+                8 => return Err(validate_counter_followup_v8_and_fail(map)),
+                _ => {
+                    return Err(err(format!(
+                        "resolve_stack_counter_followup schema_version {ver} is not supported yet (Phase A supports only schema_version 1)"
+                    )));
+                }
             }
-            require_keys_with_optional(
-                map,
-                &["op", "schema_version", "stack", "followups"],
-                &["counter_destination"],
-            )?;
-            let target = parse_stack_target_slot(req_field(map, "stack")?)?;
-            let items = map
-                .get("followups")
-                .and_then(Value::as_array)
-                .ok_or_else(|| {
-                    err("resolve_stack_counter_followup `followups` must be an array")
-                })?;
-            if items.is_empty() || items.len() > 2 {
-                return Err(err(
-                    "resolve_stack_counter_followup requires 1 or 2 followups in Phase A",
-                ));
-            }
-            (target, items)
         }
         "counter_stack_followup" | "counter_spell" => {
             if map.contains_key("schema_version") {
@@ -743,6 +754,146 @@ pub fn lower_counter_stack_followup(
         body,
         destination,
     })
+}
+
+fn validate_counter_followup_v2_and_fail(
+    map: &Map<String, Value>,
+) -> super::context::LoweringError {
+    if let Err(e) = require_exact_keys(
+        map,
+        &["op", "schema_version", "stack", "subject", "followups"],
+    ) {
+        return e;
+    }
+    if let Err(e) = req_field(map, "stack").and_then(parse_stack_target_slot) {
+        return e;
+    }
+    let subject = match str_field(map, "subject") {
+        Some(s @ ("legendary_creature_spell" | "jace_planeswalker_spell")) => s,
+        other => {
+            return err(format!(
+                "resolve_stack_counter_followup schema_version 2 has unsupported subject {other:?}"
+            ));
+        }
+    };
+    let followups_ok = map
+        .get("followups")
+        .and_then(Value::as_array)
+        .is_some_and(|items| items.len() == 1);
+    if !followups_ok {
+        return err(
+            "resolve_stack_counter_followup schema_version 2 requires exactly one followup",
+        );
+    }
+    err(format!(
+        "resolve_stack_counter_followup schema_version 2 (subject `{subject}`) requires CounterTargetSnapshot characteristic capture and conditional gate in rules-runtime (see stack_followup_shared.patch)"
+    ))
+}
+
+fn validate_counter_followup_v3_and_fail(
+    map: &Map<String, Value>,
+) -> super::context::LoweringError {
+    if let Err(e) = require_exact_keys(map, &["op", "schema_version", "stack", "result"]) {
+        return e;
+    }
+    if let Err(e) = req_field(map, "stack").and_then(parse_stack_target_slot) {
+        return e;
+    }
+    let result = match str_field(map, "result") {
+        Some(
+            r @ (
+                "controller_life"
+                | "treasure"
+                | "thopter"
+                | "energy"
+                | "ooze"
+                | "draw"
+                | "hand_cast"
+                | "next_main_colorless"
+                | "next_precombat_colors"
+                | "proliferate_at_most_three"
+                | "source_plus_one_counters"
+            ),
+        ) => r,
+        other => {
+            return err(format!(
+                "resolve_stack_counter_followup schema_version 3 has unsupported result {other:?}"
+            ));
+        }
+    };
+    let missing_primitive = match result {
+        "proliferate_at_most_three" => {
+            "CounterTargetSnapshot mana-value condition gate (mv <= 3)"
+        }
+        "next_main_colorless" | "next_precombat_colors" => {
+            "BoundAmountRef::CounterTargetManaValue and delayed dynamic mana trigger"
+        }
+        "hand_cast" => "BoundAmountRef::CounterTargetManaValue and bounded hand-cast followup",
+        "ooze" => "BoundAmountRef::CounterTargetManaValue and dynamic P/T token creation",
+        "controller_life" | "source_plus_one_counters" => {
+            "BoundAmountRef::CounterTargetManaValue and CounterFollowupPolicy::AlwaysIfTargeted"
+        }
+        _ => "BoundAmountRef::CounterTargetManaValue",
+    };
+    err(format!(
+        "resolve_stack_counter_followup schema_version 3 (result `{result}`) requires {missing_primitive} in rules-runtime (see stack_followup_shared.patch)"
+    ))
+}
+
+fn validate_counter_followup_v5_and_fail(
+    map: &Map<String, Value>,
+) -> super::context::LoweringError {
+    if let Err(e) = require_exact_keys(map, &["op", "schema_version", "stack"]) {
+        return e;
+    }
+    if let Err(e) = req_field(map, "stack").and_then(parse_stack_target_slot) {
+        return e;
+    }
+    err(
+        "resolve_stack_counter_followup schema_version 5 requires CounterTargetSnapshot card-type capture and shared-type hand-cast followup in rules-runtime (see stack_followup_shared.patch)",
+    )
+}
+
+fn validate_counter_followup_v6_and_fail(
+    map: &Map<String, Value>,
+) -> super::context::LoweringError {
+    if let Err(e) = require_exact_keys(map, &["op", "schema_version", "stack"]) {
+        return e;
+    }
+    if let Err(e) = req_field(map, "stack").and_then(parse_stack_target_slot) {
+        return e;
+    }
+    err(
+        "resolve_stack_counter_followup schema_version 6 requires library top/bottom counter-destination choice in rules-runtime (see stack_followup_shared.patch)",
+    )
+}
+
+fn validate_counter_followup_v7_and_fail(
+    map: &Map<String, Value>,
+) -> super::context::LoweringError {
+    if let Err(e) = require_exact_keys(map, &["op", "schema_version", "stack"]) {
+        return e;
+    }
+    if let Err(e) = req_field(map, "stack").and_then(parse_stack_target_slot) {
+        return e;
+    }
+    err(
+        "resolve_stack_counter_followup schema_version 7 requires delayed TargetController optional up-to-2 draw trigger in rules-runtime (see stack_followup_shared.patch)",
+    )
+}
+
+fn validate_counter_followup_v8_and_fail(
+    map: &Map<String, Value>,
+) -> super::context::LoweringError {
+    if let Err(e) = require_exact_keys(map, &["op", "schema_version", "stack"]) {
+        return e;
+    }
+    if let Err(e) = req_field(map, "stack").and_then(parse_stack_target_slot) {
+        return e;
+    }
+    err(
+        "resolve_stack_counter_followup schema_version 8 requires CounterTargetSnapshot paid_mana capture, BoundAmountRef::CounterTargetPaidMana, and Wizard-gated delayed mana trigger in rules-runtime (see stack_followup_shared.patch)",
+    )
 }
 
 fn parse_counter_destination(
@@ -1556,6 +1707,116 @@ mod tests {
         ));
         assert!(lower_counter_stack_followup(&ctx, as_map(&v3), &targets, &mut derivs).is_err());
         assert!(lower_counter_stack_followup(&ctx, as_map(&v1), &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn counter_stack_followup_splits_schema_versions_and_validates_shapes() {
+        let targets = [TargetRequirement::StackSpell {
+            exclude_self: true,
+            predicate: None,
+        }];
+        let mut derivs = Vec::new();
+        let make_ctx = |payload: &Value| {
+            let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![payload.clone()]);
+            (rec, prog)
+        };
+
+        let cases = [
+            (
+                json!({
+                    "op": "resolve_stack_counter_followup",
+                    "schema_version": 2,
+                    "stack": "$target.0",
+                    "subject": "legendary_creature_spell",
+                    "followups": [{ "op": "tempt_with_the_ring", "player": "$controller" }],
+                }),
+                "CounterTargetSnapshot",
+            ),
+            (
+                json!({
+                    "op": "resolve_stack_counter_followup",
+                    "schema_version": 3,
+                    "stack": "$target.0",
+                    "result": "proliferate_at_most_three",
+                }),
+                "mv <= 3",
+            ),
+            (
+                json!({
+                    "op": "resolve_stack_counter_followup",
+                    "schema_version": 3,
+                    "stack": "$target.0",
+                    "result": "energy",
+                }),
+                "CounterTargetManaValue",
+            ),
+            (
+                json!({
+                    "op": "resolve_stack_counter_followup",
+                    "schema_version": 5,
+                    "stack": "$target.0",
+                }),
+                "shared-type hand-cast",
+            ),
+            (
+                json!({
+                    "op": "resolve_stack_counter_followup",
+                    "schema_version": 6,
+                    "stack": "$target.0",
+                }),
+                "library top/bottom",
+            ),
+            (
+                json!({
+                    "op": "resolve_stack_counter_followup",
+                    "schema_version": 7,
+                    "stack": "$target.0",
+                }),
+                "optional up-to-2 draw",
+            ),
+            (
+                json!({
+                    "op": "resolve_stack_counter_followup",
+                    "schema_version": 8,
+                    "stack": "$target.0",
+                }),
+                "paid_mana",
+            ),
+        ];
+
+        for (payload, needle) in cases {
+            let (rec, prog) = make_ctx(&payload);
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base
+                .for_ability(&prog.abilities[0])
+                .unwrap()
+                .for_instruction(0);
+            let msg = lower_counter_stack_followup(&ctx, as_map(&payload), &targets, &mut derivs)
+                .unwrap_err()
+                .to_string();
+            assert!(
+                msg.contains(needle),
+                "expected `{needle}` in diagnostic `{msg}`"
+            );
+        }
+
+        let bad_result = json!({
+            "op": "resolve_stack_counter_followup",
+            "schema_version": 3,
+            "stack": "$target.0",
+            "result": "unknown_result",
+        });
+        let (rec, prog) = make_ctx(&bad_result);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let bad_msg =
+            lower_counter_stack_followup(&ctx, as_map(&bad_result), &targets, &mut derivs)
+                .unwrap_err()
+                .to_string();
+        assert!(bad_msg.contains("unsupported result"));
     }
 
     #[test]

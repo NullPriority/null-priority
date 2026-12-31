@@ -80,6 +80,88 @@ fn permanent_card_with_ability(
 }
 
 #[test]
+fn entry_attachment_requires_a_per_member_trigger_and_one_optional_equipment_group() {
+    use crate::game::artifacts::action_targets::{TargetCount, TargetGroup, TargetGroupId};
+    use crate::game::events::{
+        Cardinality, SourceRoster, SubjectRelation, Subscription, Timing, ZoneTiming,
+    };
+
+    let mut card = permanent_card_with_ability(
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::Zone {
+                    transition: ZoneTiming::Enter,
+                    subject: SubjectRelation::Source,
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..ObjectPredicate::default()
+                    },
+                    token: None,
+                    mana_value_at_most: None,
+                    equipped: None,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        },
+        vec![],
+        vec![Operation::AttachTargetToEntry { target: 0 }],
+    );
+    let requirement = TargetRequirement::Object {
+        predicate: ObjectPredicate {
+            zones: vec![Zone::Battlefield],
+            controller: ControllerRelation::ContextController,
+            subtypes_any: vec!["equipment".to_owned()],
+            ..ObjectPredicate::default()
+        },
+    };
+    card.abilities[1].target_groups.push(TargetGroup::new(
+        TargetGroupId(0),
+        requirement.clone(),
+        TargetCount::UpTo(1),
+    ));
+    let catalog = fixture_catalog_v6(vec![card.clone()]).unwrap();
+    let good = &card.abilities[1];
+    validate_ability_operations(&catalog, good).unwrap();
+    let rejected = |ability: AbilityDefinition| {
+        assert!(validate_ability_operations(&catalog, &ability).is_err());
+    };
+
+    let mut flat = good.clone();
+    flat.target_groups.clear();
+    flat.targets.push(requirement);
+    rejected(flat);
+    for count in [TargetCount::Fixed(1), TargetCount::UpTo(2)] {
+        let mut wrong_count = good.clone();
+        wrong_count.target_groups[0].count = count;
+        rejected(wrong_count);
+    }
+    let mut foreign = good.clone();
+    let TargetRequirement::Object { predicate } = &mut foreign.target_groups[0].requirement else {
+        unreachable!();
+    };
+    predicate.controller = ControllerRelation::Any;
+    rejected(foreign);
+    let mut wrong_slot = good.clone();
+    wrong_slot.instructions = vec![Operation::AttachTargetToEntry { target: 1 }];
+    rejected(wrong_slot);
+    let mut wrong_timing = good.clone();
+    wrong_timing.kind = AbilityKind::Triggered { event: TriggerEvent::SelfAttacked };
+    rejected(wrong_timing);
+    let mut grouped = good.clone();
+    let AbilityKind::Triggered { event: TriggerEvent::Subscription(subscription) } =
+        &mut grouped.kind else {
+        unreachable!();
+    };
+    subscription.cardinality = Cardinality::OneOrMore;
+    rejected(grouped);
+    let mut mixed = good.clone();
+    mixed.instructions.push(Operation::AttachTargetToEntry { target: 0 });
+    rejected(mixed);
+}
+#[test]
 fn destroy_accepts_noncreature_permanent_targets() {
     let permanent = TargetRequirement::Object {
         predicate: ObjectPredicate {

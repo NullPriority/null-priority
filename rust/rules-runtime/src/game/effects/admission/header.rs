@@ -243,6 +243,8 @@ pub(super) fn validate_version(
             | Operation::ModifySource { .. }
             | Operation::ModifyTargetDynamic { .. }
             | Operation::ModifySourceDynamic { .. }
+            | Operation::ModifyBoundAttackerDynamic { .. }
+            | Operation::ModifyBoundEntryObject { .. }
             | Operation::ModifySourceCharacteristics { .. }
             | Operation::ModifySelectionCharacteristics { .. }
             | Operation::ModifyTargetCharacteristics { .. }

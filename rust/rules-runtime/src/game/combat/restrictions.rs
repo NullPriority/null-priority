@@ -250,6 +250,57 @@ pub(crate) fn plan_generic_mana_debit(
     Ok(debit)
 }
 
+/// Whether a global declaration cap limits total attackers or total blockers
+/// across the entire proposed combat declaration (not reset per opponent).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlobalDeclarationCapKind {
+    Attackers,
+    Blockers,
+}
+
+/// Active global combat declaration quantity cap (CR 508.1d / CR 509.1b),
+/// such as Silent Arbiter (`1`) or Caverns of Despair (`2`).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct GlobalDeclarationCap {
+    pub kind: GlobalDeclarationCapKind,
+    pub maximum: u16,
+}
+
+/// Return the tightest (minimum) active cap for `kind`, or `None` if uncapped.
+pub fn effective_global_declaration_cap(
+    caps: &[GlobalDeclarationCap],
+    kind: GlobalDeclarationCapKind,
+) -> Option<u16> {
+    caps.iter()
+        .filter(|cap| cap.kind == kind)
+        .map(|cap| cap.maximum)
+        .min()
+}
+
+/// Validate that a proposed full combat declaration obeys every active global cap
+/// for `kind` across all defending players/recipients simultaneously.
+pub fn validate_global_declaration_cap(
+    caps: &[GlobalDeclarationCap],
+    kind: GlobalDeclarationCapKind,
+    declared_count: usize,
+) -> Result<(), Error> {
+    if let Some(maximum) = effective_global_declaration_cap(caps, kind)
+        && declared_count > usize::from(maximum)
+    {
+        let label = match kind {
+            GlobalDeclarationCapKind::Attackers => "attacker",
+            GlobalDeclarationCapKind::Blockers => "blocker",
+        };
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            format!("Global combat cap allows at most {maximum} {label}(s), got {declared_count}"),
+        ));
+    }
+    Ok(())
+}
+
 /// Enforce and collect all active attack taxes owed for `assignments`.
 /// Never bypasses payment when `quote.generic_mana > 0`.
 pub(crate) fn validate_and_pay_attack_tax(
@@ -523,5 +574,61 @@ mod tests {
         assert_eq!(attack_tax_per_attacker(&stacked, atk_player_b.recipient()), 2);
         assert_eq!(attack_tax_per_attacker(&stacked, atk_pw_b.recipient()), 3);
         assert_eq!(attack_tax_per_attacker(&stacked, atk_battle_b.recipient()), 0);
+    }
+
+    #[test]
+    fn global_declaration_cap_applies_across_entire_combat_not_per_opponent() {
+        let silent_arbiter = [
+            GlobalDeclarationCap {
+                kind: GlobalDeclarationCapKind::Attackers,
+                maximum: 1,
+            },
+            GlobalDeclarationCap {
+                kind: GlobalDeclarationCapKind::Blockers,
+                maximum: 1,
+            },
+        ];
+        assert_eq!(
+            effective_global_declaration_cap(&silent_arbiter, GlobalDeclarationCapKind::Attackers),
+            Some(1)
+        );
+        assert!(
+            validate_global_declaration_cap(&silent_arbiter, GlobalDeclarationCapKind::Attackers, 1)
+                .is_ok()
+        );
+        // Two attackers aimed at two different defenders still violate a global cap of 1.
+        assert!(
+            validate_global_declaration_cap(&silent_arbiter, GlobalDeclarationCapKind::Attackers, 2)
+                .is_err()
+        );
+        assert!(
+            validate_global_declaration_cap(&silent_arbiter, GlobalDeclarationCapKind::Blockers, 2)
+                .is_err()
+        );
+
+        // Multiple caps intersect via the tightest (minimum) bound (Silent Arbiter + Caverns of Despair).
+        let stacked = [
+            GlobalDeclarationCap {
+                kind: GlobalDeclarationCapKind::Attackers,
+                maximum: 2,
+            },
+            silent_arbiter[0],
+        ];
+        assert_eq!(
+            effective_global_declaration_cap(&stacked, GlobalDeclarationCapKind::Attackers),
+            Some(1)
+        );
+        assert!(
+            validate_global_declaration_cap(&stacked, GlobalDeclarationCapKind::Attackers, 2).is_err()
+        );
+
+        // Removing all sources restores uncapped declarations.
+        assert_eq!(
+            effective_global_declaration_cap(&[], GlobalDeclarationCapKind::Attackers),
+            None
+        );
+        assert!(
+            validate_global_declaration_cap(&[], GlobalDeclarationCapKind::Attackers, 3).is_ok()
+        );
     }
 }

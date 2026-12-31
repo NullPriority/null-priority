@@ -6,7 +6,8 @@ use crate::game::artifacts::{
 use crate::game::artifacts::library::LibraryInstruction;
 use crate::game::wire::Error;
 use super::predicates::{
-    is_attack_occurrence_binding, is_permanent_target_requirement, is_resolving_kind,
+    battlefield_creature, is_attack_occurrence_binding, is_permanent_target_requirement,
+    is_resolving_kind,
 };
 
 pub(super) fn validate_mill_player(
@@ -100,6 +101,7 @@ pub(super) fn validate_ordered_leaf(
                                 | crate::game::artifacts::private_selection::LibrarySelection::SearchLand { .. }
                                 | crate::game::artifacts::private_selection::LibrarySelection::SearchLibrary { .. },
                         }
+                        | LibraryInstruction::VariableSelection { .. }
                         | LibraryInstruction::Mill { .. }
                         | LibraryInstruction::MillAndFollowup { .. }
                         | LibraryInstruction::MillAmount { .. }
@@ -253,6 +255,11 @@ pub(super) fn validate_ordered_leaf(
         Operation::AddCounters { count, .. } if depth > 0 && *count > 0 => {}
         Operation::AddSourceCounters { count, .. } if depth > 0 && *count > 0 => {}
         Operation::AddEventObjectCounters { count, .. } if version >= 6 && depth > 0 && *count > 0 => {}
+        Operation::ModifyBoundEntryObject { modifier }
+            if version >= 6
+                && depth > 0
+                && matches!(ability.kind, AbilityKind::Triggered { .. })
+                && modifier.is_valid() => {}
         Operation::PlaceCountersOnSet { .. } if version >= 6 && depth > 0 => {}
         Operation::AddCountersAmount { .. }
         | Operation::AddSourceCountersAmount { .. }
@@ -326,7 +333,8 @@ pub(super) fn validate_ordered_leaf(
                     CreatureTypeChoiceEffect::SetSubtypes {
                         targets: CreatureTypeTargetSet::Target0,
                     } => targets.first().is_some_and(|requirement| {
-                        is_permanent_target_requirement(requirement, version)
+                        matches!(requirement, TargetRequirement::Creature)
+                            || matches!(requirement, TargetRequirement::Object { predicate } if battlefield_creature(predicate))
                     }),
                     CreatureTypeChoiceEffect::Result {
                         kind: ChosenCreatureTypeResult::TargetPlayerCreatureDrawAndLoss,
@@ -345,6 +353,10 @@ pub(super) fn validate_ordered_leaf(
                     }
                     | CreatureTypeChoiceEffect::Result {
                         target_player: Some(_),
+                        ..
+                    }
+                    | CreatureTypeChoiceEffect::Result {
+                        kind: ChosenCreatureTypeResult::ControlledCreatureTreasure,
                         ..
                     } => false,
                     CreatureTypeChoiceEffect::SetSubtypes { .. }

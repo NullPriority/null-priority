@@ -1,6 +1,6 @@
 //! Evaluate typed quantities at the current instruction, with authenticated fallbacks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use super::{effect_error, invalid_state};
 use crate::game::artifacts::quantity::{
@@ -62,6 +62,7 @@ fn metric_scope(metric: &TurnMetric) -> Option<ZoneScope> {
         | TurnMetric::CardsDrawn { scope }
         | TurnMetric::LifeGained { scope }
         | TurnMetric::LifeLost { scope }
+        | TurnMetric::MaxPlayerLifeLost { scope }
         | TurnMetric::CreaturesDied { scope }
         | TurnMetric::PermanentsLeft { scope, .. }
         | TurnMetric::PermanentsEntered { scope, .. }
@@ -397,6 +398,36 @@ fn read_turn_history(
             }
             total
         }
+        TurnMetric::MaxPlayerLifeLost { scope } => {
+            let mut by_seat = BTreeMap::<SeatId, i64>::new();
+            for row in turn_rows {
+                let (seat, lost) = match &row.kind {
+                    EventKind::LifeLost { seat, amount, .. }
+                    | EventKind::EntryLifePaid { seat, amount }
+                    | EventKind::ActivationLifePaid { seat, amount, .. }
+                        if scope_matches(active, *scope, *seat) =>
+                    {
+                        (*seat, i64::from(*amount))
+                    }
+                    EventKind::LifeChanged { seat, delta }
+                        if *delta < 0 && scope_matches(active, *scope, *seat) =>
+                    {
+                        (
+                            *seat,
+                            i64::from(*delta)
+                                .checked_neg()
+                                .ok_or_else(|| invalid_state("life lost delta overflow"))?,
+                        )
+                    }
+                    _ => continue,
+                };
+                let entry = by_seat.entry(seat).or_insert(0);
+                *entry = entry
+                    .checked_add(lost)
+                    .ok_or_else(|| invalid_state("life lost total overflow"))?;
+            }
+            by_seat.into_values().max().unwrap_or(0)
+        }
         TurnMetric::CreaturesDied { .. }
         | TurnMetric::PermanentsLeft { .. }
         | TurnMetric::PermanentsEntered { .. }
@@ -570,10 +601,24 @@ fn read_turn_history(
                 "controls greatest power creature metric is not yet supported in turn history evaluation",
             ));
         }
-        TurnMetric::CommittedCrime { .. } => {
-            return Err(unsupported(
-                "committed crime turn history requires a crime event ledger",
-            ));
+        TurnMetric::CommittedCrime { scope } => {
+            let turn = state.turn_sequence();
+            match *scope {
+                ZoneScope::Controller => {
+                    i64::from(events::has_committed_crime_in_turn(state, turn, active))
+                }
+                ZoneScope::Opponent => i64::from(
+                    events::crime_events_in_turn(state, turn, None)
+                        .iter()
+                        .any(|record| record.actor != active),
+                ),
+                ZoneScope::AllPlayers => {
+                    i64::from(!events::crime_events_in_turn(state, turn, None).is_empty())
+                }
+                ZoneScope::TargetPlayer | ZoneScope::EachPlayer => {
+                    return Err(unsupported("unbound zone scope requires a seat binding"));
+                }
+            }
         }
         TurnMetric::CompletedDungeon { .. } => {
             return Err(unsupported(
@@ -798,6 +843,62 @@ pub(super) fn magnitude(
     };
     // CR 107.1b: Damage, life magnitude, and token counts use zero for negative results.
     Ok(value.max(0) as u32)
+}
+
+/// Narrowly typed attacking-token magnitude reader. For `SourceCounter`
+/// queries (e.g., Anim Pakal's departed-source LKI case), reads the live
+/// battlefield counter if present and phased in, otherwise reads the exact
+/// incarnation's departure receipt `counters_before()` or authenticated
+/// `object_lki`, distinguishing a missing counter on a verified snapshot (`0`)
+/// from absent snapshot evidence (`Err`). All other amount expressions use
+/// the ordinary `magnitude` path without broadening general `SourceCounter`.
+#[allow(dead_code)]
+pub(super) fn attacking_token_magnitude(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    expr: &AmountExpr,
+) -> Result<u32, Error> {
+    if let AmountExpr::PublicQuery { quantity, .. } = expr
+        && let QueryDomain::SourceCounter { counter } = quantity.domain
+        && quantity.reduction == QueryReduction::Count
+    {
+        quantity.validate()?;
+        let Some(source) = entry.object.source else {
+            return Err(invalid_state(
+                "attacking token source counter quantity has no exact source",
+            ));
+        };
+        if let Ok(card) = state.object(source)
+            && card.zone == Zone::Battlefield
+            && !card.phased_out
+        {
+            return Ok(card
+                .counters
+                .get(events::counter_name(counter))
+                .copied()
+                .unwrap_or(0));
+        }
+        if let Some(counters_before) =
+            events::departure(state, source).and_then(|receipt| receipt.counters_before())
+        {
+            return Ok(counters_before
+                .get(events::counter_name(counter))
+                .copied()
+                .unwrap_or(0));
+        }
+        if let Ok(lki) = state.object_lki(source) {
+            return Ok(lki
+                .counters
+                .get(events::counter_name(counter))
+                .copied()
+                .unwrap_or(0));
+        }
+        return Err(invalid_state(
+            "attacking token source counter lacks live state or departure LKI evidence",
+        ));
+    }
+    magnitude(state, catalog, entry, expr)
 }
 
 fn committed_cast_mana_value(state: &State, entry: &StackEntry) -> Result<u32, Error> {
@@ -1489,6 +1590,7 @@ mod tests {
             previous_effect_result: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             ward_payment: None,
             counter_target_snapshot: None,

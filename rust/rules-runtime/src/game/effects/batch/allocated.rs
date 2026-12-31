@@ -6,12 +6,12 @@ use super::{
     damage_target_from_wire, validate_damageable_target,
 };
 use crate::game::artifacts::Catalog;
-use crate::game::artifacts::action_targets::{DamageShare, TargetGroup, TargetGroupId};
+use crate::game::artifacts::action_targets::{DamageShare, DeclaredTargetGroup, TargetGroup, TargetGroupId};
 use crate::game::artifacts::allocated_damage::AllocatedDamage;
 use crate::game::artifacts::cost::CostDeclaration;
 use crate::game::artifacts::quantity::AmountExpr;
 use crate::game::events::{DamageProposal, DamageSource, DamageTarget};
-use crate::game::scheduler::StackEntry;
+use crate::game::scheduler::{StackEntry, StackKind};
 use crate::game::state::State;
 use crate::game::wire::{Error, ErrorCode, Target};
 use std::collections::BTreeSet;
@@ -22,9 +22,18 @@ fn invalid_selection(detail: &'static str) -> Error {
 
 /// Enforce CR 115.3 distinctness within a target group and validate any
 /// `distinct_controllers` seat snapshot recorded at cast time.
+#[cfg(test)]
 fn validate_distinct_targets(
     group: &TargetGroup,
     declaration: &CostDeclaration,
+    announced: &[Target],
+) -> Result<(), Error> {
+    validate_distinct_targets_in(group, &declaration.target_groups, announced)
+}
+
+fn validate_distinct_targets_in(
+    group: &TargetGroup,
+    declared_groups: &[DeclaredTargetGroup],
     announced: &[Target],
 ) -> Result<(), Error> {
     let mut seen = BTreeSet::new();
@@ -35,8 +44,7 @@ fn validate_distinct_targets(
             ));
         }
     }
-    let declared = declaration
-        .target_groups
+    let declared = declared_groups
         .iter()
         .find(|item| item.group == group.id)
         .ok_or_else(|| {
@@ -113,16 +121,35 @@ fn validate_split_shares(
 
 /// Validate exact conservation across every `AllocatedDamage` variant before
 /// binding surviving recipients.
+#[cfg(test)]
 fn checked_doses(
     operand: &AllocatedDamage,
     declaration: &CostDeclaration,
     count: u16,
     resolve_amount: impl FnOnce(&AmountExpr) -> Result<u32, Error>,
 ) -> Result<Vec<u32>, Error> {
+    checked_doses_in(
+        operand,
+        Some(declaration),
+        &declaration.target_groups,
+        &declaration.damage_shares,
+        count,
+        resolve_amount,
+    )
+}
+
+fn checked_doses_in(
+    operand: &AllocatedDamage,
+    paid_declaration: Option<&CostDeclaration>,
+    declared_groups: &[DeclaredTargetGroup],
+    damage_shares: &[DamageShare],
+    count: u16,
+    resolve_amount: impl FnOnce(&AmountExpr) -> Result<u32, Error>,
+) -> Result<Vec<u32>, Error> {
     let group = operand
         .group()
         .ok_or_else(|| invalid_selection("allocated damage requires a single target group"))?;
-    let [declared] = declaration.target_groups.as_slice() else {
+    let [declared] = declared_groups else {
         return Err(invalid_selection(
             "allocated damage requires its exact declared target group",
         ));
@@ -134,13 +161,16 @@ fn checked_doses(
     }
     let doses = match operand {
         AllocatedDamage::Split { group, total } => {
-            validate_split_shares(*group, count, *total, &declaration.damage_shares)?
+            validate_split_shares(*group, count, *total, damage_shares)?
         }
         AllocatedDamage::SplitAmount { group, total } => {
             let expected = resolve_amount(total)?;
-            validate_split_shares(*group, count, expected, &declaration.damage_shares)?
+            validate_split_shares(*group, count, expected, damage_shares)?
         }
-        AllocatedDamage::MultiKickerEach { .. } | AllocatedDamage::EachTarget { .. } => {
+        AllocatedDamage::MultiKickerEach { .. } => {
+            let declaration = paid_declaration.ok_or_else(|| {
+                invalid_state("multikicker allocated damage requires a paid cast declaration")
+            })?;
             let doses = operand.doses(declaration, count, resolve_amount)?;
             if doses.len() != usize::from(count) {
                 return Err(invalid_selection(
@@ -148,6 +178,15 @@ fn checked_doses(
                 ));
             }
             doses
+        }
+        AllocatedDamage::EachTarget { amount, .. } => {
+            if !damage_shares.is_empty() {
+                return Err(invalid_selection(
+                    "uniform per-target damage cannot carry split shares",
+                ));
+            }
+            let each = resolve_amount(amount)?;
+            vec![each; usize::from(count)]
         }
         AllocatedDamage::FixedTargetRoles { .. } => {
             return Err(invalid_selection(
@@ -170,17 +209,47 @@ pub(crate) fn prepare(
     entry: &StackEntry,
     operand: &AllocatedDamage,
 ) -> Result<Vec<DamageProposal>, Error> {
-    let receipt = entry
-        .paid_cost
-        .as_ref()
-        .ok_or_else(|| invalid_state("allocated damage has no actual spell declaration"))?;
-    if receipt.payer != entry.object.controller
-        || entry.object.program.ability.as_deref() != Some(receipt.ability.as_str())
-    {
+    if !entry.triggered_damage_shares.is_empty() && entry.paid_cost.is_some() {
         return Err(invalid_state(
-            "allocated damage does not belong to this cast receipt",
+            "allocated damage carries both triggered shares and a paid cast receipt",
         ));
     }
+    if !entry.triggered_target_groups.is_empty()
+        && entry
+            .paid_cost
+            .as_ref()
+            .is_some_and(|paid| !paid.declaration.target_groups.is_empty())
+    {
+        return Err(invalid_state(
+            "allocated damage carries both triggered and paid target groups",
+        ));
+    }
+    let (paid_declaration, declared_groups, damage_shares) = if let Some(receipt) =
+        entry.paid_cost.as_ref()
+    {
+        if receipt.payer != entry.object.controller
+            || entry.object.program.ability.as_deref() != Some(receipt.ability.as_str())
+        {
+            return Err(invalid_state(
+                "allocated damage does not belong to this cast receipt",
+            ));
+        }
+        (
+            Some(&receipt.declaration),
+            receipt.declaration.target_groups.as_slice(),
+            receipt.declaration.damage_shares.as_slice(),
+        )
+    } else if entry.object.kind == StackKind::TriggeredAbility {
+        (
+            None,
+            entry.triggered_target_groups.as_slice(),
+            entry.triggered_damage_shares.as_slice(),
+        )
+    } else {
+        return Err(invalid_state(
+            "allocated damage has no actual spell declaration",
+        ));
+    };
     let ability = super::super::resolution_ability(catalog, entry)?
         .ok_or_else(|| invalid_state("allocated damage has no bound ability"))?;
     let view = bindings::target_context(entry);
@@ -190,7 +259,7 @@ pub(crate) fn prepare(
                 "fixed target role damage requires at least one role",
             ));
         }
-        if !receipt.declaration.damage_shares.is_empty() {
+        if !damage_shares.is_empty() {
             return Err(invalid_selection(
                 "fixed target role damage cannot carry split shares",
             ));
@@ -216,11 +285,11 @@ pub(crate) fn prepare(
                     invalid_state("allocated damage missing its authored target group")
                 })?;
             let announced = crate::game::actions::bound_group(
-                &receipt.declaration.target_groups,
+                declared_groups,
                 &entry.object.targets,
                 group.id,
             )?;
-            validate_distinct_targets(group, &receipt.declaration, announced)?;
+            validate_distinct_targets_in(group, declared_groups, announced)?;
             for target in announced {
                 if !crate::game::actions::target_is_legal(
                     state,
@@ -255,11 +324,11 @@ pub(crate) fn prepare(
         .find(|item| item.id == group_id)
         .ok_or_else(|| invalid_state("allocated damage missing its authored target group"))?;
     let announced = crate::game::actions::bound_group(
-        &receipt.declaration.target_groups,
+        declared_groups,
         &entry.object.targets,
         group.id,
     )?;
-    validate_distinct_targets(group, &receipt.declaration, announced)?;
+    validate_distinct_targets_in(group, declared_groups, announced)?;
     let surviving = announced
         .iter()
         .map(|target| {
@@ -280,9 +349,14 @@ pub(crate) fn prepare(
         .collect::<Result<Vec<_>, Error>>()?;
     let count = u16::try_from(surviving.len())
         .map_err(|_| invalid_state("announced target group exceeds its compiled limit"))?;
-    let doses = checked_doses(operand, &receipt.declaration, count, |amount| {
-        amounts::magnitude(state, catalog, entry, amount)
-    })?;
+    let doses = checked_doses_in(
+        operand,
+        paid_declaration,
+        declared_groups,
+        damage_shares,
+        count,
+        |amount| amounts::magnitude(state, catalog, entry, amount),
+    )?;
     let source = damage_source_or(state, catalog, entry, || {
         invalid_state("allocated damage lost its exact source facts")
     })?;

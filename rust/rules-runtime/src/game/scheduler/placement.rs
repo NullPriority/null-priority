@@ -205,11 +205,20 @@ fn place_trigger(
     trigger: Trigger,
     declaration: Option<actions::DeclaredTriggerTargets>,
 ) -> Result<(), Error> {
-    let (targets, modes, groups) = declaration.map_or_else(
-        || (Vec::new(), Vec::new(), Vec::new()),
-        |value| (value.targets, value.modes, value.target_groups),
+    let (targets, modes, groups, damage_shares) = declaration.map_or_else(
+        || (Vec::new(), Vec::new(), Vec::new(), Vec::new()),
+        |value| {
+            (
+                value.targets,
+                value.modes,
+                value.target_groups,
+                value.damage_shares,
+            )
+        },
     );
-    if catalog.schema_version() < 6 && (!modes.is_empty() || !groups.is_empty()) {
+    if catalog.schema_version() < 6
+        && (!modes.is_empty() || !groups.is_empty() || !damage_shares.is_empty())
+    {
         return Err(invalid_state(
             "Earlier native format cannot declare factored triggers",
         ));
@@ -244,10 +253,11 @@ fn place_trigger(
         entry.reflexive_body = reflexive_body;
         entry.reflexive_paid_x = reflexive_paid_x;
     }
-    if !modes.is_empty() || !groups.is_empty() {
+    if !modes.is_empty() || !groups.is_empty() || !damage_shares.is_empty() {
         let entry = top_stack_mut(state, stack.0, "Announced trigger lost its current stack item")?;
         entry.triggered_modes = modes;
         entry.triggered_target_groups = groups;
+        entry.triggered_damage_shares = damage_shares;
         let event = SchedulerEvent::TriggerDeclared {
             stack: stack.0,
             controller: stack.1,
@@ -255,6 +265,7 @@ fn place_trigger(
             modes: entry.triggered_modes.clone(),
             target_groups: entry.triggered_target_groups.clone(),
             targets: entry.object.targets.clone(),
+            damage_shares: entry.triggered_damage_shares.clone(),
         };
         let declaration = events::emit_caused(state, receipt.cause, EventKind::Scheduler(event))?;
         top_stack_mut(state, stack.0, "Trigger declaration lost its matching stack item")?
@@ -269,7 +280,10 @@ pub(super) fn validate_trigger_declaration(
     entry: &StackEntry,
 ) -> Result<(), Error> {
     let Some(id) = entry.trigger_declaration else {
-        if entry.triggered_modes.is_empty() && entry.triggered_target_groups.is_empty() {
+        if entry.triggered_modes.is_empty()
+            && entry.triggered_target_groups.is_empty()
+            && entry.triggered_damage_shares.is_empty()
+        {
             return Ok(());
         }
         return Err(invalid_state(
@@ -284,10 +298,10 @@ pub(super) fn validate_trigger_declaration(
         || entry.object.kind != StackKind::TriggeredAbility
         || entry.public_announcement.is_some_and(|added| id >= added)
         || !matches!(event, Some(row) if row.cause == Some(occurrence.cause) && matches!(&row.kind,
-            EventKind::Scheduler(SchedulerEvent::TriggerDeclared { stack, controller, occurrence: recorded, modes, target_groups, targets })
+            EventKind::Scheduler(SchedulerEvent::TriggerDeclared { stack, controller, occurrence: recorded, modes, target_groups, targets, damage_shares })
                 if (*stack, *controller, *recorded) == (entry.id, entry.object.controller, occurrence)
                     && modes == &entry.triggered_modes && target_groups == &entry.triggered_target_groups
-                    && targets == &entry.object.targets))
+                    && targets == &entry.object.targets && damage_shares == &entry.triggered_damage_shares))
     {
         return Err(invalid_state(
             "Saved trigger declaration differs from its committed receipt",
@@ -598,6 +612,9 @@ fn place_storm_copies(
         };
         let copy_stack =
             insert_stack(state, copy_object, TriggerContext::None, None, None, None)?;
+        if let Some(entry) = state.scheduler.stack.last_mut().filter(|e| e.id == copy_stack.0) {
+            entry.is_copy = true;
+        }
         // Copies are not cast (`action_announcement: None`), so
         // `verified_public_announcement` requires `event.cause == None`.
         report_stack_added(state, copy_stack, None, None)?;
@@ -619,7 +636,15 @@ pub(crate) fn copy_stack_item(
     controller: SeatId,
     override_targets: Option<Vec<Target>>,
 ) -> Result<Option<StackId>, Error> {
-    let (kind, orig_source, program, orig_targets, triggered_modes, triggered_target_groups) = {
+    let (
+        kind,
+        orig_source,
+        program,
+        orig_targets,
+        triggered_modes,
+        triggered_target_groups,
+        triggered_damage_shares,
+    ) = {
         let Some(entry) = stack(state).iter().find(|entry| entry.id == original_id) else {
             return Ok(None);
         };
@@ -630,6 +655,7 @@ pub(crate) fn copy_stack_item(
             entry.object.targets.clone(),
             entry.triggered_modes.clone(),
             entry.triggered_target_groups.clone(),
+            entry.triggered_damage_shares.clone(),
         )
     };
     if !live(state, controller) {
@@ -672,6 +698,7 @@ pub(crate) fn copy_stack_item(
         let entry = top_stack_mut(state, copy_stack.0, "Copied stack item lost its entry")?;
         entry.triggered_modes = triggered_modes;
         entry.triggered_target_groups = triggered_target_groups;
+        entry.triggered_damage_shares = triggered_damage_shares;
         entry.is_copy = true;
     }
     // Copies are not cast or triggered (`action_announcement: None`,
@@ -771,6 +798,7 @@ fn insert_stack(
         counter_target_snapshot: None,
         ward_payment: None,
         triggered_target_groups: Vec::new(),
+        triggered_damage_shares: Vec::new(),
         trigger_declaration: None,
         is_copy: false,
         reflexive_body: Vec::new(),
@@ -1010,6 +1038,7 @@ pub(super) fn validate_stack_receipt(
         if entry.trigger_occurrence.is_some()
             || entry.trigger_source_damage.is_some()
             || !matches!(entry.trigger_context, TriggerContext::None)
+            || !entry.triggered_damage_shares.is_empty()
         {
             return Err(invalid_state(
                 "Nontrigger stack entry carries an occurrence",

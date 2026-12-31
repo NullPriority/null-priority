@@ -45,7 +45,9 @@ use serde::{Deserialize, Serialize};
 use std::{collections::BTreeMap, fmt};
 
 pub use action_targets::{
-    CastCostModifier, StackAbilityKind, TargetDivision, TargetDivisionKind, TargetDivisionTotal,
+    ActivationAbilityScope, ActivationCostModifier, ActivationSubjectRelation,
+    ActivationTargetCondition, ActivationTargetRelation, CastCostModifier, StackAbilityKind,
+    TargetDivision, TargetDivisionKind, TargetDivisionTotal,
     TargetGroup, TargetRequirement,
 };
 pub use activation::{
@@ -88,7 +90,8 @@ pub use instruction::{
 };
 pub use instruction_path::InstructionPath;
 pub use library::{
-    BasicLandDestination, ImpulseDuration, LibraryInstruction, MillFollowup, MillPlayer,
+    BasicLandDestination, ImpulseDuration, LibraryInstruction, LibrarySelectionMax, MillFollowup,
+    MillPlayer, RemainderOrder, VariableSelectedDestination, VariableSelectionPolicy,
 };
 pub use mana_rider::ImmediateManaRider;
 pub use object_predicate::{
@@ -107,7 +110,7 @@ pub use private_selection::{
 };
 pub use program::{
     AbilityDefinition, AbilityKind, CounterProhibitionRule, HandSizeScope, LegendRuleExemption,
-    ModeDefinition, TriggerMultiplierFaction, TriggerMultiplierPredicate,
+    ModeDefinition, ToughnessAssignmentRule, ToughnessAssignmentScope, TriggerMultiplierFaction, TriggerMultiplierPredicate,
     TriggerMultiplierPredicateV2, TriggerMultiplierRuleV2, TriggerProhibitionKind,
     TriggerProhibitionRule,
 };
@@ -527,6 +530,15 @@ impl CardDefinition {
             .iter()
             .filter_map(|ability| match &ability.kind {
                 AbilityKind::CastCost { modifier } => Some(modifier),
+                _ => None,
+            })
+    }
+
+    pub fn activation_cost_modifiers(&self) -> impl Iterator<Item = &ActivationCostModifier> {
+        self.abilities
+            .iter()
+            .filter_map(|ability| match &ability.kind {
+                AbilityKind::ActivationCost { modifier } => Some(modifier),
                 _ => None,
             })
     }

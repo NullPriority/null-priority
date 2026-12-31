@@ -276,6 +276,8 @@ pub enum Timing {
         stack_controller: PlayerRelation,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         stack_kinds: Vec<StackKindFilter>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        first_time_each_turn: bool,
     },
     Life {
         recipient: PlayerRelation,
@@ -619,6 +621,7 @@ fn validate_public_intervening(condition: &PublicCondition) -> Result<(), EventE
         | PublicCondition::SourceAttackedThisTurn
         | PublicCondition::PermanentColorIsMostCommon { .. }
         | PublicCondition::ControllerMoreLifeThanOpponent
+        | PublicCondition::UniquePlayerMaximum { .. }
         | PublicCondition::AbilityResolutionOrdinal { .. }
         | PublicCondition::PreviousTurnSpellCondition { .. } => Ok(()),
         PublicCondition::ManaSpentAtLeast { .. }
@@ -1079,11 +1082,11 @@ impl Subscription {
                         self.timing,
                         Timing::Zone {
                             transition: ZoneTiming::Enter,
-                            subject: SubjectRelation::Other,
+                            subject: SubjectRelation::Other | SubjectRelation::Any,
                             ..
                         } | Timing::ZoneFiltered {
                             transition: ZoneTiming::Enter,
-                            subject: SubjectRelation::Other,
+                            subject: SubjectRelation::Other | SubjectRelation::Any,
                             ..
                         } | Timing::Zone {
                             transition: ZoneTiming::EnterGraveyard,
@@ -1535,8 +1538,8 @@ impl Subscription {
                             | AttackSubject::QualifiedBatch { .. }
                     ),
                 };
-                if self.source != SourceRoster::Battlefield
-                    || self.limit.is_some()
+                if !matches!(self.source, SourceRoster::Battlefield | SourceRoster::Graveyard)
+                    || !valid_live_limit(self.limit)
                     || !valid_cardinality
                     || !valid_min
                 {
@@ -1964,7 +1967,10 @@ pub fn match_zone_batch(
                 if *transition == ZoneTiming::Dies && !facts.has_type(CardType::Creature) {
                     continue;
                 }
-                let owner_ok = if *transition == ZoneTiming::EnterGraveyard {
+                let owner_ok = if matches!(
+                    *transition,
+                    ZoneTiming::EnterGraveyard | ZoneTiming::Enter
+                ) {
                     predicate.owner.is_none_or(|relation| {
                         member
                             .participants
@@ -1981,8 +1987,10 @@ pub fn match_zone_batch(
                 } else {
                     true
                 };
-                let predicate_ok =
-                    if *transition == ZoneTiming::EnterGraveyard && predicate.owner.is_some() {
+                let predicate_ok = if matches!(
+                    *transition,
+                    ZoneTiming::EnterGraveyard | ZoneTiming::Enter
+                ) && predicate.owner.is_some() {
                         let mut stripped = predicate.clone();
                         stripped.owner = None;
                         matches(facts, &stripped, relative)
@@ -4136,7 +4144,8 @@ mod tests {
         if let Timing::Zone { subject, .. } = &mut on_any_enter.timing {
             *subject = SubjectRelation::Any;
         }
-        assert!(on_any_enter.validate().is_err());
+        // Gatewatch Beacon / W4B-OtherEntry: SourceCounterAtLeast is valid on any battlefield entry.
+        assert!(on_any_enter.validate().is_ok());
     }
 
     #[test]
@@ -5187,5 +5196,67 @@ mod tests {
             *exclude_from_zone = Some(Zone::Library);
         }
         assert!(bad_excl.validate().is_err());
+    }
+
+    #[test]
+    fn unique_player_maximum_and_max_player_life_lost_step_subscriptions_validate() {
+        use crate::game::artifacts::quantity::{PlayerMaximumMetric, TurnMetric, ZoneScope};
+
+        let unique = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Step {
+                step: Step::Upkeep,
+                player: StepPlayer::Controller(PlayerRelation::Controller),
+                only_first_postcombat_main: false,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::Public {
+                condition: PublicCondition::UniquePlayerMaximum {
+                    metric: PlayerMaximumMetric::Subtype {
+                        subtype: "wizard".to_string(),
+                    },
+                },
+            }),
+        };
+        assert!(unique.validate().is_ok());
+        assert!(unique.requires_v6());
+        assert!(!unique.requires_v4());
+
+        let mut bad_subtype = unique;
+        bad_subtype.intervening = Some(InterveningCondition::Public {
+            condition: PublicCondition::UniquePlayerMaximum {
+                metric: PlayerMaximumMetric::Subtype {
+                    subtype: "Wizard".to_string(),
+                },
+            },
+        });
+        assert!(bad_subtype.validate().is_err());
+
+        let max_life_lost = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Step {
+                step: Step::End,
+                player: StepPlayer::Controller(PlayerRelation::Any),
+                only_first_postcombat_main: false,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: Some(InterveningCondition::Public {
+                condition: PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::MaxPlayerLifeLost {
+                            scope: ZoneScope::AllPlayers,
+                        }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    minimum: 4,
+                },
+            }),
+        };
+        assert!(max_life_lost.validate().is_ok());
+        assert!(max_life_lost.requires_v6());
     }
 }

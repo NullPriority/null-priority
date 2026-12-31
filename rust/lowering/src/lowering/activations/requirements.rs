@@ -249,6 +249,72 @@ pub(super) fn activation_limit_value(
     }
 }
 
+/// Capability required to lower a card-printed Boast activation descriptor.
+const BOAST_FIXED_RESTRICTIONS_CAPABILITY: &str = "activation.boast.fixed_restrictions";
+
+/// Validate a pinned `boast: true` catalog descriptor against the closed
+/// CR 702.142a contract: schema-v6+, both boast and once-per-turn capabilities,
+/// matching `cost_schema.boast`, `activation_limit == "once_per_turn"`,
+/// non-mana/non-sorcery timing, and `PublicCondition::SourceAttackedThisTurn`.
+pub(super) fn checked_boast_descriptor(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+    raw: &Map<String, Value>,
+    requirements: &mut ActivationRequirements,
+) -> LoweringResult<bool> {
+    let Some(raw_boast) = raw.get("boast").filter(|v| !v.is_null()) else {
+        return Ok(false);
+    };
+    let is_boast = exact_bool(raw_boast, "boast")?;
+    if !is_boast {
+        return Ok(false);
+    }
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "activation boast requires schema-v6",
+        ));
+    }
+    if !ability.has_capability(BOAST_FIXED_RESTRICTIONS_CAPABILITY)
+        || !ability.has_capability(ONCE_PER_TURN_CAPABILITY)
+    {
+        return Err(LoweringError::native(
+            "activation boast requires boast and once_per_turn capability proofs",
+        ));
+    }
+    if ability
+        .cost_schema
+        .as_ref()
+        .and_then(|schema| schema.get("boast"))
+        != Some(&json!(true))
+    {
+        return Err(LoweringError::native(
+            "activation boast differs from its bound cost_schema",
+        ));
+    }
+    if raw.get("activation_limit").and_then(Value::as_str) != Some("once_per_turn") {
+        return Err(LoweringError::native(
+            "activation boast requires activation_limit \"once_per_turn\"",
+        ));
+    }
+    if raw.get("mana_ability") == Some(&json!(true)) {
+        return Err(LoweringError::native(
+            "activation boast cannot be a mana ability",
+        ));
+    }
+    if raw.get("sorcery_speed") == Some(&json!(true)) {
+        return Err(LoweringError::native(
+            "activation boast cannot require sorcery speed",
+        ));
+    }
+    if requirements.condition != Some(PublicCondition::SourceAttackedThisTurn) {
+        return Err(LoweringError::native(
+            "activation boast requires PublicCondition::SourceAttackedThisTurn",
+        ));
+    }
+    push_activation_limit(requirements, ActivationUseLimit::OncePerTurn)?;
+    Ok(true)
+}
+
 /// Validate a pinned `power_up` catalog descriptor against the closed
 /// `PowerUpSpec { schema_version: 1 }` wire contract and bind it to
 /// `ActivationUseLimit::PowerUpOnce`.
@@ -1271,5 +1337,141 @@ mod tests {
                 "expected power_up without power_up_once limit to fail closed"
             );
         }
+    }
+
+    #[test]
+    fn checked_boast_descriptor_binds_attack_condition_and_once_per_turn_and_fails_closed() {
+        let record: CardRecord = serde_json::from_value(json!({})).expect("record");
+        let program: CardProgram = serde_json::from_value(json!({ "faces": [] })).expect("program");
+        let v6 = test_ctx(&record, &program, 6);
+        let v5 = test_ctx(&record, &program, 5);
+        let valid_ability = AbilityIR {
+            capability_dependencies: vec![
+                BOAST_FIXED_RESTRICTIONS_CAPABILITY.into(),
+                ONCE_PER_TURN_CAPABILITY.into(),
+            ],
+            cost_schema: Some(json!({
+                "boast": true,
+                "activation_limit": "once_per_turn"
+            })),
+            ..AbilityIR::default()
+        };
+        let attack_cond = json!({
+            "kind": "source_attacked_this_turn",
+            "minimum": null,
+            "card_type": null
+        });
+        let mut raw = Map::new();
+        raw.insert("boast".into(), json!(true));
+        raw.insert("activation_limit".into(), json!("once_per_turn"));
+        raw.insert("mana_ability".into(), json!(false));
+        raw.insert("sorcery_speed".into(), json!(false));
+
+        // Positive: lowers condition then validates boast descriptor and binds OncePerTurn.
+        let mut reqs = ActivationRequirements::default();
+        lower_activation_conditions(&v6, &[attack_cond.clone()], &mut reqs)
+            .expect("source_attacked_this_turn should lower");
+        assert!(
+            checked_boast_descriptor(&v6, &valid_ability, &raw, &mut reqs)
+                .expect("valid boast should lower")
+        );
+        assert_eq!(reqs.condition, Some(PublicCondition::SourceAttackedThisTurn));
+        assert_eq!(reqs.limit, Some(ActivationUseLimit::OncePerTurn));
+        // Re-pushing OncePerTurn (as lower_activation does) is idempotent.
+        push_activation_limit(&mut reqs, ActivationUseLimit::OncePerTurn)
+            .expect("idempotent push");
+        assert_eq!(reqs.limit, Some(ActivationUseLimit::OncePerTurn));
+        assert!(reqs.extra_limits.is_empty());
+
+        // Absent, null, or false boast is a clean no-op.
+        for absent in [None, Some(Value::Null), Some(json!(false))] {
+            let mut r = Map::new();
+            if let Some(val) = absent {
+                r.insert("boast".into(), val);
+            }
+            let mut empty_reqs = ActivationRequirements::default();
+            assert!(!checked_boast_descriptor(&v6, &valid_ability, &r, &mut empty_reqs).unwrap());
+            assert!(empty_reqs.limit.is_none());
+        }
+
+        // Rejects schema_version < 6.
+        let mut reqs_v5 = ActivationRequirements {
+            condition: Some(PublicCondition::SourceAttackedThisTurn),
+            ..ActivationRequirements::default()
+        };
+        assert!(checked_boast_descriptor(&v5, &valid_ability, &raw, &mut reqs_v5).is_err());
+
+        // Rejects missing capability proofs.
+        for caps in [
+            vec![],
+            vec![BOAST_FIXED_RESTRICTIONS_CAPABILITY.into()],
+            vec![ONCE_PER_TURN_CAPABILITY.into()],
+        ] {
+            let ab = AbilityIR {
+                capability_dependencies: caps,
+                ..valid_ability.clone()
+            };
+            let mut r = ActivationRequirements {
+                condition: Some(PublicCondition::SourceAttackedThisTurn),
+                ..ActivationRequirements::default()
+            };
+            assert!(checked_boast_descriptor(&v6, &ab, &raw, &mut r).is_err());
+        }
+
+        // Rejects missing or mismatched cost_schema.boast.
+        for bad_cs in [None, Some(json!({})), Some(json!({ "boast": false }))] {
+            let ab = AbilityIR {
+                cost_schema: bad_cs,
+                ..valid_ability.clone()
+            };
+            let mut r = ActivationRequirements {
+                condition: Some(PublicCondition::SourceAttackedThisTurn),
+                ..ActivationRequirements::default()
+            };
+            assert!(checked_boast_descriptor(&v6, &ab, &raw, &mut r).is_err());
+        }
+
+        // Rejects missing or wrong activation_limit.
+        for bad_limit in [None, Some(json!("twice_per_turn")), Some(json!("exhaust_once"))] {
+            let mut bad_raw = raw.clone();
+            bad_raw.remove("activation_limit");
+            if let Some(lim) = bad_limit {
+                bad_raw.insert("activation_limit".into(), lim);
+            }
+            let mut r = ActivationRequirements {
+                condition: Some(PublicCondition::SourceAttackedThisTurn),
+                ..ActivationRequirements::default()
+            };
+            assert!(checked_boast_descriptor(&v6, &valid_ability, &bad_raw, &mut r).is_err());
+        }
+
+        // Rejects mana_ability or sorcery_speed boast.
+        for flag in ["mana_ability", "sorcery_speed"] {
+            let mut bad_raw = raw.clone();
+            bad_raw.insert(flag.into(), json!(true));
+            let mut r = ActivationRequirements {
+                condition: Some(PublicCondition::SourceAttackedThisTurn),
+                ..ActivationRequirements::default()
+            };
+            assert!(checked_boast_descriptor(&v6, &valid_ability, &bad_raw, &mut r).is_err());
+        }
+
+        // Rejects missing or non-boast condition.
+        for bad_cond in [None, Some(PublicCondition::OtherTurn)] {
+            let mut r = ActivationRequirements {
+                condition: bad_cond,
+                ..ActivationRequirements::default()
+            };
+            assert!(checked_boast_descriptor(&v6, &valid_ability, &raw, &mut r).is_err());
+        }
+
+        // Rejects non-boolean boast field.
+        let mut bad_type_raw = raw;
+        bad_type_raw.insert("boast".into(), json!(1));
+        let mut r = ActivationRequirements {
+            condition: Some(PublicCondition::SourceAttackedThisTurn),
+            ..ActivationRequirements::default()
+        };
+        assert!(checked_boast_descriptor(&v6, &valid_ability, &bad_type_raw, &mut r).is_err());
     }
 }

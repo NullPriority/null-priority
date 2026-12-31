@@ -3,8 +3,8 @@
 use super::PriorityContext;
 use super::cast_costs::{can_pay_escape_graveyard_cost, validate_escape_graveyard_cost};
 use crate::game::artifacts::cast_permissions::{
-    AlternativeCastCondition, CastMethod, CastPermission, CastRestriction, FlashCondition,
-    TopOfLibraryFilter,
+    AlternativeCastCondition, CastMethod, CastPermission, CastRestriction, CombatWindowTurn,
+    FlashCondition, TopOfLibraryFilter,
 };
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardDefinition, CardFaceRef, CardLayout, CardType, Catalog,
@@ -1548,7 +1548,7 @@ pub(super) fn source_paths<'a>(
         };
         if permissions().any(|permission| {
             matches!(permission, CastPermission::RestrictedWindow { window }
-                if !restricted_window_permits(state, player.id, *window))
+                if !restricted_window_permits(state, catalog, player.id, window))
         }) {
             continue;
         }
@@ -1806,25 +1806,160 @@ fn printed_cast_path_for_face(
     })
 }
 
-pub(crate) fn restricted_window_permits(
+fn opponent_life_lost_this_turn(state: &State, actor: SeatId) -> u32 {
+    current_turn_events(state).fold(0u32, |total, kind| {
+        let (seat, loss) = match kind {
+            EventKind::LifeLost { seat, amount, .. }
+            | EventKind::EntryLifePaid { seat, amount }
+            | EventKind::ActivationLifePaid { seat, amount, .. }
+                if *amount > 0 =>
+            {
+                (*seat, *amount)
+            }
+            EventKind::LifeChanged { seat, delta } if *delta < 0 => (*seat, delta.unsigned_abs()),
+            _ => return total,
+        };
+        if seat != actor && state.player(seat).is_ok_and(|player| player.in_game) {
+            total.saturating_add(loss)
+        } else {
+            total
+        }
+    })
+}
+
+fn any_creature_died_this_turn(state: &State) -> bool {
+    current_turn_events(state).any(|kind| {
+        matches!(
+            kind,
+            EventKind::ZoneChanged {
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                details: Some(details),
+                ..
+            } if details
+                .before
+                .as_ref()
+                .is_some_and(|facts| facts.has_type(CardType::Creature))
+        )
+    })
+}
+
+fn controller_spell_casts_this_turn(
     state: &State,
     actor: SeatId,
-    window: CastRestriction,
+    color: Option<ManaColor>,
+) -> usize {
+    current_turn_events(state)
+        .filter(|kind| match kind {
+            EventKind::SpellCast { seat, facts, .. } if *seat == actor => match color {
+                None => true,
+                Some(req) => facts.as_ref().is_some_and(|f| f.colors.contains(&req)),
+            },
+            _ => false,
+        })
+        .count()
+}
+
+fn controller_battlefield_count<F>(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    mut matches_facts: F,
+) -> usize
+where
+    F: FnMut(&crate::game::layers::CharacteristicFacts) -> bool,
+{
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut count = 0usize;
+    for card in state.battlefield() {
+        if card.zone != Zone::Battlefield || card.phased_out || card.controller != actor {
+            continue;
+        }
+        if let Ok(Some(facts)) = frame.current(card.reference())
+            && facts.controller == actor
+            && matches_facts(&facts)
+        {
+            count = count.saturating_add(1);
+        }
+    }
+    count
+}
+
+pub(crate) fn restricted_window_permits(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    window: &CastRestriction,
 ) -> bool {
-    if !state.player(actor).is_ok_and(|player| player.in_game) {
+    let Ok(actor_player) = state.player(actor) else {
+        return false;
+    };
+    if !actor_player.in_game {
         return false;
     }
     let active = active_player(state);
     let opponent = active != actor && state.player(active).is_ok_and(|player| player.in_game);
+    let step = turn(state).step;
     match window {
         CastRestriction::DeclareAttackers { require_attacked } => {
-            turn(state).step == Step::DeclareAttackers
+            step == Step::DeclareAttackers
                 && crate::game::combat::declared_attacked_players(state)
-                    .is_some_and(|seats| !require_attacked || seats.contains(&actor))
+                    .is_some_and(|seats| !*require_attacked || seats.contains(&actor))
         }
         CastRestriction::OpponentTurn => opponent,
-        CastRestriction::DuringOpponentUpkeep => opponent && turn(state).step == Step::Upkeep,
+        CastRestriction::DuringOpponentUpkeep => opponent && step == Step::Upkeep,
         CastRestriction::AfterOpponentUpkeep => opponent && upkeep_completed(state) == Some(true),
+        CastRestriction::ControllerTurn => active == actor,
+        CastRestriction::CombatWindow { turn: window_turn } => {
+            step.is_combat()
+                && match window_turn {
+                    CombatWindowTurn::Any => true,
+                    CombatWindowTurn::Controller => active == actor,
+                    CombatWindowTurn::Opponent => opponent,
+                }
+        }
+        CastRestriction::CombatBeforeBlockers => {
+            matches!(step, Step::BeginningCombat | Step::DeclareAttackers)
+        }
+        CastRestriction::CombatAfterBlockers => {
+            matches!(
+                step,
+                Step::DeclareBlockers | Step::CombatDamage | Step::EndCombat
+            )
+        }
+        CastRestriction::DeclareBlockersStep => step == Step::DeclareBlockers,
+        CastRestriction::FirstCombatBeforeAttackers => {
+            step.phase_index() <= Step::BeginningCombat.phase_index()
+                && !current_turn_events(state).any(|kind| {
+                    matches!(
+                        kind,
+                        EventKind::Combat(CombatEvent::AttackersDeclared { .. })
+                    )
+                })
+        }
+        CastRestriction::AnyCreatureDiedThisTurn => any_creature_died_this_turn(state),
+        CastRestriction::ControllerSpellCastThisTurn { color, amount } => {
+            controller_spell_casts_this_turn(state, actor, *color) >= usize::from(*amount)
+        }
+        CastRestriction::OpponentLostLifeThisTurn { amount } => {
+            opponent_life_lost_this_turn(state, actor) >= *amount
+        }
+        CastRestriction::ExcludeFirstOwnTurns { max_excluded } => {
+            actor_player.turns_begun > u64::from(*max_excluded)
+        }
+        CastRestriction::ControllerControlsBattlefieldSubtype { subtype, amount } => {
+            controller_battlefield_count(state, catalog, actor, |facts| {
+                facts
+                    .subtypes
+                    .iter()
+                    .any(|s| s.eq_ignore_ascii_case(subtype))
+            }) >= usize::from(*amount)
+        }
+        CastRestriction::ControllerControlsBattlefieldSnowLand { amount } => {
+            controller_battlefield_count(state, catalog, actor, |facts| {
+                facts.snow && facts.has_type(CardType::Land)
+            }) >= usize::from(*amount)
+        }
     }
 }
 

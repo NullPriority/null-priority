@@ -1274,6 +1274,232 @@ fn v6_game(definitions: Vec<CardDefinition>, cards: Vec<FixtureCard>) -> Game {
     .unwrap()
 }
 
+// Synthetic mechanism witness. The full card suite must use real projected definitions.
+// The proposed wire tags are checked through serde so this patch can precede the new enums.
+const TURN_TEST_CARD: &str = "46000000-0000-0000-0000-000000000063";
+
+fn face_up_game(mountains: usize) -> Game {
+    use crate::game::artifacts::TriggerEvent;
+    use crate::game::artifacts::trigger::PlayerRelation;
+    use crate::game::events::{Cardinality, SourceRoster, SubjectRelation, Subscription, Timing};
+
+    let mut source = v6_card(
+        TURN_TEST_CARD,
+        "Turn witness",
+        CardType::Creature,
+        ManaColor::Red,
+        Some(ManaCost {
+            generic: 3,
+            colored: [0, 0, 0, 1, 0, 0],
+        }),
+    );
+    let mut morph = source.abilities[0].clone();
+    morph.id = format!("{TURN_TEST_CARD}:morph");
+    morph.kind = AbilityKind::CastPermission {
+        permission: CastPermission::Morph {
+            mana: ManaCost {
+                generic: 4,
+                colored: [0, 0, 0, 1, 0, 0],
+            },
+        },
+    };
+    source.abilities.push(morph);
+    let mut on_turn = source.abilities[0].clone();
+    on_turn.id = format!("{TURN_TEST_CARD}:on_turn");
+    on_turn.kind = AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::TurnedFaceUp {
+                subject: SubjectRelation::Source,
+                actor: PlayerRelation::Any,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..Default::default()
+                },
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        }),
+    };
+    on_turn.instructions = vec![Operation::GainLife { amount: 2 }];
+    source.abilities.push(on_turn);
+
+    let mut cards = vec![fixture_card(TURN_TEST_CARD, A, Zone::Hand)];
+    cards.extend((0..mountains).map(|_| fixture_card(MOUNTAIN, A, Zone::Battlefield)));
+    v6_game(
+        vec![source, card(MOUNTAIN, "Mountain", CardType::Land, ManaColor::Red)],
+        cards,
+    )
+}
+
+fn turn_witness_cast(game: &Game, printed: bool) -> Command {
+    let pending = decision(game, A);
+    let source = stable_object(game, TURN_TEST_CARD);
+    let mut candidates = pending.offers.iter().filter(|offer| {
+        matches!(offer.action, Action::Cast { source: actual, .. } if actual == source)
+            && offered_cast_route(offer)
+                .is_some_and(|route| (route == OfferedCastRoute::Printed) == printed)
+    });
+    let issued = candidates.next().expect("expected an authorized cast route");
+    assert!(candidates.next().is_none());
+    Command {
+        pilot: A,
+        expected_revision: pending.revision,
+        decision_id: pending.id,
+        offer_id: issued.id,
+        selection: Selection { choices: vec![] },
+    }
+}
+
+fn turn_witness_action(action: &Action) -> bool {
+    serde_json::to_value(action).unwrap()["kind"] == "turn_face_up"
+}
+
+#[test]
+fn face_up_printed_cast_and_entry_do_not_trigger_or_offer_a_turn() {
+    let mut game = face_up_game(9);
+    let cast = turn_witness_cast(&game, true);
+    game.submit(&cast).unwrap();
+    pass(&mut game, A);
+    pass(&mut game, B);
+    let reference = stable_object(&game, TURN_TEST_CARD);
+    assert!(game.state.object(reference).is_ok_and(|card| {
+        card.zone == Zone::Battlefield && !card.face_down
+    }));
+    assert!(super::super::scheduler::stack(&game.state).is_empty());
+    assert!(!decision(&game, A).offers.iter().any(|offer| turn_witness_action(&offer.action)));
+    assert!(!crate::game::events::journal(&game.state).iter().any(|row|
+        matches!(&row.kind, EventKind::TriggerDiscovered { .. })
+    ));
+    assert_eq!(game.state.player(A).unwrap().life, 40);
+}
+
+#[test]
+#[ignore = "requires Action::TurnFaceUp runtime producer (gate3-repairs faceup lane)"]
+fn face_up_cast_threshold_does_not_prepay_the_special_action() {
+    let short = face_up_game(2);
+    assert!(!decision(&short, A).offers.iter().any(|offer|
+        matches!(offer.action, Action::Cast { .. })
+    ));
+    let mut exact = face_up_game(3);
+    assert!(!decision(&exact, A).offers.iter().any(|offer|
+        offered_cast_route(offer) == Some(OfferedCastRoute::Printed)
+    ));
+    let cast = turn_witness_cast(&exact, false);
+    exact.submit(&cast).unwrap();
+    pass(&mut exact, A);
+    pass(&mut exact, B);
+    assert_eq!(
+        exact.state.face_down_form(stable_object(&exact, TURN_TEST_CARD)),
+        Some(crate::game::state::FaceDownForm::Morph),
+    );
+    assert!(!decision(&exact, A).offers.iter().any(|offer| turn_witness_action(&offer.action)));
+}
+
+#[test]
+#[ignore = "requires Action::TurnFaceUp runtime producer (gate3-repairs faceup lane)"]
+fn face_up_real_priority_command_publishes_exactly_one_replayable_trigger() {
+    use crate::game::events::journal;
+    use crate::game::state::FaceDownForm;
+
+    let mut game = face_up_game(8);
+    let cast = turn_witness_cast(&game, false);
+    let cast_result = game.submit(&cast).unwrap();
+    assert!(cast_result.events.iter().any(|event| matches!(
+        event.kind, EventKind::SpellCast { seat: A, spent: [0, 0, 0, 3, 0, 0], .. }
+    )));
+    let hidden = game.observe(Viewer::Seat(B)).unwrap();
+    assert_eq!(hidden.stack.len(), 1);
+    assert!(hidden.stack[0].definition.is_none() && hidden.stack[0].name.is_none());
+    Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+
+    pass(&mut game, A);
+    pass(&mut game, B);
+    let reference = stable_object(&game, TURN_TEST_CARD);
+    assert_eq!(game.state.face_down_form(reference), Some(FaceDownForm::Morph));
+    assert_eq!(
+        game.state.turn_face_up_cost(reference),
+        Some(ManaCost { generic: 4, colored: [0, 0, 0, 1, 0, 0] }),
+    );
+    assert!(!journal(&game.state).iter().any(|row|
+        matches!(&row.kind, EventKind::TriggerDiscovered { .. })
+    ));
+    let hidden = game.observe(Viewer::Seat(B)).unwrap();
+    let face = hidden.players.iter().flat_map(|p| p.battlefield.iter())
+        .find(|c| c.reference == reference).unwrap();
+    assert!(face.face_down && face.definition.is_none() && face.name.is_none());
+    assert_eq!((face.power, face.toughness), (Some(2), Some(2)));
+
+    let turn = command(&game, A, turn_witness_action, vec![]);
+    let foreign = Command { pilot: B, ..turn.clone() };
+    reject_unchanged(&mut game, &foreign, ErrorCode::ForeignPilot);
+    let mut replay = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    let result = game.submit(&turn).unwrap();
+    let replayed = replay.submit(&turn).unwrap();
+    assert_eq!(result.events, replayed.events);
+    assert_eq!(snapshot(&game), snapshot(&replay));
+    reject_unchanged(&mut game, &turn, ErrorCode::StaleRevision);
+    assert_eq!(stable_object(&game, TURN_TEST_CARD), reference);
+    assert_eq!(game.state.face_down_form(reference), None);
+    assert_eq!(game.state.turn_face_up_cost(reference), None);
+    assert_eq!(game.state.player(A).unwrap().mana, [0; 6]);
+    assert_eq!(game.state.cards().filter(|c| c.definition == MOUNTAIN && c.tapped).count(), 8);
+    let shown = game.observe(Viewer::Seat(B)).unwrap();
+    assert!(shown.players.iter().flat_map(|p| p.battlefield.iter()).any(|c|
+        c.reference == reference && !c.face_down && c.definition.as_deref() == Some(TURN_TEST_CARD)
+    ));
+    assert_eq!(shown.stack.len(), 1);
+    assert_eq!(shown.stack[0].kind, StackKind::TriggeredAbility);
+    assert_eq!(shown.stack[0].controller, A);
+    assert_eq!(game.state.player(A).unwrap().life, 40);
+
+    let turns: Vec<_> = result.events.iter().filter(|event|
+        serde_json::to_value(&event.kind).unwrap()["kind"] == "turned_face_up"
+    ).collect();
+    assert_eq!(turns.len(), 1);
+    let discoveries: Vec<_> = result.events.iter().filter_map(|row| match &row.kind {
+        EventKind::TriggerDiscovered { occurrence } => Some((row, occurrence)),
+        _ => None,
+    }).collect();
+    assert_eq!(discoveries.len(), 1);
+    let (discovery, occurrence) = discoveries[0];
+    assert_eq!(discovery.cause, Some(turns[0].id));
+    assert_eq!(occurrence.cause, turns[0].id);
+    assert_eq!(occurrence.discovery, Some(discovery.id));
+    assert_eq!(occurrence.source, Some(reference));
+    assert_eq!(occurrence.controller, A);
+    assert_eq!(occurrence.ability, format!("{TURN_TEST_CARD}:on_turn"));
+    assert!(!occurrence.context.is_none());
+    assert!(!result.events.iter().any(|row| matches!(
+        row.kind, EventKind::ZoneChanged { .. } | EventKind::SpellCast { .. }
+    )));
+    crate::game::events::validate_trigger_receipt(&game.state, &game.catalog, occurrence).unwrap();
+    let mut forged = (*occurrence).clone();
+    forged.context = crate::game::events::TriggerContext::Entry { permanent: reference };
+    assert!(crate::game::events::validate_trigger_receipt(
+        &game.state, &game.catalog, &forged
+    ).is_err());
+    let mut wrong_cause = (*occurrence).clone();
+    wrong_cause.cause = cast_result.events.iter().find(|row|
+        matches!(row.kind, EventKind::SpellCast { .. })
+    ).unwrap().id;
+    assert!(crate::game::events::validate_trigger_receipt(
+        &game.state, &game.catalog, &wrong_cause
+    ).is_err());
+
+    let mut pending = Game::restore(Arc::clone(&game.catalog), game.snapshot()).unwrap();
+    for actor in [A, B] {
+        let advance = command(&game, actor, |action| *action == Action::Pass, vec![]);
+        let played = game.submit(&advance).unwrap();
+        assert_eq!(pending.submit(&advance).unwrap().events, played.events);
+        assert_eq!(snapshot(&pending), snapshot(&game));
+    }
+    assert_eq!(game.state.player(A).unwrap().life, 42);
+    assert!(super::super::scheduler::stack(&game.state).is_empty());
+    assert!(!decision(&game, A).offers.iter().any(|offer| turn_witness_action(&offer.action)));
+}
+
 #[test]
 fn escape_slot_emits_only_with_enough_other_graveyard_cards() {
     use crate::game::artifacts::cast_permissions::CastPermission;

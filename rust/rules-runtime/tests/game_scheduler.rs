@@ -858,6 +858,228 @@ fn packed_game(
     (catalog, game)
 }
 
+// CR 508.4. These are separate from the pack-free lowering test. The
+// starting fixture is before combat, and the only stack entry must be
+// obtained from an actual attack in the four-seat session.
+fn attack_token_pod(
+    id: &str,
+    name: &str,
+    oracle: &str,
+) -> (Arc<Catalog>, Game) {
+    use _np_rules_native::game::{combat, scheduler};
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V6",
+        id,
+        &[(name, a, Zone::Battlefield)],
+        4,
+        a,
+        GameConfig::default(),
+    );
+    assert_eq!(catalog.schema_version(), 6);
+    let board = game.observe(Viewer::Spectator).unwrap();
+    let attacker = board.player(a).unwrap().battlefield[0].reference;
+    assert_eq!(
+        game.snapshot().state().object(attacker).unwrap().definition.as_str(),
+        oracle,
+    );
+    pass_round(&mut game, [a, b, c, d]);
+    assert_eq!(step(&game), Step::BeginningCombat);
+    pass_round(&mut game, [a, b, c, d]);
+    assert_eq!(step(&game), Step::DeclareAttackers);
+    let attack = command(
+        &game,
+        |action| *action == Action::DeclareAttackers,
+        vec![ChoiceInput {
+            slot: declaration_slot_id(attacker),
+            values: vec![ChoiceValue::Target { target: Target::Player { seat: b } }],
+        }],
+    );
+    game.submit(&attack).unwrap();
+    let declared = game.snapshot();
+    assert_eq!(scheduler::stack(declared.state()).len(), 1);
+    assert_eq!(combat::last_declared_attacks(declared.state()).unwrap().len(), 1);
+    assert_eq!(combat::attack_recipient(declared.state(), attacker), Some(AttackRecipient::Player(b)));
+    assert_eq!(game.decision_owner(), Some(a));
+    (catalog, game)
+}
+
+#[test]
+#[ignore = "requires NP_NATIVE_GAME_PACK_V6 with Leonin Warleader"]
+fn attacking_tokens_warleader_split_repeat_reject_and_replay() {
+    use _np_rules_native::game::{artifacts::Keyword, combat, events, scheduler, state::ObjectKind};
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    let (catalog, mut game) = attack_token_pod(
+        "warleader-split",
+        "Leonin Warleader",
+        "8b1351e6-165e-4ca3-96d5-4774b3176362",
+    );
+    pass_round(&mut game, [a, b, c, d]);
+    let prompt = decision(&game);
+    assert_eq!(prompt.actor, a);
+    for viewer in [Viewer::Spectator, Viewer::Seat(b), Viewer::Seat(c), Viewer::Seat(d)] {
+        assert!(game.observe(viewer).unwrap().decision.is_none());
+    }
+    let [offer] = prompt.offers.as_slice() else { panic!("expected a single choice offer") };
+    assert_eq!(offer.action, Action::Choose);
+    assert_eq!(offer.choices.len(), 2);
+    let player = |seat| ChoiceValue::Target { target: Target::Player { seat } };
+    for (index, slot) in offer.choices.iter().enumerate() {
+        assert_eq!(slot.id, format!("attack_token_{index}"));
+        assert_eq!((slot.min, slot.max), (1, 1));
+        assert_eq!(slot.options, vec![player(b), player(c), player(d)]);
+    }
+    let before = game.snapshot();
+    let frozen = serde_json::to_vec(&before).unwrap();
+    assert_eq!(combat::current_attackers(before.state()).count(), 1);
+    assert_eq!(before.state().cards().filter(|card| card.kind == ObjectKind::Token).count(), 0);
+    let input = |index: usize, seat| ChoiceInput {
+        slot: offer.choices[index].id.clone(),
+        values: vec![player(seat)],
+    };
+    // Supply the slots out of order. The stable ordinal, never the reply
+    // order, determines which of the two arrivals is assigned which aim.
+    let pick = command(
+        &game,
+        |action| *action == Action::Choose,
+        vec![input(1, d), input(0, c)],
+    );
+    let mut foreign = pick.clone();
+    foreign.pilot = b;
+    assert_eq!(game.submit(&foreign).unwrap_err().code, ErrorCode::ForeignPilot);
+    assert_eq!(game.snapshot(), before);
+    for choices in [
+        vec![input(0, c)],
+        vec![input(0, c), input(0, d)],
+        vec![input(0, a), input(1, d)],
+        vec![input(0, c), ChoiceInput {
+            slot: offer.choices[1].id.clone(),
+            values: vec![player(b), player(d)],
+        }],
+    ] {
+        let mut bad = pick.clone();
+        bad.selection.choices = choices;
+        assert_eq!(game.submit(&bad).unwrap_err().code, ErrorCode::InvalidSelection);
+        assert_eq!(game.snapshot(), before);
+        assert_eq!(events::journal(game.snapshot().state()), events::journal(before.state()));
+    }
+
+    let restore = || Game::restore(catalog.clone(), serde_json::from_slice(&frozen).unwrap()).unwrap();
+    let mut replay = restore();
+    assert_eq!(decision(&replay), prompt);
+    let applied = game.submit(&pick).unwrap();
+    assert_eq!(applied.events, replay.submit(&pick).unwrap().events);
+    let after = game.snapshot();
+    assert_eq!(after, replay.snapshot());
+    assert_eq!(serde_json::to_vec(&after).unwrap(), serde_json::to_vec(&replay.snapshot()).unwrap());
+    let state = after.state();
+    assert_eq!(step(&game), Step::DeclareAttackers);
+    assert_eq!(game.decision_owner(), Some(a));
+    assert!(scheduler::stack(state).is_empty());
+    assert_eq!(combat::current_attackers(state).count(), 3);
+    assert_eq!(combat::last_declared_attacks(state), combat::last_declared_attacks(before.state()));
+    let arrivals: Vec<_> = applied.events.iter().filter_map(|event| match &event.kind {
+        EventKind::ZoneChanged {
+            origin: Zone::Outside, to: Some(object), destination: Zone::Battlefield, ..
+        } => Some((event.id, *object)),
+        _ => None,
+    }).collect();
+    assert_eq!(arrivals.len(), 2);
+    assert_ne!(arrivals[0].1, arrivals[1].1);
+    let entries: Vec<_> = applied.events.iter().filter_map(|event| match &event.kind {
+        EventKind::Combat(CombatEvent::EnteredAttacking { assignment, arrival, .. }) => {
+            Some((event.id, event.cause, assignment.attacker, *arrival))
+        }
+        _ => None,
+    }).collect();
+    assert_eq!(entries.len(), 2);
+    assert!(arrivals[1].0 < entries[0].0, "publish both arrivals before combat receipts");
+    assert!(!applied.events.iter().any(|event| matches!(&event.kind,
+        EventKind::Combat(CombatEvent::AttackersDeclared { .. }) | EventKind::TriggerDiscovered { .. }
+    )));
+    for (index, seat) in [c, d].into_iter().enumerate() {
+        let (arrival, token) = arrivals[index];
+        let (_, cause, assigned, receipt) = entries[index];
+        assert_eq!((cause, assigned, receipt), (Some(arrival), token, arrival));
+        let card = state.object(token).unwrap();
+        assert_eq!((card.kind, card.owner, card.controller), (ObjectKind::Token, a, a));
+        assert!(card.tapped);
+        let cat = catalog.token(&card.definition).unwrap();
+        assert_eq!((cat.power, cat.toughness), (Some(1), Some(1)));
+        assert!(cat.subtypes.iter().any(|s| s.eq_ignore_ascii_case("cat")));
+        assert!(cat.keywords.contains(&Keyword::Lifelink));
+        assert_eq!(combat::attack_recipient(state, token), Some(AttackRecipient::Player(seat)));
+    }
+    assert!(game.submit(&pick).is_err());
+    assert_eq!(game.snapshot(), after);
+
+    // Two tokens may share a destination. Reject duplicate slot IDs only.
+    let mut same = restore();
+    let mut repeat = pick.clone();
+    repeat.selection.choices = vec![input(0, c), input(1, c)];
+    same.submit(&repeat).unwrap();
+    let repeated = same.snapshot();
+    assert_eq!(
+        combat::current_attackers(repeated.state())
+            .filter(|attacker| combat::attack_recipient(repeated.state(), *attacker)
+                == Some(AttackRecipient::Player(c)))
+            .count(),
+        2,
+    );
+    let next = pass_round(&mut game, [a, b, c, d]);
+    assert_eq!(next.events, pass_round(&mut replay, [a, b, c, d]).events);
+    assert_eq!(step(&game), Step::DeclareBlockers);
+    for defender in [b, c, d] {
+        assert_eq!(next.events.iter().filter(|event| matches!(&event.kind,
+            EventKind::Combat(CombatEvent::BlockersDeclared { player, automatic: true, .. })
+                if *player == defender
+        )).count(), 1);
+    }
+    assert_eq!(game.snapshot(), replay.snapshot());
+    let damage = pass_round(&mut game, [a, b, c, d]);
+    assert_eq!(damage.events, pass_round(&mut replay, [a, b, c, d]).events);
+    assert_eq!(step(&game), Step::CombatDamage);
+    let view = game.observe(Viewer::Spectator).unwrap();
+    for (seat, life) in [(a, 42), (b, 36), (c, 39), (d, 39)] {
+        assert_eq!(view.player(seat).unwrap().life, life);
+    }
+    assert_eq!(game.snapshot(), replay.snapshot());
+}
+
+#[test]
+#[ignore = "requires NP_NATIVE_GAME_PACK_V6 with Stampede Surfer and Adeline"]
+fn attacking_tokens_per_opponent_without_walkers_have_three_forced_aims() {
+    use _np_rules_native::game::{combat, scheduler, state::ObjectKind};
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    for (name, id, oracle, subtype) in [
+        ("Stampede Surfer", "surfer-forced", "22640b75-8db6-4264-a4aa-9174c159a228", "boar"),
+        ("Adeline, Resplendent Cathar", "adeline-forced", "38515f89-348b-4cf3-b7bd-1f6fe4ce2fba", "human"),
+    ] {
+        let (catalog, mut game) = attack_token_pod(id, name, oracle);
+        let before = serde_json::to_vec(&game.snapshot()).unwrap();
+        let mut replay = Game::restore(catalog.clone(), serde_json::from_slice(&before).unwrap()).unwrap();
+        let resolved = pass_round(&mut game, [a, b, c, d]);
+        assert_eq!(resolved.events, pass_round(&mut replay, [a, b, c, d]).events);
+        let after = game.snapshot();
+        assert_eq!(after, replay.snapshot());
+        let state = after.state();
+        assert!(scheduler::stack(state).is_empty(), "forced assignments need no reply");
+        assert_eq!(combat::last_declared_attacks(state).unwrap().len(), 1);
+        assert_eq!(combat::current_attackers(state).count(), 4);
+        let tokens: Vec<_> = state.cards().filter(|card| card.kind == ObjectKind::Token).collect();
+        assert_eq!(tokens.len(), 3);
+        for token in &tokens {
+            assert_eq!((token.zone, token.controller, token.tapped), (Zone::Battlefield, a, true));
+            assert!(catalog.token(&token.definition).unwrap().subtypes.iter()
+                .any(|s| s.eq_ignore_ascii_case(subtype)));
+        }
+        for defender in [b, c, d] {
+            assert_eq!(tokens.iter().filter(|token| combat::attack_recipient(state, token.reference())
+                == Some(AttackRecipient::Player(defender))).count(), 1);
+        }
+    }
+}
+
 fn cast_named(game: &mut Game, pilot: SeatId, name: &str, target: Option<Target>) {
     let view = game.observe(Viewer::Seat(pilot)).unwrap();
     let card = view
@@ -881,6 +1103,174 @@ fn cast_named(game: &mut Game, pilot: SeatId, name: &str, target: Option<Target>
         choices,
     );
     game.submit(&cast).unwrap();
+}
+
+#[test]
+#[ignore = "requires reviewed NP_NATIVE_GAME_PACK_V6 with Panharmonicon, Soul Warden, Elvish Visionary and Forest"]
+fn panharmonicon_uses_the_trigger_controller_across_seats_and_replays() {
+    use _np_rules_native::game::scheduler::stack;
+
+    const MULTIPLIER: &str = "76678885-3674-443d-b9a2-2a460cf6aac0";
+    const WARDEN: &str = "f3fad295-1af2-4ecc-8546-b121ad6be27b";
+    const VISIONARY: &str = "c6a3a882-a127-4590-93d7-679ef4313efe";
+    const FOREST: &str = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6";
+
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    // B is always active and casts the Visionary. CR 603.2d, 603.3b and
+    // Panharmonicon ruling 2021-03-19, independent of the engine's result.
+    for (label, multiplier, watcher, gains, draws) in [
+        ("opposing-observers", a, c, 1_usize, 1_usize),
+        ("caster-multiplier", b, a, 1, 2),
+        ("opposing-entrant", a, a, 2, 1),
+    ] {
+        let (catalog, mut game) = packed_game(
+            "NP_NATIVE_GAME_PACK_V6",
+            label,
+            &[
+                ("Panharmonicon", multiplier, Zone::Battlefield),
+                ("Soul Warden", watcher, Zone::Battlefield),
+                ("Elvish Visionary", b, Zone::Hand),
+                ("Forest", b, Zone::Battlefield),
+                ("Forest", b, Zone::Battlefield),
+                ("Forest", b, Zone::Library),
+                ("Forest", b, Zone::Library),
+            ],
+            4,
+            b,
+            GameConfig::default(),
+        );
+        assert_eq!(catalog.schema_version(), 6);
+        for (name, id) in [
+            ("Panharmonicon", MULTIPLIER),
+            ("Soul Warden", WARDEN),
+            ("Elvish Visionary", VISIONARY),
+            ("Forest", FOREST),
+        ] {
+            let actual = catalog.cards().find(|def| def.name == name).unwrap();
+            assert_eq!(actual.id.as_str(), id, "wrong pack entry for {name}");
+        }
+        assert_eq!(step(&game), Step::PrecombatMain);
+        assert_eq!(game.decision_owner(), Some(b));
+        cast_named(&mut game, b, "Elvish Visionary", None);
+        let cast = game.observe(Viewer::Seat(b)).unwrap();
+        assert_eq!(cast.stack.len(), 1);
+        assert_eq!(cast.player(b).unwrap().hand_count, 0);
+        assert_eq!(
+            cast.player(b).unwrap().battlefield.iter().filter(|card| {
+                card.definition.as_deref() == Some(FOREST) && card.tapped
+            }).count(),
+            2
+        );
+        pass_round(&mut game, [b, c, d, a]);
+
+        // Identical occurrences may be placed automatically by the profile.
+        // If an order is offered, answer the actual authorized decision.
+        let pending = decision(&game);
+        if let Some(slot) = pending
+            .offers
+            .iter()
+            .filter(|offer| offer.action == Action::Choose)
+            .flat_map(|offer| &offer.choices)
+            .find(|slot| slot.id == "trigger_order")
+        {
+            assert_eq!(pending.actor, multiplier);
+            assert_eq!(slot.options.len(), 2);
+            let order = command(
+                &game,
+                |action| *action == Action::Choose,
+                vec![ChoiceInput {
+                    slot: slot.id.clone(),
+                    values: slot.options.clone(),
+                }],
+            );
+            game.submit(&order).unwrap();
+        }
+
+        let placed = stack(game.trusted_state());
+        assert_eq!(
+            placed.len(),
+            gains + draws,
+            "{label}: count actual triggers before resolving any"
+        );
+        // Bottom to top in APNAP order. B's own draws resolve last.
+        let public = game.observe(Viewer::Spectator).unwrap();
+        assert_eq!(public.player(watcher).unwrap().life, 40);
+        assert_eq!(public.player(b).unwrap().hand_count, 0);
+        let mut ids = std::collections::BTreeSet::new();
+        let mut occurrences = std::collections::BTreeSet::new();
+        for (index, entry) in placed.iter().enumerate() {
+            let (seat, card) = if index < draws { (b, VISIONARY) } else { (watcher, WARDEN) };
+            let permanent = public
+                .player(seat)
+                .unwrap()
+                .battlefield
+                .iter()
+                .find(|permanent| permanent.definition.as_deref() == Some(card))
+                .unwrap();
+            assert_eq!(entry.object.controller, seat);
+            assert_eq!(entry.object.source, Some(permanent.reference));
+            assert_eq!(entry.object.program.card.as_str(), card);
+            assert_eq!(
+                entry.object.program.ability.as_ref().unwrap(),
+                &format!("{card}:trigger:front:n1")
+            );
+            assert!(ids.insert(entry.id));
+            assert!(occurrences.insert(entry.trigger_occurrence.unwrap().id));
+        }
+
+        // Resume from priority with all triggers placed. Submit the very same
+        // pass commands to each branch and compare the entire ordered stream.
+        let held = serde_json::to_vec(&game.snapshot()).unwrap();
+        let mut foreign = command(&game, |action| *action == Action::Pass, vec![]);
+        foreign.pilot = d;
+        assert_eq!(game.submit(&foreign).unwrap_err().code, ErrorCode::ForeignPilot);
+        assert_eq!(held, serde_json::to_vec(&game.snapshot()).unwrap());
+        let mut restored =
+            Game::restore(catalog.clone(), serde_json::from_slice(&held).unwrap()).unwrap();
+        for i in 0..(gains + draws) {
+            let mut life = Vec::new();
+            let mut drawn = Vec::new();
+            for seat in [b, c, d, a] {
+                assert_eq!(game.decision_owner(), Some(seat));
+                assert_eq!(restored.decision_owner(), Some(seat));
+                let pass = command(&game, |action| *action == Action::Pass, vec![]);
+                let transition = game.submit(&pass).unwrap();
+                assert_eq!(transition.events, restored.submit(&pass).unwrap().events);
+                for event in &transition.events {
+                    match &event.kind {
+                        EventKind::LifeGained { seat, amount, .. } => life.push((*seat, *amount)),
+                        EventKind::CardDrawn { seat, .. } => drawn.push(*seat),
+                        _ => {}
+                    }
+                }
+            }
+            if i < gains {
+                assert_eq!(life, vec![(watcher, 1)]);
+                assert!(drawn.is_empty());
+            } else {
+                assert!(life.is_empty());
+                assert_eq!(drawn, vec![b]);
+            }
+            assert_eq!(stack(game.trusted_state()).len(), gains + draws - i - 1);
+            assert_eq!(
+                serde_json::to_vec(&game.snapshot()).unwrap(),
+                serde_json::to_vec(&restored.snapshot()).unwrap()
+            );
+        }
+        for seat in [a, b, c, d] {
+            let view = game.observe(Viewer::Seat(seat)).unwrap();
+            let player = view.player(seat).unwrap();
+            assert_eq!(player.life, if seat == watcher { 40 + gains as i32 } else { 40 });
+            assert_eq!(player.hand_count, if seat == b { draws } else { 0 });
+            if seat == b {
+                assert_eq!(player.hand.len(), draws);
+                assert!(player.hand.iter().all(|card| card.name.as_deref() == Some("Forest")));
+            } else {
+                assert!(view.player(b).unwrap().hand.is_empty());
+            }
+        }
+        assert!(game.observe(Viewer::Spectator).unwrap().player(b).unwrap().hand.is_empty());
+    }
 }
 
 #[test]
@@ -1270,6 +1660,324 @@ fn triggered_targets_are_nominated_from_the_live_offer_and_rechecked_on_resoluti
     assert_eq!(Some(a), game.decision_owner());
 }
 
+#[test]
+#[ignore = "requires the reviewed V6 pack with both entry triggers and their support cards"]
+fn entry_attachment_live_declarations_responses_and_restore() {
+    use _np_rules_native::game::scheduler::stack;
+    use _np_rules_native::game::state::AttachmentTarget;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    enum Case {
+        SelfEntry,
+        OtherEntry,
+        Decline,
+        BounceSource,
+        BounceEntrant,
+        DestroyEquipment,
+        WrongSubtype,
+        OpposingEntrant,
+    }
+    use Case::*;
+    let [a, b, c, d] = [SeatId(0), SeatId(1), SeatId(2), SeatId(3)];
+    for (source, source_id, other, other_id) in [
+        (
+            "Kemba, Kha Enduring",
+            "93c97e1a-bd7e-4307-8ada-58f53a887cf8",
+            "Savannah Lions",
+            "60ba93eb-39e6-4af2-9c66-cd38f72daff2",
+        ),
+        (
+            "Sokka and Suki",
+            "e84becc0-6e15-4a74-aec0-9746b86ab5cc",
+            "Expedition Envoy",
+            "8bc7c769-33e0-4482-95fc-b344b772e174",
+        ),
+    ] {
+        for case in [
+            SelfEntry, OtherEntry, Decline, BounceSource, BounceEntrant, DestroyEquipment,
+            WrongSubtype, OpposingEntrant,
+        ] {
+            let mut cards = vec![
+                ("Bonesplitter", a, Zone::Battlefield),
+                ("Bonesplitter", b, Zone::Battlefield),
+                ("Plains", a, Zone::Battlefield),
+            ];
+            let entering = match case {
+                SelfEntry => {
+                    cards.push(("Island", a, Zone::Battlefield));
+                    if source == "Sokka and Suki" {
+                        cards.push(("Mountain", a, Zone::Battlefield));
+                    }
+                    source
+                }
+                _ => {
+                    cards.push((source, if case == OpposingEntrant { b } else { a }, Zone::Battlefield));
+                    if case == WrongSubtype { "Elite Vanguard" } else { other }
+                }
+            };
+            cards.push((entering, a, Zone::Hand));
+            match case {
+                BounceSource | BounceEntrant => {
+                    cards.push(("Island", b, Zone::Battlefield));
+                    cards.push(("Unsummon", b, Zone::Hand));
+                }
+                DestroyEquipment => {
+                    cards.push(("Plains", b, Zone::Battlefield));
+                    cards.push(("Plains", b, Zone::Battlefield));
+                    cards.push(("Disenchant", b, Zone::Hand));
+                }
+                _ => {}
+            }
+            let (catalog, mut game) = packed_game(
+                "NP_NATIVE_GAME_PACK_V6", "entry-attachment", &cards, 4, a,
+                GameConfig::default(),
+            );
+            assert_eq!(catalog.schema_version(), 6);
+            for (name, id) in [
+                (source, source_id),
+                (other, other_id),
+                ("Bonesplitter", "452e3f5f-ce17-4682-966b-5cc100210aee"),
+            ] {
+                assert_eq!(catalog.cards().find(|def| def.name == name).unwrap().id.as_str(), id);
+            }
+            cast_named(&mut game, a, entering, None);
+            let arrived = pass_round(&mut game, [a, b, c, d]);
+            if matches!(case, WrongSubtype | OpposingEntrant) {
+                assert!(!arrived.events.iter().any(|event| matches!(&event.kind,
+                    EventKind::TriggerDiscovered { occurrence } if occurrence.card == source_id)));
+                assert!(game.observe(Viewer::Spectator).unwrap().stack.is_empty());
+                assert!(!decision(&game).offers.iter().any(|offer|
+                    matches!(offer.action, Action::ChooseTriggerTargets { .. })));
+                continue;
+            }
+            let battlefield = game.observe(Viewer::Spectator).unwrap();
+            let permanent = |seat, name: &str| battlefield.player(seat).unwrap().battlefield
+                .iter().find(|card| card.name.as_deref() == Some(name)).unwrap().reference;
+            let observer = permanent(a, source);
+            let entrant = permanent(a, entering);
+            let equipment = permanent(a, "Bonesplitter");
+            let foreign = permanent(b, "Bonesplitter");
+            let discoveries: Vec<_> = arrived.events.iter().filter_map(|event| match &event.kind {
+                EventKind::TriggerDiscovered { occurrence } if occurrence.card == source_id => {
+                    Some((event.id, occurrence))
+                }
+                _ => None,
+            }).collect();
+            assert_eq!(discoveries.len(), 1, "{source} {case:?}");
+            let (discovery, occurrence) = discoveries[0];
+            assert_eq!(occurrence.source, Some(observer));
+            assert_eq!(occurrence.controller, a);
+            assert!(matches!(occurrence.context, TriggerContext::SubscribedZone { subject, event }
+                if subject == entrant && event == occurrence.cause));
+
+            let offered = decision(&game);
+            assert_eq!(offered.actor, a);
+            for viewer in [Viewer::Seat(b), Viewer::Seat(c), Viewer::Seat(d), Viewer::Spectator] {
+                assert!(game.observe(viewer).unwrap().decision.is_none());
+            }
+            let [offer] = offered.offers.as_slice() else { panic!("one private declaration") };
+            assert!(matches!(&offer.action, Action::ChooseTriggerTargets { ability }
+                if *ability == occurrence.ability));
+            let [slot] = offer.choices.as_slice() else { panic!("one Equipment group") };
+            assert_eq!((slot.id.as_str(), slot.min, slot.max), ("target_group_0", 0, 1));
+            let value = |object| ChoiceValue::Target { target: Target::Object { object } };
+            assert_eq!(slot.options, vec![value(equipment)]);
+            let choices = |object| vec![ChoiceInput {
+                slot: slot.id.clone(),
+                values: vec![value(object)],
+            }];
+            let trigger = |action: &Action| matches!(action, Action::ChooseTriggerTargets { .. });
+            let held = serde_json::to_vec(&game.snapshot()).unwrap();
+            let mut stale = equipment;
+            stale.incarnation += 1;
+            for illegal in [foreign, stale, entrant] {
+                let forged = command(&game, trigger, choices(illegal));
+                assert_eq!(game.submit(&forged).unwrap_err().code, ErrorCode::InvalidSelection);
+                assert_eq!(held, serde_json::to_vec(&game.snapshot()).unwrap());
+            }
+            let pick = command(&game, trigger, if case == Decline { vec![] } else { choices(equipment) });
+            let mut replay = Game::restore(catalog.clone(), serde_json::from_slice(&held).unwrap()).unwrap();
+            let submitted = game.submit(&pick).unwrap();
+            assert_eq!(submitted.events, replay.submit(&pick).unwrap().events);
+            let declared = if case == Decline { vec![] } else { vec![Target::Object { object: equipment }] };
+            assert!(submitted.events.iter().any(|event| matches!(&event.kind,
+                EventKind::Scheduler(SchedulerEvent::TriggerDeclared {
+                    controller, targets, target_groups, ..
+                }) if *controller == a && *targets == declared && target_groups.len() == 1
+                    && target_groups[0].group.0 == 0
+                    && usize::from(target_groups[0].count) == declared.len())));
+            let pending = game.snapshot();
+            let [frame] = stack(pending.state()) else { panic!("one trigger on stack") };
+            assert_eq!(frame.object.source, Some(observer));
+            assert_eq!(frame.object.targets, declared);
+            assert_eq!(frame.trigger_context, occurrence.context);
+            let stack_id = frame.id;
+            let both = |game: &mut Game, replay: &mut Game, cmd: Command| {
+                let step = game.submit(&cmd).unwrap();
+                assert_eq!(step.events, replay.submit(&cmd).unwrap().events);
+                assert_eq!(game.snapshot(), replay.snapshot());
+                step
+            };
+            let pass = |game: &mut Game, replay: &mut Game, seat| {
+                assert_eq!(game.decision_owner(), Some(seat));
+                let cmd = command(game, |act| *act == Action::Pass, vec![]);
+                both(game, replay, cmd)
+            };
+            if matches!(case, BounceSource | BounceEntrant | DestroyEquipment) {
+                pass(&mut game, &mut replay, a);
+                let object = match case {
+                    BounceSource => observer,
+                    BounceEntrant => entrant,
+                    _ => equipment,
+                };
+                let hand = game.observe(Viewer::Seat(b)).unwrap();
+                let [response] = hand.player(b).unwrap().hand.as_slice() else { panic!("one response") };
+                let reply = command(
+                    &game,
+                    |act| matches!(act, Action::Cast { source, .. } if *source == response.reference),
+                    vec![ChoiceInput { slot: "target_0".into(), values: vec![value(object)] }],
+                );
+                both(&mut game, &mut replay, reply);
+                for seat in [b, c, d, a] {
+                    pass(&mut game, &mut replay, seat);
+                }
+                assert!(game.snapshot().state().object(object).is_err());
+            }
+            for seat in [a, b, c] {
+                pass(&mut game, &mut replay, seat);
+            }
+            let result = pass(&mut game, &mut replay, d);
+            let changes: Vec<_> = result.events.iter().filter_map(|ev| match &ev.kind {
+                EventKind::AttachmentChanged { source, target, previous } =>
+                    Some((*source, *target, *previous, ev.cause)),
+                _ => None,
+            }).collect();
+            assert_eq!(result.events.iter().any(|ev| matches!(ev.kind,
+                EventKind::Scheduler(SchedulerEvent::StackFizzled { stack }) if stack == stack_id
+            )), case == DestroyEquipment);
+            let end = game.snapshot();
+            assert!(stack(end.state()).is_empty());
+            if matches!(case, SelfEntry | OtherEntry | BounceSource) {
+                assert_eq!(changes, [(equipment, entrant, None, Some(discovery))]);
+                assert_eq!(end.state().object(equipment).unwrap().attached_to,
+                    Some(AttachmentTarget::Object(entrant)));
+                assert!(end.state().object(entrant).unwrap().attachments.contains(&equipment));
+                let post = game.observe(Viewer::Spectator).unwrap();
+                let body = post.player(a).unwrap().battlefield.iter()
+                    .find(|item| item.reference == entrant).unwrap();
+                let (power, toughness) = match (source, case) {
+                    ("Kemba, Kha Enduring", SelfEntry) => (5, 3),
+                    ("Kemba, Kha Enduring", OtherEntry) => (5, 2),
+                    ("Sokka and Suki", SelfEntry) => (5, 3),
+                    _ => (4, 1),
+                };
+                assert_eq!((body.power, body.toughness), (Some(power), Some(toughness)));
+            } else {
+                assert!(changes.is_empty());
+                if case != DestroyEquipment {
+                    assert_eq!(end.state().object(equipment).unwrap().attached_to, None);
+                }
+            }
+            let fingerprint = |g: &Game| digest(&SHA256, &serde_json::to_vec(&g.snapshot()).unwrap());
+            assert_eq!(fingerprint(&game).as_ref(), fingerprint(&replay).as_ref());
+        }
+    }
+}
+
+
+#[test]
+#[ignore = "requires the reviewed V6 pack with Sokka and Suki and the Ally token derivative"]
+fn entry_attachment_empty_then_token_then_move_keeps_the_exact_previous_recipient() {
+    use _np_rules_native::game::scheduler::stack;
+    use _np_rules_native::game::state::{AttachmentTarget, ObjectKind};
+    let [a, b] = [SeatId(0), SeatId(1)];
+    let (catalog, mut game) = packed_game(
+        "NP_NATIVE_GAME_PACK_V6",
+        "entry-attachment-chain",
+        &[
+            ("Sokka and Suki", a, Zone::Hand),
+            ("Bonesplitter", a, Zone::Hand),
+            ("Expedition Envoy", a, Zone::Hand),
+            ("Island", a, Zone::Battlefield),
+            ("Mountain", a, Zone::Battlefield),
+            ("Plains", a, Zone::Battlefield),
+            ("Plains", a, Zone::Battlefield),
+            ("Plains", a, Zone::Battlefield),
+        ],
+        2, a, GameConfig::default(),
+    );
+    let choose = |act: &Action| matches!(act, Action::ChooseTriggerTargets { .. });
+    cast_named(&mut game, a, "Sokka and Suki", None);
+    pass_round(&mut game, [a, b]);
+    let first = decision(&game);
+    let [offer] = first.offers.as_slice() else { panic!("empty Equipment declaration") };
+    let [slot] = offer.choices.as_slice() else { panic!("one declared zero-width group") };
+    assert_eq!((slot.id.as_str(), slot.min, slot.max), ("target_group_0", 0, 0));
+    assert!(slot.options.is_empty());
+    let zero = run(&mut game, choose);
+    assert!(zero.events.iter().any(|ev| matches!(&ev.kind,
+        EventKind::Scheduler(SchedulerEvent::TriggerDeclared { target_groups, targets, .. })
+            if target_groups.len() == 1 && target_groups[0].count == 0 && targets.is_empty())));
+    let skipped = pass_round(&mut game, [a, b]);
+    assert!(!skipped.events.iter().any(|ev| matches!(ev.kind,
+        EventKind::AttachmentChanged { .. } | EventKind::Scheduler(SchedulerEvent::StackFizzled { .. }))));
+    assert!(stack(game.trusted_state()).is_empty());
+
+    // The Equipment enters first. Its entry creates an Ally only when the
+    // separate token trigger resolves. That token is the next trigger's subject.
+    cast_named(&mut game, a, "Bonesplitter", None);
+    pass_round(&mut game, [a, b]);
+    assert_eq!(stack(game.trusted_state()).len(), 1);
+    let equipment = game.observe(Viewer::Spectator).unwrap().player(a).unwrap()
+        .battlefield.iter().find(|card| card.name.as_deref() == Some("Bonesplitter"))
+        .unwrap().reference;
+    let created = pass_round(&mut game, [a, b]);
+    let tokens: Vec<_> = created.events.iter().filter_map(|ev| match &ev.kind {
+        EventKind::ZoneChanged { origin: Zone::Outside, to: Some(object),
+            destination: Zone::Battlefield, .. } => Some(*object),
+        _ => None,
+    }).collect();
+    assert_eq!(tokens.len(), 1);
+    let token = tokens[0];
+    assert_eq!(game.trusted_state().object(token).unwrap().kind, ObjectKind::Token);
+    let move_to = |game: &mut Game, recipient, previous| {
+        let pick = command(game, choose, vec![ChoiceInput {
+            slot: "target_group_0".into(),
+            values: vec![ChoiceValue::Target { target: Target::Object { object: equipment } }],
+        }]);
+        game.submit(&pick).unwrap();
+        let pending = serde_json::to_vec(&game.snapshot()).unwrap();
+        let mut copy = Game::restore(catalog.clone(), serde_json::from_slice(&pending).unwrap()).unwrap();
+        let resolved = pass_round(game, [a, b]);
+        assert_eq!(resolved.events, pass_round(&mut copy, [a, b]).events);
+        assert_eq!(game.snapshot(), copy.snapshot());
+        let changes: Vec<_> = resolved.events.iter().filter_map(|ev| match &ev.kind {
+            EventKind::AttachmentChanged { source, target, previous } =>
+                Some((*source, *target, *previous)),
+            _ => None,
+        }).collect();
+        assert_eq!(changes, [(equipment, recipient, previous)]);
+        assert_eq!(game.trusted_state().object(equipment).unwrap().attached_to,
+            Some(AttachmentTarget::Object(recipient)));
+        assert!(game.trusted_state().object(recipient).unwrap().attachments.contains(&equipment));
+    };
+    move_to(&mut game, token, None);
+    cast_named(&mut game, a, "Expedition Envoy", None);
+    pass_round(&mut game, [a, b]);
+    let envoy = game.observe(Viewer::Spectator).unwrap().player(a).unwrap()
+        .battlefield.iter().find(|card| card.name.as_deref() == Some("Expedition Envoy"))
+        .unwrap().reference;
+    move_to(&mut game, envoy, Some(token));
+    assert!(!game.trusted_state().object(token).unwrap().attachments.contains(&equipment));
+    let end = game.observe(Viewer::Spectator).unwrap();
+    let stats = |object| {
+        let body = end.player(a).unwrap().battlefield.iter()
+            .find(|item| item.reference == object).unwrap();
+        (body.power, body.toughness)
+    };
+    assert_eq!(stats(token), (Some(1), Some(1)));
+    assert_eq!(stats(envoy), (Some(4), Some(1)));
+}
 #[test]
 #[ignore = "requires the approved NP_NATIVE_GAME_PACK_V2 artifact"]
 fn paid_mind_stone_activation_keeps_its_original_source_after_sacrifice() {

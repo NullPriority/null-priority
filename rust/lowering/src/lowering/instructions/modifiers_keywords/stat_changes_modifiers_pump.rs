@@ -1395,6 +1395,168 @@ fn lower_stat_switch_v12_w7(
 /// - `capacity` (e.g. Luminous Guardian)
 /// - non-empty `ability_fragments` (e.g. Jareth, Leonine Titan)
 /// - dynamic `power` / `toughness` objects (e.g. Yew Spirit, Great Defender)
+const ALLOWED_BOUND_MODIFIER_KEYS: &[&str] = &[
+    "op",
+    "card",
+    "power",
+    "toughness",
+    "keywords",
+    "base_power",
+    "base_toughness",
+    "set_card_types",
+    "set_subtypes",
+    "set_colors",
+    "duration",
+    "schema_version",
+];
+
+const NULL_OVERRIDE_KEYS: &[&str] = &[
+    "base_power",
+    "base_toughness",
+    "set_card_types",
+    "set_subtypes",
+    "set_colors",
+];
+
+fn validate_bound_modifier_envelope(map: &Map<String, Value>, label: &str) -> LoweringResult<()> {
+    for key in map.keys() {
+        if !ALLOWED_BOUND_MODIFIER_KEYS.contains(&key.as_str()) {
+            return Err(err(format!("{label} has unexpected field `{key}`")));
+        }
+    }
+    if let Some(dur) = map.get("duration")
+        && !matches!(dur.as_str(), Some("end_of_turn" | "until_end_of_turn"))
+    {
+        return Err(err(format!(
+            "{label} `duration` must be `end_of_turn` or `until_end_of_turn`"
+        )));
+    }
+    for key in NULL_OVERRIDE_KEYS {
+        if map.get(*key).is_some_and(|v| !v.is_null()) {
+            return Err(err(format!(
+                "{label} field `{key}` requires an extended Modifier override primitive"
+            )));
+        }
+    }
+    Ok(())
+}
+
+fn validate_dynamic_attacker_amount(amount: &AmountExpr) -> LoweringResult<()> {
+    match amount {
+        AmountExpr::Fixed(_) | AmountExpr::PublicQuery { .. } | AmountExpr::SourceStat { .. } => {
+            Ok(())
+        }
+        AmountExpr::Adjusted { expr, .. } => validate_dynamic_attacker_amount(expr),
+        other => Err(err(format!(
+            "dynamic bound attacker modifier requires fixed, public query, or source stat amount (got {other:?})"
+        ))),
+    }
+}
+
+/// Strictly validates `apply_source_characteristics_until_end_of_turn` targeting
+/// `$event.entry_object` on a V6 battlefield `creature.enter` / `permanent.enter` trigger.
+fn parse_bound_entry_object_modifier_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    card: &str,
+) -> LoweringResult<Option<Modifier>> {
+    if card != "$event.entry_object"
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+    {
+        return Ok(None);
+    }
+    if !(is_event_zone(ctx, "creature.enter", "battlefield")
+        || is_event_zone(ctx, "permanent.enter", "battlefield"))
+    {
+        return Err(err(
+            "bound entry object modifier requires a battlefield entry trigger ability",
+        ));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "bound entry object modifier does not accept targets",
+        ));
+    }
+    if !ctx.has_capability("continuous.resolution.fixed_characteristics_until_end_of_turn") {
+        return Err(err(
+            "bound entry object modifier lacks `continuous.resolution.fixed_characteristics_until_end_of_turn`",
+        ));
+    }
+    validate_bound_modifier_envelope(map, "bound entry object modifier")?;
+    let power = exact_i32(req_field(map, "power")?, "power")?;
+    let toughness = exact_i32(req_field(map, "toughness")?, "toughness")?;
+    let keywords = optional_modifier_keywords(map, ctx.schema_version)?;
+    Ok(Some(build_modifier(power, toughness, keywords)?))
+}
+
+/// Strictly validates dynamic `apply_source_characteristics_until_end_of_turn`
+/// targeting `$event.permanent_object` on a V6 battlefield `creature.attacks` trigger.
+fn parse_bound_attacker_dynamic_modifier_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    card: &str,
+) -> LoweringResult<Option<(AmountExpr, AmountExpr, Vec<Keyword>)>> {
+    if card != "$event.permanent_object"
+        || str_field(map, "op") != Some("apply_source_characteristics_until_end_of_turn")
+    {
+        return Ok(None);
+    }
+    let is_dynamic = map.get("power").is_some_and(Value::is_object)
+        || map.get("toughness").is_some_and(Value::is_object);
+    if !is_dynamic {
+        return Ok(None);
+    }
+    if !is_event_zone(ctx, "creature.attacks", "battlefield") {
+        return Err(err(
+            "dynamic bound attacker modifier requires a battlefield `creature.attacks` trigger",
+        ));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "dynamic bound attacker modifier does not accept targets",
+        ));
+    }
+    if !has_all_caps(
+        ctx,
+        &[
+            "continuous.resolution.fixed_characteristics_until_end_of_turn",
+            "resolution.event_object.attack_characteristics",
+            "quantity_expression.public_query_effect_amount",
+        ],
+    ) {
+        return Err(err(
+            "dynamic bound attacker modifier lacks required attack/query capabilities",
+        ));
+    }
+    validate_bound_modifier_envelope(map, "dynamic bound attacker modifier")?;
+    let p_val = req_field(map, "power")?;
+    let t_val = req_field(map, "toughness")?;
+    let power = if p_val.is_i64() || p_val.is_u64() {
+        AmountExpr::Fixed(exact_i32(p_val, "power")?)
+    } else {
+        lower_amount_with_bindings(p_val, None, None, ctx.schema_version)?
+    };
+    let toughness = if t_val.is_i64() || t_val.is_u64() {
+        AmountExpr::Fixed(exact_i32(t_val, "toughness")?)
+    } else {
+        lower_amount_with_bindings(t_val, None, None, ctx.schema_version)?
+    };
+    validate_dynamic_attacker_amount(&power)?;
+    validate_dynamic_attacker_amount(&toughness)?;
+    let keywords = optional_modifier_keywords(map, ctx.schema_version)?;
+    let mut seen = BTreeSet::new();
+    for kw in &keywords {
+        if !seen.insert(*kw) {
+            return Err(err(
+                "dynamic bound attacker modifier keywords must be unique",
+            ));
+        }
+    }
+    Ok(Some((power, toughness, keywords)))
+}
+
 pub(crate) fn lower_source_or_target_modifier_w7(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1491,6 +1653,20 @@ pub(crate) fn lower_source_or_target_modifier_w7(
 
     let card = str_field(map, "card")
         .ok_or_else(|| err("source modifier requires string `card` binding"))?;
+    if let Some(modifier) = parse_bound_entry_object_modifier_w7(ctx, map, targets, card)? {
+        return Ok(Operation::ModifyBoundEntryObject { modifier });
+    }
+    if let Some((power, toughness, keywords)) =
+        parse_bound_attacker_dynamic_modifier_w7(ctx, map, targets, card)?
+    {
+        power.validate().map_err(|e| err(e.to_string()))?;
+        toughness.validate().map_err(|e| err(e.to_string()))?;
+        return Ok(Operation::ModifyBoundAttackerDynamic {
+            power,
+            toughness,
+            keywords,
+        });
+    }
     if !matches!(card, "$target.0" | "$source.zone_object" | "$source") {
         return Err(err(format!(
             "source modifier has unsupported `card` binding `{card}`"
@@ -3425,6 +3601,191 @@ mod tests {
                 &mut derivatives,
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn bound_entry_object_and_attacker_dynamic_validate_and_stay_fail_closed() {
+        use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+
+        let make_ctx = |event: &str, caps: Vec<&str>| {
+            let ability = AbilityIR {
+                key: format!("card-1:{event}:front:n1"),
+                ability_id: format!("card-1:{event}:front:n1"),
+                face_id: Some("front".to_string()),
+                event: event.to_string(),
+                active_zone: "battlefield".to_string(),
+                trust_level: "trusted".to_string(),
+                capability_dependencies: caps.into_iter().map(str::to_string).collect(),
+                coverage: vec!["generated_oracle_ir".to_string()],
+                provenance: json!({ "face_id": "front" }),
+                ..Default::default()
+            };
+            let record = CardRecord {
+                oracle_id: "card-1".to_string(),
+                name: "Test Card".to_string(),
+                layout: "normal".to_string(),
+                type_line: "Enchantment".to_string(),
+                commander_legal: true,
+                ..Default::default()
+            };
+            let program = CardProgram {
+                oracle_id: "card-1".to_string(),
+                oracle_source_hash: "0".repeat(64),
+                rulings_source_hash: "0".repeat(64),
+                fingerprint: "0".repeat(64),
+                trust_level: "trusted".to_string(),
+                faces: vec![crate::lowering::input::FaceIR {
+                    face_id: "front".to_string(),
+                    name: "Test Card".to_string(),
+                    type_line: "Enchantment".to_string(),
+                    ..Default::default()
+                }],
+                abilities: vec![ability],
+                ..Default::default()
+            };
+            (record, program)
+        };
+
+        // Entry pump (+2/+0, Haste) validates cleanly and stays fail-closed on ModifyBoundEntryObject.
+        let entry_node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$event.entry_object",
+            "power": 2,
+            "toughness": 0,
+            "keywords": ["Haste"],
+            "base_power": null,
+            "base_toughness": null,
+            "set_card_types": null,
+            "set_subtypes": null,
+            "set_colors": null,
+        });
+        let (rec, prog) = make_ctx(
+            "creature.enter",
+            vec!["continuous.resolution.fixed_characteristics_until_end_of_turn"],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap();
+        let parsed = parse_bound_entry_object_modifier_w7(
+            &ctx,
+            entry_node.as_object().unwrap(),
+            &[],
+            "$event.entry_object",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!((parsed.power, parsed.toughness), (2, 0));
+        assert_eq!(parsed.keywords, vec![Keyword::Haste]);
+        let mut derivatives = Vec::new();
+        let op = lower_source_or_target_modifier_w7(
+            &ctx,
+            entry_node.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .expect("entry modifier should now lower to ModifyBoundEntryObject");
+        assert!(matches!(op, Operation::ModifyBoundEntryObject { .. }));
+
+        // Dynamic attack trigger (+X/+X creatures you control) validates cleanly and stays fail-closed.
+        let query = json!({
+            "coefficient": 1,
+            "kind": "public_query_effect_amount",
+            "quantity": {
+                "counter_name": null,
+                "exclude_attached_object": false,
+                "exclude_source": false,
+                "query": {
+                    "colors_all": [],
+                    "colors_any": [],
+                    "controller": null,
+                    "exclude_ref": null,
+                    "excluded_types": [],
+                    "include_phased_out": false,
+                    "keywords_all": [],
+                    "known_to_actor": null,
+                    "owner": null,
+                    "subtypes_all": [],
+                    "supertypes_all": [],
+                    "tapped": null,
+                    "token": null,
+                    "types_all": ["creature"],
+                    "types_any": [],
+                    "zones": ["battlefield"]
+                },
+                "schema_version": 1,
+                "scope": "controller_zone"
+            },
+            "schema_version": 1
+        });
+        let attack_node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$event.permanent_object",
+            "power": query.clone(),
+            "toughness": query,
+            "keywords": [],
+            "base_power": null,
+            "base_toughness": null,
+            "set_card_types": null,
+            "set_subtypes": null,
+            "set_colors": null,
+        });
+        let (rec, prog) = make_ctx(
+            "creature.attacks",
+            vec![
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "resolution.event_object.attack_characteristics",
+                "quantity_expression.public_query_effect_amount",
+            ],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap();
+        let (power, toughness, keywords) = parse_bound_attacker_dynamic_modifier_w7(
+            &ctx,
+            attack_node.as_object().unwrap(),
+            &[],
+            "$event.permanent_object",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(power, toughness);
+        assert!(keywords.is_empty());
+        let op = lower_source_or_target_modifier_w7(
+            &ctx,
+            attack_node.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .expect("dynamic attack modifier should now lower to ModifyBoundAttackerDynamic");
+        assert!(matches!(op, Operation::ModifyBoundAttackerDynamic { .. }));
+
+        // Non-attack event with fixed $event.permanent_object is not claimed here.
+        let (rec_blk, prog_blk) = make_ctx(
+            "creature.blocks",
+            vec!["continuous.resolution.fixed_characteristics_until_end_of_turn"],
+        );
+        let base_blk = LoweringContext::new(&rec_blk, &prog_blk, 6);
+        let ctx_blk = base_blk.for_ability(&prog_blk.abilities[0]).unwrap();
+        let block_node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$event.permanent_object",
+            "power": 0,
+            "toughness": 3,
+            "keywords": [],
+            "base_power": null,
+            "base_toughness": null,
+            "set_card_types": null,
+            "set_subtypes": null,
+            "set_colors": null,
+        });
+        assert!(
+            parse_bound_attacker_dynamic_modifier_w7(
+                &ctx_blk,
+                block_node.as_object().unwrap(),
+                &[],
+                "$event.permanent_object",
+            )
+            .unwrap()
+            .is_none()
         );
     }
 }

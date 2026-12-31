@@ -297,11 +297,28 @@ pub(super) fn lower_declaration_restriction(
         return Ok(Operation::GrantSelfDeclarationRestriction { restriction });
     }
     if card == "$target.0" && is_permanent_target_list(targets) {
-        let is_string_restriction = map["restriction"].is_string();
-        let cap_ok = if is_string_restriction {
+        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+        let cap_ok = if map["restriction"].is_string() {
             ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
         } else {
-            ctx.has_capability("combat.declaration.temporary_blocker_predicate")
+            let kind = map["restriction"].get("kind").and_then(Value::as_str);
+            match (kind, &restriction) {
+                (
+                    Some("all_able_blockers"),
+                    DeclarationRestriction::MustBeBlockedByAllIfAble,
+                ) => {
+                    ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
+                        && ctx.has_capability("combat.requirement.resolved_all_blockers")
+                }
+                (
+                    Some("attack_each_combat_this_turn"),
+                    DeclarationRestriction::AttackEachCombatIfAble,
+                ) => {
+                    ctx.has_capability("continuous.resolution.declaration_rules_until_end_of_turn")
+                        && ctx.has_capability("combat.requirement.resolved_attack_this_turn")
+                }
+                _ => ctx.has_capability("combat.declaration.temporary_blocker_predicate"),
+            }
         };
         if !cap_ok {
             return Err(err(
@@ -709,6 +726,128 @@ mod tests {
         assert!(
             message.contains("scope: all_creatures"),
             "expected player-scope error to surface, got: {message}"
+        );
+    }
+
+    #[test]
+    fn lower_declaration_restriction_checks_requirement_capabilities() {
+        use _np_rules_native::game::combat::declaration_rules::DeclarationRestriction;
+
+        let (record, program) = make_record_and_program();
+        let targets = [TargetRequirement::Creature];
+        let mut derivs = Vec::new();
+
+        let make_ab = |caps: &[&str]| -> AbilityIR {
+            serde_json::from_value(json!({
+                "ability_id": "ab1",
+                "key": "test:ab1",
+                "event": "resolve",
+                "active_zone": "stack",
+                "coverage": [],
+                "capability_dependencies": caps,
+                "effects": []
+            }))
+            .expect("AbilityIR")
+        };
+
+        let all_blockers = parse_obj(json!({
+            "op": "grant_declaration_restriction_until_end_of_turn",
+            "card": "$target.0",
+            "restriction": { "kind": "all_able_blockers", "schema_version": 1 }
+        }));
+        let ab_lure = make_ab(&[
+            "continuous.resolution.declaration_rules_until_end_of_turn",
+            "combat.requirement.resolved_all_blockers",
+        ]);
+        let mut ctx = LoweringContext::new(&record, &program, 6);
+        ctx.current_ability = Some(&ab_lure);
+        assert_eq!(
+            lower_declaration_restriction(&ctx, &all_blockers, &targets, &mut derivs).unwrap(),
+            Operation::GrantDeclarationRestriction {
+                target: 0,
+                restriction: DeclarationRestriction::MustBeBlockedByAllIfAble,
+            }
+        );
+
+        let ab_cont_only = make_ab(&["continuous.resolution.declaration_rules_until_end_of_turn"]);
+        ctx.current_ability = Some(&ab_cont_only);
+        assert!(
+            lower_declaration_restriction(&ctx, &all_blockers, &targets, &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("lacks its required capability")
+        );
+
+        let ab_req_only = make_ab(&["combat.requirement.resolved_all_blockers"]);
+        ctx.current_ability = Some(&ab_req_only);
+        assert!(
+            lower_declaration_restriction(&ctx, &all_blockers, &targets, &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("lacks its required capability")
+        );
+
+        let attack_v1 = parse_obj(json!({
+            "op": "grant_declaration_restriction_until_end_of_turn",
+            "card": "$target.0",
+            "restriction": { "kind": "attack_each_combat_this_turn", "schema_version": 1 }
+        }));
+        let attack_v2 = parse_obj(json!({
+            "op": "grant_declaration_restriction_until_end_of_turn",
+            "card": "$target.0",
+            "restriction": { "kind": "attack_each_combat_this_turn", "schema_version": 2 }
+        }));
+        let ab_attack = make_ab(&[
+            "continuous.resolution.declaration_rules_until_end_of_turn",
+            "combat.requirement.resolved_attack_this_turn",
+        ]);
+        ctx.current_ability = Some(&ab_attack);
+        for op in [&attack_v1, &attack_v2] {
+            assert_eq!(
+                lower_declaration_restriction(&ctx, op, &targets, &mut derivs).unwrap(),
+                Operation::GrantDeclarationRestriction {
+                    target: 0,
+                    restriction: DeclarationRestriction::AttackEachCombatIfAble,
+                }
+            );
+        }
+        ctx.current_ability = Some(&ab_cont_only);
+        assert!(
+            lower_declaration_restriction(&ctx, &attack_v1, &targets, &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("lacks its required capability")
+        );
+
+        // String restriction continues to require only the continuous EOT declaration cap.
+        let string_block = parse_obj(json!({
+            "op": "grant_declaration_restriction_until_end_of_turn",
+            "card": "$target.0",
+            "restriction": "block_this_turn"
+        }));
+        assert_eq!(
+            lower_declaration_restriction(&ctx, &string_block, &targets, &mut derivs).unwrap(),
+            Operation::GrantDeclarationRestriction {
+                target: 0,
+                restriction: DeclarationRestriction::BlockEachCombatIfAble,
+            }
+        );
+
+        // Non-requirement object restrictions still require temporary_blocker_predicate.
+        let block_only = parse_obj(json!({
+            "op": "grant_declaration_restriction_until_end_of_turn",
+            "card": "$target.0",
+            "restriction": {
+                "kind": "block_only",
+                "allow": { "zones": ["battlefield"], "types_all": ["creature"] }
+            }
+        }));
+        ctx.current_ability = Some(&ab_lure);
+        assert!(
+            lower_declaration_restriction(&ctx, &block_only, &targets, &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("lacks its required capability")
         );
     }
 }

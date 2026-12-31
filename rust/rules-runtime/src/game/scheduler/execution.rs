@@ -1836,22 +1836,7 @@ pub(crate) fn counter_stack(
     resolving: &StackEntry,
     target: StackId,
 ) -> Result<bool, Error> {
-    if !resolving.targets_checked || stack(state).last() != Some(resolving) {
-        return Err(invalid_state(
-            "Counter instruction is outside its resolving stack item",
-        ));
-    }
-    if target == resolving.id
-        || !resolving
-            .object
-            .targets
-            .contains(&crate::game::wire::Target::Stack { stack: target })
-    {
-        return Err(Error::new(
-            ErrorCode::IllegalAction,
-            "Counter target is outside the announced binding",
-        ));
-    }
+    crate::game::effects::counter_followup::authorize_stack_counter_target(state, resolving, target)?;
     let Some((index, countered)) = stack(state)
         .iter()
         .enumerate()
@@ -2084,6 +2069,7 @@ mod tests {
             previous_effect_result: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             ward_payment,
             counter_target_snapshot: None,

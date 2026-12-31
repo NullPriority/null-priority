@@ -606,6 +606,28 @@ pub struct DestructionOutcome {
     pub shield_protected: Vec<ObjectRef>,
 }
 
+impl DestructionOutcome {
+    /// Returns the actual arrivals that correspond to a qualifying original
+    /// proposal, excluding protected subjects, substituted Umbra Auras that
+    /// were not in `proposals`, and duplicates, irrespective of destination
+    /// (graveyard, exile, command, etc.).
+    pub fn destroyed_matching_proposals(&self, proposals: &[DestructionProposal]) -> Vec<ZoneArrival> {
+        let eligible: BTreeSet<ObjectRef> = proposals.iter().map(|proposal| proposal.subject).collect();
+        let mut seen = BTreeSet::new();
+        self.arrivals
+            .iter()
+            .filter(|arrival| {
+                eligible.contains(&arrival.previous)
+                    && !self.regenerated.contains(&arrival.previous)
+                    && !self.umbra_protected.contains(&arrival.previous)
+                    && !self.shield_protected.contains(&arrival.previous)
+                    && seen.insert(arrival.previous)
+            })
+            .cloned()
+            .collect()
+    }
+}
+
 const SHIELD_COUNTER_RULE_ID: &str = "counter:shield";
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1347,5 +1369,96 @@ mod tests {
             destruction_destination_for_object(&state, other_incarnation),
             Zone::Graveyard
         );
+    }
+
+    #[test]
+    fn destroyed_matching_proposals_excludes_protected_and_substituted_auras() {
+        let destroyed_gy = ObjectRef {
+            id: crate::game::state::ObjectId(1),
+            incarnation: 1,
+        };
+        let destroyed_exile = ObjectRef {
+            id: crate::game::state::ObjectId(2),
+            incarnation: 1,
+        };
+        let umbra_aura = ObjectRef {
+            id: crate::game::state::ObjectId(3),
+            incarnation: 1,
+        };
+        let protected_regen = ObjectRef {
+            id: crate::game::state::ObjectId(4),
+            incarnation: 1,
+        };
+        let protected_shield = ObjectRef {
+            id: crate::game::state::ObjectId(5),
+            incarnation: 1,
+        };
+        let protected_umbra = ObjectRef {
+            id: crate::game::state::ObjectId(6),
+            incarnation: 1,
+        };
+        let proposals = [
+            DestructionProposal {
+                subject: destroyed_gy,
+                cause: DestructionCause::Effect { event: None },
+                regeneration: RegenerationPolicy::Allowed,
+            },
+            DestructionProposal {
+                subject: destroyed_exile,
+                cause: DestructionCause::Effect { event: None },
+                regeneration: RegenerationPolicy::Allowed,
+            },
+            DestructionProposal {
+                subject: protected_regen,
+                cause: DestructionCause::Effect { event: None },
+                regeneration: RegenerationPolicy::Allowed,
+            },
+            DestructionProposal {
+                subject: protected_shield,
+                cause: DestructionCause::Effect { event: None },
+                regeneration: RegenerationPolicy::Allowed,
+            },
+            DestructionProposal {
+                subject: protected_umbra,
+                cause: DestructionCause::Effect { event: None },
+                regeneration: RegenerationPolicy::Allowed,
+            },
+        ];
+        let arrival = |previous: ObjectRef, destination: Zone, id: u64| ZoneArrival {
+            previous,
+            object: ObjectRef {
+                id: previous.id,
+                incarnation: previous.incarnation + 1,
+            },
+            destination,
+            event: EventId(id),
+            departure: crate::game::events::zone::ZoneDeparture {
+                object: previous,
+                origin: Zone::Battlefield,
+                definition: "card:test".into(),
+                owner: SeatId(0),
+                controller: SeatId(0),
+                physical: None,
+                commander: None,
+                discard_actor: None,
+            },
+        };
+        let outcome = DestructionOutcome {
+            arrivals: vec![
+                arrival(destroyed_gy, Zone::Graveyard, 1),
+                arrival(destroyed_gy, Zone::Graveyard, 2),
+                arrival(destroyed_exile, Zone::Exile, 3),
+                arrival(umbra_aura, Zone::Graveyard, 4),
+                arrival(protected_regen, Zone::Graveyard, 5),
+                arrival(protected_shield, Zone::Graveyard, 6),
+                arrival(protected_umbra, Zone::Graveyard, 7),
+            ],
+            regenerated: vec![protected_regen],
+            umbra_protected: vec![protected_umbra],
+            shield_protected: vec![protected_shield],
+        };
+        let counted = outcome.destroyed_matching_proposals(&proposals);
+        let ids: Vec<ObjectRef> = counted.iter().map(|entry| entry.previous).collect();
+        assert_eq!(ids, vec![destroyed_gy, destroyed_exile]);
     }
 }

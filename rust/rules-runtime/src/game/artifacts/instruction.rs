@@ -1277,6 +1277,13 @@ pub enum AttackDestinationScope {
     AnyOpponentOrPlaneswalker,
     OpponentPlayer,
     OpponentPlayerOrPlaneswalker,
+    /// CR 508.4. Each token may independently attack a player, a
+    /// planeswalker that player controls, or a battle they protect.
+    ChooseAnyDefender,
+    /// One group for each live opponent. Each group must attack its player.
+    EachOpponentPlayer,
+    /// One group per opponent. Members may also attack that player's planeswalkers.
+    EachOpponentOrTheirPlaneswalker,
 }
 
 /// Event-carried object reference for `Operation::TapEventObject` and
@@ -1941,6 +1948,15 @@ pub enum Operation {
     ModifyBoundAttacker {
         modifier: Modifier,
     },
+    ModifyBoundAttackerDynamic {
+        power: AmountExpr,
+        toughness: AmountExpr,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        keywords: Vec<Keyword>,
+    },
+    ModifyBoundEntryObject {
+        modifier: Modifier,
+    },
     ModifyOtherDeclaredAttackers {
         modifier: Modifier,
     },
@@ -2332,6 +2348,7 @@ pub enum Operation {
     /// Destroy all permanents matching `batch`, then execute `followup`.
     DestroyAllWithFollowup {
         batch: DestructionBatch,
+        scope: ObjectPredicate,
         followup: DestroyAllFollowup,
     },
     /// Attach the targeted permanent to the event entry object.
@@ -2744,6 +2761,26 @@ impl Operation {
                 toughness.validate()?;
                 if !crate::game::layers::keywords_unique(keywords) {
                     return Err(invalid_artifact("duplicate keyword in dynamic source modifier"));
+                }
+                Ok(())
+            }
+            Self::ModifyBoundAttackerDynamic {
+                power,
+                toughness,
+                keywords,
+            } => {
+                power.validate()?;
+                toughness.validate()?;
+                if !crate::game::layers::keywords_unique(keywords) {
+                    return Err(invalid_artifact(
+                        "duplicate keyword in dynamic bound attacker modifier",
+                    ));
+                }
+                Ok(())
+            }
+            Self::ModifyBoundEntryObject { modifier } => {
+                if !modifier.is_valid() {
+                    return Err(invalid_artifact("invalid bound entry object modifier"));
                 }
                 Ok(())
             }
@@ -3572,8 +3609,16 @@ impl Operation {
             }
             Self::CounterContextStack { .. }
             | Self::SuspectSourceAttachment
-            | Self::SuspectSource
-            | Self::ReanimateAttachmentDeparture { .. } => Ok(()),
+            | Self::SuspectSource => Ok(()),
+            Self::ReanimateAttachmentDeparture { graveyard_scope, timing, transformed } => {
+                // Exactly the image of the four admitted source contracts.
+                match (*graveyard_scope, *timing, *transformed) {
+                    (AttachmentReturnGraveyardScope::Controller, AttachmentReturnTiming::Immediate, false)
+                    | (AttachmentReturnGraveyardScope::Any, AttachmentReturnTiming::Immediate, _)
+                    | (AttachmentReturnGraveyardScope::Any, AttachmentReturnTiming::NextEndStep, false) => Ok(()),
+                    _ => Err(invalid_artifact("unsupported attachment departure tuple")),
+                }
+            }
             Self::ClearSuspected { predicate } => {
                 if let Some(pred) = predicate {
                     pred.validate()?;
@@ -3674,8 +3719,9 @@ impl Operation {
                 validate_battlefield_predicate(predicate).map_err(invalid_artifact)?;
                 restriction.validate(6)
             }
-            Self::DestroyAllWithFollowup { batch, followup } => {
+            Self::DestroyAllWithFollowup { batch, scope, followup } => {
                 batch.recipients.validate()?;
+                validate_battlefield_predicate(scope).map_err(invalid_artifact)?;
                 followup.validate()
             }
             Self::CreateEmblem(spec) => spec.validate(),
@@ -3892,6 +3938,8 @@ impl Operation {
             | Self::PlaceCountersOnSetAmount { .. }
             | Self::ModifyTargetDynamic { .. }
             | Self::ModifySourceDynamic { .. }
+            | Self::ModifyBoundAttackerDynamic { .. }
+            | Self::ModifyBoundEntryObject { .. }
             | Self::ModifySourceCharacteristics { .. }
             | Self::ModifySelectionCharacteristics { .. }
             | Self::ModifyTargetCharacteristics { .. }
@@ -4407,6 +4455,9 @@ impl Operation {
                 power, toughness, ..
             }
             | Self::ModifySourceDynamic {
+                power, toughness, ..
+            }
+            | Self::ModifyBoundAttackerDynamic {
                 power, toughness, ..
             } => (Some(power), Some(toughness)),
             Self::AllocatedDamage { allocation }
@@ -5218,6 +5269,14 @@ mod tests {
             Operation::SacrificeSource,
             Operation::ReturnSourceToHand,
             Operation::ModifyBoundAttacker {
+                modifier: modifier.clone(),
+            },
+            Operation::ModifyBoundAttackerDynamic {
+                power: AmountExpr::Fixed(2),
+                toughness: AmountExpr::Fixed(0),
+                keywords: vec![Keyword::Trample],
+            },
+            Operation::ModifyBoundEntryObject {
                 modifier: modifier.clone(),
             },
             Operation::ModifyOtherDeclaredAttackers { modifier },
@@ -6501,8 +6560,8 @@ mod tests {
                 transformed_entry: false,
             },
             Operation::ReanimateAttachmentDeparture {
-                graveyard_scope: AttachmentReturnGraveyardScope::Controller,
-                timing: AttachmentReturnTiming::NextEndStep,
+                graveyard_scope: AttachmentReturnGraveyardScope::Any,
+                timing: AttachmentReturnTiming::Immediate,
                 transformed: true,
             },
             Operation::ModifyTargets {
@@ -6654,6 +6713,11 @@ mod tests {
                 tapped: false,
                 followup: Some(Box::new(ReanimateFollowup::default())),
             },
+            Operation::ReanimateAttachmentDeparture {
+                graveyard_scope: AttachmentReturnGraveyardScope::Controller,
+                timing: AttachmentReturnTiming::NextEndStep,
+                transformed: true,
+            },
             Operation::ReanimateContextCardLki {
                 controller: ReanimateReturnController::Controller,
                 tapped: false,
@@ -6783,6 +6847,10 @@ mod tests {
                     },
                     regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
                 },
+                scope: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
                 followup: DestroyAllFollowup::CreateTokenPerDestroyed {
                     token: "tok-1".into(),
                     tapped: true,
@@ -6829,6 +6897,10 @@ mod tests {
                     },
                     regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
                 },
+                scope: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
                 followup: DestroyAllFollowup::GainLifePerDestroyed { multiplier: 0 },
             },
             Operation::DestroyAllWithFollowup {
@@ -6840,6 +6912,10 @@ mod tests {
                         },
                     },
                     regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+                },
+                scope: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
                 },
                 followup: DestroyAllFollowup::CreateTokenPerDestroyed {
                     token: String::new(),
@@ -6856,6 +6932,10 @@ mod tests {
                     },
                     regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
                 },
+                scope: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
                 followup: DestroyAllFollowup::AddSourceCountersPerDestroyed {
                     counter: CounterKind::PlusOnePlusOne,
                     amount: 0,
@@ -6870,6 +6950,10 @@ mod tests {
                         },
                     },
                     regeneration: crate::game::artifacts::recipient::RegenerationPolicy::Allowed,
+                },
+                scope: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
                 },
                 followup: DestroyAllFollowup::DrawPerDestroyed { amount: 0 },
             },

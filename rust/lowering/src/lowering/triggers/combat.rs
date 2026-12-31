@@ -73,6 +73,24 @@ pub(super) fn lower_v6_attack_subscription(
         return Ok(None);
     }
     let Some(condition) = condition_opt(ability) else {
+        if schema_version >= 6 && aggregate {
+            return build_subscription(
+                SourceRoster::Battlefield,
+                Timing::Attack {
+                    subject: AttackSubject::QualifiedBatch {
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Battlefield],
+                            ..ObjectPredicate::default()
+                        },
+                        controller_only: false,
+                    },
+                },
+                true,
+                None,
+                None,
+            )
+            .map(Some);
+        }
         return Ok(None);
     };
     let clauses = conjuncts(Some(condition));
@@ -1796,5 +1814,42 @@ mod tests {
             saddled_err.contains("attacker_saddled requires AttackSubject::SourceSaddled"),
             "unexpected saddled error: {saddled_err}"
         );
+    }
+
+    #[test]
+    fn lowers_unconditioned_v6_attack_batch_and_rejects_guards() {
+        let batch = make_combat_ability(
+            "creature.attacks",
+            None,
+            &[COVERAGE_FRAGMENT, COVERAGE_BATCH],
+        );
+        assert_eq!(
+            lower_v6_attack_subscription(6, &batch).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Attack {
+                        subject: AttackSubject::QualifiedBatch {
+                            predicate: ObjectPredicate {
+                                zones: vec![Zone::Battlefield],
+                                ..ObjectPredicate::default()
+                            },
+                            controller_only: false,
+                        },
+                    },
+                    cardinality: Cardinality::OneOrMore,
+                    limit: None,
+                    intervening: None,
+                }),
+            })
+        );
+        assert_eq!(lower_v6_attack_subscription(5, &batch).unwrap(), None);
+
+        let non_batch = make_combat_ability("creature.attacks", None, &[COVERAGE_FRAGMENT]);
+        assert_eq!(lower_v6_attack_subscription(6, &non_batch).unwrap(), None);
+
+        let mut limited = batch;
+        limited.trigger_limit = Some(json!({"kind": "once_per_turn", "schema_version": 1}));
+        assert_eq!(lower_v6_attack_subscription(6, &limited).unwrap(), None);
     }
 }

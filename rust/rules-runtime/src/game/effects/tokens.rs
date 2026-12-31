@@ -142,7 +142,7 @@ fn require_predefined_ability_token<'a>(
     Ok(token_def)
 }
 
-fn validate_creation_flags(
+pub(super) fn validate_creation_flags(
     catalog: &Catalog,
     tapped: bool,
     attacking: bool,
@@ -211,7 +211,7 @@ fn schedule_token_cleanups(
     Ok(())
 }
 
-fn attacking_aim_is_live(
+pub(super) fn attacking_aim_is_live(
     state: &State,
     catalog: &Catalog,
     actor: SeatId,
@@ -624,19 +624,26 @@ fn plan_token_copy(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn finalize_created_tokens(
+fn finalize_created_tokens_with_aims(
     state: &mut State,
     catalog: &Catalog,
     entry: &StackEntry,
     actor: SeatId,
     created: Vec<ObjectRef>,
     mark_tapped: bool,
-    attacking_entry: Option<(EventId, AttackRecipient)>,
+    require_tapped: bool,
+    combat_epoch: Option<EventId>,
+    aims: &[Option<AttackRecipient>],
     cleanup: Option<TokenCleanup>,
     attack_this_combat: bool,
 ) -> Result<Vec<ObjectRef>, Error> {
     if created.is_empty() {
         return Ok(Vec::new());
+    }
+    if combat_epoch.is_some() && aims.len() != created.len() {
+        return Err(super::invalid_state(
+            "attacking token aim assignment count mismatch",
+        ));
     }
     if mark_tapped {
         for &token in &created {
@@ -675,27 +682,165 @@ fn finalize_created_tokens(
         events::publish_token_entries(state, catalog, &created)
             .map_err(|error| effect_error(entry, error))?
     };
-    if let Some((combat_epoch, aim)) = attacking_entry {
+    if let Some(combat_epoch) = combat_epoch {
         if arrival_events.len() != created.len() {
             return Err(super::invalid_state(
                 "attacking token entry publication count mismatch",
             ));
         }
-        for (&arrival, &arrival_event) in created.iter().zip(arrival_events.iter()) {
-            EnteringAttack {
-                controller: actor,
-                arrival,
-                arrival_event,
-                combat: combat_epoch,
-                aim: EntryAim::Chosen(aim),
+        for ((&arrival, &arrival_event), aim) in created
+            .iter()
+            .zip(arrival_events.iter())
+            .zip(aims.iter().copied())
+        {
+            if let Some(aim) = aim {
+                EnteringAttack {
+                    controller: actor,
+                    arrival,
+                    arrival_event,
+                    combat: combat_epoch,
+                    aim: EntryAim::Chosen(aim),
+                }
+                .commit_with_tap_requirement(state, catalog, require_tapped)?;
             }
-            .commit_with_tap_requirement(state, catalog, mark_tapped)?;
         }
     }
     if let Some(cleanup) = cleanup {
         schedule_token_cleanups(state, &created, cleanup)?;
     }
     Ok(created)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finalize_created_tokens(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    actor: SeatId,
+    created: Vec<ObjectRef>,
+    mark_tapped: bool,
+    attacking_entry: Option<(EventId, AttackRecipient)>,
+    cleanup: Option<TokenCleanup>,
+    attack_this_combat: bool,
+) -> Result<Vec<ObjectRef>, Error> {
+    let (combat_epoch, aims) = match attacking_entry {
+        Some((epoch, aim)) => (Some(epoch), vec![Some(aim); created.len()]),
+        None => (None, Vec::new()),
+    };
+    finalize_created_tokens_with_aims(
+        state,
+        catalog,
+        entry,
+        actor,
+        created,
+        mark_tapped,
+        mark_tapped,
+        combat_epoch,
+        &aims,
+        cleanup,
+        attack_this_combat,
+    )
+}
+
+/// Create a batch of fixed or copied attacking tokens simultaneously with
+/// ordinal-aligned combat destinations. `None` aims keep the created token on
+/// the battlefield without a combat assignment (CR 506.3). Splits the
+/// constructor's `mark_tapped` flag from `require_tapped` so battlefield
+/// copies that were already tapped during construction satisfy combat invariants.
+#[allow(dead_code, clippy::too_many_arguments)]
+pub(super) fn create_attacking_tokens_with_aims(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    actor: SeatId,
+    source: &crate::game::artifacts::instruction::AttackingTokenSource,
+    copy_target: Option<ObjectRef>,
+    combat_epoch: EventId,
+    aims: &[Option<AttackRecipient>],
+    tapped: bool,
+    cleanup: Option<TokenCleanup>,
+) -> Result<Vec<ObjectRef>, Error> {
+    use crate::game::artifacts::instruction::AttackingTokenSource;
+    validate_creation_flags(catalog, tapped, true, cleanup)?;
+    if aims.is_empty() {
+        return Ok(Vec::new());
+    }
+    let count = aims.len();
+    let (created, mark_tapped) = match source {
+        AttackingTokenSource::Fixed { token } => {
+            require_token(catalog, token)?;
+            let mut created = Vec::with_capacity(count);
+            for _ in 0..count {
+                created.push(
+                    state
+                        .create_token(token.clone(), actor)
+                        .map_err(|error| effect_error(entry, error))?,
+                );
+            }
+            (created, tapped)
+        }
+        AttackingTokenSource::CopyOf {
+            copy_exception, ..
+        } => {
+            let Some(target) = copy_target else {
+                return Err(super::invalid_state(
+                    "attacking token copy requires a bound target object",
+                ));
+            };
+            let (resolved_exception, _) =
+                resolve_copy_exception_and_keywords(copy_exception.as_ref(), &[], None)?;
+            let plan = plan_token_copy(
+                state,
+                catalog,
+                entry,
+                target,
+                CopySpecOrigin::Target,
+                resolved_exception,
+            )?;
+            let mark_tapped = match &plan {
+                CopyPlan::BattlefieldPermanent { .. } => false,
+                CopyPlan::GraveyardCopiedForm(_) => tapped,
+            };
+            let mut created = Vec::with_capacity(count);
+            for _ in 0..count {
+                let token = match &plan {
+                    CopyPlan::BattlefieldPermanent {
+                        source: permanent,
+                        additional_type,
+                        exception,
+                    } => state
+                        .create_token_copy_of_permanent_with_exception(
+                            catalog,
+                            actor,
+                            actor,
+                            *permanent,
+                            tapped,
+                            *additional_type,
+                            exception.clone(),
+                        )
+                        .map_err(|error| effect_error(entry, error))?,
+                    CopyPlan::GraveyardCopiedForm(form) => state
+                        .create_copied_token(catalog, actor, actor, form.clone())
+                        .map_err(|error| effect_error(entry, error))?,
+                };
+                created.push(token);
+            }
+            (created, mark_tapped)
+        }
+    };
+    finalize_created_tokens_with_aims(
+        state,
+        catalog,
+        entry,
+        actor,
+        created,
+        mark_tapped,
+        tapped,
+        Some(combat_epoch),
+        aims,
+        cleanup,
+        false,
+    )
 }
 
 fn create_checked(
@@ -1597,6 +1742,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             counter_target_snapshot: None,

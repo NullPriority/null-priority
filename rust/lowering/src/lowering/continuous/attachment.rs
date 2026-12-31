@@ -14,7 +14,7 @@ use super::super::context::{
     keyword_from_name,
 };
 use super::super::input::AbilityIR;
-use super::super::predicates::{lower_object_predicate_ext, parse_card_type};
+use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::lower_modifier_keywords;
 
 use _np_rules_native::game::artifacts::{AbilityKind, Keyword};
@@ -225,65 +225,7 @@ pub(super) fn require_attachment_defaults(
 
 
 fn lower_type_operation(operand: &Value) -> LoweringResult<Vec<AttachedFormChange>> {
-    let map = has_exact_keys(
-        operand,
-        &["field", "op", "values"],
-        "unsupported attached type operation",
-    )?;
-    let field = exact_str(&map["field"], "type_op.field")?;
-    let op = exact_str(&map["op"], "type_op.op")?;
-    let values = map["values"]
-        .as_array()
-        .ok_or_else(|| LoweringError::native("attached type_op.values must be an array"))?;
-    match (field, op) {
-        ("subtypes", "add_all_creature_types" | "all_creature_types") => {
-            Ok(vec![AttachedFormChange::AllCreatureTypes])
-        }
-        ("subtypes", "set_types")
-            if values.len() == 1
-                && values[0]
-                    .as_str()
-                    .is_some_and(|s| s.eq_ignore_ascii_case("all_creature_types")) =>
-        {
-            Ok(vec![AttachedFormChange::AllCreatureTypes])
-        }
-        ("subtypes", "add_types") => {
-            let mut out = Vec::with_capacity(values.len());
-            for val in values {
-                let raw = exact_str(val, "subtype")?;
-                if raw.trim().is_empty() || raw != raw.trim() {
-                    return Err(LoweringError::native(
-                        "unsupported attached creature subtype",
-                    ));
-                }
-                out.push(AttachedFormChange::AddCreatureSubtype {
-                    subtype: raw.to_lowercase(),
-                });
-            }
-            Ok(out)
-        }
-        ("card_types", "add_types") => {
-            let mut out = Vec::with_capacity(values.len());
-            for val in values {
-                let card_type = parse_card_type(&exact_str(val, "card_type")?.to_lowercase())?;
-                out.push(AttachedFormChange::AddCardType { card_type });
-            }
-            Ok(out)
-        }
-        ("card_types", "set_types") => {
-            let mut card_types = Vec::with_capacity(values.len());
-            for val in values {
-                let card_type = parse_card_type(&exact_str(val, "card_type")?.to_lowercase())?;
-                if !card_types.contains(&card_type) {
-                    card_types.push(card_type);
-                }
-            }
-            Ok(vec![AttachedFormChange::SetCardTypes { card_types }])
-        }
-        _ => Err(LoweringError::native(format!(
-            "unsupported attached type operation ({field}, {op})"
-        ))),
-    }
+    type_changes::lower_attached_type_operation(operand)
 }
 
 
@@ -503,7 +445,11 @@ fn lower_attached_form(
                 .get("values")
                 .and_then(Value::as_array)
                 .is_some_and(|vals| vals.len() > 1 && vals.len() <= 16);
-        if !is_small_subtype_add && !is_all_creature_types_op {
+        let is_subtype_set_or_remove = matches!(
+            type_ops[0].get("op").and_then(Value::as_str),
+            Some("set_types" | "remove_types")
+        );
+        if !is_small_subtype_add && !is_all_creature_types_op && !is_subtype_set_or_remove {
             return Err(LoweringError::native(
                 "attached form needs one explicit creature subtype",
             ));
@@ -1618,5 +1564,102 @@ mod tests {
             json!([{ "field": "subtypes", "op": "add_types", "values": ["Robot"] }]),
         );
         assert!(lower_quantified_attached(&ctx, recipients, &with_type_op).is_err());
+    }
+
+    #[test]
+    fn lowers_attached_form_set_remove_subtypes_and_add_supertype() {
+        let (rec, prog) = test_record_and_program(
+            "Enchantment — Aura",
+            "Enchanted creature loses all abilities and is a colorless Noggle with base power and toughness 1/1.",
+        );
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let recipients = RecipientBinding::AttachedObject {
+            predicate: bare_creature_predicate(),
+        };
+
+        // SetCreatureSubtypes + SetColors([]) + RemoveAllAbilities + SetBasePowerToughness
+        let mut noggle_mod = base_attachment_modifier();
+        noggle_mod.insert("base_power".into(), json!(1));
+        noggle_mod.insert("base_toughness".into(), json!(1));
+        noggle_mod.insert("remove_all_abilities".into(), json!(true));
+        noggle_mod.insert(
+            "color_operations".into(),
+            json!([{ "op": "remove_all_colors" }]),
+        );
+        noggle_mod.insert(
+            "type_operations".into(),
+            json!([{ "field": "subtypes", "op": "set_types", "values": ["Noggle"] }]),
+        );
+        match lower_attached_form(&ctx, recipients.clone(), &Value::Object(noggle_mod))
+            .expect("set_types subtypes with remove_all_colors should lower")
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.form_changes,
+                    vec![
+                        AttachedFormChange::SetCreatureSubtypes {
+                            subtypes: vec!["noggle".into()]
+                        },
+                        AttachedFormChange::SetColors { colors: vec![] },
+                        AttachedFormChange::RemoveAllAbilities,
+                        AttachedFormChange::SetBasePowerToughness {
+                            base_power: 1,
+                            base_toughness: 1,
+                        },
+                    ]
+                );
+            }
+            other => panic!("expected QualifiedContinuous, got {other:?}"),
+        }
+
+        // RemoveCreatureSubtypes + AddCreatureSubtype
+        let mut replace_mod = base_attachment_modifier();
+        replace_mod.insert(
+            "type_operations".into(),
+            json!([
+                { "field": "subtypes", "op": "remove_types", "values": ["Elf", "Human"] },
+                { "field": "subtypes", "op": "add_types", "values": ["Spirit"] },
+            ]),
+        );
+        match lower_attached_form(&ctx, recipients.clone(), &Value::Object(replace_mod))
+            .expect("remove_types + add_types subtypes should lower")
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.form_changes,
+                    vec![
+                        AttachedFormChange::RemoveCreatureSubtypes {
+                            subtypes: vec!["elf".into(), "human".into()]
+                        },
+                        AttachedFormChange::AddCreatureSubtype {
+                            subtype: "spirit".into()
+                        },
+                    ]
+                );
+            }
+            other => panic!("expected QualifiedContinuous, got {other:?}"),
+        }
+
+        // AddSupertype on single-op fast-path fallthrough
+        let mut super_mod = base_attachment_modifier();
+        super_mod.insert("power".into(), json!(1));
+        super_mod.insert("toughness".into(), json!(1));
+        super_mod.insert(
+            "type_operations".into(),
+            json!([{ "field": "supertypes", "op": "add_types", "values": ["Legendary"] }]),
+        );
+        match lower_attached_form(&ctx, recipients, &Value::Object(super_mod))
+            .expect("supertypes add_types should lower")
+        {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.form_changes,
+                    vec![AttachedFormChange::AddSupertype {
+                        supertype: "legendary".into()
+                    }]
+                );
+            }
+            other => panic!("expected QualifiedContinuous, got {other:?}"),
+        }
     }
 }

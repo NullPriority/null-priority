@@ -191,7 +191,7 @@ pub(super) fn is_non_creature_subtype(subtype: &str) -> bool {
             | "trap"
             | "adventure"
             | "omen"
-            // Battle subtypes (CR 205.3m)
+            // Battle subtypes (CR 205.3p)
             | "siege"
     )
 }
@@ -579,6 +579,9 @@ fn is_global_form_change(change: &AttachedFormChange) -> bool {
             | AttachedFormChange::RemoveAllAbilities
             | AttachedFormChange::RemoveKeywords { .. }
             | AttachedFormChange::AddBasicLandTypes { .. }
+            | AttachedFormChange::SetCreatureSubtypes { .. }
+            | AttachedFormChange::RemoveCreatureSubtypes { .. }
+            | AttachedFormChange::AddSupertype { .. }
     )
 }
 
@@ -592,7 +595,10 @@ fn form_change_applies_in_layer(change: &AttachedFormChange, layer: u8) -> bool 
             | AttachedFormChange::SetCardTypes { .. }
             | AttachedFormChange::RemoveCreature
             | AttachedFormChange::AllCreatureTypes
-            | AttachedFormChange::AddBasicLandTypes { .. },
+            | AttachedFormChange::AddBasicLandTypes { .. }
+            | AttachedFormChange::SetCreatureSubtypes { .. }
+            | AttachedFormChange::RemoveCreatureSubtypes { .. }
+            | AttachedFormChange::AddSupertype { .. },
         ) => true,
         (
             5,
@@ -672,6 +678,32 @@ fn apply_attached_form_change_in_layer<'a>(
                 apply_subtype_add(facts.subtypes.to_mut(), std::slice::from_ref(&subtype));
             }
         }
+        (4, AttachedFormChange::SetCreatureSubtypes { subtypes }) => {
+            if facts.types.contains(&CardType::Creature)
+                || facts.types.contains(&CardType::Kindred)
+            {
+                facts
+                    .subtypes
+                    .to_mut()
+                    .retain(|existing| is_non_creature_subtype(existing));
+                apply_subtype_add(facts.subtypes.to_mut(), subtypes);
+                facts.all_creature_types = false;
+            }
+        }
+        (4, AttachedFormChange::RemoveCreatureSubtypes { subtypes }) => {
+            if facts.types.contains(&CardType::Creature)
+                || facts.types.contains(&CardType::Kindred)
+            {
+                apply_subtype_remove(facts.subtypes.to_mut(), subtypes);
+            }
+        }
+        (4, AttachedFormChange::AddSupertype { supertype }) => match supertype.as_str() {
+            "legendary" => facts.legendary = true,
+            "snow" => facts.snow = true,
+            "world" => facts.world = true,
+            "basic" => facts.basic = true,
+            _ => {}
+        },
         (
             5,
             AttachedFormChange::CreatureForm {
@@ -1178,6 +1210,16 @@ fn early_facts_inner<'a>(
         }
         if effect.target == reference && !effect.added_subtypes.is_empty() {
             apply_subtype_add(facts.subtypes.to_mut(), &effect.added_subtypes);
+        }
+        if effect.target == reference
+            && let Some(replacement) = effect.replaced_creature_type.as_ref()
+            && (facts.types.contains(&CardType::Creature)
+                || facts.types.contains(&CardType::Kindred))
+        {
+            let subtypes = facts.subtypes.to_mut();
+            subtypes.retain(|subtype| is_non_creature_subtype(subtype));
+            facts.all_creature_types = false;
+            apply_subtype_add(subtypes, std::slice::from_ref(replacement));
         }
     }
     Ok(facts)

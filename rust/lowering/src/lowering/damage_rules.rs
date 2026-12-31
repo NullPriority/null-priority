@@ -989,10 +989,40 @@ fn lower_prevent_self_counter_rule(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
 ) -> LoweringResult<Option<AbilityKind>> {
-    if map.len() != 5
-        || map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
+    if map.get("event").and_then(Value::as_str) != Some(EVENT_DAMAGE)
         || !is_version_one(map.get("schema_version").unwrap_or(&Value::Null))
     {
+        return Err(LoweringError::native(format!(
+            "malformed {HANDLER_PREVENT_SELF_COUNTER_V1} descriptor"
+        )));
+    }
+    if map.len() == 4 {
+        if !map.contains_key("handler_id") {
+            return Err(LoweringError::native(format!(
+                "malformed {HANDLER_PREVENT_SELF_COUNTER_V1} descriptor"
+            )));
+        }
+        let require_counter = match map.get("require_counter") {
+            Some(val) => exact_bool(val, "require_counter")?,
+            None => {
+                return Err(LoweringError::native(format!(
+                    "malformed {HANDLER_PREVENT_SELF_COUNTER_V1} descriptor"
+                )));
+            }
+        };
+        return finish_rule(
+            ctx,
+            DamageRule::PreventAndRemoveCounter {
+                source: ObjectPredicate::default(),
+                recipient: DamageRecipientPredicate::SelfSource,
+                combat: None,
+                counter_name: "+1/+1".to_string(),
+                amount: None,
+                require_counter,
+            },
+        );
+    }
+    if map.len() != 5 {
         return Err(LoweringError::native(format!(
             "malformed {HANDLER_PREVENT_SELF_COUNTER_V1} descriptor"
         )));
@@ -2350,6 +2380,53 @@ mod tests {
             &[],
         );
         assert!(lower_damage_rule(&ctx_v6, &bad_phantom).is_err());
+
+        // 2b. Compact 4-key corpus descriptor: Phantom Nantuko / Oathsworn Knight
+        for require_counter in [false, true] {
+            let compact_phantom = damage_ability(
+                json!({
+                    "handler_id": HANDLER_PREVENT_SELF_COUNTER_V1,
+                    "schema_version": 1,
+                    "event": "damage",
+                    "require_counter": require_counter,
+                }),
+                EVENT_DAMAGE,
+                &[],
+            );
+            assert!(lower_damage_rule(&ctx_v5, &compact_phantom).is_err());
+            match lower_damage_rule(&ctx_v6, &compact_phantom).unwrap().unwrap() {
+                AbilityKind::DamageRule {
+                    rule:
+                        DamageRule::PreventAndRemoveCounter {
+                            source,
+                            recipient,
+                            combat,
+                            counter_name,
+                            amount,
+                            require_counter: got_require,
+                        },
+                } => {
+                    assert_eq!(source, ObjectPredicate::default());
+                    assert_eq!(recipient, DamageRecipientPredicate::SelfSource);
+                    assert_eq!(combat, None);
+                    assert_eq!(counter_name, "+1/+1");
+                    assert_eq!(amount, None);
+                    assert_eq!(got_require, require_counter);
+                }
+                other => panic!("unexpected ability kind: {other:?}"),
+            }
+        }
+        let bad_compact_phantom = damage_ability(
+            json!({
+                "handler_id": HANDLER_PREVENT_SELF_COUNTER_V1,
+                "schema_version": 1,
+                "event": "damage",
+                "extra": true,
+            }),
+            EVENT_DAMAGE,
+            &[],
+        );
+        assert!(lower_damage_rule(&ctx_v6, &bad_compact_phantom).is_err());
 
         // 3. RedirectToSource: replacement.damage.redirect_to_source.v1
         let redirect = damage_ability(

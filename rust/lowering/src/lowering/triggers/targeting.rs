@@ -113,6 +113,7 @@ impl BecameTargetSpec {
                 .iter()
                 .map(|kind| kind.to_runtime())
                 .collect(),
+            first_time_each_turn: matches!(self.frequency, BecameTargetFrequency::FirstTimeEachTurn),
         }
     }
 
@@ -230,15 +231,10 @@ pub(crate) fn parse_became_target_spec(
     }
 
     let subject = parse_became_target_subject(&subject_clauses)?;
-    let frequency = if matches!(limit, Some(UsageLimit::OncePerTurnLiveIncarnation))
-        || ability
-            .template_id()
-            .is_some_and(|tpl| tpl.starts_with("first-time-targeted-"))
-    {
-        BecameTargetFrequency::FirstTimeEachTurn
-    } else {
-        BecameTargetFrequency::EachOccurrence
-    };
+    let is_first_time_template = ability
+        .template_id()
+        .is_some_and(|tpl| tpl.starts_with("first-time-targeted-"));
+    let frequency = resolve_became_target_frequency(is_first_time_template, limit)?;
 
     Ok(BecameTargetSpec {
         source_zone: SourceRoster::Battlefield,
@@ -248,6 +244,24 @@ pub(crate) fn parse_became_target_spec(
         frequency,
         limit,
     })
+}
+
+fn resolve_became_target_frequency(
+    is_first_time_template: bool,
+    limit: Option<UsageLimit>,
+) -> LoweringResult<BecameTargetFrequency> {
+    if is_first_time_template
+        && limit.is_some_and(|existing| existing != UsageLimit::OncePerTurnLiveIncarnation)
+    {
+        return Err(LoweringError::native(
+            "first-time-targeted-* trigger_limit contradicts first-time-each-turn frequency",
+        ));
+    }
+    if matches!(limit, Some(UsageLimit::OncePerTurnLiveIncarnation)) || is_first_time_template {
+        Ok(BecameTargetFrequency::FirstTimeEachTurn)
+    } else {
+        Ok(BecameTargetFrequency::EachOccurrence)
+    }
 }
 
 fn parse_became_target_subject(clauses: &[&Value]) -> LoweringResult<BecameTargetSubject> {
@@ -369,6 +383,11 @@ fn parse_stack_kind_list(value: &Value) -> LoweringResult<Vec<StackKindFilter>> 
                 )));
             }
         };
+        if out.contains(&kind) {
+            return Err(LoweringError::native(format!(
+                "duplicate stack_kind entry: {entry}"
+            )));
+        }
         out.push(kind);
     }
     Ok(out)
@@ -418,6 +437,7 @@ mod tests {
                         subject: RuntimeBecameTargetSubject::Source,
                         stack_controller: PlayerRelation::Any,
                         stack_kinds: Vec::new(),
+                        first_time_each_turn: false,
                     }
                 );
             }
@@ -466,6 +486,7 @@ mod tests {
                     subject,
                     stack_controller,
                     stack_kinds,
+                    ..
                 } => {
                     assert!(matches!(subject, RuntimeBecameTargetSubject::Predicate { .. }));
                     assert_eq!(stack_controller, PlayerRelation::Opponent);
@@ -502,6 +523,7 @@ mod tests {
                     subject: RuntimeBecameTargetSubject::AttachedObject,
                     stack_controller: PlayerRelation::Any,
                     stack_kinds: Vec::new(),
+                    first_time_each_turn: false,
                 }
             ),
             other => panic!("expected TriggerEvent::Subscription, got {other:?}"),
@@ -532,6 +554,7 @@ mod tests {
                     subject: RuntimeBecameTargetSubject::AnyOf { branches },
                     stack_controller,
                     stack_kinds,
+                    ..
                 } => {
                     assert_eq!(branches.len(), 2);
                     assert_eq!(branches[0], RuntimeBecameTargetSubject::Source);
@@ -546,5 +569,49 @@ mod tests {
             },
             other => panic!("expected TriggerEvent::Subscription, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn became_target_rejects_duplicate_and_empty_stack_kinds() {
+        let dup = make_ability(
+            "object.became_target",
+            "battlefield",
+            json!({"all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "stack_kind", "op": "in", "value": ["spell", "spell"]}
+            ]}),
+        );
+        assert!(parse_became_target_spec(6, &dup).is_err());
+
+        let empty = make_ability(
+            "object.became_target",
+            "battlefield",
+            json!({"all": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "stack_kind", "op": "in", "value": []}
+            ]}),
+        );
+        assert!(parse_became_target_spec(6, &empty).is_err());
+    }
+
+    #[test]
+    fn became_target_rejects_contradictory_first_time_limit() {
+        assert_eq!(
+            resolve_became_target_frequency(true, None).unwrap(),
+            BecameTargetFrequency::FirstTimeEachTurn
+        );
+        assert_eq!(
+            resolve_became_target_frequency(true, Some(UsageLimit::OncePerTurnLiveIncarnation))
+                .unwrap(),
+            BecameTargetFrequency::FirstTimeEachTurn
+        );
+        assert_eq!(
+            resolve_became_target_frequency(false, None).unwrap(),
+            BecameTargetFrequency::EachOccurrence
+        );
+        assert!(
+            resolve_became_target_frequency(true, Some(UsageLimit::OncePerTurnEventIncarnation))
+                .is_err()
+        );
     }
 }

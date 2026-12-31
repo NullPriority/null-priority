@@ -1,7 +1,13 @@
 //! One borrowed event lookup, including a verified imported history suffix.
 
-use super::{Event, EventError, EventId, EventKind, journal, tail};
-use crate::game::state::State;
+use std::collections::BTreeSet;
+
+use super::{
+    Event, EventError, EventId, EventKind, TargetedPermanent, event_time, journal, tail,
+};
+use crate::game::scheduler::SchedulerEvent;
+use crate::game::state::{ObjectRef, SeatId, StackId, State, Zone};
+use crate::game::wire::Target;
 
 /// Fetch an exact retained event without copying an occurrence or assuming
 /// the imported journal begins at event one.
@@ -93,10 +99,216 @@ pub(crate) fn event_at_rows(rows: &[Event], id: EventId) -> Option<&Event> {
     (event.id == id).then_some(event)
 }
 
+/// CR 700.13 target classes matched by a single qualifying crime action.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[allow(dead_code)]
+pub(crate) struct CrimeTargetClasses {
+    pub(crate) opponent: bool,
+    pub(crate) opponent_permanent: bool,
+    pub(crate) opponent_spell_or_ability: bool,
+    pub(crate) opponent_graveyard_card: bool,
+}
+
+impl CrimeTargetClasses {
+    #[allow(dead_code)]
+    pub(crate) fn any(self) -> bool {
+        self.opponent
+            || self.opponent_permanent
+            || self.opponent_spell_or_ability
+            || self.opponent_graveyard_card
+    }
+}
+
+/// Aggregated crime classification for one targeted action (one record even
+/// when multiple opponents or targets are affected).
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(dead_code)]
+pub(crate) struct CrimeSummary {
+    pub(crate) affected_opponents: Vec<SeatId>,
+    pub(crate) classes: CrimeTargetClasses,
+}
+
+/// One committed crime occurrence resolved from retained event history.
+#[derive(Clone, Debug, Eq, PartialEq)]
+#[allow(dead_code)]
+pub(crate) struct CrimeRecord {
+    pub(crate) event: EventId,
+    pub(crate) stack: StackId,
+    pub(crate) actor: SeatId,
+    pub(crate) turn_sequence: u64,
+    pub(crate) summary: CrimeSummary,
+}
+
+/// Classify a single action's announced targets under CR 700.13.
+///
+/// Returns `None` for non-targeting actions or friendly-only selections.
+/// Multiple qualifying targets produce one [`CrimeSummary`] preserving all
+/// matched target classes and sorted, deduplicated affected opponents.
+#[allow(dead_code)]
+pub(super) fn classify_crime_targets(
+    actor: SeatId,
+    targets: &[Target],
+    permanents: &[TargetedPermanent],
+    resolve_graveyard_owner: impl Fn(ObjectRef) -> Option<SeatId>,
+    resolve_stack_controller: impl Fn(StackId) -> Option<SeatId>,
+) -> Option<CrimeSummary> {
+    if targets.is_empty() {
+        return None;
+    }
+    let mut classes = CrimeTargetClasses::default();
+    let mut affected_opponents = BTreeSet::new();
+    let mut permanent_refs = BTreeSet::new();
+
+    for permanent in permanents {
+        if targets.contains(&Target::Object {
+            object: permanent.object,
+        }) {
+            permanent_refs.insert(permanent.object);
+            if permanent.controller != actor {
+                classes.opponent_permanent = true;
+                affected_opponents.insert(permanent.controller);
+            }
+        }
+    }
+
+    for target in targets {
+        match *target {
+            Target::Player { seat } => {
+                if seat != actor {
+                    classes.opponent = true;
+                    affected_opponents.insert(seat);
+                }
+            }
+            Target::Stack { stack } => {
+                if let Some(controller) = resolve_stack_controller(stack)
+                    && controller != actor
+                {
+                    classes.opponent_spell_or_ability = true;
+                    affected_opponents.insert(controller);
+                }
+            }
+            Target::Object { object } => {
+                if permanent_refs.contains(&object) {
+                    continue;
+                }
+                if let Some(owner) = resolve_graveyard_owner(object)
+                    && owner != actor
+                {
+                    classes.opponent_graveyard_card = true;
+                    affected_opponents.insert(owner);
+                }
+            }
+        }
+    }
+
+    if !classes.any() || affected_opponents.is_empty() {
+        return None;
+    }
+    Some(CrimeSummary {
+        affected_opponents: affected_opponents.into_iter().collect(),
+        classes,
+    })
+}
+
+/// Resolve the controller of a stack entry from retained `StackAdded` history
+/// so resolved spells and abilities remain queryable.
+#[allow(dead_code)]
+pub(super) fn stack_controller_from_rows(rows: &[Event], stack: StackId) -> Option<SeatId> {
+    rows.iter().find_map(|row| match row.kind {
+        EventKind::Scheduler(SchedulerEvent::StackAdded {
+            stack: added,
+            controller,
+            ..
+        }) if added == stack => Some(controller),
+        _ => None,
+    })
+}
+
+/// Collect committed crime records for `turn_sequence` from retained
+/// `TargetsAnnounced` history, deduplicated to at most one record per stack
+/// action. Untimed events and other turns are excluded.
+#[allow(dead_code)]
+pub(crate) fn crime_events_in_turn(
+    state: &State,
+    turn_sequence: u64,
+    actor: Option<SeatId>,
+) -> Vec<CrimeRecord> {
+    let rows = journal(state);
+    let mut seen_stacks = BTreeSet::new();
+    let mut crimes = Vec::new();
+    for row in rows {
+        let EventKind::TargetsAnnounced {
+            stack,
+            actor: event_actor,
+            targets,
+            permanents,
+            ..
+        } = &row.kind
+        else {
+            continue;
+        };
+        if let Some(expected) = actor
+            && *event_actor != expected
+        {
+            continue;
+        }
+        let Some(time) = event_time(state, row.id) else {
+            continue;
+        };
+        if time.turn_sequence != turn_sequence {
+            continue;
+        }
+        if !seen_stacks.insert(*stack) {
+            continue;
+        }
+        let Some(summary) = classify_crime_targets(
+            *event_actor,
+            targets,
+            permanents,
+            |object| {
+                state
+                    .object(object)
+                    .ok()
+                    .filter(|card| card.zone == Zone::Graveyard)
+                    .map(|card| card.owner)
+            },
+            |target_stack| stack_controller_from_rows(rows, target_stack),
+        ) else {
+            continue;
+        };
+        crimes.push(CrimeRecord {
+            event: row.id,
+            stack: *stack,
+            actor: *event_actor,
+            turn_sequence: time.turn_sequence,
+            summary,
+        });
+    }
+    crimes
+}
+
+/// Return whether `actor` has committed at least one crime during
+/// `turn_sequence` according to retained event history.
+#[allow(dead_code)]
+pub(crate) fn has_committed_crime_in_turn(
+    state: &State,
+    turn_sequence: u64,
+    actor: SeatId,
+) -> bool {
+    !crime_events_in_turn(state, turn_sequence, Some(actor)).is_empty()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::state::SeatId;
+    use crate::game::state::{ObjectId, SeatId};
+
+    fn obj(id: u64) -> ObjectRef {
+        ObjectRef {
+            id: ObjectId(id),
+            incarnation: 1,
+        }
+    }
 
     #[test]
     fn imported_suffix_checks_actual_identity_and_nonzero_origin() {
@@ -117,5 +329,103 @@ mod tests {
         assert_eq!(event_range_from(&rows, EventId(20)), &rows[1..]);
         assert!(event_range_from(&rows, EventId(18)).is_empty());
         assert!(event_range_from(&rows, EventId(22)).is_empty());
+    }
+
+    #[test]
+    fn crime_targets_two_opponents_produces_one_summary_with_both_opponents() {
+        let targets = [
+            Target::Player { seat: SeatId(2) },
+            Target::Player { seat: SeatId(1) },
+            Target::Player { seat: SeatId(2) },
+        ];
+        let summary = classify_crime_targets(SeatId(0), &targets, &[], |_| None, |_| None)
+            .expect("targeting opponents must be a crime");
+        assert_eq!(summary.affected_opponents, vec![SeatId(1), SeatId(2)]);
+        assert!(summary.classes.opponent);
+        assert!(!summary.classes.opponent_permanent);
+        assert!(!summary.classes.opponent_spell_or_ability);
+        assert!(!summary.classes.opponent_graveyard_card);
+    }
+
+    #[test]
+    fn crime_preserves_all_four_target_classes_and_ignores_friendly_targets() {
+        let perm_opp = obj(10);
+        let perm_own = obj(11);
+        let gy_opp = obj(20);
+        let gy_own = obj(21);
+        let stack_opp = StackId(30);
+        let stack_own = StackId(31);
+        let targets = [
+            Target::Player { seat: SeatId(0) },
+            Target::Player { seat: SeatId(1) },
+            Target::Object { object: perm_opp },
+            Target::Object { object: perm_own },
+            Target::Object { object: gy_opp },
+            Target::Object { object: gy_own },
+            Target::Stack { stack: stack_opp },
+            Target::Stack { stack: stack_own },
+        ];
+        let permanents = [
+            TargetedPermanent {
+                object: perm_opp,
+                controller: SeatId(2),
+            },
+            TargetedPermanent {
+                object: perm_own,
+                controller: SeatId(0),
+            },
+        ];
+        let summary = classify_crime_targets(
+            SeatId(0),
+            &targets,
+            &permanents,
+            |object| match object {
+                x if x == gy_opp => Some(SeatId(3)),
+                x if x == gy_own => Some(SeatId(0)),
+                _ => None,
+            },
+            |stack| match stack {
+                x if x == stack_opp => Some(SeatId(1)),
+                x if x == stack_own => Some(SeatId(0)),
+                _ => None,
+            },
+        )
+        .expect("mixed opponent targets must be a crime");
+        assert_eq!(
+            summary.affected_opponents,
+            vec![SeatId(1), SeatId(2), SeatId(3)]
+        );
+        assert!(summary.classes.opponent);
+        assert!(summary.classes.opponent_permanent);
+        assert!(summary.classes.opponent_spell_or_ability);
+        assert!(summary.classes.opponent_graveyard_card);
+    }
+
+    #[test]
+    fn non_targeting_and_friendly_only_choices_record_no_crime() {
+        assert!(classify_crime_targets(SeatId(0), &[], &[], |_| None, |_| None).is_none());
+        let own_perm = obj(5);
+        let own_gy = obj(6);
+        let own_stack = StackId(7);
+        let friendly = [
+            Target::Player { seat: SeatId(0) },
+            Target::Object { object: own_perm },
+            Target::Object { object: own_gy },
+            Target::Stack { stack: own_stack },
+        ];
+        let permanents = [TargetedPermanent {
+            object: own_perm,
+            controller: SeatId(0),
+        }];
+        assert!(
+            classify_crime_targets(
+                SeatId(0),
+                &friendly,
+                &permanents,
+                |obj| (obj == own_gy).then_some(SeatId(0)),
+                |st| (st == own_stack).then_some(SeatId(0)),
+            )
+            .is_none()
+        );
     }
 }

@@ -86,7 +86,7 @@ use _np_rules_native::game::artifacts::damage_filter::{
 };
 use _np_rules_native::game::artifacts::object_predicate::{
     ControllerRelation, CounterMinimumFilter, MAX_ANY_OF_BRANCHES, ObjectPredicate,
-    ObjectStatePredicate, SeatRelation,
+    ObjectStatePredicate, PowerBound, SeatRelation,
 };
 use _np_rules_native::game::artifacts::{CardType, Keyword};
 use _np_rules_native::game::state::Zone;
@@ -1136,6 +1136,15 @@ impl FilterBuilder {
                 ("eq", Some("permanent")) => self.set_target_kind(TargetKind::Permanent),
                 _ => Err(err("unsupported `target_kind` clause in damage.dealt")),
             },
+            "target_is_opponent" => {
+                if parse_bool_clause(atom)? {
+                    self.set_player_relation(PlayerTargetRelation::OpponentOfSourceController)
+                } else {
+                    Err(err(
+                        "damage.dealt `target_is_opponent: false` is not supported",
+                    ))
+                }
+            }
             "target" | "player" => match (atom.op, atom.value.and_then(Value::as_str)) {
                 ("ne", Some("$source.controller")) => {
                     self.set_player_relation(PlayerTargetRelation::OpponentOfSourceController)
@@ -1370,6 +1379,135 @@ pub(crate) fn lower_damage_dealt_filter_allowing_batch(
     };
     let is_batch = is_one_or_more_batch(ability);
     lower_damage_dealt_condition(condition).map(|filter| Some((filter, is_batch)))
+}
+
+/// Core pure helper for lowering specialized `damage.dealt.*` event aliases whose
+/// semantics are faithfully representable by the closed [`DamageDealtFilter`] +
+/// batch flag without card-name dispatch.
+///
+/// Returns `Ok(None)` when `schema_version < 6`, `active_zone != "battlefield"`,
+/// or `event` is not a supported closed alias (including events whose semantics
+/// require state not present in `DamageDealtFilter`, such as `was_monarch`,
+/// blocking-creature status, base power 0, or graveyard active zone).
+pub(crate) fn lower_specialized_damage_event_parts(
+    schema_version: u16,
+    event: &str,
+    active_zone: &str,
+    condition: Option<&Value>,
+) -> LoweringResult<Option<(DamageDealtFilter, bool)>> {
+    if schema_version < 6 || active_zone != "battlefield" {
+        return Ok(None);
+    }
+    let Some(condition) = condition.filter(|v| !v.is_null()) else {
+        return Ok(None);
+    };
+
+    let ensure_combat_true = |filter: &mut DamageDealtFilter, ev: &str| -> LoweringResult<()> {
+        match filter.combat_only {
+            None | Some(true) => {
+                filter.combat_only = Some(true);
+                Ok(())
+            }
+            Some(false) => Err(err(format!(
+                "specialized combat event `{ev}` conflicts with noncombat condition"
+            ))),
+        }
+    };
+
+    let ensure_opponent_recipient =
+        |filter: &mut DamageDealtFilter, ev: &str| -> LoweringResult<()> {
+            match filter.recipient {
+                DamageRecipientFilter::Any
+                | DamageRecipientFilter::Player
+                | DamageRecipientFilter::OpponentOfSourceController => {
+                    filter.recipient = DamageRecipientFilter::OpponentOfSourceController;
+                    Ok(())
+                }
+                _ => Err(err(format!(
+                    "specialized opponent event `{ev}` conflicts with recipient condition"
+                ))),
+            }
+        };
+
+    fn ensure_source_predicate(filter: &mut DamageDealtFilter) -> &mut ObjectPredicate {
+        let pred = filter
+            .source_predicate
+            .get_or_insert_with(ObjectPredicate::default);
+        if pred.zones.is_empty() {
+            pred.zones.push(Zone::Battlefield);
+        }
+        pred
+    }
+
+    let mut filter = match event {
+        "damage.dealt.controlled_subtype_combat_player" => {
+            let mut filter = lower_damage_dealt_condition(condition)?;
+            ensure_combat_true(&mut filter, event)?;
+            filter
+        }
+        "damage.dealt.controlled_subtype_combat_opponents" => {
+            let mut filter = lower_damage_dealt_condition(condition)?;
+            ensure_combat_true(&mut filter, event)?;
+            ensure_opponent_recipient(&mut filter, event)?;
+            filter
+        }
+        "damage.dealt.controlled_subtype_opponents" => {
+            let mut filter = lower_damage_dealt_condition(condition)?;
+            ensure_opponent_recipient(&mut filter, event)?;
+            filter
+        }
+        "damage.dealt.controlled_trample_combat_player" => {
+            let mut filter = lower_damage_dealt_condition(condition)?;
+            ensure_combat_true(&mut filter, event)?;
+            let pred = ensure_source_predicate(&mut filter);
+            push_unique_sorted(&mut pred.types_all, CardType::Creature);
+            push_unique_sorted(&mut pred.keywords_all, Keyword::Trample);
+            filter
+        }
+        "damage.dealt.controlled_power_seven_combat_player" => {
+            let mut filter = lower_damage_dealt_condition(condition)?;
+            ensure_combat_true(&mut filter, event)?;
+            let pred = ensure_source_predicate(&mut filter);
+            push_unique_sorted(&mut pred.types_all, CardType::Creature);
+            match pred.power {
+                None => pred.power = Some(PowerBound::AtLeast(7)),
+                Some(PowerBound::AtLeast(7)) => {}
+                Some(_) => {
+                    return Err(err(
+                        "damage.dealt.controlled_power_seven_combat_player conflicts with existing source power bound",
+                    ));
+                }
+            }
+            filter
+        }
+        _ => return Ok(None),
+    };
+
+    if filter.source_relation == DamageSourceRelation::Any {
+        filter.source_relation = DamageSourceRelation::ControlledBySourceController;
+    } else if filter.source_relation != DamageSourceRelation::ControlledBySourceController {
+        return Err(err(format!(
+            "specialized controlled event `{event}` conflicts with source relation condition"
+        )));
+    }
+    filter
+        .validate()
+        .map_err(|e| err(format!("invalid DamageDealtFilter: {}", e.detail)))?;
+    Ok(Some((filter, true)))
+}
+
+/// Lower a schema-v6 specialized `damage.dealt.*` triggered ability on
+/// `battlefield` into `(DamageDealtFilter, batch = true)`.
+pub(crate) fn lower_specialized_damage_event(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<(DamageDealtFilter, bool)>> {
+    lower_specialized_damage_event_parts(
+        ctx.schema_version,
+        &ability.event,
+        &ability.active_zone,
+        condition_opt(ability),
+    )
 }
 
 #[cfg(test)]
@@ -2331,5 +2469,218 @@ mod tests {
 
         // Verify CR 603.2c batch coverage constant matches corpus tag
         assert_eq!(COVERAGE_CR_603_2C_BATCH, "cr-603-2c-one-or-more-batch");
+    }
+
+    #[test]
+    fn slot16_target_is_opponent_and_specialized_damage_events() {
+        // Parapet Thrasher condition shape: target_is_opponent eq true
+        let dragon_opp = json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "source_subtypes", "op": "contains_any", "value": ["dragon"]},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "combat", "op": "truthy", "value": true},
+                {"field": "target_is_opponent", "op": "eq", "value": true}
+            ]
+        });
+        assert_eq!(
+            lower_damage_dealt_condition(&dragon_opp).unwrap(),
+            DamageDealtFilter {
+                combat_only: Some(true),
+                source_relation: DamageSourceRelation::ControlledBySourceController,
+                source_predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    subtypes_all: vec!["dragon".to_owned()],
+                    ..ObjectPredicate::default()
+                }),
+                recipient: DamageRecipientFilter::OpponentOfSourceController,
+            }
+        );
+
+        // target_is_opponent false / non-bool fail closed
+        assert!(
+            lower_damage_dealt_condition(&json!({
+                "all": [
+                    {"field": "target_kind", "op": "eq", "value": "player"},
+                    {"field": "target_is_opponent", "op": "eq", "value": false}
+                ]
+            }))
+            .is_err()
+        );
+        assert!(
+            lower_damage_dealt_condition(&json!({
+                "field": "target_is_opponent",
+                "op": "eq",
+                "value": 1
+            }))
+            .is_err()
+        );
+
+        // Feline Sovereign / Broodcaller Scourge: controlled_subtype_combat_player
+        let cat_cond = json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "source_subtypes", "op": "contains_any", "value": ["cat"]},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "combat", "op": "truthy", "value": true}
+            ]
+        });
+        let (cat_filter, cat_batch) = lower_specialized_damage_event_parts(
+            6,
+            "damage.dealt.controlled_subtype_combat_player",
+            "battlefield",
+            Some(&cat_cond),
+        )
+        .unwrap()
+        .expect("cat event should lower");
+        assert!(cat_batch);
+        assert_eq!(cat_filter.combat_only, Some(true));
+        assert_eq!(
+            cat_filter.source_relation,
+            DamageSourceRelation::ControlledBySourceController
+        );
+        assert_eq!(cat_filter.recipient, DamageRecipientFilter::Player);
+        assert_eq!(
+            cat_filter.source_predicate.unwrap().subtypes_all,
+            vec!["cat".to_owned()]
+        );
+
+        // Hordewing Skaab: controlled_subtype_combat_opponents
+        let zombie_cond = json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "source_subtypes", "op": "contains_any", "value": ["zombie"]},
+                {"field": "combat", "op": "eq", "value": true}
+            ]
+        });
+        let (zombie_filter, zombie_batch) = lower_specialized_damage_event_parts(
+            6,
+            "damage.dealt.controlled_subtype_combat_opponents",
+            "battlefield",
+            Some(&zombie_cond),
+        )
+        .unwrap()
+        .expect("zombie event should lower");
+        assert!(zombie_batch);
+        assert_eq!(zombie_filter.combat_only, Some(true));
+        assert_eq!(
+            zombie_filter.recipient,
+            DamageRecipientFilter::OpponentOfSourceController
+        );
+
+        // Malcolm, Keen-Eyed Navigator: controlled_subtype_opponents (non-combat allowed)
+        let pirate_cond = json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "source_subtypes", "op": "contains_any", "value": ["pirate"]}
+            ]
+        });
+        let (pirate_filter, pirate_batch) = lower_specialized_damage_event_parts(
+            6,
+            "damage.dealt.controlled_subtype_opponents",
+            "battlefield",
+            Some(&pirate_cond),
+        )
+        .unwrap()
+        .expect("pirate event should lower");
+        assert!(pirate_batch);
+        assert_eq!(pirate_filter.combat_only, None);
+        assert_eq!(
+            pirate_filter.recipient,
+            DamageRecipientFilter::OpponentOfSourceController
+        );
+
+        // Quartzwood Crasher: controlled_trample_combat_player
+        let ctrl_combat_player = json!({
+            "all": [
+                {"field": "source_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "target_kind", "op": "eq", "value": "player"},
+                {"field": "combat", "op": "truthy", "value": true}
+            ]
+        });
+        let (trample_filter, trample_batch) = lower_specialized_damage_event_parts(
+            6,
+            "damage.dealt.controlled_trample_combat_player",
+            "battlefield",
+            Some(&ctrl_combat_player),
+        )
+        .unwrap()
+        .expect("trample event should lower");
+        assert!(trample_batch);
+        let trample_pred = trample_filter.source_predicate.unwrap();
+        assert_eq!(trample_pred.types_all, vec![CardType::Creature]);
+        assert_eq!(trample_pred.keywords_all, vec![Keyword::Trample]);
+
+        // Tifa, Martial Artist: controlled_power_seven_combat_player
+        let (power7_filter, power7_batch) = lower_specialized_damage_event_parts(
+            6,
+            "damage.dealt.controlled_power_seven_combat_player",
+            "battlefield",
+            Some(&ctrl_combat_player),
+        )
+        .unwrap()
+        .expect("power 7 event should lower");
+        assert!(power7_batch);
+        let power7_pred = power7_filter.source_predicate.unwrap();
+        assert_eq!(power7_pred.types_all, vec![CardType::Creature]);
+        assert_eq!(power7_pred.power, Some(PowerBound::AtLeast(7)));
+
+        // Fail closed on conflicting noncombat condition, schema < 6, non-battlefield, missing condition
+        assert!(
+            lower_specialized_damage_event_parts(
+                6,
+                "damage.dealt.controlled_subtype_combat_player",
+                "battlefield",
+                Some(&json!({"field": "combat", "op": "eq", "value": false}))
+            )
+            .is_err()
+        );
+        assert!(
+            lower_specialized_damage_event_parts(
+                5,
+                "damage.dealt.controlled_subtype_combat_player",
+                "battlefield",
+                Some(&cat_cond)
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            lower_specialized_damage_event_parts(
+                6,
+                "damage.dealt.controlled_subtype_combat_player",
+                "graveyard",
+                Some(&cat_cond)
+            )
+            .unwrap()
+            .is_none()
+        );
+        assert!(
+            lower_specialized_damage_event_parts(
+                6,
+                "damage.dealt.controlled_subtype_combat_player",
+                "battlefield",
+                None
+            )
+            .unwrap()
+            .is_none()
+        );
+
+        // Unrepresentable slot 16 events stay None (fail closed)
+        for ev in [
+            "damage.dealt.controlled_base_power_zero_combat_player",
+            "damage.dealt.monarch_creature_batch",
+            "damage.combat.dealt",
+            "combat_damage.player",
+            "combat.damage.player",
+            "combat_damage_dealt",
+        ] {
+            assert!(
+                lower_specialized_damage_event_parts(6, ev, "battlefield", Some(&ctrl_combat_player))
+                    .unwrap()
+                    .is_none(),
+                "expected {ev} to stay None"
+            );
+        }
     }
 }

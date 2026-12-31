@@ -2098,6 +2098,53 @@ fn wave4_face_up_sacrificed_leave_gy_magecraft_and_evolve() {
         .is_none()
     );
 
+
+    // True Identity: controlled + once_per_turn live-incarnation limit
+    let mut once_controlled = make_ability(
+        "permanent.turned_face_up",
+        "battlefield",
+        Some(controller_clause()),
+        &[],
+    );
+    once_controlled.trigger_limit = Some(json!({"kind": "once_per_turn", "schema_version": 1}));
+    assert_eq!(
+        run_lower(6, &once_controlled).unwrap().unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::TurnedFaceUp {
+                    subject: SubjectRelation::Any,
+                    predicate: ObjectPredicate {
+                        controller: ControllerRelation::ContextController,
+                        ..battlefield_predicate()
+                    },
+                    actor: PlayerRelation::Any,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: Some(UsageLimit::OncePerTurnLiveIncarnation),
+                intervening: None,
+            }),
+        }
+    );
+
+    // Unfiltered observer (any permanent turned face up)
+    let any_turn = make_ability("permanent.turned_face_up", "battlefield", None, &[]);
+    assert_eq!(
+        run_lower(6, &any_turn).unwrap().unwrap(),
+        AbilityKind::Triggered {
+            event: TriggerEvent::Subscription(Subscription {
+                source: SourceRoster::Battlefield,
+                timing: Timing::TurnedFaceUp {
+                    subject: SubjectRelation::Any,
+                    predicate: battlefield_predicate(),
+                    actor: PlayerRelation::Any,
+                },
+                cardinality: Cardinality::EachMember,
+                limit: None,
+                intervening: None,
+            }),
+        }
+    );
     let sac = make_ability(
         "permanent.sacrificed",
         "battlefield",
@@ -5157,7 +5204,6 @@ fn wave8j_permanent_enter_fallback_rejects_unclosed_and_lossy_shapes() {
                     predicate: ObjectPredicate {
                         zones: vec![Zone::Battlefield],
                         owner: Some(_np_rules_native::game::artifacts::object_predicate::SeatRelation::SourceOwner),
-                        mana_value: Some(ManaValueFilter::AtMost(3)),
                         ..ObjectPredicate::default()
                     },
                     token: None,

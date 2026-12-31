@@ -172,6 +172,9 @@ pub struct StackEntry {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) triggered_target_groups:
         Vec<crate::game::artifacts::action_targets::DeclaredTargetGroup>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) triggered_damage_shares:
+        Vec<crate::game::artifacts::action_targets::DamageShare>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) trigger_declaration: Option<EventId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -313,6 +316,8 @@ pub enum SchedulerEvent {
         modes: Vec<crate::game::artifacts::cost::ModeId>,
         target_groups: Vec<crate::game::artifacts::action_targets::DeclaredTargetGroup>,
         targets: Vec<Target>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        damage_shares: Vec<crate::game::artifacts::action_targets::DamageShare>,
     },
     LandEntryAccepted {
         actor: SeatId,

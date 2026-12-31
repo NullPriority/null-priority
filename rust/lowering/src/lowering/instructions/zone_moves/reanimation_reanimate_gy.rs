@@ -1644,14 +1644,56 @@ mod tests {
             "schema_version": 7,
             "source": "$attachment_departure.source"
         });
-        assert_eq!(
-            lower_reanimate(&ctx_v6, as_map(&attach_ret), &[], &mut derivs).unwrap(),
-            Operation::ReanimateAttachmentDeparture {
-                graveyard_scope: AttachmentReturnGraveyardScope::Any,
-                timing: AttachmentReturnTiming::NextEndStep,
-                transformed: true,
-            }
-        );
+        // Keep the malformed historical fixture as a hard failure.
+        assert!(lower_reanimate(&ctx_v6, as_map(&attach_ret), &[], &mut derivs).is_err());
+        for (version, scope, timing, transformed, expected_scope, expected_timing) in [
+            (
+                1,
+                "any",
+                "next_end_step",
+                false,
+                AttachmentReturnGraveyardScope::Any,
+                AttachmentReturnTiming::NextEndStep,
+            ),
+            (
+                1,
+                "any",
+                "immediate",
+                true,
+                AttachmentReturnGraveyardScope::Any,
+                AttachmentReturnTiming::Immediate,
+            ),
+            (
+                1,
+                "controller",
+                "immediate",
+                false,
+                AttachmentReturnGraveyardScope::Controller,
+                AttachmentReturnTiming::Immediate,
+            ),
+            (
+                2,
+                "any",
+                "immediate",
+                false,
+                AttachmentReturnGraveyardScope::Any,
+                AttachmentReturnTiming::Immediate,
+            ),
+        ] {
+            let mut valid = attach_ret.clone();
+            valid["attachment_return"] = json!({
+                "graveyard_scope": scope, "schema_version": version,
+                "timing": timing, "transformed": transformed
+            });
+            assert_eq!(
+                lower_reanimate(&ctx_v6, as_map(&valid), &[], &mut derivs).unwrap(),
+                Operation::ReanimateAttachmentDeparture {
+                    graveyard_scope: expected_scope,
+                    timing: expected_timing,
+                    transformed,
+                }
+            );
+        }
         assert!(
             lower_reanimate(&ctx_v5, as_map(&attach_ret), &[], &mut derivs)
                 .unwrap_err()

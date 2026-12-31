@@ -233,6 +233,8 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::TriggerProhibition { .. }
         | AbilityKind::LegendRuleExemption { .. }
         | AbilityKind::CounterProhibition { .. }
+        | AbilityKind::ToughnessAssignment { .. }
+        | AbilityKind::ActivationCost { .. }
         | AbilityKind::Entry { .. }
         | AbilityKind::StartYourEngines
         | AbilityKind::Daybound
@@ -1465,12 +1467,29 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                 )?;
                 rule.validate().map_err(|error| invalid(&error.to_string()))?;
             }
+            AbilityKind::ActivationCost { modifier } => {
+                if version < 6 {
+                    return Err(invalid("activation cost modifier requires schema-v6"));
+                }
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                modifier.validate().map_err(invalid)?;
+            }
             AbilityKind::CounterProhibition { rule } => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 check_schema_min(
                     version,
                     6,
                     "counter prohibition requires schema-v6",
+                    &invalid,
+                )?;
+                rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::ToughnessAssignment { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "toughness assignment requires schema-v6",
                     &invalid,
                 )?;
                 rule.validate().map_err(|error| invalid(&error.to_string()))?;
@@ -1529,6 +1548,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::DamageRule { .. }
                             | AbilityKind::Entry { .. }
                             | AbilityKind::CastCost { .. }
+                            | AbilityKind::ActivationCost { .. }
                             | AbilityKind::AttackTax { .. }
                             | AbilityKind::UntapStepRule { .. }
                             | AbilityKind::StaticActionPermission { .. }
@@ -1540,6 +1560,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::TriggerProhibition { .. }
                             | AbilityKind::LegendRuleExemption { .. }
                             | AbilityKind::CounterProhibition { .. }
+                            | AbilityKind::ToughnessAssignment { .. }
                     )
                 })));
     if version >= 5 && land && !distinct_intrinsic_mana(card, mana_count) {

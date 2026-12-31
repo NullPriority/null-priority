@@ -458,12 +458,9 @@ pub(crate) fn lower_conditional_receiver_combat_state(
     }
 }
 
-/// Strictly lowers an attached `type_operations` entry onto existing
-/// [`AttachedFormChange`] variants.
-///
-/// Explicitly rejects `("subtypes", "set_types")` (unless the single sentinel
-/// `"all_creature_types"`) and `("supertypes", "add_types")` with missing-variant
-/// diagnostics.
+/// Strictly lowers an attached `type_operations` entry onto
+/// [`AttachedFormChange`] variants, including creature subtype replacement/removal
+/// and supertype additions.
 pub(crate) fn lower_attached_type_operation(
     operand: &Value,
 ) -> LoweringResult<Vec<AttachedFormChange>> {
@@ -539,12 +536,71 @@ pub(crate) fn lower_attached_type_operation(
             }
             Ok(vec![AttachedFormChange::SetCardTypes { card_types }])
         }
-        ("subtypes", "set_types") => Err(err(
-            "unsupported attached type operation (subtypes, set_types): missing AttachedFormChange::SetCreatureSubtypes",
-        )),
-        ("supertypes", "add_types") => Err(err(
-            "unsupported attached type operation (supertypes, add_types): missing AttachedFormChange::AddSupertype",
-        )),
+        ("subtypes", "set_types") => {
+            if values.is_empty() {
+                return Err(err(
+                    "attached subtypes set_types requires at least one subtype",
+                ));
+            }
+            let mut subtypes = Vec::with_capacity(values.len());
+            for val in values {
+                let raw = exact_str(val, "subtype")?;
+                if raw.trim().is_empty() || raw != raw.trim() {
+                    return Err(err("unsupported attached creature subtype"));
+                }
+                let normalized = raw.to_ascii_lowercase();
+                if !subtypes.contains(&normalized) {
+                    subtypes.push(normalized);
+                }
+            }
+            Ok(vec![AttachedFormChange::SetCreatureSubtypes { subtypes }])
+        }
+        ("subtypes", "remove_types") => {
+            if values.is_empty() {
+                return Err(err(
+                    "attached subtypes remove_types requires at least one subtype",
+                ));
+            }
+            let mut subtypes = Vec::with_capacity(values.len());
+            for val in values {
+                let raw = exact_str(val, "subtype")?;
+                if raw.trim().is_empty() || raw != raw.trim() {
+                    return Err(err("unsupported attached creature subtype"));
+                }
+                let normalized = raw.to_ascii_lowercase();
+                if !subtypes.contains(&normalized) {
+                    subtypes.push(normalized);
+                }
+            }
+            Ok(vec![AttachedFormChange::RemoveCreatureSubtypes {
+                subtypes,
+            }])
+        }
+        ("supertypes", "add_types") => {
+            if values.is_empty() {
+                return Err(err(
+                    "attached supertypes add_types requires at least one supertype",
+                ));
+            }
+            let mut out = Vec::with_capacity(values.len());
+            for val in values {
+                let raw = exact_str(val, "supertype")?;
+                if raw.trim().is_empty() || raw != raw.trim() {
+                    return Err(err("unsupported attached supertype"));
+                }
+                let supertype = raw.to_ascii_lowercase();
+                if !matches!(
+                    supertype.as_str(),
+                    "legendary" | "snow" | "world" | "basic"
+                ) {
+                    return Err(err(format!(
+                        "unsupported attached supertype {raw:?}"
+                    )));
+                }
+                out.push(AttachedFormChange::AddSupertype { supertype });
+            }
+            Ok(out)
+        }
         _ => Err(err(format!(
             "unsupported attached type operation ({field}, {op})"
         ))),
@@ -885,31 +941,58 @@ mod tests {
             }]
         );
 
-        // Darksteel Mutation shape fails closed.
+        // Darksteel Mutation / Noggle the Mind shape lowers to SetCreatureSubtypes.
         let set_subtypes = json!({
             "field": "subtypes",
             "op": "set_types",
-            "values": ["Insect"]
+            "values": ["Insect", "insect"]
         });
-        assert!(
-            lower_attached_type_operation(&set_subtypes)
-                .unwrap_err()
-                .to_string()
-                .contains("SetCreatureSubtypes")
+        assert_eq!(
+            lower_attached_type_operation(&set_subtypes).unwrap(),
+            vec![AttachedFormChange::SetCreatureSubtypes {
+                subtypes: vec!["insect".to_string()],
+            }]
         );
 
-        // Glittering Frost shape fails closed.
+        // Creature subtype removal lowers to RemoveCreatureSubtypes.
+        let remove_subtypes = json!({
+            "field": "subtypes",
+            "op": "remove_types",
+            "values": ["Elf", "Human", "elf"]
+        });
+        assert_eq!(
+            lower_attached_type_operation(&remove_subtypes).unwrap(),
+            vec![AttachedFormChange::RemoveCreatureSubtypes {
+                subtypes: vec!["elf".to_string(), "human".to_string()],
+            }]
+        );
+
+        // Glittering Frost / On Serra's Wings shape lowers to AddSupertype.
         let add_supertype = json!({
             "field": "supertypes",
             "op": "add_types",
             "values": ["Snow"]
         });
-        assert!(
-            lower_attached_type_operation(&add_supertype)
-                .unwrap_err()
-                .to_string()
-                .contains("AddSupertype")
+        assert_eq!(
+            lower_attached_type_operation(&add_supertype).unwrap(),
+            vec![AttachedFormChange::AddSupertype {
+                supertype: "snow".to_string(),
+            }]
         );
+
+        // Unsupported supertype and empty subtype ops fail closed.
+        let bad_supertype = json!({
+            "field": "supertypes",
+            "op": "add_types",
+            "values": ["Ongoing"]
+        });
+        assert!(lower_attached_type_operation(&bad_supertype).is_err());
+        let empty_set = json!({
+            "field": "subtypes",
+            "op": "set_types",
+            "values": []
+        });
+        assert!(lower_attached_type_operation(&empty_set).is_err());
     }
 
     #[test]

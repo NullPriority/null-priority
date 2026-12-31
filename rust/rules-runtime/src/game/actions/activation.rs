@@ -10,6 +10,7 @@ use super::{
     ActionOutcome, PaidCostReceipt, PriorityContext, TargetContext, choice_values, definition,
     live_player, reject,
 };
+use crate::game::artifacts::action_targets::AffectedSpellController;
 use crate::game::artifacts::activation::{ActivationCost, ActivationSpec};
 use crate::game::artifacts::activation_requirements::{
     ActivationManaAdjustment, ActivationManaScaling, ActivationPriceOption, ActivationRequirements,
@@ -18,8 +19,10 @@ use crate::game::artifacts::activation_requirements::{
 use crate::game::artifacts::cost::{CostSlotId, PaidObjectCost};
 use crate::game::artifacts::entry::BasicLandType;
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, ActivationTiming,
-    CardType, Catalog, CounterKind, Keyword, ManaBundle, ManaColor, ManaCost, ManaOutput,
+    AbilityDefinition, AbilityKind, ActivationAbilityScope, ActivationAccess,
+    ActivationCostModifier, ActivationResult, ActivationSubjectRelation,
+    ActivationTargetCondition, ActivationTargetRelation, ActivationTiming, CardType, Catalog,
+    CounterKind, Keyword, ManaBundle, ManaColor, ManaCost, ManaOutput,
 };
 use crate::game::effects::static_permissions::{
     StaticManaSpendingMode, StaticPermissionSource, can_activate_equip_at_instant,
@@ -39,8 +42,8 @@ use crate::game::layers::{
 };
 use crate::game::scheduler::{ProgramRef, StackKind, StackObject, Step, priority_window_clock, turn};
 use crate::game::state::{
-    Card, ManaSourceLot, ObjectRef, Player, PlayerCounterName, ReversibleManaStamp, SeatId,
-    SpentManaPortion, State, Zone,
+    AttachmentTarget, Card, ManaSourceLot, ObjectRef, Player, PlayerCounterName,
+    ReversibleManaStamp, SeatId, SpentManaPortion, State, Zone,
 };
 use crate::game::wire::{
     Action, ChoiceSlot, ChoiceValue, Error, ErrorCode, ManaModeId, Offer, Selection,
@@ -1068,6 +1071,251 @@ fn adjusted_activation_mana(
     })
 }
 
+fn activation_modifier_controller_matches(
+    relation: AffectedSpellController,
+    provider_controller: SeatId,
+    subject_player: SeatId,
+) -> bool {
+    match relation {
+        AffectedSpellController::SourceController => subject_player == provider_controller,
+        AffectedSpellController::Opponents => subject_player != provider_controller,
+        AffectedSpellController::AllPlayers => true,
+    }
+}
+
+fn activation_modifier_scope_matches(
+    scope: ActivationAbilityScope,
+    spec: &ActivationSpec,
+) -> bool {
+    match scope {
+        ActivationAbilityScope::All => true,
+        ActivationAbilityScope::Equip => {
+            spec.requirements.attachment == Some(AttachmentActivation::Equip)
+        }
+        ActivationAbilityScope::Nonmana => matches!(spec.result, ActivationResult::Stack),
+        ActivationAbilityScope::Cycling => spec.access == ActivationAccess::CyclingHand,
+    }
+}
+
+fn activation_target_condition_matches(
+    state: &State,
+    _catalog: &Catalog,
+    frame: &CharacteristicRead<'_>,
+    provider: &Card,
+    tc: &ActivationTargetCondition,
+    declared_targets: Option<&[ObjectRef]>,
+    is_increase: bool,
+) -> Result<bool, Error> {
+    let provider_ctx = MatchContext {
+        controller: provider.controller,
+        source: Some(provider.reference()),
+    };
+    let Some(targets) = declared_targets else {
+        // Pre-target offer check: defer taxes until targets are declared; allow
+        // reductions when a qualifying object exists on the battlefield.
+        if is_increase {
+            return Ok(false);
+        }
+        return match tc.relation {
+            ActivationTargetRelation::Source => Ok(provider.zone == Zone::Battlefield),
+            ActivationTargetRelation::Attached => Ok(provider.attached_to.is_some()),
+            ActivationTargetRelation::Query => {
+                for candidate in state.battlefield().filter(|card| !card.phased_out) {
+                    if !activation_modifier_controller_matches(
+                        tc.controller_relation,
+                        provider.controller,
+                        candidate.controller,
+                    ) {
+                        continue;
+                    }
+                    if let Some(facts) = frame.current(candidate.reference())?
+                        && crate::game::layers::matches(&facts, &tc.predicate, provider_ctx)
+                    {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+        };
+    };
+    match tc.relation {
+        ActivationTargetRelation::Source => Ok(targets.contains(&provider.reference())),
+        ActivationTargetRelation::Attached => Ok(matches!(
+            provider.attached_to,
+            Some(AttachmentTarget::Object(attached)) if targets.contains(&attached)
+        )),
+        ActivationTargetRelation::Query => {
+            for target in targets {
+                let Ok(candidate) = state.object(*target) else {
+                    continue;
+                };
+                if !activation_modifier_controller_matches(
+                    tc.controller_relation,
+                    provider.controller,
+                    candidate.controller,
+                ) {
+                    continue;
+                }
+                if let Some(facts) = frame.current(*target)?
+                    && crate::game::layers::matches(&facts, &tc.predicate, provider_ctx)
+                {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        }
+    }
+}
+
+fn apply_global_activation_cost_modifiers(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    source: ObjectRef,
+    spec: &ActivationSpec,
+    base: ManaCost,
+    declared_targets: Option<&[ObjectRef]>,
+) -> Result<ManaCost, Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(base);
+    }
+    let frame = CharacteristicRead::new(state, catalog);
+    let mut source_facts_cache: Option<Option<crate::game::layers::CharacteristicFacts>> = None;
+    let mut total_increase = 0u64;
+    let mut floored_reductions: Vec<(u64, u64)> = Vec::new();
+    let mut unfloored_reduction = 0u64;
+
+    for provider in state
+        .battlefield()
+        .filter(|card| !card.phased_out && !card.face_down)
+    {
+        if state.synthetic_token_form(provider.reference()).is_some() {
+            continue;
+        }
+        let Ok(provider_def) = definition(catalog, provider) else {
+            continue;
+        };
+        let modifiers: Vec<&ActivationCostModifier> =
+            provider_def.activation_cost_modifiers().collect();
+        if modifiers.is_empty() {
+            continue;
+        }
+        let provider_ctx = MatchContext {
+            controller: provider.controller,
+            source: Some(provider.reference()),
+        };
+        for modifier in modifiers {
+            if !activation_modifier_scope_matches(modifier.ability_scope, spec) {
+                continue;
+            }
+            if !activation_modifier_controller_matches(
+                modifier.affected_controller,
+                provider.controller,
+                actor,
+            ) {
+                continue;
+            }
+            if modifier.source_is_provider && source != provider.reference() {
+                continue;
+            }
+            let subject_ok = match modifier.subject_relation {
+                ActivationSubjectRelation::Any => true,
+                ActivationSubjectRelation::EnchantedObject => {
+                    provider.attached_to == Some(AttachmentTarget::Object(source))
+                }
+                ActivationSubjectRelation::OtherEquipment => {
+                    if source == provider.reference() {
+                        false
+                    } else {
+                        let facts = match &source_facts_cache {
+                            Some(cached) => cached.as_ref(),
+                            None => {
+                                source_facts_cache = Some(frame.current(source)?);
+                                source_facts_cache.as_ref().and_then(Option::as_ref)
+                            }
+                        };
+                        facts.is_some_and(|f| {
+                            crate::game::layers::matches(f, &modifier.predicate, provider_ctx)
+                        })
+                    }
+                }
+                ActivationSubjectRelation::Query => {
+                    let facts = match &source_facts_cache {
+                        Some(cached) => cached.as_ref(),
+                        None => {
+                            source_facts_cache = Some(frame.current(source)?);
+                            source_facts_cache.as_ref().and_then(Option::as_ref)
+                        }
+                    };
+                    facts.is_some_and(|f| {
+                        crate::game::layers::matches(f, &modifier.predicate, provider_ctx)
+                    })
+                }
+            };
+            if !subject_ok {
+                continue;
+            }
+            if let Some(tc) = &modifier.target_condition
+                && !activation_target_condition_matches(
+                    state,
+                    catalog,
+                    &frame,
+                    provider,
+                    tc,
+                    declared_targets,
+                    modifier.generic_increase > 0,
+                )?
+            {
+                continue;
+            }
+            let factor = if modifier.scale_by_source_power {
+                effective_creature(state, catalog, provider.reference())?
+                    .map_or(0u64, |c| u64::try_from(c.power.max(0)).unwrap_or(0))
+            } else {
+                1u64
+            };
+            if factor == 0 {
+                continue;
+            }
+            if modifier.generic_increase > 0 {
+                total_increase = total_increase
+                    .saturating_add(u64::from(modifier.generic_increase).saturating_mul(factor));
+            } else if modifier.generic_reduction > 0 {
+                let amount = u64::from(modifier.generic_reduction).saturating_mul(factor);
+                if modifier.minimum_mana > 0 {
+                    floored_reductions.push((amount, u64::from(modifier.minimum_mana)));
+                } else {
+                    unfloored_reduction = unfloored_reduction.saturating_add(amount);
+                }
+            }
+        }
+    }
+
+    if total_increase == 0 && floored_reductions.is_empty() && unfloored_reduction == 0 {
+        return Ok(base);
+    }
+    let colored_sum: u64 = base.colored.iter().map(|&c| u64::from(c)).sum();
+    let mut generic = u64::from(base.generic).saturating_add(total_increase);
+    // CR 601.2f: apply increases first, then floored reductions, then unfloored
+    // reductions; colored pips are never reduced by generic adjustments.
+    for (reduction, floor) in floored_reductions {
+        let total = generic.saturating_add(colored_sum);
+        let cap = total.saturating_sub(floor);
+        generic = generic.saturating_sub(reduction.min(cap));
+    }
+    generic = generic.saturating_sub(unfloored_reduction);
+    let generic = u16::try_from(generic).map_err(|_| {
+        Error::new(
+            ErrorCode::InvalidState,
+            "Adjusted activation mana cost exceeds supported bounds",
+        )
+    })?;
+    Ok(ManaCost {
+        generic,
+        colored: base.colored,
+    })
+}
+
 fn read_mana_mode(
     player: &Player,
     modes: &[(ManaModeId, ManaBundle)],
@@ -1112,6 +1360,7 @@ pub(super) fn window<'a>(
         &spec.cost.mana,
         0,
         0,
+        None,
         discovered,
     )
 }
@@ -1125,15 +1374,25 @@ fn window_for_price<'a>(
     mana: &crate::game::artifacts::ManaCost,
     snow: u16,
     extra_generic: i64,
+    declared_targets: Option<&[ObjectRef]>,
     discovered: &'a [FundingGroup],
 ) -> Result<PaymentWindow<'a>, Error> {
-    let adjusted_mana = adjusted_activation_mana(
+    let locally_adjusted = adjusted_activation_mana(
         state,
         catalog,
         player.id,
         card.reference(),
         *mana,
         spec.requirements.local_mana_adjustment.as_ref(),
+    )?;
+    let adjusted_mana = apply_global_activation_cost_modifiers(
+        state,
+        catalog,
+        player.id,
+        card.reference(),
+        spec,
+        locally_adjusted,
+        declared_targets,
     )?;
     let spend_scope = if catalog.schema_version() >= 6 {
         let source_types = CharacteristicRead::new(state, catalog)
@@ -1391,7 +1650,18 @@ fn max_affordable_x(
     while low < high {
         let middle = high - (high - low) / 2;
         let extra = i64::from(middle).saturating_mul(i64::from(x_units));
-        if window_for_price(state, player, catalog, card, spec, mana, snow, extra, discovered)?
+        if window_for_price(
+            state,
+            player,
+            catalog,
+            card,
+            spec,
+            mana,
+            snow,
+            extra,
+            None,
+            discovered,
+        )?
             .payable()
         {
             low = middle;
@@ -1443,6 +1713,7 @@ fn available_price_slots(
                         &spec.cost.mana,
                         0,
                         max_extra,
+                        None,
                         discovered,
                     )?
                     .slots()?,
@@ -1471,6 +1742,7 @@ fn available_price_slots(
             &choice.mana,
             choice.snow,
             0,
+            None,
             discovered,
         )?;
         if window.payable() {
@@ -1502,6 +1774,7 @@ fn available_price_slots(
                             &choice.mana,
                             choice.snow,
                             max_extra,
+                            None,
                             discovered,
                         )?
                         .slots()?,
@@ -1576,6 +1849,18 @@ pub(super) fn quote_stack_payment(
     let choice = selected_price(state, catalog, spec, player, prefix)?;
     let mana = resolve_price_mana(spec, &choice);
     let snow = choice.map_or(0, |option| option.snow);
+    let declared_targets: Vec<ObjectRef> = prefix
+        .choices
+        .iter()
+        .filter(|entry| entry.slot.starts_with("target"))
+        .flat_map(|entry| entry.values.iter())
+        .filter_map(|val| match val {
+            ChoiceValue::Target {
+                target: crate::game::wire::Target::Object { object },
+            } => Some(*object),
+            _ => None,
+        })
+        .collect();
     window_for_price(
         state,
         player,
@@ -1585,6 +1870,7 @@ pub(super) fn quote_stack_payment(
         mana,
         snow,
         extra_generic,
+        Some(&declared_targets),
         discovered,
     )?
     .quote(prefix, &offer.choices, required, complete)
@@ -1825,6 +2111,7 @@ fn activate_mana(
             &option.mana,
             option.snow,
             0,
+            None,
             &funding,
         )?
         .plan(selection)?;
@@ -1976,6 +2263,7 @@ fn commit_stack_source_costs(
     ability: &AbilityDefinition,
     spec: &ActivationSpec,
     announced_x: Option<u32>,
+    declared_targets: &[crate::game::wire::Target],
     selection: &Selection,
 ) -> Result<CommittedStackSourceCosts, Error> {
     let player = live_player(state, actor)?;
@@ -1990,6 +2278,13 @@ fn commit_stack_source_costs(
         (x_units, Some(x)) if x_units > 0 => i64::from(x).saturating_mul(i64::from(x_units)),
         _ => 0,
     };
+    let target_objects: Vec<ObjectRef> = declared_targets
+        .iter()
+        .filter_map(|target| match target {
+            crate::game::wire::Target::Object { object } => Some(*object),
+            _ => None,
+        })
+        .collect();
     let plan = window_for_price(
         state,
         player,
@@ -1999,6 +2294,7 @@ fn commit_stack_source_costs(
         mana,
         snow,
         extra_generic,
+        Some(&target_objects),
         &funding,
     )?
     .plan(selection)?;
@@ -2316,6 +2612,7 @@ fn activate_stack(
         ability,
         spec,
         declaration.announced_x,
+        &targets,
         selection,
     )?;
     let source_damage =
@@ -4307,6 +4604,7 @@ mod tests {
             previous_effect_result: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             ward_payment: None,
             counter_target_snapshot: None,

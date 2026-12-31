@@ -1681,6 +1681,13 @@ fn lower_single_ability<'a>(
     } else if ability.event == "cast.cost.modify" {
         costs::lower_cost_modifier(&ctx, ability)?
             .ok_or_else(|| LoweringError::native("unsupported cast cost modifier envelope"))?
+    } else if ability.event == "activation.mana_cost.modify" {
+        activations::lower_activation_cost_modifier(&ctx, ability)?
+            .ok_or_else(|| {
+                LoweringError::native(
+                    "unsupported ability envelope for event \"activation.mana_cost.modify\"",
+                )
+            })?
     } else if ability.event == "characteristics.evaluate" {
         continuous::lower_continuous(&ctx, ability)?.ok_or_else(|| {
             LoweringError::native("unsupported continuous characteristics envelope")
@@ -1912,19 +1919,35 @@ fn lower_single_ability<'a>(
                     )?;
                 }
             }
-            return Ok(AbilityOutcome::executable(
-                face_id,
-                make_ability(
-                    ability.key.clone(),
-                    kind,
-                    attach_targets,
-                    attach_ops,
-                    cost,
-                    vec![],
-                    None,
-                ),
-                pseudo_keywords,
-            ));
+            let mut triggered = make_ability(
+                ability.key.clone(),
+                kind,
+                attach_targets,
+                attach_ops,
+                cost,
+                vec![],
+                None,
+            );
+            // The attachment recognizer verifies the exact "up to one" group.
+            // This fast path returns before the ordinary group lowering below.
+            if matches!(
+                triggered.instructions.as_slice(),
+                [Operation::AttachTargetToEntry { target: 0 }]
+            ) {
+                use _np_rules_native::game::artifacts::action_targets::{
+                    TargetCount, TargetGroup, TargetGroupId,
+                };
+                let [equipment]: [TargetRequirement; 1] =
+                    std::mem::take(&mut triggered.targets).try_into().map_err(|_| {
+                        LoweringError::native("expected one entry Equipment target requirement")
+                    })?;
+                triggered.target_groups.push(TargetGroup::new(
+                    TargetGroupId(0),
+                    equipment,
+                    TargetCount::UpTo(1),
+                ));
+            }
+            return Ok(AbilityOutcome::executable(face_id, triggered, pseudo_keywords));
         }
     }
 
@@ -2922,6 +2945,15 @@ fn finalize_card_definition_with_secondary(
             sec_abilities_slice,
             &mut actual_keywords,
         );
+        reconcile_wave4b_keywords(
+            record,
+            program,
+            &header.primary_face_id,
+            &expected_keywords,
+            &abilities,
+            sec_abilities_slice,
+            &mut actual_keywords,
+        );
     }
     reconcile_printed_heading_keywords(
         record,
@@ -3475,6 +3507,7 @@ fn is_static_descriptor_kind(kind: &AbilityKind) -> bool {
             | AbilityKind::QualifiedContinuousGroup { .. }
             | AbilityKind::DamageRule { .. }
             | AbilityKind::CastCost { .. }
+            | AbilityKind::ActivationCost { .. }
             | AbilityKind::UnlimitedHandSize
             | AbilityKind::HandSizeAdjustment { .. }
             | AbilityKind::TriggerMultiplier { .. }
@@ -3489,6 +3522,21 @@ const TARGET_COUNT_RANGE_OPS: &[&str] = &[
     "apply_source_characteristics_until_end_of_turn",
     "place_counters_on_targets",
 ];
+
+const TARGET_COUNT_RANGE_NON_TARGET_FOLLOWUP_OPS: &[&str] = &[
+    "life",
+    "draw",
+    "search_named_library_or_graveyard",
+];
+
+fn effect_contains_target_ref(value: &Value) -> bool {
+    match value {
+        Value::String(s) => s.starts_with("$target"),
+        Value::Array(items) => items.iter().any(effect_contains_target_ref),
+        Value::Object(map) => map.values().any(effect_contains_target_ref),
+        _ => false,
+    }
+}
 
 fn schema_has_target_count_range(schema: &Value) -> bool {
     let Some(map) = schema.as_object() else {
@@ -3515,15 +3563,28 @@ fn schema_has_target_count_range(schema: &Value) -> bool {
 }
 
 fn ability_effects_allow_target_count_range(effects: &[Value]) -> bool {
-    !effects.is_empty()
-        && effects.iter().all(|effect| {
-            effect.as_object().is_some_and(|map| {
-                map.get("op")
-                    .and_then(Value::as_str)
-                    .is_some_and(|op| TARGET_COUNT_RANGE_OPS.contains(&op))
-                    && map.get("cards").and_then(Value::as_str) == Some("$targets")
-            })
-        })
+    if effects.is_empty() {
+        return false;
+    }
+    let mut saw_ranged_op = false;
+    for effect in effects {
+        let Some(map) = effect.as_object() else {
+            return false;
+        };
+        let Some(op) = map.get("op").and_then(Value::as_str) else {
+            return false;
+        };
+        if TARGET_COUNT_RANGE_OPS.contains(&op)
+            && map.get("cards").and_then(Value::as_str) == Some("$targets")
+        {
+            saw_ranged_op = true;
+        } else if !(TARGET_COUNT_RANGE_NON_TARGET_FOLLOWUP_OPS.contains(&op)
+            && !effect_contains_target_ref(effect))
+        {
+            return false;
+        }
+    }
+    saw_ranged_op
 }
 
 fn is_resolving_kind_for_target_groups(kind: &AbilityKind) -> bool {
@@ -3539,12 +3600,7 @@ fn should_lower_target_groups(v6: bool, kind: &AbilityKind, schema: &Value) -> b
     if !v6 {
         return false;
     }
-    if (matches!(kind, AbilityKind::Spell)
-        || matches!(
-            kind,
-            AbilityKind::Activated { activation }
-                if activation.result == _np_rules_native::game::artifacts::activation::ActivationResult::Stack
-        ))
+    if is_resolving_kind_for_target_groups(kind)
         && schema
             .as_object()
             .is_some_and(|map| map.contains_key("damage_allocation"))
@@ -3731,7 +3787,7 @@ fn cast_permission_keyword(permission: &CastPermission) -> Option<&'static str> 
         CastPermission::PrintedFlash => Some("flash"),
         CastPermission::Flashback { .. } => Some("flashback"),
         CastPermission::Escape { .. } => Some("escape"),
-        CastPermission::Evoke { .. } => Some("evoke"),
+        CastPermission::Evoke { .. } | CastPermission::EvokeHandExile { .. } => Some("evoke"),
         CastPermission::Bestow { .. } => Some("bestow"),
         CastPermission::Madness { .. } => Some("madness"),
         CastPermission::Spectacle { .. } => Some("spectacle"),
@@ -3781,7 +3837,6 @@ fn cast_permission_keyword(permission: &CastPermission) -> Option<&'static str> 
         | CastPermission::RestrictedWindow { .. }
         | CastPermission::Disturb { .. }
         | CastPermission::Impending { .. }
-        | CastPermission::EvokeHandExile { .. }
         | CastPermission::SourceOnceOwnTurn { .. }
         | CastPermission::BattlefieldAltCostGrant { .. } => None,
     }
@@ -3913,6 +3968,11 @@ fn collect_lowered_keyword_evidence(
                         Operation::Library {
                             instruction: LibraryInstruction::Scry { count },
                         } if *count > 0 => evidence.has_scry = true,
+                        Operation::ReanimateWithFollowup { followup, .. }
+                            if followup.indestructible_own_turn_scry =>
+                        {
+                            evidence.has_scry = true;
+                        }
                         Operation::Library {
                             instruction: LibraryInstruction::Surveil { count },
                         } if *count > 0 => evidence.has_surveil = true,
@@ -3930,8 +3990,23 @@ fn collect_lowered_keyword_evidence(
                         | Operation::CreateTokenFightOpponents { .. } => {
                             evidence.has_fight = true;
                         }
-                        Operation::Regenerate { .. } | Operation::RegenerateSource => {
+                        Operation::Regenerate { .. }
+                        | Operation::RegenerateSource
+                        | Operation::RegenerateSourceAttachment { .. } => {
                             evidence.has_regenerate = true;
+                        }
+                        Operation::ChooseCreatureType {
+                            effect:
+                                _np_rules_native::game::artifacts::instruction::CreatureTypeChoiceEffect::Result {
+                                    kind:
+                                        _np_rules_native::game::artifacts::instruction::ChosenCreatureTypeResult::ControlledCreatureTreasure,
+                                    ..
+                                },
+                            ..
+                        } => {
+                            evidence
+                                .created_token_subtypes
+                                .insert("treasure".to_string());
                         }
                         Operation::Proliferate => evidence.has_proliferate = true,
                         Operation::Bolster { .. } => evidence.has_bolster = true,
@@ -5975,6 +6050,12 @@ fn reconcile_printed_heading_keywords(
                 });
                 outer_ok && companion_src_ok && companion_lowered_ok
             }
+            HeadingHostKind::StatDefinition => face_abilities.iter().any(|ab| {
+                matches!(ab.kind, AbilityKind::StatDefinition { .. })
+                    && (ab.id.as_str() == binding.host_key
+                        || ab.id == format!("{}:power", binding.host_key)
+                        || ab.id == format!("{}:toughness", binding.host_key))
+            }),
             other => face_abilities.iter().any(|ab| {
                 ab.id.as_str() == binding.host_key && ability_kind_matches_heading(&ab.kind, other)
             }),
@@ -6685,6 +6766,496 @@ fn reconcile_modal_heading_keywords(
             if bullet.bind_keyword {
                 actual_keywords.insert(bullet.label.to_string());
             }
+        }
+    }
+}
+
+/// Strict composite-oracle face section extractor for MDFC/DFC records where
+/// `record.faces` is empty and `record.oracle_text` encodes faces separated by
+/// `\n//\n` with a leading `"{face_id}: "` prefix on the first line of each face.
+fn composite_face_oracle_text(record: &CardRecord, face_id: &str) -> Option<String> {
+    if !record.faces.is_empty() || !record.oracle_text.contains("\n//\n") {
+        return None;
+    }
+    let prefix = format!("{face_id}: ");
+    let mut matches = record.oracle_text.split("\n//\n").filter_map(|section| {
+        let rest = section.strip_prefix(&prefix)?;
+        Some(rest.to_string())
+    });
+    let text = matches.next()?;
+    matches.next().is_none().then_some(text)
+}
+
+/// Strict double-locked keyword closure reconciliation for Wave 4B keyword packets:
+/// - Dredge (+ paired mill): 11 cards (`dredge-keyword-replacement-v1` + `DrawReplacementRule::Dredge`)
+/// - Evolve: 13 clean cards (`counter.producer.evolve` + `InterveningCondition::EvolveEntrantLarger` + `AddSourceCounters(+1/+1, 1)`); *Tyranid Prime* stays held on `"synapse creature"`
+/// - Start your engines! / Max speed: 8 cards (`variant.speed.player` + `AbilityKind::StartYourEngines` / `PublicCondition::ControllerMaxSpeed`)
+/// - Undaunted: 4 cards (`self-spell-cost-public-reduction-v1:undaunted` + `CastCostModifier` with `QueryDomain::OpponentCount`)
+/// - Behold: 5 cards (`casting.additional_cost.fixed_behold` + `AlternativeCostOption::Behold`)
+/// - Blight (alternative cast cost): 2 cards (`casting.additional_cost.fixed_blight` + `AlternativeCostOption::CounterPlacement` `-1/-1`)
+/// - Gift: 2 cards (`casting.additional_cost.gift_card_spell` + `CostSpec.gift` `GiftKind::Card`)
+/// - Formidable: 9 cards (strict `Formidable — ` line + `condition.characteristics.public_power_aggregate` + `PublicCondition::PublicPowerAggregateAtLeast(Power, Sum, 8)`)
+/// - Endure (*Warden of the Grove*): `entrant-endure-original-source-counter-total-v1` + `Operation::Endure`
+/// - Mobilize (*Avenger of the Fallen*): `mobilize-controller-graveyard-creature-count-v1` + `TriggerEvent::SelfAttacked` + `Operation::ChooseAttackingTokenDestinations`
+/// - Landfall (composite DFC/MDFC faces, *Kazandu Mammoth // Kazandu Valley*): face-local `Landfall — ` line + `land.enter` + `Timing::Zone(Enter, Land)`
+///
+/// Matches strictly on unique `src.key == "{oracle_id}:{ability_id}"`, same face,
+/// source `AbilityIR` evidence, and exact lowered host `AbilityDefinition`.
+/// Keeps all labels strictly in `actual_keywords: BTreeSet<String>` (zero `enum Keyword` widening).
+/// Caller MUST gate on `schema_version >= 6`.
+fn reconcile_wave4b_keywords(
+    record: &CardRecord,
+    program: &CardProgram,
+    primary_face_id: &str,
+    expected_keywords: &BTreeSet<String>,
+    primary_abilities: &[AbilityDefinition],
+    secondary_abilities: &[AbilityDefinition],
+    actual_keywords: &mut BTreeSet<String>,
+) {
+    use _np_rules_native::game::artifacts::cost::{AlternativeCostOption, GiftKind, ObjectCost};
+    use _np_rules_native::game::artifacts::entry::{DrawReplacementRule, EntryRule};
+    use _np_rules_native::game::artifacts::instruction::CounterKind;
+    use _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths;
+    use _np_rules_native::game::artifacts::quantity::{
+        EffectiveStat, PowerAggregateReduction, PublicCondition, QueryDomain,
+    };
+    use _np_rules_native::game::events::{InterveningCondition, Timing, ZoneTiming};
+
+    let unique_key_and_face = |src: &AbilityIR| -> Option<String> {
+        if src.key.is_empty() || src.ability_id.is_empty() {
+            return None;
+        }
+        if src.key != format!("{}:{}", record.oracle_id, src.ability_id) {
+            return None;
+        }
+        let mut matches = program
+            .abilities
+            .iter()
+            .filter(|cand| cand.key == src.key);
+        let _ = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        resolved_heading_face_id(record, program, src).map(str::to_owned)
+    };
+
+    let unique_lowered_host = |face_id: &str, key: &str| -> Option<&AbilityDefinition> {
+        let face_abilities = if face_id == primary_face_id {
+            primary_abilities
+        } else {
+            secondary_abilities
+        };
+        let mut matched = face_abilities.iter().filter(|ab| ab.id == key);
+        let host = matched.next()?;
+        matched.next().is_none().then_some(host)
+    };
+
+    let has_op = |ability: &AbilityDefinition, pred: &dyn Fn(&Operation) -> bool| -> bool {
+        let mut found = false;
+        for body in ability.all_instruction_bodies() {
+            let _ = visit_instruction_paths(body, |_, op| {
+                if pred(op) {
+                    found = true;
+                }
+            });
+            if found {
+                return true;
+            }
+        }
+        false
+    };
+
+    // 1. Dredge (+ paired mill): CR 702.52a.
+    if expected_keywords.contains("dredge") {
+        let has_dredge = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.event != "zone.change"
+                || src.template_id() != Some("dredge-keyword-replacement-v1")
+                || !src.has_capability("zone.draw.library_to_hand")
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                host.kind,
+                AbilityKind::Entry {
+                    rule: EntryRule::DrawReplacement {
+                        rule: DrawReplacementRule::Dredge { mill_count },
+                    },
+                } if mill_count > 0
+            )
+        });
+        if has_dredge {
+            actual_keywords.insert("dredge".to_string());
+            if expected_keywords.contains("mill") {
+                actual_keywords.insert("mill".to_string());
+            }
+        }
+    }
+
+    // 2. Evolve: CR 702.100a.
+    if expected_keywords.contains("evolve") {
+        let has_evolve = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.event != "creature.enter"
+                || !src.has_capability("counter.producer.evolve")
+                || !src.has_capability("counter.producer.fixed_effect")
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            let trigger_ok = matches!(
+                &host.kind,
+                AbilityKind::Triggered { event }
+                    if event
+                        .subscriptions()
+                        .iter()
+                        .any(|sub| sub.intervening == Some(InterveningCondition::EvolveEntrantLarger))
+            );
+            trigger_ok
+                && has_op(host, &|op| {
+                    matches!(
+                        op,
+                        Operation::AddSourceCounters {
+                            kind: CounterKind::PlusOnePlusOne,
+                            count: 1,
+                        }
+                    )
+                })
+        });
+        if has_evolve {
+            actual_keywords.insert("evolve".to_string());
+        }
+    }
+
+    // 3. Start your engines! & Max speed: CR 702.179.
+    if expected_keywords.contains("start your engines!") {
+        let has_sye = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.template_id() != Some("start-engines-player-speed-v1")
+                || !src.has_capability("variant.speed.player")
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(host.kind, AbilityKind::StartYourEngines)
+        });
+        if has_sye {
+            actual_keywords.insert("start your engines!".to_string());
+        }
+    }
+    if expected_keywords.contains("max speed") {
+        let has_max_speed = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("variant.speed.player") {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            match &host.kind {
+                AbilityKind::QualifiedContinuous { modifier } => {
+                    modifier.condition == Some(PublicCondition::ControllerMaxSpeed)
+                }
+                AbilityKind::Activated { activation } => {
+                    activation.requirements.condition == Some(PublicCondition::ControllerMaxSpeed)
+                }
+                AbilityKind::Triggered { event } => event.subscriptions().iter().any(|sub| {
+                    sub.intervening
+                        == Some(InterveningCondition::Public {
+                            condition: PublicCondition::ControllerMaxSpeed,
+                        })
+                }),
+                _ => false,
+            }
+        });
+        if has_max_speed {
+            actual_keywords.insert("max speed".to_string());
+        }
+    }
+
+    // 4. Undaunted: CR 702.125a.
+    if expected_keywords.contains("undaunted") {
+        let has_undaunted = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.template_id() != Some("self-spell-cost-public-reduction-v1:undaunted")
+                || !src.has_capability("casting.cost.undaunted")
+                || !src.has_capability("casting.cost.self_public_reduction")
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                &host.kind,
+                AbilityKind::CastCost { modifier }
+                    if modifier.applies_to_self
+                        && modifier.generic_reduction == 1
+                        && modifier.generic_increase == 0
+                        && modifier
+                            .quantity
+                            .as_ref()
+                            .is_some_and(|qty| qty.domain == QueryDomain::OpponentCount)
+            )
+        });
+        if has_undaunted {
+            actual_keywords.insert("undaunted".to_string());
+        }
+    }
+
+    // 5. Behold (additional cast cost): CR 701.62.
+    if expected_keywords.contains("behold") {
+        let has_behold = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("casting.additional_cost.fixed_behold") {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            host.costs.as_ref().is_some_and(|costs| {
+                costs.objects.iter().any(|obj| {
+                    matches!(
+                        obj,
+                        ObjectCost::Alternative { options }
+                            if options
+                                .iter()
+                                .any(|opt| matches!(opt, AlternativeCostOption::Behold { .. }))
+                    )
+                })
+            })
+        });
+        if has_behold {
+            actual_keywords.insert("behold".to_string());
+        }
+    }
+
+    // 6. Blight (alternative additional cast cost placing -1/-1 counters).
+    if expected_keywords.contains("blight") {
+        let has_blight_cost = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("casting.additional_cost.fixed_blight") {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            host.costs.as_ref().is_some_and(|costs| {
+                costs.objects.iter().any(|obj| {
+                    matches!(
+                        obj,
+                        ObjectCost::Alternative { options }
+                            if options.iter().any(|opt| matches!(
+                                opt,
+                                AlternativeCostOption::CounterPlacement {
+                                    amount,
+                                    counter: CounterKind::MinusOneMinusOne,
+                                    ..
+                                } if *amount > 0
+                            ))
+                    )
+                })
+            })
+        });
+        if has_blight_cost {
+            actual_keywords.insert("blight".to_string());
+        }
+    }
+
+    // 7. Gift a card: CR 702.174a.
+    if expected_keywords.contains("gift") {
+        let has_gift = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("casting.additional_cost.gift_card_spell") {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            host.costs
+                .as_ref()
+                .and_then(|c| c.gift.as_ref())
+                .is_some_and(|gift| gift.kind == GiftKind::Card)
+        });
+        if has_gift {
+            actual_keywords.insert("gift".to_string());
+        }
+    }
+
+    // 8. Formidable: CR 207.2c ability word paired with power sum >= 8 condition.
+    if expected_keywords.contains("formidable") {
+        let is_formidable_cond = |cond: &PublicCondition| {
+            matches!(
+                cond,
+                PublicCondition::PublicPowerAggregateAtLeast {
+                    characteristic: EffectiveStat::Power,
+                    reduction: PowerAggregateReduction::Sum,
+                    minimum: 8,
+                }
+            )
+        };
+        let has_formidable = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            let Some(line) = src.source_line() else {
+                return false;
+            };
+            if !src.has_capability("condition.characteristics.public_power_aggregate")
+                || !src.has_capability("quantity_expression.public_characteristic_aggregate")
+            {
+                return false;
+            }
+            let Some(face_text) = heading_face_oracle_text(record, &face_id, primary_face_id)
+            else {
+                return false;
+            };
+            if !printed_heading_line_matches(face_text, line, "formidable", false) {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            match &host.kind {
+                AbilityKind::Activated { activation } => activation
+                    .requirements
+                    .condition
+                    .as_ref()
+                    .is_some_and(is_formidable_cond),
+                AbilityKind::Triggered { event } => event.subscriptions().iter().any(|sub| {
+                    matches!(
+                        &sub.intervening,
+                        Some(InterveningCondition::Public { condition })
+                            if is_formidable_cond(condition)
+                    )
+                }),
+                _ => false,
+            }
+        });
+        if has_formidable {
+            actual_keywords.insert("formidable".to_string());
+        }
+    }
+
+    // 9. Endure (dynamic `Operation::Endure` form, e.g. Warden of the Grove).
+    if expected_keywords.contains("endure") {
+        let has_endure = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.template_id() != Some("entrant-endure-original-source-counter-total-v1")
+                || !src
+                    .effects
+                    .iter()
+                    .any(|fx| fx.get("op").and_then(Value::as_str) == Some("endure"))
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            has_op(host, &|op| matches!(op, Operation::Endure { .. }))
+        });
+        if has_endure {
+            actual_keywords.insert("endure".to_string());
+        }
+    }
+
+    // 10. Mobilize (graveyard-count form, e.g. Avenger of the Fallen).
+    // Uses `..` wildcard on `ChooseAttackingTokenDestinations` so it remains
+    // compatible with `W4A-Repair-Attacking`'s `destination_scope` field.
+    if expected_keywords.contains("mobilize") {
+        let has_mobilize = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.template_id() != Some("mobilize-controller-graveyard-creature-count-v1")
+                || !src.effects.iter().any(|fx| {
+                    fx.get("op").and_then(Value::as_str)
+                        == Some("choose_fixed_attacking_token_destinations")
+                })
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                host.kind,
+                AbilityKind::Triggered {
+                    event: TriggerEvent::SelfAttacked,
+                }
+            ) && has_op(host, &|op| {
+                matches!(op, Operation::ChooseAttackingTokenDestinations { .. })
+            })
+        });
+        if has_mobilize {
+            actual_keywords.insert("mobilize".to_string());
+        }
+    }
+
+    // 11. Landfall on composite DFC/MDFC oracle text (where `record.faces` is empty
+    // and each section starts with `"{face_id}: "`, e.g. Kazandu Mammoth // Kazandu Valley).
+    if expected_keywords.contains("landfall") && !actual_keywords.contains("landfall") {
+        let has_composite_landfall = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            let Some(line) = src.source_line() else {
+                return false;
+            };
+            if src.event != "land.enter" {
+                return false;
+            }
+            let Some(face_text) = composite_face_oracle_text(record, &face_id) else {
+                return false;
+            };
+            if !printed_heading_line_matches(&face_text, line, "landfall", false) {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                &host.kind,
+                AbilityKind::Triggered { event }
+                    if event.subscriptions().iter().any(|sub| {
+                        matches!(
+                            &sub.timing,
+                            Timing::Zone {
+                                transition: ZoneTiming::Enter,
+                                predicate,
+                                ..
+                            } if predicate.types_all.contains(&CardType::Land)
+                        )
+                    })
+            )
+        });
+        if has_composite_landfall {
+            actual_keywords.insert("landfall".to_string());
         }
     }
 }
@@ -9265,6 +9836,54 @@ mod tests {
             &up_to_two,
             &bounce_fx
         ));
+
+        // Wave 4B Group A: safe non-target follow-ups (life, draw, search_named_library_or_graveyard).
+        let counters_up_to_two = vec![json!({
+            "op": "place_counters_on_targets",
+            "source": "$source",
+            "cards": "$targets",
+            "counter": "+1/+1",
+            "amount": 1,
+            "maximum_targets": 2
+        })];
+        for followup in [
+            json!({ "op": "life", "delta": 2, "player": "$controller" }),
+            json!({ "op": "draw", "count": 1, "player": "$controller", "private": true }),
+            json!({
+                "op": "search_named_library_or_graveyard",
+                "player": "$controller",
+                "search": { "name": "Basri, Devoted Paladin", "optional": true, "schema_version": 1 }
+            }),
+        ] {
+            let mut mixed = counters_up_to_two.clone();
+            mixed.push(followup);
+            assert!(should_lower_target_groups_for_ability(
+                true,
+                &spell,
+                &up_to_two,
+                &mixed
+            ));
+        }
+
+        // Court of Garenbrig's conditional followup remains excluded (SplitTwo unsupported at runtime).
+        let mut cond_mixed = counters_up_to_two.clone();
+        cond_mixed.push(json!({ "op": "apply_if_public_condition", "player": "$controller" }));
+        assert!(!should_lower_target_groups_for_ability(
+            true,
+            &triggered,
+            &up_to_two,
+            &cond_mixed
+        ));
+
+        // Follow-up referencing `$target` fails closed.
+        let mut target_ref_mixed = counters_up_to_two;
+        target_ref_mixed.push(json!({ "op": "life", "delta": 2, "player": "$target.0" }));
+        assert!(!should_lower_target_groups_for_ability(
+            true,
+            &spell,
+            &up_to_two,
+            &target_ref_mixed
+        ));
     }
 
     #[test]
@@ -11587,5 +12206,481 @@ mod tests {
             &mut actual,
         );
         assert_eq!(actual, expected_set(&["flash"]));
+    }
+
+    #[test]
+    fn reconcile_wave4b_keywords_and_evoke_hand_exile_strict() {
+        use _np_rules_native::game::artifacts::cast_permissions::CastPermission;
+        use _np_rules_native::game::artifacts::cost::{
+            AlternativeCostOption, GiftCostSpec, GiftKind, ObjectCost,
+        };
+        use _np_rules_native::game::artifacts::entry::{DrawReplacementRule, EntryRule};
+        use _np_rules_native::game::artifacts::instruction::{
+            ChosenCreatureTypeResult, CounterKind, CreatureTypeChoiceEffect, ReanimateFollowup,
+            SourceAttachmentRelation,
+        };
+        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+        use _np_rules_native::game::artifacts::quantity::{
+            EffectiveStat, PowerAggregateReduction, PublicCondition, QueryDomain, QueryQuantity,
+        };
+        use _np_rules_native::game::artifacts::action_targets::{
+            AffectedSpellController, CastCostModifier,
+        };
+        use _np_rules_native::game::events::{
+            Cardinality, InterveningCondition, SourceRoster, SubjectRelation, Subscription, Timing,
+            ZoneTiming,
+        };
+        use crate::lowering::input::FaceIR;
+
+        // 1. CastPermission::EvokeHandExile reports "evoke".
+        assert_eq!(
+            cast_permission_keyword(&CastPermission::EvokeHandExile {
+                mana: ManaCost {
+                    generic: 0,
+                    colored: [0; 6],
+                },
+                exile_hand_color: ManaColor::Black,
+            }),
+            Some("evoke")
+        );
+
+        // 2. Evidence closures: RegenerateSourceAttachment, ReanimateWithFollowup scry, ControlledCreatureTreasure.
+        let make_ab = |id: &str, kind: AbilityKind, instructions: Vec<Operation>, costs: Option<CostSpec>| {
+            AbilityDefinition {
+                id: id.to_string(),
+                kind,
+                targets: Vec::new(),
+                instructions,
+                costs,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }
+        };
+        let regen_ev = collect_lowered_keyword_evidence(
+            &[make_ab(
+                "a",
+                AbilityKind::Spell,
+                vec![Operation::RegenerateSourceAttachment {
+                    relation: SourceAttachmentRelation::EnchantedObject,
+                }],
+                None,
+            )],
+            &[],
+        )
+        .unwrap();
+        assert!(regen_ev.has_regenerate);
+
+        let scry_ev = collect_lowered_keyword_evidence(
+            &[make_ab(
+                "s",
+                AbilityKind::Spell,
+                vec![Operation::ReanimateWithFollowup {
+                    target: 0,
+                    tapped: false,
+                    entry_counter: None,
+                    followup: Box::new(ReanimateFollowup {
+                        indestructible_own_turn_scry: true,
+                        ..ReanimateFollowup::default()
+                    }),
+                }],
+                None,
+            )],
+            &[],
+        )
+        .unwrap();
+        assert!(scry_ev.has_scry);
+
+        let treasure_ev = collect_lowered_keyword_evidence(
+            &[make_ab(
+                "t",
+                AbilityKind::Spell,
+                vec![Operation::ChooseCreatureType {
+                    excluded: None,
+                    effect: CreatureTypeChoiceEffect::Result {
+                        kind: ChosenCreatureTypeResult::ControlledCreatureTreasure,
+                        target_player: None,
+                    },
+                }],
+                None,
+            )],
+            &[],
+        )
+        .unwrap();
+        assert!(treasure_ev.created_token_subtypes.contains("treasure"));
+
+        // 3. Printed heading StatDefinition `:power` suffix (Kraven, Proud Predator).
+        let kraven_oid = "12b8b4bf-ba85-419c-8005-1ec34b2b1deb";
+        let kraven_key = "12b8b4bf-ba85-419c-8005-1ec34b2b1deb:static:front:n2";
+        let mut kraven_rec = base_record("Kraven, Proud Predator", "Legendary Creature", Some("{3}{G}"));
+        kraven_rec.oracle_id = kraven_oid.to_string();
+        kraven_rec.oracle_text =
+            "Vigilance\nTop of the Food Chain \u{2014} Kraven's power is equal to the greatest mana value among permanents you control."
+                .to_string();
+        let kraven_src = AbilityIR {
+            key: kraven_key.to_string(),
+            ability_id: "static:front:n2".to_string(),
+            event: "continuous".to_string(),
+            active_zone: "all".to_string(),
+            trust_level: "trusted".to_string(),
+            provenance: json!({ "face_id": "front", "source_span": { "line": 2, "start": 10, "end": 114 } }),
+            face_id: Some("front".to_string()),
+            ..AbilityIR::default()
+        };
+        let mut kraven_prog = base_program();
+        kraven_prog.oracle_id = kraven_oid.to_string();
+        kraven_prog.abilities = vec![kraven_src];
+        let kraven_host = make_ab(
+            &format!("{kraven_key}:power"),
+            AbilityKind::StatDefinition {
+                definition: _np_rules_native::game::artifacts::DefinedStat {
+                    characteristic: EffectiveStat::Power,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::Battlefield,
+                        predicate: ObjectPredicate::default(),
+                        reduction: _np_rules_native::game::artifacts::quantity::QueryReduction::Count,
+                    },
+                    offset: 0,
+                },
+            },
+            vec![],
+            None,
+        );
+        let mut kraven_actual: BTreeSet<String> = ["vigilance".to_string()].into_iter().collect();
+        let kraven_expected: BTreeSet<String> =
+            ["top of the food chain".to_string(), "vigilance".to_string()]
+                .into_iter()
+                .collect();
+        reconcile_printed_heading_keywords(
+            &kraven_rec,
+            &kraven_prog,
+            "front",
+            &kraven_expected,
+            &[kraven_host],
+            &[],
+            &mut kraven_actual,
+        );
+        assert!(kraven_actual.contains("top of the food chain"));
+
+        // 4. Wave 4B double-locked reconciler: positive + fail-closed checks.
+        let mk_src = |oid: &str, aid: &str, face: &str, line: u32, event: &str, tmpl: &str, caps: &[&str], effects: Vec<Value>| {
+            AbilityIR {
+                key: format!("{oid}:{aid}"),
+                ability_id: aid.to_string(),
+                event: event.to_string(),
+                active_zone: "battlefield".to_string(),
+                trust_level: "trusted".to_string(),
+                effects,
+                capability_dependencies: caps.iter().map(|s| (*s).to_string()).collect(),
+                provenance: json!({
+                    "face_id": face,
+                    "template_id": tmpl,
+                    "source_span": { "line": line, "start": 0, "end": 10 }
+                }),
+                face_id: Some(face.to_string()),
+                ..AbilityIR::default()
+            }
+        };
+        let mk_rec = |oid: &str, text: &str| {
+            let mut r = base_record("Test", "Creature", Some("{1}"));
+            r.oracle_id = oid.to_string();
+            r.oracle_text = text.to_string();
+            r
+        };
+        let mk_prog = |oid: &str, faces: Vec<&str>, abilities: Vec<AbilityIR>| {
+            let mut p = base_program();
+            p.oracle_id = oid.to_string();
+            p.faces = faces
+                .into_iter()
+                .map(|fid| FaceIR {
+                    face_id: fid.to_string(),
+                    name: fid.to_string(),
+                    type_line: "Creature".to_string(),
+                    ..FaceIR::default()
+                })
+                .collect();
+            p.abilities = abilities;
+            p
+        };
+        let set = |items: &[&str]| -> BTreeSet<String> {
+            items.iter().map(|s| (*s).to_string()).collect()
+        };
+
+        // Dredge + mill
+        let d_src = mk_src(
+            ORACLE_ID,
+            "static:front:n2",
+            "front",
+            2,
+            "zone.change",
+            "dredge-keyword-replacement-v1",
+            &["zone.draw.library_to_hand"],
+            vec![],
+        );
+        let d_host = make_ab(
+            &format!("{ORACLE_ID}:static:front:n2"),
+            AbilityKind::Entry {
+                rule: EntryRule::DrawReplacement {
+                    rule: DrawReplacementRule::Dredge { mill_count: 3 },
+                },
+            },
+            vec![],
+            None,
+        );
+        let mut act = BTreeSet::new();
+        reconcile_wave4b_keywords(
+            &mk_rec(ORACLE_ID, "Test"),
+            &mk_prog(ORACLE_ID, vec!["front"], vec![d_src.clone()]),
+            "front",
+            &set(&["dredge", "mill"]),
+            &[d_host],
+            &[],
+            &mut act,
+        );
+        assert_eq!(act, set(&["dredge", "mill"]));
+
+        // Dredge fails closed on MultiplyDraws
+        let bad_d_host = make_ab(
+            &format!("{ORACLE_ID}:static:front:n2"),
+            AbilityKind::Entry {
+                rule: EntryRule::DrawReplacement {
+                    rule: DrawReplacementRule::MultiplyDraws {
+                        factor: 2,
+                        after_first_in_own_draw_step: false,
+                    },
+                },
+            },
+            vec![],
+            None,
+        );
+        let mut act_bad = BTreeSet::new();
+        reconcile_wave4b_keywords(
+            &mk_rec(ORACLE_ID, "Test"),
+            &mk_prog(ORACLE_ID, vec!["front"], vec![d_src]),
+            "front",
+            &set(&["dredge", "mill"]),
+            &[bad_d_host],
+            &[],
+            &mut act_bad,
+        );
+        assert!(act_bad.is_empty());
+
+        // Undaunted
+        let u_src = mk_src(
+            ORACLE_ID,
+            "static:front:n1",
+            "front",
+            1,
+            "continuous",
+            "self-spell-cost-public-reduction-v1:undaunted",
+            &["casting.cost.undaunted", "casting.cost.self_public_reduction"],
+            vec![],
+        );
+        let opp_qty = QueryQuantity {
+            domain: QueryDomain::OpponentCount,
+            predicate: ObjectPredicate::default(),
+            reduction: _np_rules_native::game::artifacts::quantity::QueryReduction::Count,
+        };
+        let u_host = make_ab(
+            &format!("{ORACLE_ID}:static:front:n1"),
+            AbilityKind::CastCost {
+                modifier: CastCostModifier {
+                    predicate: ObjectPredicate::default(),
+                    generic_reduction: 1,
+                    generic_increase: 0,
+                    affected_controller: AffectedSpellController::SourceController,
+                    quantity: Some(opp_qty),
+                    applies_to_self: true,
+                    condition: None,
+                    target_condition: None,
+                },
+            },
+            vec![],
+            None,
+        );
+        let mut act_u = BTreeSet::new();
+        reconcile_wave4b_keywords(
+            &mk_rec(ORACLE_ID, "Undaunted"),
+            &mk_prog(ORACLE_ID, vec!["front"], vec![u_src]),
+            "front",
+            &set(&["undaunted"]),
+            &[u_host],
+            &[],
+            &mut act_u,
+        );
+        assert_eq!(act_u, set(&["undaunted"]));
+
+        // Gift + Behold + Blight (alternative cost)
+        let g_src = mk_src(
+            ORACLE_ID,
+            "spell:front",
+            "front",
+            1,
+            "resolve",
+            "gift-card-committed-return-copy-v1",
+            &[
+                "casting.additional_cost.gift_card_spell",
+                "casting.additional_cost.fixed_behold",
+                "casting.additional_cost.fixed_blight",
+            ],
+            vec![],
+        );
+        let g_host = make_ab(
+            &format!("{ORACLE_ID}:spell:front"),
+            AbilityKind::Spell,
+            vec![],
+            Some(CostSpec {
+                gift: Some(GiftCostSpec {
+                    kind: GiftKind::Card,
+                }),
+                objects: vec![
+                    ObjectCost::Alternative {
+                        options: Box::new([
+                            AlternativeCostOption::Behold {
+                                subtype: "dragon".to_string(),
+                            },
+                            AlternativeCostOption::Mana(ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            }),
+                        ]),
+                    },
+                    ObjectCost::Alternative {
+                        options: Box::new([
+                            AlternativeCostOption::CounterPlacement {
+                                amount: 1,
+                                counter: CounterKind::MinusOneMinusOne,
+                                predicate: ObjectPredicate::default(),
+                            },
+                            AlternativeCostOption::Mana(ManaCost {
+                                generic: 0,
+                                colored: [0; 6],
+                            }),
+                        ]),
+                    },
+                ],
+                ..CostSpec::default()
+            }),
+        );
+        let mut act_g = BTreeSet::new();
+        reconcile_wave4b_keywords(
+            &mk_rec(ORACLE_ID, "Test"),
+            &mk_prog(ORACLE_ID, vec!["front"], vec![g_src]),
+            "front",
+            &set(&["gift", "behold", "blight"]),
+            &[g_host],
+            &[],
+            &mut act_g,
+        );
+        assert_eq!(act_g, set(&["gift", "behold", "blight"]));
+
+        // Formidable + composite Landfall
+        let f_src = mk_src(
+            ORACLE_ID,
+            "trigger:front:n1",
+            "front",
+            1,
+            "combat.begin",
+            "fixed-typed-effect-step-trigger-v1",
+            &[
+                "condition.characteristics.public_power_aggregate",
+                "quantity_expression.public_characteristic_aggregate",
+            ],
+            vec![],
+        );
+        let f_host = make_ab(
+            &format!("{ORACLE_ID}:trigger:front:n1"),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate::default(),
+                        token: None,
+                        equipped: None,
+                        mana_value_at_most: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::Public {
+                        condition: PublicCondition::PublicPowerAggregateAtLeast {
+                            characteristic: EffectiveStat::Power,
+                            reduction: PowerAggregateReduction::Sum,
+                            minimum: 8,
+                        },
+                    }),
+                }),
+            },
+            vec![],
+            None,
+        );
+        let mut act_f = BTreeSet::new();
+        reconcile_wave4b_keywords(
+            &mk_rec(ORACLE_ID, "Formidable \u{2014} At the beginning of combat, do stuff."),
+            &mk_prog(ORACLE_ID, vec!["front"], vec![f_src]),
+            "front",
+            &set(&["formidable"]),
+            &[f_host],
+            &[],
+            &mut act_f,
+        );
+        assert_eq!(act_f, set(&["formidable"]));
+
+        let lf_src = mk_src(
+            ORACLE_ID,
+            "trigger:Kazandu Mammoth:n1",
+            "Kazandu Mammoth",
+            1,
+            "land.enter",
+            "fixed-typed-effect-controlled-land-entry-trigger-v1",
+            &[],
+            vec![],
+        );
+        let lf_host = make_ab(
+            &format!("{ORACLE_ID}:trigger:Kazandu Mammoth:n1"),
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Zone {
+                        transition: ZoneTiming::Enter,
+                        subject: SubjectRelation::Any,
+                        predicate: ObjectPredicate {
+                            types_all: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                        token: None,
+                        equipped: None,
+                        mana_value_at_most: None,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: None,
+                }),
+            },
+            vec![],
+            None,
+        );
+        let mut act_lf = BTreeSet::new();
+        reconcile_wave4b_keywords(
+            &mk_rec(
+                ORACLE_ID,
+                "Kazandu Mammoth: Landfall \u{2014} Whenever a land you control enters, +2/+2.\n//\nKazandu Valley: Tap.",
+            ),
+            &mk_prog(
+                ORACLE_ID,
+                vec!["Kazandu Mammoth", "Kazandu Valley"],
+                vec![lf_src],
+            ),
+            "Kazandu Mammoth",
+            &set(&["landfall"]),
+            &[lf_host],
+            &[],
+            &mut act_lf,
+        );
+        assert_eq!(act_lf, set(&["landfall"]));
     }
 }

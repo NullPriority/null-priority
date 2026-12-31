@@ -1328,6 +1328,39 @@ pub(crate) fn linked_exile_return_proposals(
         .collect()
 }
 
+/// Read-only top-creature selection, in the same graveyard order used by
+/// state/library.rs. A failed read must never tunnel to a lower candidate.
+pub(super) fn top_graveyard_creature(
+    state: &State,
+    catalog: &Catalog,
+    controller: SeatId,
+) -> Result<Vec<ZoneProposal>, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(invalid_state("top graveyard creature requires schema 6"));
+    }
+    for &id in state.objects_in(controller, Zone::Graveyard).iter().rev() {
+        let card = state
+            .card(id)
+            .ok_or_else(|| invalid_state("unknown graveyard object"))?;
+        if card.zone != Zone::Graveyard || card.owner != controller {
+            return Err(invalid_state("graveyard object has the wrong owner or zone"));
+        }
+        if !card.kind.is_card() {
+            continue;
+        }
+        let subject = card.reference();
+        let facts = current_characteristics(state, catalog, subject)?
+            .ok_or_else(|| invalid_state("missing graveyard card characteristics"))?;
+        if facts.has_type(CardType::Creature) {
+            let proposal =
+                ZoneProposal::for_object(state, subject, Zone::Battlefield, Some(controller))
+                    .map_err(Error::from)?;
+            return Ok(vec![proposal]);
+        }
+    }
+    Ok(Vec::new())
+}
+
 /// Resolve an attached-Aura return proposal after its enchanted permanent died
 /// (e.g. Angelic Destiny returning to its owner's hand). Checks pre-departure
 /// attachment facts on either the dying host or the departing Aura, then
@@ -1639,6 +1672,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             counter_target_snapshot: None,

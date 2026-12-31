@@ -7,7 +7,7 @@ use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
     DestroyAllFollowup, Operation, RecipientRef,
 };
-use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation};
+use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::recipient::{DestructionBatch, RegenerationPolicy};
 use _np_rules_native::game::artifacts::TokenDefinition;
 use _np_rules_native::game::state::Zone;
@@ -359,6 +359,63 @@ fn lower_destroy_all_batch(
     })
 }
 
+fn lower_followup_scope(
+    ctx: &LoweringContext<'_>,
+    scope_obj: &Map<String, Value>,
+) -> LoweringResult<ObjectPredicate> {
+    require_allowed_keys(
+        scope_obj,
+        &[
+            "controller_relation",
+            "target_controller",
+            "query",
+            "exclude_source",
+            "mana_value_filter",
+        ],
+        "destroy_all.followup.scope",
+    )?;
+    if scope_obj
+        .get("target_controller")
+        .is_some_and(|v| !v.is_null())
+    {
+        return Err(err(
+            "`destroy_all.followup.scope` requires null `target_controller`",
+        ));
+    }
+    let relation = parse_controller_relation(
+        req_str(scope_obj, "controller_relation", "destroy_all.followup.scope")?,
+        "destroy_all.followup.scope",
+    )?;
+    let exclude_source = match scope_obj.get("exclude_source") {
+        None => false,
+        Some(v) => v.as_bool().ok_or_else(|| {
+            err("`destroy_all.followup.scope` requires boolean `exclude_source` when present")
+        })?,
+    };
+    let query = scope_obj
+        .get("query")
+        .ok_or_else(|| err("`destroy_all.followup.scope` requires object field `query`"))?;
+    let has_counter_absence = query
+        .as_object()
+        .and_then(|q| q.get("state_predicate"))
+        .and_then(Value::as_object)
+        .is_some_and(|sp| sp.contains_key("counter_absence"));
+    let mut predicate = lower_object_predicate(
+        query,
+        &[Zone::Battlefield],
+        relation,
+        exclude_source,
+        ctx.schema_version,
+        false,
+        has_counter_absence,
+    )?;
+    if let Some(mv) = scope_obj.get("mana_value_filter") {
+        predicate.mana_value = Some(lower_mana_value_filter(mv)?);
+    }
+    predicate.validate().map_err(|e| err(e.to_string()))?;
+    Ok(predicate)
+}
+
 fn lower_destroy_all_with_followup(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -376,13 +433,32 @@ fn lower_destroy_all_with_followup(
         .scope
         .as_object()
         .ok_or_else(|| err("`destroy_all.followup.scope` must be an object"))?;
-    if scope_obj
-        .get("target_controller")
-        .is_some_and(|v| !v.is_null())
-    {
-        return Err(err(
-            "`destroy_all.followup.scope` requires null `target_controller`",
-        ));
+    let scope = lower_followup_scope(ctx, scope_obj)?;
+    let schema_ok = match &spec.followup.effect {
+        DestroyAllFollowupKind::LifeDelta { .. }
+        | DestroyAllFollowupKind::Draw { .. }
+        | DestroyAllFollowupKind::PlaceCounters { .. } => spec.followup.schema_version == 1,
+        DestroyAllFollowupKind::CreateToken { .. } => {
+            matches!(spec.followup.schema_version, 1 | 2 | 5)
+        }
+        DestroyAllFollowupKind::DestroyedPermanentBlackGreenAllocation => {
+            spec.followup.schema_version == 3
+        }
+        DestroyAllFollowupKind::AffectedArtifactControllerManaValueLife => {
+            spec.followup.schema_version == 6
+        }
+        DestroyAllFollowupKind::DestroyedCreaturesControllerLifeLoss => {
+            spec.followup.schema_version == 8
+        }
+        DestroyAllFollowupKind::ReturnCommittedBlackZombieExileSpell => {
+            spec.followup.schema_version == 9
+        }
+    };
+    if !schema_ok {
+        return Err(err(format!(
+            "`destroy_all.followup` schema_version {} is unsupported for followup kind",
+            spec.followup.schema_version
+        )));
     }
     let batch = lower_destroy_all_batch(ctx, selector, false, spec.regeneration)?;
     let followup = match spec.followup.effect {
@@ -465,7 +541,11 @@ fn lower_destroy_all_with_followup(
             DestroyAllFollowup::NecromanticSelectionReturn
         }
     };
-    let op = Operation::DestroyAllWithFollowup { batch, followup };
+    let op = Operation::DestroyAllWithFollowup {
+        batch,
+        scope,
+        followup,
+    };
     op.validate().map_err(|e| err(e.to_string()))?;
     Ok(op)
 }
@@ -594,6 +674,46 @@ pub(crate) mod tests {
         v.as_object().expect("test JSON must be an object")
     }
 
+
+    #[test]
+    fn destroy_all_followup_rejects_incoherent_or_unknown_count_contracts() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap().for_instruction(0);
+        let creatures = json!({
+            "controller_relation": "any",
+            "target_controller": null,
+            "exclude_source": false,
+            "query": { "zones": ["battlefield"], "types_all": ["creature"] }
+        });
+        let node = json!({
+            "op": "destroy_all",
+            "source": "$source",
+            "set": creatures.clone(),
+            "followup": {
+                "schema_version": 1,
+                "scope": creatures,
+                "effect": { "op": "life", "delta": 1, "player": "$controller" }
+            }
+        });
+        let lower = |value: &Value| lower_destroy_all(&ctx, as_map(value), &[], &mut Vec::new());
+        assert!(lower(&node).is_ok());
+        for version in [2, 3, 5, 6, 8, 9] {
+            let mut invalid = node.clone();
+            invalid["followup"]["schema_version"] = json!(version);
+            assert!(lower(&invalid).is_err(), "wrong life contract v{version}");
+        }
+        for (key, value) in [
+            ("controller_relation", json!("stranger")),
+            ("unrecognized", json!(true)),
+            ("query", json!({"zones":["graveyard"],"types_all":["creature"]})),
+            ("query", json!({"zones":["battlefield"],"token":"false"})),
+        ] {
+            let mut invalid = node.clone();
+            invalid["followup"]["scope"][key] = value;
+            assert!(lower(&invalid).is_err(), "invalid {key} must not be dropped");
+        }
+    }
 
     #[test]
     fn destroy_and_destroy_all_lower_and_fail_closed() {
@@ -1109,7 +1229,12 @@ pub(crate) mod tests {
             },
             "followup": {
                 "schema_version": 1,
-                "scope": { "controller_relation": "any" },
+                "scope": {
+                    "controller_relation": "any",
+                    "target_controller": null,
+                    "exclude_source": false,
+                    "query": { "zones": ["battlefield"] }
+                },
                 "effect": { "op": "life", "delta": 2, "player": "$controller" },
             },
         });
@@ -1127,6 +1252,10 @@ pub(crate) mod tests {
                     regeneration: RegenerationPolicy::Allowed,
                 },
                 followup: DestroyAllFollowup::GainLifePerDestroyed { multiplier: 2 },
+                scope: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    ..ObjectPredicate::default()
+                },
             }
         );
 
@@ -1142,7 +1271,12 @@ pub(crate) mod tests {
             },
             "followup": {
                 "schema_version": 1,
-                "scope": { "controller_relation": "any" },
+                "scope": {
+                    "controller_relation": "any",
+                    "target_controller": null,
+                    "exclude_source": false,
+                    "query": { "zones": ["battlefield"], "types_all": ["creature"] }
+                },
                 "effect": { "op": "draw", "count": 1, "player": "$controller", "private": true },
             },
         });
@@ -1151,6 +1285,7 @@ pub(crate) mod tests {
             Operation::DestroyAllWithFollowup {
                 batch: DestructionBatch { regeneration: RegenerationPolicy::Prohibited, .. },
                 followup: DestroyAllFollowup::DrawPerDestroyed { amount: 1 },
+                ..
             }
         ));
 
@@ -1165,7 +1300,12 @@ pub(crate) mod tests {
             },
             "followup": {
                 "schema_version": 1,
-                "scope": { "controller_relation": "any" },
+                "scope": {
+                    "controller_relation": "any",
+                    "target_controller": null,
+                    "exclude_source": false,
+                    "query": { "zones": ["battlefield"] }
+                },
                 "effect": { "op": "life", "delta": -1, "player": "$controller" },
             },
         });
@@ -1188,7 +1328,12 @@ pub(crate) mod tests {
                 },
                 "followup": {
                     "schema_version": sv,
-                    "scope": { "controller_relation": "any" },
+                    "scope": {
+                        "controller_relation": "any",
+                        "target_controller": null,
+                        "exclude_source": false,
+                        "query": { "zones": ["battlefield"] }
+                    },
                     "effect": { "kind": kind },
                 },
             });

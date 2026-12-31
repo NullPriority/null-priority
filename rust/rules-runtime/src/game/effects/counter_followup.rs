@@ -85,14 +85,14 @@ pub(super) enum CounterOutcome {
     },
 }
 
-/// Validate the resolving stack context and capture the target's controller and
-/// mana value *before* it is removed from the stack.
-pub(super) fn snapshot_stack_target(
+/// Shared authorization guard for explicit announced stack-target counters.
+/// Reused by `scheduler::counter_stack` so both entry points enforce the exact
+/// same top-of-stack, checked-target, and announced-binding invariants.
+pub(crate) fn authorize_stack_counter_target(
     state: &State,
-    catalog: &Catalog,
     resolving: &StackEntry,
     target: StackId,
-) -> Result<Option<CounterTargetSnapshot>, Error> {
+) -> Result<(), Error> {
     if !resolving.targets_checked || stack(state).last() != Some(resolving) {
         return Err(invalid_state(
             "Counter followup instruction is outside its resolving stack item",
@@ -109,6 +109,63 @@ pub(super) fn snapshot_stack_target(
             "Counter target is outside the announced binding",
         ));
     }
+    Ok(())
+}
+
+/// Validate the resolving stack context and capture the target's controller and
+/// mana value *before* it is removed from the stack.
+pub(super) fn snapshot_stack_target(
+    state: &State,
+    catalog: &Catalog,
+    resolving: &StackEntry,
+    target: StackId,
+) -> Result<Option<CounterTargetSnapshot>, Error> {
+    authorize_stack_counter_target(state, resolving, target)?;
+    snapshot_authorized_stack_target(state, catalog, target)
+}
+
+/// Validate a non-targeted `CounterContextStack` resolution against the
+/// resolving entry's authenticated trigger provenance.
+fn authorize_context_stack_counter_target(
+    state: &State,
+    resolving: &StackEntry,
+    target: StackId,
+) -> Result<(), Error> {
+    if !resolving.targets_checked || stack(state).last() != Some(resolving) {
+        return Err(invalid_state(
+            "Counter context instruction is outside its resolving stack item",
+        ));
+    }
+    if target == resolving.id {
+        return Err(Error::new(
+            ErrorCode::IllegalAction,
+            "Counter context target cannot be the resolving stack item",
+        ));
+    }
+    match resolving.trigger_context {
+        crate::game::events::TriggerContext::Cast { spell, .. } => {
+            if let Some(item) = stack(state).iter().find(|item| item.id == target) {
+                if item.object.kind != StackKind::Spell || item.object.source != Some(spell) {
+                    return Err(Error::new(
+                        ErrorCode::IllegalAction,
+                        "Counter context target does not match its Cast provenance",
+                    ));
+                }
+            }
+            Ok(())
+        }
+        _ => Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "counter_context_stack requires TriggerContext::Cast or BecameTarget provenance",
+        )),
+    }
+}
+
+fn snapshot_authorized_stack_target(
+    state: &State,
+    catalog: &Catalog,
+    target: StackId,
+) -> Result<Option<CounterTargetSnapshot>, Error> {
     let Some(target_entry) = stack(state).iter().find(|item| item.id == target) else {
         return Ok(None);
     };
@@ -155,9 +212,51 @@ pub(super) fn counter_target_with_destination(
     target: StackId,
     destination: CounterDestination,
 ) -> Result<CounterOutcome, Error> {
-    let Some(mut snapshot) = snapshot_stack_target(state, catalog, resolving, target)? else {
+    let Some(snapshot) = snapshot_stack_target(state, catalog, resolving, target)? else {
         return Ok(CounterOutcome::Missing);
     };
+    counter_authorized_target_with_destination(
+        catalog,
+        state,
+        resolving,
+        target,
+        destination,
+        snapshot,
+    )
+}
+
+/// Attempt to counter a non-targeted context-bound stack item (used by
+/// `Operation::CounterContextStack`) after validating provenance.
+#[allow(dead_code)]
+pub(super) fn counter_context_target_with_destination(
+    catalog: &Catalog,
+    state: &mut State,
+    resolving: &StackEntry,
+    target: StackId,
+    destination: CounterDestination,
+) -> Result<CounterOutcome, Error> {
+    authorize_context_stack_counter_target(state, resolving, target)?;
+    let Some(snapshot) = snapshot_authorized_stack_target(state, catalog, target)? else {
+        return Ok(CounterOutcome::Missing);
+    };
+    counter_authorized_target_with_destination(
+        catalog,
+        state,
+        resolving,
+        target,
+        destination,
+        snapshot,
+    )
+}
+
+fn counter_authorized_target_with_destination(
+    catalog: &Catalog,
+    state: &mut State,
+    resolving: &StackEntry,
+    target: StackId,
+    destination: CounterDestination,
+    mut snapshot: CounterTargetSnapshot,
+) -> Result<CounterOutcome, Error> {
     let Some((index, target_entry)) = stack(state)
         .iter()
         .enumerate()
@@ -633,6 +732,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {
@@ -664,6 +764,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             object: StackObject {
@@ -858,5 +959,63 @@ mod tests {
             EffectProgress::Complete(InstructionOutcome::Skipped)
         ));
         assert_eq!(state.player(OPPONENT).unwrap().life, 40);
+    }
+
+    #[test]
+    fn authorize_stack_counter_target_rejects_self_and_unannounced_targets() {
+        let (_catalog, mut state, entry, _target_id) =
+            setup_stack(vec![Operation::Draw { amount: 1 }], OPPONENT, OPPONENT, false);
+
+        let self_err = authorize_stack_counter_target(&state, &entry, entry.id).unwrap_err();
+        assert_eq!(self_err.code, ErrorCode::IllegalAction);
+
+        let wrong_err = authorize_stack_counter_target(&state, &entry, StackId(99)).unwrap_err();
+        assert_eq!(wrong_err.code, ErrorCode::IllegalAction);
+
+        let mut unchecked = entry.clone();
+        unchecked.targets_checked = false;
+        assert!(authorize_stack_counter_target(&state, &unchecked, StackId(1)).is_err());
+
+        state.scheduler.stack.pop();
+        assert!(authorize_stack_counter_target(&state, &entry, StackId(1)).is_err());
+    }
+
+    #[test]
+    fn context_counter_requires_matching_provenance_and_handles_missing_item() {
+        let (catalog, mut state, mut entry, target_id) =
+            setup_stack(vec![Operation::Draw { amount: 1 }], OPPONENT, OPPONENT, false);
+        let spell = state.scheduler.stack[0].object.source.unwrap();
+        let counter_source = entry.object.source.unwrap();
+        entry.object.targets.clear();
+        entry.trigger_context = crate::game::events::TriggerContext::Cast {
+            spell: counter_source,
+            caster: OPPONENT,
+        };
+        state.scheduler.stack[1] = entry.clone();
+        let mismatch = counter_context_target_with_destination(
+            &catalog,
+            &mut state,
+            &entry,
+            target_id,
+            CounterDestination::Graveyard,
+        )
+        .unwrap_err();
+        assert_eq!(mismatch.code, ErrorCode::IllegalAction);
+
+        entry.trigger_context = crate::game::events::TriggerContext::Cast {
+            spell,
+            caster: OPPONENT,
+        };
+        state.scheduler.stack[1] = entry.clone();
+        state.scheduler.stack.retain(|item| item.id != target_id);
+        let outcome = counter_context_target_with_destination(
+            &catalog,
+            &mut state,
+            &entry,
+            target_id,
+            CounterDestination::Graveyard,
+        )
+        .unwrap();
+        assert_eq!(outcome, CounterOutcome::Missing);
     }
 }

@@ -46,6 +46,7 @@ use crate::lowering::context::{
     err,
 };
 use crate::lowering::input::AbilityIR;
+use _np_rules_native::game::artifacts::cast_permissions::{CastRestriction, CombatWindowTurn};
 use _np_rules_native::game::artifacts::{CardType, ManaColor};
 use _np_rules_native::game::effects::cast_permissions::{
     LINKED_EXILE_NAMES_PROHIBITION_HANDLER_ID, SPLIT_SECOND_GRANT_HANDLER_ID,
@@ -647,6 +648,383 @@ pub(crate) fn lower_cast_static_rule(
         ));
     }
     lower_cast_static_rule_handler(&ability.handlers[0], ctx.schema_version).map(Some)
+}
+
+const SELF_CAST_BASE_KEYS: &[&str] = &[
+    "event",
+    "handler_id",
+    "schema_version",
+    "source_condition",
+];
+
+const SELF_CAST_VERSIONED_KEYS: &[&str] = &[
+    "event",
+    "handler_id",
+    "intrinsic_condition_version",
+    "schema_version",
+    "source_condition",
+];
+
+const SELF_CAST_PUBLIC_FACT_KEYS: &[&str] = &[
+    "amount",
+    "counter_name",
+    "fact",
+    "fact_parameter",
+    "kind",
+    "predicate",
+    "quantity",
+    "schema_version",
+];
+
+const SELF_CAST_QUERY_COND_KEYS: &[&str] = &[
+    "amount",
+    "counter_name",
+    "kind",
+    "predicate",
+    "quantity",
+    "schema_version",
+];
+
+const SELF_CAST_QUANTITY_KEYS: &[&str] = &[
+    "counter_name",
+    "exclude_attached_object",
+    "exclude_source",
+    "query",
+    "schema_version",
+    "scope",
+];
+
+const SELF_CAST_HISTORY_COND_KEYS: &[&str] = &[
+    "amount",
+    "counter_name",
+    "history_query",
+    "kind",
+    "schema_version",
+];
+
+const SELF_CAST_HISTORY_SPELL_KEYS: &[&str] = &[
+    "event",
+    "excluded_types",
+    "reduction",
+    "relation",
+    "schema_version",
+    "spell_color",
+    "types_all",
+    "types_any",
+];
+
+const SELF_CAST_HISTORY_LIFE_KEYS: &[&str] = &[
+    "event",
+    "excluded_types",
+    "reduction",
+    "relation",
+    "schema_version",
+    "types_all",
+    "types_any",
+];
+
+fn require_u8_at_least_one(value: &Value, label: &str) -> LoweringResult<u8> {
+    let n = exact_u64(value, label)?;
+    let out = u8::try_from(n).map_err(|_| err(format!("{label} overflows u8: {n}")))?;
+    if out == 0 {
+        return Err(err(format!("{label} must be at least 1")));
+    }
+    Ok(out)
+}
+
+fn require_u32_at_least_one(value: &Value, label: &str) -> LoweringResult<u32> {
+    let n = exact_u64(value, label)?;
+    let out = u32::try_from(n).map_err(|_| err(format!("{label} overflows u32: {n}")))?;
+    if out == 0 {
+        return Err(err(format!("{label} must be at least 1")));
+    }
+    Ok(out)
+}
+
+fn parse_self_cast_battlefield_query_restriction(
+    cond: &Map<String, Value>,
+    amount: u8,
+) -> LoweringResult<Option<CastRestriction>> {
+    let quantity = has_exact_keys(
+        &cond["quantity"],
+        SELF_CAST_QUANTITY_KEYS,
+        "self-cast query_count_at_least.quantity",
+    )?;
+    require_version_one(
+        &quantity["schema_version"],
+        "self-cast query_count_at_least.quantity.schema_version",
+    )?;
+    require_null(
+        &quantity["counter_name"],
+        "self-cast query_count_at_least.quantity.counter_name",
+    )?;
+    require_false(
+        &quantity["exclude_attached_object"],
+        "self-cast query_count_at_least.quantity.exclude_attached_object",
+    )?;
+    require_false(
+        &quantity["exclude_source"],
+        "self-cast query_count_at_least.quantity.exclude_source",
+    )?;
+    if exact_str(
+        &quantity["scope"],
+        "self-cast query_count_at_least.quantity.scope",
+    )? != "controller_zone"
+    {
+        return Ok(None);
+    }
+
+    let query = has_exact_keys(
+        &quantity["query"],
+        BASE_SPELL_QUERY_KEYS,
+        "self-cast query_count_at_least.quantity.query",
+    )?;
+    require_null(&query["controller"], "query.controller")?;
+    require_null(&query["owner"], "query.owner")?;
+    require_null(&query["exclude_ref"], "query.exclude_ref")?;
+    require_null(&query["known_to_actor"], "query.known_to_actor")?;
+    require_null(&query["tapped"], "query.tapped")?;
+    require_null(&query["token"], "query.token")?;
+    require_false(&query["include_phased_out"], "query.include_phased_out")?;
+    require_empty_array(&query["keywords_all"], "query.keywords_all")?;
+    require_empty_array(&query["colors_all"], "query.colors_all")?;
+    require_empty_array(&query["colors_any"], "query.colors_any")?;
+    require_empty_array(&query["excluded_types"], "query.excluded_types")?;
+    require_empty_array(&query["types_any"], "query.types_any")?;
+
+    let zones = exact_str_list(&query["zones"], "query.zones")?;
+    if zones != ["battlefield"] {
+        return Ok(None);
+    }
+    let subtypes_all = parse_subtype_set(&query["subtypes_all"], "query.subtypes_all")?;
+    let types_all = parse_card_type_set(&query["types_all"], "query.types_all")?;
+    let supertypes_all = exact_str_list(&query["supertypes_all"], "query.supertypes_all")?;
+
+    if subtypes_all.len() == 1 && types_all.is_empty() && supertypes_all.is_empty() {
+        let subtype = subtypes_all.into_iter().next().unwrap_or_default();
+        return Ok(Some(CastRestriction::ControllerControlsBattlefieldSubtype {
+            subtype,
+            amount,
+        }));
+    }
+    if subtypes_all.is_empty()
+        && types_all.len() == 1
+        && types_all.contains(&CardType::Land)
+        && supertypes_all.len() == 1
+        && supertypes_all[0].eq_ignore_ascii_case("snow")
+    {
+        return Ok(Some(CastRestriction::ControllerControlsBattlefieldSnowLand {
+            amount,
+        }));
+    }
+    Ok(None)
+}
+
+/// Lower closed v2–v7 `ability.static.self-cast-restriction.v1` `source_condition`
+/// shapes into [`CastRestriction`].
+///
+/// Returns `Ok(None)` for shapes outside the closed family so callers fail closed
+/// with their existing diagnostic message.
+pub(crate) fn lower_extended_self_cast_restriction(
+    checked: &Value,
+    cond: &Map<String, Value>,
+    cond_kind: &str,
+    version: Option<u64>,
+) -> LoweringResult<Option<CastRestriction>> {
+    let checked_map = checked
+        .as_object()
+        .ok_or_else(|| err("self-cast restriction handler must be a JSON object"))?;
+    let expected_checked_keys = if version.is_some() {
+        SELF_CAST_VERSIONED_KEYS
+    } else {
+        SELF_CAST_BASE_KEYS
+    };
+    let cond_value = Value::Object(cond.clone());
+
+    match (version, cond_kind) {
+        (Some(2), "public_fact_at_least") => {
+            has_exact_keys(checked, expected_checked_keys, "self-cast restriction")?;
+            let map = has_exact_keys(
+                &cond_value,
+                SELF_CAST_PUBLIC_FACT_KEYS,
+                "self-cast public_fact_at_least",
+            )?;
+            if exact_u64(&map["schema_version"], "source_condition.schema_version")? != 4 {
+                return Ok(None);
+            }
+            if exact_u64(&map["amount"], "source_condition.amount")? != 1 {
+                return Ok(None);
+            }
+            require_null(&map["counter_name"], "source_condition.counter_name")?;
+            require_null(&map["fact_parameter"], "source_condition.fact_parameter")?;
+            require_null(&map["predicate"], "source_condition.predicate")?;
+            require_null(&map["quantity"], "source_condition.quantity")?;
+            let window = match exact_str(&map["fact"], "source_condition.fact")? {
+                "current_combat_before_blockers" => CastRestriction::CombatBeforeBlockers,
+                "current_combat_after_blockers" => CastRestriction::CombatAfterBlockers,
+                "current_declare_blockers_step" => CastRestriction::DeclareBlockersStep,
+                "first_combat_before_attackers" => CastRestriction::FirstCombatBeforeAttackers,
+                "any_creature_died_this_turn" => CastRestriction::AnyCreatureDiedThisTurn,
+                _ => return Ok(None),
+            };
+            Ok(Some(window))
+        }
+        (Some(6), "combat_window") => {
+            has_exact_keys(checked, expected_checked_keys, "self-cast restriction")?;
+            let map = has_exact_keys(
+                &cond_value,
+                &["kind", "schema_version", "turn"],
+                "self-cast combat_window",
+            )?;
+            require_version_one(&map["schema_version"], "source_condition.schema_version")?;
+            let turn = match exact_str(&map["turn"], "source_condition.turn")? {
+                "any" => CombatWindowTurn::Any,
+                "controller" => CombatWindowTurn::Controller,
+                "opponent" => CombatWindowTurn::Opponent,
+                _ => return Ok(None),
+            };
+            Ok(Some(CastRestriction::CombatWindow { turn }))
+        }
+        (Some(5), "controller_combat_window") => {
+            has_exact_keys(checked, expected_checked_keys, "self-cast restriction")?;
+            let map = has_exact_keys(
+                &cond_value,
+                &["kind", "schema_version"],
+                "self-cast controller_combat_window",
+            )?;
+            require_version_one(&map["schema_version"], "source_condition.schema_version")?;
+            Ok(Some(CastRestriction::CombatWindow {
+                turn: CombatWindowTurn::Controller,
+            }))
+        }
+        (Some(3), "controller_turn") => {
+            has_exact_keys(checked, expected_checked_keys, "self-cast restriction")?;
+            let map = has_exact_keys(
+                &cond_value,
+                &["amount", "counter_name", "kind", "schema_version"],
+                "self-cast controller_turn",
+            )?;
+            require_version_one(&map["schema_version"], "source_condition.schema_version")?;
+            require_null(&map["amount"], "source_condition.amount")?;
+            require_null(&map["counter_name"], "source_condition.counter_name")?;
+            Ok(Some(CastRestriction::ControllerTurn))
+        }
+        (Some(7), "exclude_first_three_own_turns") => {
+            has_exact_keys(checked, expected_checked_keys, "self-cast restriction")?;
+            let map = has_exact_keys(
+                &cond_value,
+                &["kind", "schema_version"],
+                "self-cast exclude_first_three_own_turns",
+            )?;
+            require_version_one(&map["schema_version"], "source_condition.schema_version")?;
+            Ok(Some(CastRestriction::ExcludeFirstOwnTurns {
+                max_excluded: 3,
+            }))
+        }
+        (None, "controller_spell_cast_count_at_least") => {
+            if checked_map.contains_key("intrinsic_condition_version") {
+                return Ok(None);
+            }
+            has_exact_keys(checked, expected_checked_keys, "self-cast restriction")?;
+            let map = has_exact_keys(
+                &cond_value,
+                &["amount", "counter_name", "kind", "schema_version"],
+                "self-cast controller_spell_cast_count_at_least",
+            )?;
+            require_version_one(&map["schema_version"], "source_condition.schema_version")?;
+            require_null(&map["counter_name"], "source_condition.counter_name")?;
+            let amount = require_u8_at_least_one(&map["amount"], "source_condition.amount")?;
+            Ok(Some(CastRestriction::ControllerSpellCastThisTurn {
+                color: None,
+                amount,
+            }))
+        }
+        (Some(2), "history_count_at_least") => {
+            has_exact_keys(checked, expected_checked_keys, "self-cast restriction")?;
+            let map = has_exact_keys(
+                &cond_value,
+                SELF_CAST_HISTORY_COND_KEYS,
+                "self-cast history_count_at_least",
+            )?;
+            if exact_u64(&map["schema_version"], "source_condition.schema_version")? != 8 {
+                return Ok(None);
+            }
+            require_null(&map["counter_name"], "source_condition.counter_name")?;
+            let hq = map["history_query"]
+                .as_object()
+                .ok_or_else(|| err("source_condition.history_query must be an object"))?;
+            let hq_event = exact_str(
+                require_present(hq, "event", "history_query")?,
+                "history_query.event",
+            )?;
+            match hq_event {
+                "spell_cast" => {
+                    let hq_map = has_exact_keys(
+                        &map["history_query"],
+                        SELF_CAST_HISTORY_SPELL_KEYS,
+                        "history_query spell_cast",
+                    )?;
+                    if exact_u64(&hq_map["schema_version"], "history_query.schema_version")? != 16
+                        || exact_str(&hq_map["relation"], "history_query.relation")? != "controller"
+                        || exact_str(&hq_map["reduction"], "history_query.reduction")? != "count"
+                    {
+                        return Ok(None);
+                    }
+                    require_empty_array(&hq_map["excluded_types"], "history_query.excluded_types")?;
+                    require_empty_array(&hq_map["types_all"], "history_query.types_all")?;
+                    require_empty_array(&hq_map["types_any"], "history_query.types_any")?;
+                    let color = mana_color_from_symbol(exact_str(
+                        &hq_map["spell_color"],
+                        "history_query.spell_color",
+                    )?)
+                    .filter(|c| *c != ManaColor::Colorless)
+                    .ok_or_else(|| err("unsupported history_query.spell_color"))?;
+                    let amount = require_u8_at_least_one(&map["amount"], "source_condition.amount")?;
+                    Ok(Some(CastRestriction::ControllerSpellCastThisTurn {
+                        color: Some(color),
+                        amount,
+                    }))
+                }
+                "player_lost_life" => {
+                    let hq_map = has_exact_keys(
+                        &map["history_query"],
+                        SELF_CAST_HISTORY_LIFE_KEYS,
+                        "history_query player_lost_life",
+                    )?;
+                    if exact_u64(&hq_map["schema_version"], "history_query.schema_version")? != 6
+                        || exact_str(&hq_map["relation"], "history_query.relation")? != "opponents"
+                        || exact_str(&hq_map["reduction"], "history_query.reduction")?
+                            != "sum_amount"
+                    {
+                        return Ok(None);
+                    }
+                    require_empty_array(&hq_map["excluded_types"], "history_query.excluded_types")?;
+                    require_empty_array(&hq_map["types_all"], "history_query.types_all")?;
+                    require_empty_array(&hq_map["types_any"], "history_query.types_any")?;
+                    let amount =
+                        require_u32_at_least_one(&map["amount"], "source_condition.amount")?;
+                    Ok(Some(CastRestriction::OpponentLostLifeThisTurn { amount }))
+                }
+                _ => Ok(None),
+            }
+        }
+        (Some(2) | None, "query_count_at_least") => {
+            has_exact_keys(checked, expected_checked_keys, "self-cast restriction")?;
+            let map = has_exact_keys(
+                &cond_value,
+                SELF_CAST_QUERY_COND_KEYS,
+                "self-cast query_count_at_least",
+            )?;
+            if exact_u64(&map["schema_version"], "source_condition.schema_version")? != 2 {
+                return Ok(None);
+            }
+            require_null(&map["counter_name"], "source_condition.counter_name")?;
+            require_null(&map["predicate"], "source_condition.predicate")?;
+            let amount = require_u8_at_least_one(&map["amount"], "source_condition.amount")?;
+            parse_self_cast_battlefield_query_restriction(map, amount)
+        }
+        _ => Ok(None),
+    }
 }
 
 #[cfg(test)]
@@ -1284,5 +1662,254 @@ mod tests {
         let mut shell_ability = make_ability("battlefield", yeva);
         shell_ability.destination = Some("exile".to_owned());
         assert!(lower_via_ctx(6, &shell_ability).is_err());
+    }
+
+    #[test]
+    fn lowers_extended_self_cast_restriction_shapes() {
+        let public_fact = |fact: &str| {
+            json!({
+                "event": "cast.restriction",
+                "handler_id": "ability.static.self-cast-restriction.v1",
+                "intrinsic_condition_version": 2,
+                "schema_version": 1,
+                "source_condition": {
+                    "amount": 1,
+                    "counter_name": null,
+                    "fact": fact,
+                    "fact_parameter": null,
+                    "kind": "public_fact_at_least",
+                    "predicate": null,
+                    "quantity": null,
+                    "schema_version": 4
+                }
+            })
+        };
+        let call = |v: &Value| {
+            let cond = v["source_condition"].as_object().unwrap();
+            let kind = cond["kind"].as_str().unwrap();
+            let ver = v.get("intrinsic_condition_version").and_then(Value::as_u64);
+            lower_extended_self_cast_restriction(v, cond, kind, ver).unwrap()
+        };
+
+        assert_eq!(
+            call(&public_fact("current_combat_before_blockers")),
+            Some(CastRestriction::CombatBeforeBlockers)
+        );
+        assert_eq!(
+            call(&public_fact("current_combat_after_blockers")),
+            Some(CastRestriction::CombatAfterBlockers)
+        );
+        assert_eq!(
+            call(&public_fact("current_declare_blockers_step")),
+            Some(CastRestriction::DeclareBlockersStep)
+        );
+        assert_eq!(
+            call(&public_fact("first_combat_before_attackers")),
+            Some(CastRestriction::FirstCombatBeforeAttackers)
+        );
+        assert_eq!(
+            call(&public_fact("any_creature_died_this_turn")),
+            Some(CastRestriction::AnyCreatureDiedThisTurn)
+        );
+        assert_eq!(call(&public_fact("unknown_fact")), None);
+
+        let combat_any = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "intrinsic_condition_version": 6,
+            "schema_version": 1,
+            "source_condition": {"kind": "combat_window", "schema_version": 1, "turn": "any"}
+        });
+        assert_eq!(
+            call(&combat_any),
+            Some(CastRestriction::CombatWindow {
+                turn: CombatWindowTurn::Any
+            })
+        );
+
+        let combat_opp = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "intrinsic_condition_version": 6,
+            "schema_version": 1,
+            "source_condition": {"kind": "combat_window", "schema_version": 1, "turn": "opponent"}
+        });
+        assert_eq!(
+            call(&combat_opp),
+            Some(CastRestriction::CombatWindow {
+                turn: CombatWindowTurn::Opponent
+            })
+        );
+
+        let controller_combat = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "intrinsic_condition_version": 5,
+            "schema_version": 1,
+            "source_condition": {"kind": "controller_combat_window", "schema_version": 1}
+        });
+        assert_eq!(
+            call(&controller_combat),
+            Some(CastRestriction::CombatWindow {
+                turn: CombatWindowTurn::Controller
+            })
+        );
+
+        let controller_turn = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "intrinsic_condition_version": 3,
+            "schema_version": 1,
+            "source_condition": {"amount": null, "counter_name": null, "kind": "controller_turn", "schema_version": 1}
+        });
+        assert_eq!(call(&controller_turn), Some(CastRestriction::ControllerTurn));
+
+        let serra = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "intrinsic_condition_version": 7,
+            "schema_version": 1,
+            "source_condition": {"kind": "exclude_first_three_own_turns", "schema_version": 1}
+        });
+        assert_eq!(
+            call(&serra),
+            Some(CastRestriction::ExcludeFirstOwnTurns { max_excluded: 3 })
+        );
+
+        let another_spell = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "schema_version": 1,
+            "source_condition": {"amount": 1, "counter_name": null, "kind": "controller_spell_cast_count_at_least", "schema_version": 1}
+        });
+        assert_eq!(
+            call(&another_spell),
+            Some(CastRestriction::ControllerSpellCastThisTurn {
+                color: None,
+                amount: 1
+            })
+        );
+
+        let green_spell = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "intrinsic_condition_version": 2,
+            "schema_version": 1,
+            "source_condition": {
+                "amount": 1,
+                "counter_name": null,
+                "history_query": {
+                    "event": "spell_cast",
+                    "excluded_types": [],
+                    "reduction": "count",
+                    "relation": "controller",
+                    "schema_version": 16,
+                    "spell_color": "G",
+                    "types_all": [],
+                    "types_any": []
+                },
+                "kind": "history_count_at_least",
+                "schema_version": 8
+            }
+        });
+        assert_eq!(
+            call(&green_spell),
+            Some(CastRestriction::ControllerSpellCastThisTurn {
+                color: Some(ManaColor::Green),
+                amount: 1
+            })
+        );
+
+        let opp_life_loss = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "intrinsic_condition_version": 2,
+            "schema_version": 1,
+            "source_condition": {
+                "amount": 1,
+                "counter_name": null,
+                "history_query": {
+                    "event": "player_lost_life",
+                    "excluded_types": [],
+                    "reduction": "sum_amount",
+                    "relation": "opponents",
+                    "schema_version": 6,
+                    "types_all": [],
+                    "types_any": []
+                },
+                "kind": "history_count_at_least",
+                "schema_version": 8
+            }
+        });
+        assert_eq!(
+            call(&opp_life_loss),
+            Some(CastRestriction::OpponentLostLifeThisTurn { amount: 1 })
+        );
+
+        let two_vampires = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "intrinsic_condition_version": 2,
+            "schema_version": 1,
+            "source_condition": {
+                "amount": 2,
+                "counter_name": null,
+                "kind": "query_count_at_least",
+                "predicate": null,
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "query": {
+                        "colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null,
+                        "excluded_types": [], "include_phased_out": false, "keywords_all": [],
+                        "known_to_actor": null, "owner": null, "subtypes_all": ["vampire"],
+                        "supertypes_all": [], "tapped": null, "token": null,
+                        "types_all": [], "types_any": [], "zones": ["battlefield"]
+                    },
+                    "schema_version": 1,
+                    "scope": "controller_zone"
+                },
+                "schema_version": 2
+            }
+        });
+        assert_eq!(
+            call(&two_vampires),
+            Some(CastRestriction::ControllerControlsBattlefieldSubtype {
+                subtype: "vampire".to_owned(),
+                amount: 2
+            })
+        );
+
+        let snow_land = json!({
+            "event": "cast.restriction",
+            "handler_id": "ability.static.self-cast-restriction.v1",
+            "schema_version": 1,
+            "source_condition": {
+                "amount": 1,
+                "counter_name": null,
+                "kind": "query_count_at_least",
+                "predicate": null,
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "query": {
+                        "colors_all": [], "colors_any": [], "controller": null, "exclude_ref": null,
+                        "excluded_types": [], "include_phased_out": false, "keywords_all": [],
+                        "known_to_actor": null, "owner": null, "subtypes_all": [],
+                        "supertypes_all": ["snow"], "tapped": null, "token": null,
+                        "types_all": ["land"], "types_any": [], "zones": ["battlefield"]
+                    },
+                    "schema_version": 1,
+                    "scope": "controller_zone"
+                },
+                "schema_version": 2
+            }
+        });
+        assert_eq!(
+            call(&snow_land),
+            Some(CastRestriction::ControllerControlsBattlefieldSnowLand { amount: 1 })
+        );
     }
 }

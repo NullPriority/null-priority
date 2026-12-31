@@ -22,6 +22,7 @@ use super::intervening::{
     PUBLIC_FACT_CONDITION_KEYS, QUERY_CONDITION_KEYS, fixed_public_condition,
     fixed_source_counter_condition, fixed_source_counter_shape, lower_creature_power_exists,
     lower_previous_turn_spell_intervening, lower_step_history_intervening,
+    lower_unique_player_maximum_intervening,
     parse_battlefield_count_intervening, parse_source_counter_intervening,
 };
 use super::{COVERAGE_BATCH, COVERAGE_INTERVENING};
@@ -179,6 +180,15 @@ fn intervening_step(
     }
     if schema_version >= 6
         && let Some(guard) = lower_step_history_intervening(schema_version, clauses[semantic_idx])
+    {
+        let Some(stage) = step_relation_clauses(schema_version, &step_clauses) else {
+            return Ok(None);
+        };
+        return Ok(Some((stage, guard)));
+    }
+    if schema_version >= 6
+        && let Some(guard) =
+            lower_unique_player_maximum_intervening(schema_version, clauses[semantic_idx])
     {
         let Some(stage) = step_relation_clauses(schema_version, &step_clauses) else {
             return Ok(None);
@@ -1064,5 +1074,111 @@ mod tests {
             })
         );
         assert_eq!(run_lower(5, &discard_any_end_step).unwrap(), None);
+    }
+
+    #[test]
+    fn lowers_unique_player_maximum_and_max_player_life_lost_step_begin() {
+        use _np_rules_native::game::artifacts::quantity::{
+            PlayerMaximumMetric, TurnMetric, ZoneScope,
+        };
+
+        let unique_creatures = step_with_fpsc(
+            "upkeep",
+            json!({
+                "kind": "public_fact_at_least",
+                "amount": 1,
+                "counter_name": null,
+                "fact": "unique_player_maximum",
+                "fact_parameter": "creature_count",
+                "predicate": null,
+                "quantity": null,
+                "schema_version": 4,
+            }),
+        );
+        assert_eq!(
+            run_lower(6, &unique_creatures).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Step {
+                        step: Step::Upkeep,
+                        player: StepPlayer::Controller(PlayerRelation::Controller),
+                        only_first_postcombat_main: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::Public {
+                        condition: PublicCondition::UniquePlayerMaximum {
+                            metric: PlayerMaximumMetric::CreatureCount,
+                        },
+                    }),
+                }),
+            })
+        );
+        assert_eq!(run_lower(5, &unique_creatures).unwrap(), None);
+
+        let opp_max_life_lost = make_ability(
+            "step.begin",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {
+                        "all": [
+                            {"field": "step", "op": "eq", "value": "end_step"},
+                        ]
+                    },
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true,
+                        "condition": {
+                            "kind": "history_count_at_least",
+                            "amount": 3,
+                            "counter_name": null,
+                            "history_query": {
+                                "event": "player_lost_life",
+                                "excluded_types": [],
+                                "reduction": "max_player_amount",
+                                "relation": "opponents",
+                                "schema_version": 1,
+                                "types_all": [],
+                                "types_any": [],
+                            },
+                            "schema_version": 8,
+                        },
+                    },
+                ]
+            })),
+            &[COVERAGE_INTERVENING],
+        );
+        assert_eq!(
+            run_lower(6, &opp_max_life_lost).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Step {
+                        step: Step::End,
+                        player: StepPlayer::Controller(PlayerRelation::Any),
+                        only_first_postcombat_main: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::Public {
+                        condition: PublicCondition::QuantityAtLeast {
+                            subject: ConditionSubject::Source,
+                            quantity: QueryQuantity {
+                                domain: QueryDomain::TurnHistory(TurnMetric::MaxPlayerLifeLost {
+                                    scope: ZoneScope::Opponent,
+                                }),
+                                predicate: ObjectPredicate::default(),
+                                reduction: QueryReduction::Count,
+                            },
+                            minimum: 3,
+                        },
+                    }),
+                }),
+            })
+        );
+        assert_eq!(run_lower(5, &opp_max_life_lost).unwrap(), None);
     }
 }

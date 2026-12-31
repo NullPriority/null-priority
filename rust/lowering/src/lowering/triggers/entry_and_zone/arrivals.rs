@@ -1088,9 +1088,10 @@ fn lower_turned_face_up_branch(
     aggregate: bool,
     limit: Option<UsageLimit>,
 ) -> LoweringResult<Option<PermanentEnterBranch>> {
-    let mut subject = SubjectRelation::Any;
+    let mut subject: Option<SubjectRelation> = None;
+    let mut controller_seen = false;
+    let mut actor: Option<PlayerRelation> = None;
     let mut predicate = battlefield_predicate();
-    let mut actor = PlayerRelation::Any;
 
     if let Some(cond) = condition {
         let Some(clauses) = flatten_all(cond) else {
@@ -1098,24 +1099,32 @@ fn lower_turned_face_up_branch(
         };
         for clause in clauses {
             if let Some(val) = is_atom(clause, "card", "eq") {
-                if val.as_str() == Some("$source.ref") {
-                    subject = SubjectRelation::Source;
-                } else {
+                if subject.is_some() || val.as_str() != Some("$source.ref") {
                     return Ok(None);
                 }
+                subject = Some(SubjectRelation::Source);
+            } else if let Some(val) = is_atom(clause, "card", "ne") {
+                if subject.is_some() || val.as_str() != Some("$source.ref") {
+                    return Ok(None);
+                }
+                subject = Some(SubjectRelation::Other);
             } else if let Some(val) = is_atom(clause, "controller", "eq") {
-                if is_source_controller(val) {
-                    predicate.controller = ControllerRelation::ContextController;
-                } else {
+                if controller_seen || !is_source_controller(val) {
                     return Ok(None);
                 }
-            } else if let Some(val) = is_atom(clause, "actor", "eq") {
-                if is_source_controller(val) {
-                    actor = PlayerRelation::Controller;
-                } else {
+                controller_seen = true;
+                predicate.controller = ControllerRelation::ContextController;
+            } else if let Some(val) = is_atom(clause, "turn_face_up_actor", "eq")
+                .or_else(|| is_atom(clause, "actor", "eq"))
+            {
+                if actor.is_some() || !is_source_controller(val) {
                     return Ok(None);
                 }
+                actor = Some(PlayerRelation::Controller);
             } else if let Some(val) = is_atom(clause, "types", "contains_any") {
+                if !predicate.types_any.is_empty() {
+                    return Ok(None);
+                }
                 predicate.types_any = parse_card_type_list(val)?;
             } else {
                 return Ok(None);
@@ -1126,9 +1135,9 @@ fn lower_turned_face_up_branch(
     let sub = build_sub(
         source,
         Timing::TurnedFaceUp {
-            subject,
+            subject: subject.unwrap_or(SubjectRelation::Any),
             predicate,
-            actor,
+            actor: actor.unwrap_or(PlayerRelation::Any),
         },
         aggregate,
         limit,
@@ -2262,6 +2271,7 @@ mod tests {
                         subject: RuntimeBecameTargetSubject::Source,
                         stack_controller: PlayerRelation::Opponent,
                         stack_kinds: Vec::new(),
+                        first_time_each_turn: false,
                     }
                 );
             }

@@ -1689,10 +1689,17 @@ fn printed_x_units(
                         }
                     }
                     crate::lowering::costs::announced_x::PrintedXTargetShape::AnnouncedCountParameter(cp) => {
-                        Err(LoweringError::native(format!(
-                            "Printed X count_parameter (selection={:?}, x_units={}) has no CostSpec::target_shape or runtime TargetCount::AnnouncedX admission support yet",
-                            cp.selection, spec.x_units
-                        )))
+                        let _ = cp.to_target_count()?;
+                        if ability.has_capability("target.cardinality.mana_announced_x")
+                            || ability.has_capability(DECLARED_AMOUNT_CAPABILITY)
+                        {
+                            Ok(spec.x_units)
+                        } else {
+                            Err(LoweringError::native(format!(
+                                "Printed X count_parameter (selection={:?}, x_units={}) lacks target.cardinality.mana_announced_x capability",
+                                cp.selection, spec.x_units
+                            )))
+                        }
                     }
                     crate::lowering::costs::announced_x::PrintedXTargetShape::AnnouncedManaValueLimit(amvl) => {
                         Err(LoweringError::native(format!(
@@ -8672,7 +8679,7 @@ mod tests {
             .to_string();
         assert!(inc_err.contains("increment=1"));
 
-        // Fail closed on count_parameter and announced_mana_value_limit
+        // Announced count_parameter lowers X units when capability-backed, and fails closed without capability.
         let cp_x = AbilityIR {
             capability_dependencies: vec!["target.cardinality.mana_announced_x".to_string()],
             target_schema: Some(json!({
@@ -8684,10 +8691,26 @@ mod tests {
             })),
             ..dmg_x.clone()
         };
-        let cp_err = lower_spell_cost(&LoweringContext::new(&dmg_rec, &dmg_prog, 6), &cp_x)
-            .expect_err("count_parameter must fail closed")
+        let cp_spec = lower_spell_cost(&LoweringContext::new(&dmg_rec, &dmg_prog, 6), &cp_x)
+            .expect("capability-backed count_parameter should lower x_units")
+            .expect("some cost");
+        assert_eq!(cp_spec.x_units, 1);
+
+        let cp_x_no_cap = AbilityIR {
+            capability_dependencies: Vec::new(),
+            ..cp_x.clone()
+        };
+        let cp_err = lower_spell_cost(&LoweringContext::new(&dmg_rec, &dmg_prog, 6), &cp_x_no_cap)
+            .expect_err("count_parameter without capability must fail closed")
             .to_string();
-        assert!(cp_err.contains("CostSpec::target_shape"));
+        assert!(cp_err.contains("target.cardinality.mana_announced_x"));
+
+        let xx_rec = base_record("oid", "Tap X.", Some("{X}{X}{R}"));
+        let xx_prog = base_program("oid", "Tap X.", Some("{X}{X}{R}"), vec![cp_x.clone()]);
+        let xx_spec = lower_spell_cost(&LoweringContext::new(&xx_rec, &xx_prog, 6), &cp_x)
+            .expect("XX count_parameter should preserve x_units=2")
+            .expect("some cost");
+        assert_eq!(xx_spec.x_units, 2);
 
         let amvl_x = AbilityIR {
             capability_dependencies: vec!["target.mana_value.announced_cast_x_equal".to_string()],

@@ -710,4 +710,57 @@ mod tests {
         assert_eq!(self_fight[0].target, DamageTarget::Object(alpha));
         assert_eq!(self_fight[0].amount, 4);
     }
+
+    #[test]
+    fn noncombat_creature_damage_uses_power_even_when_toughness_exceeds_power() {
+        let (catalog, state) = setup(
+            vec![
+                creature_def("attacker", 1, 4, vec![Keyword::Trample]),
+                creature_def("blocker", 2, 5, vec![]),
+            ],
+            vec![
+                ("attacker", A, Zone::Battlefield),
+                ("blocker", B, Zone::Battlefield),
+            ],
+        );
+        let attacker = ref_of(&state, "attacker");
+        let blocker = ref_of(&state, "blocker");
+
+        // Fight uses power (1 and 2), never toughness (4 and 5).
+        let fight = prepare_creature_damage(
+            &state,
+            &catalog,
+            Some(attacker),
+            Some(blocker),
+            CreatureDamageMode::Fight,
+        )
+        .unwrap();
+        assert_eq!(fight.len(), 2);
+        assert_eq!((fight[0].target, fight[0].amount), (DamageTarget::Object(blocker), 1));
+        assert_eq!((fight[1].target, fight[1].amount), (DamageTarget::Object(attacker), 2));
+
+        // One-sided bite uses power (1), never toughness (4).
+        let bite = prepare_creature_damage(
+            &state,
+            &catalog,
+            Some(attacker),
+            Some(blocker),
+            CreatureDamageMode::OneSided,
+        )
+        .unwrap();
+        assert_eq!(bite.len(), 1);
+        assert_eq!((bite[0].target, bite[0].amount), (DamageTarget::Object(blocker), 1));
+
+        // TrampleExcess uses power (1), never toughness (4); zero excess is omitted.
+        let excess = prepare_creature_damage(
+            &state,
+            &catalog,
+            Some(attacker),
+            Some(blocker),
+            CreatureDamageMode::TrampleExcess,
+        )
+        .unwrap();
+        assert_eq!(excess.len(), 1);
+        assert_eq!((excess[0].target, excess[0].amount), (DamageTarget::Object(blocker), 1));
+    }
 }

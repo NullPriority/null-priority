@@ -797,6 +797,8 @@ pub struct TimedModifier {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(super) added_subtypes: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) replaced_creature_type: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) base_power: Option<i32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) base_toughness: Option<i32>,
@@ -835,6 +837,7 @@ impl TimedModifier {
             keyword_loss: Vec::new(),
             added_card_types: Vec::new(),
             added_subtypes: Vec::new(),
+            replaced_creature_type: None,
             base_power: None,
             base_toughness: None,
             set_colors: None,
@@ -2387,6 +2390,7 @@ pub(crate) fn add_zone_object_keywords(
         keyword_loss: Vec::new(),
         added_card_types: Vec::new(),
         added_subtypes: Vec::new(),
+        replaced_creature_type: None,
         base_power: None,
         base_toughness: None,
         set_colors: None,
@@ -2775,6 +2779,7 @@ pub fn set_source_characteristics_until_end_of_turn(
         keyword_timestamp,
         added_card_types: card_types.unwrap_or_default(),
         added_subtypes: subtypes.unwrap_or_default(),
+        replaced_creature_type: None,
         base_power,
         base_toughness,
         set_colors: colors,
@@ -2864,6 +2869,7 @@ pub fn add_until_end_of_turn_set(
             keyword_loss: keyword_loss.clone(),
             added_card_types: Vec::new(),
             added_subtypes: Vec::new(),
+            replaced_creature_type: None,
             base_power: None,
             base_toughness: None,
             set_colors: None,
@@ -2875,6 +2881,36 @@ pub fn add_until_end_of_turn_set(
             copy_timestamp: None,
         }));
     Ok(())
+}
+
+/// Install a Layer 4 creature-subtype replacement (CR 205.1a / 205.3m) on live
+/// battlefield recipients until end of turn. Clears `all_creature_types` and
+/// prior creature subtypes while preserving non-creature subtypes.
+pub fn set_creature_type_until_end_of_turn(
+    state: &mut State,
+    catalog: &Catalog,
+    recipients: &[ObjectRef],
+    creature_type: String,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 || !valid_replaced_creature_type(&creature_type) {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "unsupported timed creature subtype replacement",
+        ));
+    }
+    validate_temporary_recipients(state, recipients)?;
+    if recipients.is_empty() {
+        return Ok(false);
+    }
+    let applied_turn = state.turn_sequence();
+    state
+        .continuous_effects
+        .extend(recipients.iter().map(|&target| TimedModifier {
+            duration: Duration::UntilEndOfTurn,
+            replaced_creature_type: Some(creature_type.clone()),
+            ..TimedModifier::empty_at(target, applied_turn)
+        }));
+    Ok(true)
 }
 
 /// The resolving operation supplies one checked, untargeted receiver set.
@@ -2918,6 +2954,14 @@ fn valid_added_card_types(types: &[CardType]) -> bool {
             .iter()
             .enumerate()
             .all(|(index, card_type)| !types[..index].contains(card_type))
+}
+
+fn valid_replaced_creature_type(subtype: &str) -> bool {
+    !subtype.is_empty()
+        && subtype.trim() == subtype
+        && subtype.chars().count() <= 256
+        && !subtype.chars().any(char::is_control)
+        && subtype == subtype.to_ascii_lowercase()
 }
 
 fn valid_added_subtypes(subtypes: &[String]) -> bool {
@@ -3067,6 +3111,21 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
                     && effect.base_toughness.is_none()
                     && effect.modifier.is_empty()
                     && valid_added_card_types(&effect.added_card_types)
+            }
+            None if effect.replaced_creature_type.is_some() => {
+                catalog.schema_version() >= 6
+                    && effect.duration == Duration::UntilEndOfTurn
+                    && effect.added_card_types.is_empty()
+                    && effect.added_subtypes.is_empty()
+                    && effect.keyword_loss.is_empty()
+                    && effect.base_power.is_none()
+                    && effect.base_toughness.is_none()
+                    && effect.copy_values.is_none()
+                    && effect.modifier.is_empty()
+                    && effect
+                        .replaced_creature_type
+                        .as_deref()
+                        .is_some_and(valid_replaced_creature_type)
             }
             None if !effect.added_subtypes.is_empty() => {
                 catalog.schema_version() >= 6

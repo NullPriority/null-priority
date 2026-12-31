@@ -211,6 +211,118 @@ pub(super) fn modify_source(
     apply_eot_modifiers(state, catalog, entry, &[source], EotPayload::Fixed(modifier))
 }
 
+/// Apply `modifier` until end of turn strictly to the entering permanent's exact
+/// incarnation carried in `entry.trigger_context` (CR 400.7, CR 611.2c, CR 613).
+///
+/// Never defaults to the source permanent or target slot 0. Returns `Ok(false)`
+/// when the entering object has left the battlefield or phased out.
+pub(super) fn modify_bound_entry_object(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    modifier: &Modifier,
+) -> Result<bool, Error> {
+    if !modifier.is_valid() {
+        return Err(invalid_artifact("invalid bound entry object modifier"));
+    }
+    let entrant = match &entry.trigger_context {
+        events::TriggerContext::Entry { permanent } => *permanent,
+        events::TriggerContext::SubscribedZone { subject, event } => {
+            match events::event_at(state, *event).map(|row| &row.kind) {
+                Some(EventKind::ZoneChanged {
+                    destination: Zone::Battlefield,
+                    to: Some(arrival),
+                    ..
+                }) if *arrival == *subject => *subject,
+                _ => {
+                    return Err(invalid_state(
+                        "bound entry object modifier requires a battlefield entry event",
+                    ));
+                }
+            }
+        }
+        _ => {
+            return Err(invalid_state(
+                "bound entry object modifier requires an entry trigger context",
+            ));
+        }
+    };
+    if modifier.is_empty()
+        || !state
+            .object(entrant)
+            .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+    {
+        return Ok(false);
+    }
+    apply_eot_modifiers(
+        state,
+        catalog,
+        entry,
+        &[entrant],
+        EotPayload::Fixed(modifier),
+    )
+}
+
+/// Resolve dynamic `AmountExpr` stat deltas and apply them with `keywords` until
+/// end of turn strictly to the attacking creature carried in
+/// `events::TriggerContext::Attack` (CR 107.1a, CR 611.2c, CR 613).
+///
+/// Never defaults to the source permanent or target slot 0. Returns `Ok(false)`
+/// when the attacker has left the battlefield, phased out, or the resolved
+/// modifier is empty.
+pub(super) fn modify_bound_attacker_dynamic(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    power_amount: &AmountExpr,
+    toughness_amount: &AmountExpr,
+    keywords: &[Keyword],
+) -> Result<bool, Error> {
+    if !keywords_unique(keywords) {
+        return Err(invalid_artifact(
+            "duplicate keywords in dynamic bound attacker modifier",
+        ));
+    }
+    let events::TriggerContext::Attack { attacker, .. } = entry.trigger_context else {
+        return Err(invalid_state(
+            "dynamic bound attacker modifier requires an attack trigger context",
+        ));
+    };
+    if !state
+        .object(attacker)
+        .is_ok_and(|card| card.zone == Zone::Battlefield && !card.phased_out)
+    {
+        return Ok(false);
+    }
+    let power = amounts::signed_value(state, catalog, entry, power_amount)?;
+    let toughness = if toughness_amount == power_amount {
+        power
+    } else {
+        amounts::signed_value(state, catalog, entry, toughness_amount)?
+    };
+    let modifier = Modifier {
+        granted_abilities: Vec::new(),
+        power,
+        toughness,
+        keywords: keywords.to_vec(),
+        remove_keywords: Vec::new(),
+        protection: Vec::new(),
+    };
+    if modifier.is_empty() {
+        return Ok(false);
+    }
+    if !modifier.is_valid() {
+        return Err(invalid_artifact("invalid dynamic bound attacker modifier"));
+    }
+    apply_eot_modifiers(
+        state,
+        catalog,
+        entry,
+        &[attacker],
+        EotPayload::Fixed(&modifier),
+    )
+}
+
 #[allow(dead_code)]
 pub(super) fn modify_source_quantity(
     state: &mut State,
@@ -427,6 +539,17 @@ pub(super) fn attach_source(
     } else {
         AttachmentPurpose::Effect
     };
+    attach_equipment(state, catalog, entry, source, target, purpose)
+}
+
+fn attach_equipment(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    source: ObjectRef,
+    target: ObjectRef,
+    purpose: AttachmentPurpose<'_>,
+) -> Result<bool, Error> {
     let Some(prepared) =
         attachments::prepare_equipment_attachment(state, catalog, source, target, purpose)?
     else {
@@ -448,6 +571,49 @@ pub(super) fn attach_source(
         false,
     )?;
     Ok(true)
+}
+
+/// The Equipment is the trigger's only target. The creature is the exact
+/// arrival, including its incarnation, and need not still have the same
+/// controller or creature subtype. The source need not still be present.
+pub(super) fn attach_target_to_entry(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target: u8,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6
+        || entry.object.kind != StackKind::TriggeredAbility
+        || entry.object.source.is_none()
+        || target != 0
+        || entry.paid_cost.is_some()
+        || entry.triggered_target_groups.len() != 1
+    {
+        return Err(invalid_state("invalid entry attachment declaration"));
+    }
+    let equipment = match bindings::bound_target_group(entry, u16::from(target))? {
+        [] => return Ok(false),
+        [crate::game::wire::Target::Object { object }] => *object,
+        _ => return Err(invalid_state("expected up to one Equipment target")),
+    };
+    let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context else {
+        return Err(invalid_state("entry attachment lost its arrival context"));
+    };
+    if !entry.trigger_occurrence.is_some_and(|receipt| receipt.cause == event)
+        || !matches!(
+            events::event_at(state, event).map(|row| &row.kind),
+            Some(EventKind::ZoneChanged {
+                origin, destination: Zone::Battlefield, to: Some(arrival), entry: Some(facts), ..
+            }) if *origin != Zone::Battlefield && *arrival == subject && facts.reference == subject
+        )
+    {
+        return Err(invalid_state("entry attachment differs from its committed arrival"));
+    }
+
+    // Resolution has already rechecked the controlled Equipment target.
+    // Effect attachment checks the untargeted recipient (including protection)
+    // and returns false for an illegal, absent or already attached pair.
+    attach_equipment(state, catalog, entry, equipment, subject, AttachmentPurpose::Effect)
 }
 
 /// Attach `entry.object.source` to the entering permanent from `entry.trigger_context`
@@ -472,32 +638,7 @@ pub(super) fn attach_source_to_entry(
         events::TriggerContext::SubscribedZone { subject, .. } => *subject,
         _ => return Ok(false),
     };
-    let Some(prepared) = attachments::prepare_equipment_attachment(
-        state,
-        catalog,
-        source,
-        entry_obj,
-        AttachmentPurpose::Effect,
-    )?
-    else {
-        return Ok(false);
-    };
-    state
-        .attach_to_object_with_effect(prepared.source, prepared.recipient, prepared.effect)
-        .map_err(|error| effect_error(entry, error))?;
-    emit_attachment_event(
-        state,
-        catalog,
-        entry,
-        EventKind::AttachmentChanged {
-            source: prepared.source,
-            target: prepared.recipient,
-            previous: prepared.previous,
-        },
-        prepared.source,
-        false,
-    )?;
-    Ok(true)
+    attach_equipment(state, catalog, entry, source, entry_obj, AttachmentPurpose::Effect)
 }
 
 /// Attach the entering permanent from `entry.trigger_context`
@@ -514,32 +655,7 @@ pub(super) fn attach_entry_to_target(
         events::TriggerContext::SubscribedZone { subject, .. } => *subject,
         _ => return Ok(false),
     };
-    let Some(prepared) = attachments::prepare_equipment_attachment(
-        state,
-        catalog,
-        entry_obj,
-        target,
-        AttachmentPurpose::Effect,
-    )?
-    else {
-        return Ok(false);
-    };
-    state
-        .attach_to_object_with_effect(prepared.source, prepared.recipient, prepared.effect)
-        .map_err(|error| effect_error(entry, error))?;
-    emit_attachment_event(
-        state,
-        catalog,
-        entry,
-        EventKind::AttachmentChanged {
-            source: prepared.source,
-            target: prepared.recipient,
-            previous: prepared.previous,
-        },
-        prepared.source,
-        false,
-    )?;
-    Ok(true)
+    attach_equipment(state, catalog, entry, entry_obj, target, AttachmentPurpose::Effect)
 }
 
 /// Resolve `Operation::UnattachSource` (CR 702.151b Reconfigure unattach).
@@ -688,6 +804,7 @@ mod tests {
             trigger_source_damage: None,
             triggered_modes: Vec::new(),
             triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
             trigger_declaration: None,
             trigger_occurrence: None,
             counter_target_snapshot: None,
@@ -1085,6 +1202,232 @@ mod tests {
                 &invalid_empty,
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn modify_bound_entry_object_targets_distinct_incarnation_and_expires() {
+        let catalog = fixture_catalog_v6(vec![creature_def()]).unwrap();
+        let owner = SeatId(0);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "bound-entry-modifier-test".into(),
+                seed: 19,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let ids = state.objects_in(owner, Zone::Battlefield);
+        let source = state.card(ids[0]).unwrap().reference();
+        let entrant = state.card(ids[1]).unwrap().reference();
+        let boost = Modifier {
+            granted_abilities: Vec::new(),
+            power: 2,
+            toughness: 0,
+            keywords: vec![Keyword::Haste],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+        };
+
+        // Wrong trigger context fails closed.
+        let wrong_ctx = test_entry(owner, Some(source));
+        assert!(modify_bound_entry_object(&mut state, &catalog, &wrong_ctx, &boost).is_err());
+
+        // Distinct source vs entrant; removing source before resolution still buffs entrant.
+        let mut entry = test_entry(owner, Some(source));
+        entry.trigger_context = events::TriggerContext::Entry { permanent: entrant };
+        state.move_object(source, Zone::Graveyard, None).unwrap();
+        assert!(modify_bound_entry_object(&mut state, &catalog, &entry, &boost).unwrap());
+        let facts = layers::current_characteristics(&state, &catalog, entrant)
+            .unwrap()
+            .unwrap();
+        assert_eq!((facts.power, facts.toughness), (Some(4), Some(2)));
+        assert!(facts.has_keyword(Keyword::Haste));
+
+        // End of turn expires the modifier cleanly.
+        layers::expire_end_of_turn(&mut state);
+        let expired = layers::current_characteristics(&state, &catalog, entrant)
+            .unwrap()
+            .unwrap();
+        assert_eq!((expired.power, expired.toughness), (Some(2), Some(2)));
+        assert!(!expired.has_keyword(Keyword::Haste));
+
+        // Leaving and re-entering creates a distinct incarnation (CR 400.7).
+        let gy = state.move_object(entrant, Zone::Graveyard, None).unwrap();
+        let reentered = state
+            .move_object(gy, Zone::Battlefield, Some(owner))
+            .unwrap();
+        assert_ne!(reentered.incarnation, entrant.incarnation);
+        assert!(!modify_bound_entry_object(&mut state, &catalog, &entry, &boost).unwrap());
+        let reentered_facts = layers::current_characteristics(&state, &catalog, reentered)
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (reentered_facts.power, reentered_facts.toughness),
+            (Some(2), Some(2))
+        );
+    }
+
+    #[test]
+    fn modify_bound_attacker_dynamic_evaluates_query_and_skips_departed() {
+        use crate::game::artifacts::quantity::{QueryDomain, QueryQuantity};
+        use crate::game::artifacts::ControllerRelation;
+        use crate::game::combat::AttackRecipient;
+
+        let catalog = fixture_catalog_v6(vec![creature_def()]).unwrap();
+        let owner = SeatId(0);
+        let opponent = SeatId(1);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "bound-attacker-dynamic-test".into(),
+                seed: 23,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let ids = state.objects_in(owner, Zone::Battlefield);
+        let source = state.card(ids[0]).unwrap().reference();
+        let attacker = state.card(ids[1]).unwrap().reference();
+        let creature_count = AmountExpr::PublicQuery {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: ControllerRelation::ContextController,
+                    types_all: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            },
+            read: ObjectRead::Current,
+        };
+
+        // Non-attack trigger context fails closed.
+        let wrong_ctx = test_entry(owner, Some(source));
+        assert!(
+            modify_bound_attacker_dynamic(
+                &mut state,
+                &catalog,
+                &wrong_ctx,
+                &creature_count,
+                &creature_count,
+                &[],
+            )
+            .is_err()
+        );
+
+        let mut entry = test_entry(owner, Some(source));
+        entry.trigger_context = events::TriggerContext::Attack {
+            declaration: EventId(1),
+            member: 0,
+            attacker,
+            recipient: AttackRecipient::Player(opponent),
+        };
+        assert!(
+            modify_bound_attacker_dynamic(
+                &mut state,
+                &catalog,
+                &entry,
+                &creature_count,
+                &creature_count,
+                &[],
+            )
+            .unwrap()
+        );
+        let src_facts = layers::current_characteristics(&state, &catalog, source)
+            .unwrap()
+            .unwrap();
+        let atk_facts = layers::current_characteristics(&state, &catalog, attacker)
+            .unwrap()
+            .unwrap();
+        assert_eq!((src_facts.power, src_facts.toughness), (Some(2), Some(2)));
+        assert_eq!((atk_facts.power, atk_facts.toughness), (Some(4), Some(4)));
+
+        // Duplicate keyword fails closed.
+        assert!(
+            modify_bound_attacker_dynamic(
+                &mut state,
+                &catalog,
+                &entry,
+                &AmountExpr::Fixed(0),
+                &AmountExpr::Fixed(0),
+                &[Keyword::Haste, Keyword::Haste],
+            )
+            .is_err()
+        );
+
+        // Departed attacker skips cleanly.
+        state.move_object(attacker, Zone::Graveyard, None).unwrap();
+        assert!(
+            !modify_bound_attacker_dynamic(
+                &mut state,
+                &catalog,
+                &entry,
+                &creature_count,
+                &creature_count,
+                &[],
+            )
+            .unwrap()
         );
     }
 }

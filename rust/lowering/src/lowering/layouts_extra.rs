@@ -305,6 +305,15 @@ pub struct ValidatedFuseHalf {
     pub colors: Vec<ManaColor>,
 }
 
+/// Validated per-door unlock cost specification for a Room split card (CR 709.5d).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ValidatedRoomUnlockSpec {
+    pub door: String,
+    pub mana_cost: ManaCost,
+    pub extended_mana: Option<ExtendedManaCost>,
+    pub is_left_face: bool,
+}
+
 // ---------------------------------------------------------------------------
 // Top-level dispatch hook for `lower_single_ability`
 // ---------------------------------------------------------------------------
@@ -998,6 +1007,42 @@ fn is_room_shared_type_marker(ability: &AbilityIR) -> bool {
             .any(|h| h.get("form").and_then(Value::as_str) == Some(SHARED_TYPE_FORM_NAME))
 }
 
+/// Extract each Room door's own printed unlock mana cost (CR 709.5d).
+///
+/// Ensures each door is priced strictly from its own face so front-face costs are
+/// never applied to the opposite door.
+pub fn extract_room_unlock_specs(
+    ctx: &LoweringContext<'_>,
+) -> LoweringResult<[ValidatedRoomUnlockSpec; 2]> {
+    let split = validate_split_faces(ctx.record, ctx.program, ctx.schema_version)?;
+    if split.subfamily != SplitSubfamily::Room {
+        return Err(LoweringError::native(format!(
+            "Room unlock specs require a Room split card (got {:?})",
+            split.subfamily
+        )));
+    }
+    let build_door = |face: &ValidatedFaceHeader<'_>, is_left_face: bool| -> LoweringResult<ValidatedRoomUnlockSpec> {
+        let side = if is_left_face { "left" } else { "right" };
+        let raw_cost = face.face.mana_cost.as_deref().ok_or_else(|| {
+            LoweringError::native(format!(
+                "Room {side} door {:?} requires a printed mana cost to unlock",
+                face.face.name
+            ))
+        })?;
+        let (mana_cost, extended_mana) = parse_ordinary_or_hybrid_mana_cost(
+            raw_cost,
+            &format!("Room {side} door {:?}", face.face.name),
+        )?;
+        Ok(ValidatedRoomUnlockSpec {
+            door: face.face.name.clone(),
+            mana_cost,
+            extended_mana,
+            is_left_face,
+        })
+    };
+    Ok([build_door(&split.left, true)?, build_door(&split.right, false)?])
+}
+
 fn validate_room_shared_type_marker(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
@@ -1014,6 +1059,15 @@ fn validate_room_shared_type_marker(
             "Room shared-type marker requires two Enchantment — Room faces",
         ));
     }
+    if let Some(face_id) = ability.resolved_face_id()
+        && face_id != left.face_id
+        && face_id != right.face_id
+    {
+        return Err(LoweringError::native(format!(
+            "Room shared-type marker face_id {face_id:?} does not match either Room face ({:?}, {:?})",
+            left.face_id, right.face_id
+        )));
+    }
     if !ability.has_capability(CAP_SHARED_TYPE_DOORS) {
         return Err(LoweringError::native(
             "Room shared-type marker requires permanent.shared_type_doors.lifecycle capability",
@@ -1027,6 +1081,15 @@ fn validate_room_door_trigger(
     ability: &AbilityIR,
 ) -> LoweringResult<String> {
     let (left, right) = validate_two_named_faces(ctx.record, ctx.program, "Room trigger")?;
+    if let Some(face_id) = ability.resolved_face_id()
+        && face_id != left.face_id
+        && face_id != right.face_id
+    {
+        return Err(LoweringError::native(format!(
+            "Room trigger face_id {face_id:?} does not match either Room face ({:?}, {:?})",
+            left.face_id, right.face_id
+        )));
+    }
     if !ability.has_capability(CAP_ROOM_UNLOCK_EVENT) {
         return Err(LoweringError::native(
             "Room trigger requires trigger.event.room_unlock capability",
@@ -3281,6 +3344,25 @@ mod tests {
             validate_room_door_trigger(&r_ctx, &r_trigger).unwrap(),
             "Cramped Vents"
         );
+
+        // Room per-door unlock specs keep each face's own printed mana cost.
+        let [left_spec, right_spec] = extract_room_unlock_specs(&r_ctx).unwrap();
+        assert_eq!(left_spec.door, "Cramped Vents");
+        assert!(left_spec.is_left_face);
+        assert_eq!(left_spec.mana_cost.generic, 3);
+        assert_eq!(left_spec.mana_cost.colored, [0, 0, 1, 0, 0, 0]);
+        assert_eq!(right_spec.door, "Access Maze");
+        assert!(!right_spec.is_left_face);
+        assert_eq!(right_spec.mana_cost.generic, 5);
+        assert_eq!(right_spec.mana_cost.colored, [0, 0, 2, 0, 0, 0]);
+
+        // Room trigger with a bogus face_id fails closed.
+        let mut bad_face_trigger = r_trigger.clone();
+        bad_face_trigger.face_id = Some("Nonexistent Door".to_string());
+        assert!(validate_room_door_trigger(&r_ctx, &bad_face_trigger).is_err());
+
+        // Non-Room split card is rejected by extract_room_unlock_specs.
+        assert!(extract_room_unlock_specs(&s_ctx).is_err());
 
         // Class nested `ability` and `fragment.value`
         let (c_rec, c_prog) = single_face_record(

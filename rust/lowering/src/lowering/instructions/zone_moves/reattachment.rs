@@ -171,6 +171,38 @@ pub(crate) fn parse_attachment_return(
         "reanimate.attachment_return.transformed",
     )?;
 
+    // The nested version carries the destination. Validate the complete
+    // tuple before lowering drops that version. Otherwise e.g. v1 any /
+    // immediate / false silently aliases v2's return-to-hand instruction.
+    if !matches!(
+        (nested_sv, graveyard_scope, timing, transformed),
+        (
+            1,
+            AttachmentReturnGraveyardScope::Controller,
+            AttachmentReturnTiming::Immediate,
+            false
+        ) | (
+            1,
+            AttachmentReturnGraveyardScope::Any,
+            AttachmentReturnTiming::NextEndStep,
+            false
+        ) | (
+            1,
+            AttachmentReturnGraveyardScope::Any,
+            AttachmentReturnTiming::Immediate,
+            true
+        ) | (
+            2,
+            AttachmentReturnGraveyardScope::Any,
+            AttachmentReturnTiming::Immediate,
+            false
+        )
+    ) {
+        return Err(LoweringError::native(format!(
+            "unsupported attachment_return tuple version={nested_sv} scope={graveyard_scope:?} timing={timing:?} transformed={transformed}"
+        )));
+    }
+
     Ok(AttachmentReturnSpec {
         inner_schema_version: inner_sv,
         nested_schema_version: nested_sv,
@@ -325,6 +357,47 @@ mod tests {
 
     fn as_map(value: Value) -> Map<String, Value> {
         value.as_object().expect("test JSON object").clone()
+    }
+
+    #[test]
+    fn reanimate_attachment_return_requires_a_supported_destination_tuple() {
+        // Template contract from attachment_source_return_model.py. This is
+        // the full cross product, including tuples which used to collapse.
+        let mut admitted = 0;
+        for version in [1_u16, 2] {
+            for scope in ["any", "controller"] {
+                for timing in ["immediate", "next_end_step"] {
+                    for transformed in [false, true] {
+                        let input = as_map(json!({
+                            "op": "reanimate", "schema_version": 7, "phase": "start",
+                            "source": "$attachment_departure.source",
+                            "attachment_return": {
+                                "schema_version": version,
+                                "graveyard_scope": scope,
+                                "timing": timing,
+                                "transformed": transformed,
+                            }
+                        }));
+                        let accepted = matches!(
+                            (version, scope, timing, transformed),
+                            (1, "controller", "immediate", false)
+                                | (1, "any", "next_end_step", false)
+                                | (1, "any", "immediate", true)
+                                | (2, "any", "immediate", false)
+                        );
+                        let parsed = parse_attachment_return(&input, 6);
+                        assert_eq!(parsed.is_ok(), accepted, "bad admission for {input:?}");
+                        if let Ok(spec) = parsed {
+                            admitted += 1;
+                            assert_eq!(spec.nested_schema_version, version);
+                            assert_eq!(spec.transformed, transformed);
+                        }
+                        assert!(parse_attachment_return(&input, 5).is_err());
+                    }
+                }
+            }
+        }
+        assert_eq!(admitted, 4);
     }
 
     #[test]

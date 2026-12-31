@@ -91,6 +91,8 @@ const TEMPLATE_CONTROLLER_BLOCK_IF: &str =
     "intrinsic-controller-battlefield-block-if-v1";
 const TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS: &str =
     "intrinsic-defending-player-battlefield-attack-unless-v1";
+const TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_IF: &str =
+    "intrinsic-defending-player-battlefield-attack-if-v1";
 const TEMPLATE_GLOBAL_KEYWORDLESS_ATTACK: &str = "global-keywordless-attack-prohibition-v1";
 const TEMPLATE_PUBLIC_STATE_ATTACK_UNLESS: &str = "intrinsic-public-state-attack-unless-v1";
 const TEMPLATE_PUBLIC_STATE_ATTACK_IF: &str = "intrinsic-public-state-attack-if-v1";
@@ -99,6 +101,8 @@ const TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS: &str =
 const TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_IF: &str = "intrinsic-public-state-attack-block-if-v1";
 const TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS: &str =
     "intrinsic-cast-noncreature-spell-this-turn-attack-unless-v1";
+const TEMPLATE_CAST_CREATURE_ATTACK_UNLESS: &str =
+    "intrinsic-cast-creature-spell-this-turn-attack-unless-v1";
 const TEMPLATE_PUBLIC_STATE_EVASION_AS_LONG_AS: &str =
     "intrinsic-public-state-evasion-as-long-as-v1";
 const TEMPLATE_PUBLIC_STATE_EVASION_IF: &str = "intrinsic-public-state-evasion-if-v1";
@@ -253,6 +257,16 @@ fn conditional_self_declaration_ability(
 fn noncreature_spells_cast_quantity() -> QueryQuantity {
     QueryQuantity {
         domain: QueryDomain::TurnHistory(TurnMetric::NoncreatureSpellsCast {
+            scope: ZoneScope::Controller,
+        }),
+        predicate: ObjectPredicate::default(),
+        reduction: QueryReduction::Count,
+    }
+}
+
+fn creature_spells_cast_quantity() -> QueryQuantity {
+    QueryQuantity {
+        domain: QueryDomain::TurnHistory(TurnMetric::CreatureSpellsCast {
             scope: ZoneScope::Controller,
         }),
         predicate: ObjectPredicate::default(),
@@ -418,6 +432,7 @@ fn is_supported_static_shell(
     let expected_coverage = match ability.template_id() {
         Some(
             TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS
+            | TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_IF
             | TEMPLATE_ATTACK_PROHIBITION
             | TEMPLATE_ATTACK_NOT_ALONE
             | TEMPLATE_ATTACK_EACH_COMBAT
@@ -425,7 +440,8 @@ fn is_supported_static_shell(
             | TEMPLATE_GLOBAL_KEYWORDLESS_ATTACK
             | TEMPLATE_PUBLIC_STATE_ATTACK_UNLESS
             | TEMPLATE_PUBLIC_STATE_ATTACK_IF
-            | TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS,
+            | TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS
+            | TEMPLATE_CAST_CREATURE_ATTACK_UNLESS,
         ) => expected_attack,
         Some(
             TEMPLATE_CONTROLLER_PARTICIPATION
@@ -1742,23 +1758,37 @@ fn lower_defending_battlefield_attack_unless(
     ctx: &LoweringContext<'_>,
     val: &Map<String, Value>,
 ) -> LoweringResult<AbilityKind> {
+    lower_defending_battlefield_attack_condition(
+        ctx,
+        val,
+        TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS,
+        false,
+    )
+}
+
+fn lower_defending_battlefield_attack_condition(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+    template_id: &str,
+    applies_when_condition: bool,
+) -> LoweringResult<AbilityKind> {
     if ctx.schema_version < 6 {
         return Err(LoweringError::native(
-            "defending-player battlefield attack-unless requires schema-v6",
+            "defending-player battlefield attack condition requires schema-v6",
         ));
     }
     if !has_expected_envelope(
         val,
-        TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS,
+        template_id,
         "self",
         "prohibit",
         0,
         "attack",
-        false,
+        applies_when_condition,
         false,
     ) {
         return Err(LoweringError::native(
-            "unsupported defending-player battlefield attack-unless envelope",
+            "unsupported defending-player battlefield attack condition envelope",
         ));
     }
     let (subject, opposing, matching) = get_predicate_parts(val)?;
@@ -2003,6 +2033,16 @@ fn lower_defending_battlefield_attack_unless(
         predicates_any.push(out);
     }
 
+    let (minimum, maximum) = if applies_when_condition {
+        if minimum != 1 || maximum.is_some() {
+            return Err(LoweringError::native(
+                "defending-player battlefield attack-if requires minimum 1 and no maximum",
+            ));
+        }
+        (0, Some(0))
+    } else {
+        (minimum, maximum)
+    };
     let declaration_rule = DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
         predicates_any,
         minimum,
@@ -2502,14 +2542,43 @@ fn lower_cast_noncreature_attack_unless(
     ctx: &LoweringContext<'_>,
     val: &Map<String, Value>,
 ) -> LoweringResult<AbilityKind> {
+    lower_cast_spell_kind_attack_unless(
+        ctx,
+        val,
+        TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS,
+        "cast_noncreature_spell",
+        noncreature_spells_cast_quantity(),
+    )
+}
+
+fn lower_cast_creature_attack_unless(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    lower_cast_spell_kind_attack_unless(
+        ctx,
+        val,
+        TEMPLATE_CAST_CREATURE_ATTACK_UNLESS,
+        "cast_creature_spell",
+        creature_spells_cast_quantity(),
+    )
+}
+
+fn lower_cast_spell_kind_attack_unless(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+    template_id: &str,
+    expected_fact: &str,
+    quantity: QueryQuantity,
+) -> LoweringResult<AbilityKind> {
     if ctx.schema_version < 6 {
-        return Err(LoweringError::native(
-            "cast-noncreature attack-unless requires schema-v6",
-        ));
+        return Err(LoweringError::native(format!(
+            "{expected_fact} attack-unless requires schema-v6"
+        )));
     }
     if !has_expected_envelope(
         val,
-        TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS,
+        template_id,
         "self",
         "prohibit",
         0,
@@ -2517,35 +2586,35 @@ fn lower_cast_noncreature_attack_unless(
         false,
         false,
     ) {
-        return Err(LoweringError::native(
-            "unsupported cast-noncreature attack-unless envelope",
-        ));
+        return Err(LoweringError::native(format!(
+            "unsupported {expected_fact} attack-unless envelope"
+        )));
     }
     let (subject, opposing, matching) = get_predicate_parts(val)?;
     if !is_default_declaration_predicate(subject, false, false)
         || !is_default_declaration_predicate(opposing, false, false)
         || !is_default_declaration_predicate(matching, false, false)
     {
-        return Err(LoweringError::native(
-            "unsupported cast-noncreature attack-unless predicate",
-        ));
+        return Err(LoweringError::native(format!(
+            "unsupported {expected_fact} attack-unless predicate"
+        )));
     }
     let cond = val
         .get("condition")
         .and_then(Value::as_object)
-        .ok_or_else(|| LoweringError::native("cast-noncreature condition must be an object"))?;
+        .ok_or_else(|| LoweringError::native("cast-spell attack-unless condition must be an object"))?;
     if cond.get("kind").and_then(Value::as_str) != Some("turn_history")
-        || cond.get("fact").and_then(Value::as_str) != Some("cast_noncreature_spell")
+        || cond.get("fact").and_then(Value::as_str) != Some(expected_fact)
         || cond.get("player").and_then(Value::as_str) != Some("source_controller")
     {
-        return Err(LoweringError::native(
-            "unsupported cast-noncreature attack-unless condition",
-        ));
+        return Err(LoweringError::native(format!(
+            "unsupported {expected_fact} attack-unless condition"
+        )));
     }
     conditional_self_declaration_ability(
         ctx.schema_version,
         PublicCondition::QuantityAtMost {
-            quantity: noncreature_spells_cast_quantity(),
+            quantity,
             maximum: 0,
         },
         DeclarationRestriction::CantAttack,
@@ -3279,12 +3348,21 @@ fn lower_declaration_restriction_fragment(
         Some(TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS) => {
             lower_cast_noncreature_attack_unless(ctx, val)
         }
+        Some(TEMPLATE_CAST_CREATURE_ATTACK_UNLESS) => lower_cast_creature_attack_unless(ctx, val),
         Some(TEMPLATE_PUBLIC_STATE_EVASION_AS_LONG_AS) => {
             lower_public_state_evasion_as_long_as(ctx, val)
         }
         Some(TEMPLATE_PUBLIC_STATE_EVASION_IF) => lower_public_state_evasion_if(ctx, val),
         Some(TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS) => {
             lower_defending_battlefield_attack_unless(ctx, val)
+        }
+        Some(TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_IF) => {
+            lower_defending_battlefield_attack_condition(
+                ctx,
+                val,
+                TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_IF,
+                true,
+            )
         }
         Some(other) => {
             if val.get("mode").and_then(Value::as_str) == Some("maximum_total_selections") {
@@ -3653,6 +3731,7 @@ pub fn lower_declaration_restriction(
             "cant_block" => DeclarationRestriction::CantBlock,
             "unblockable" | "cant_be_blocked" => DeclarationRestriction::CantBeBlocked,
             "cant_attack" => DeclarationRestriction::CantAttack,
+            "cant_attack_or_block" => DeclarationRestriction::CantAttackOrBlock,
             "flying" => DeclarationRestriction::Flying,
             "shadow" => DeclarationRestriction::Shadow,
             "horsemanship" => DeclarationRestriction::Horsemanship,
@@ -6255,5 +6334,113 @@ mod tests {
             "quantity": null
         }));
         assert!(lower_combat_restriction(&ctx_v6, &unknown).is_err());
+    }
+
+    #[test]
+    fn defending_player_battlefield_attack_if_lowers_to_zero_max_bound() {
+        let (record, program) = make_record();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let make_ability = |minimum: u32, maximum: Value, pred: Value| {
+            static_ability(
+                "oracle-1",
+                TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_IF,
+                "attack",
+                "self",
+                empty_pred(json!(null), json!([])),
+                empty_pred(json!(null), json!([])),
+                json!({
+                    "kind": "battlefield_count",
+                    "player": "defending_player",
+                    "predicates_any": [pred],
+                    "minimum": minimum,
+                    "maximum": maximum,
+                    "exclude_source": false,
+                    "compare_player": null
+                }),
+                true,
+            )
+        };
+
+        // Mogg Jailer: untapped creature with power <= 2.
+        let mut jailer_pred = empty_pred(
+            json!({"stat": "power", "operator": "le", "operand": "fixed", "value": 2}),
+            json!([]),
+        );
+        jailer_pred["types_any"] = json!(["Creature"]);
+        jailer_pred["tapped"] = json!(false);
+        let jailer = make_ability(1, Value::Null, jailer_pred);
+        match lower_combat_restriction(&ctx_v6, &jailer).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(modifier.declaration_rules.len(), 1);
+                assert!(matches!(
+                    &modifier.declaration_rules[0],
+                    DeclarationRestriction::CantAttackUnlessDefendingPlayerControls {
+                        predicates_any,
+                        minimum: 0,
+                        maximum: Some(0),
+                    } if predicates_any.len() == 1
+                        && predicates_any[0].types_any == vec![CardType::Creature]
+                        && predicates_any[0].tapped == Some(false)
+                        && predicates_any[0].power == Some(PowerBound::AtMost(2))
+                ));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Veteran Brawlers / Branded Brawlers: untapped land.
+        let mut land_pred = empty_pred(json!(null), json!([]));
+        land_pred["types_any"] = json!(["Land"]);
+        land_pred["tapped"] = json!(false);
+        let brawlers = make_ability(1, Value::Null, land_pred.clone());
+        assert!(lower_combat_restriction(&ctx_v6, &brawlers).is_ok());
+
+        // Reject unsupported minimum > 1 or non-null maximum for attack-if inversion.
+        assert!(lower_combat_restriction(&ctx_v6, &make_ability(2, Value::Null, land_pred.clone())).is_err());
+        assert!(lower_combat_restriction(&ctx_v6, &make_ability(1, json!(1), land_pred)).is_err());
+    }
+
+    #[test]
+    fn cast_creature_spell_attack_unless_lowers_to_turn_history_guard() {
+        let (record, program) = make_record();
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let make_ability = |fact: &str| {
+            static_ability(
+                "oracle-1",
+                TEMPLATE_CAST_CREATURE_ATTACK_UNLESS,
+                "attack",
+                "self",
+                empty_pred(json!(null), json!([])),
+                empty_pred(json!(null), json!([])),
+                json!({
+                    "kind": "turn_history",
+                    "fact": fact,
+                    "player": "source_controller"
+                }),
+                false,
+            )
+        };
+
+        let cohort = make_ability("cast_creature_spell");
+        match lower_combat_restriction(&ctx_v6, &cohort).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(modifier.declaration_rules, vec![DeclarationRestriction::CantAttack]);
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::QuantityAtMost {
+                        quantity: QueryQuantity {
+                            domain: QueryDomain::TurnHistory(TurnMetric::CreatureSpellsCast {
+                                scope: ZoneScope::Controller,
+                            }),
+                            ..
+                        },
+                        maximum: 0,
+                    })
+                ));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Fact mismatch must fail closed.
+        assert!(lower_combat_restriction(&ctx_v6, &make_ability("cast_noncreature_spell")).is_err());
     }
 }

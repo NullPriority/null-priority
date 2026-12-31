@@ -290,6 +290,16 @@ pub fn lower_trigger(
                 return Ok(Some(AbilityKind::Triggered { event }));
             }
         }
+        if let Some((filter, batch)) =
+            crate::lowering::triggers::combat::damage::lower_specialized_damage_event(
+                ctx, ability,
+            )?
+        {
+            let event = TriggerEvent::DamageDealtFiltered { filter, batch };
+            if event.is_closed() {
+                return Ok(Some(AbilityKind::Triggered { event }));
+            }
+        }
     }
 
     // V6 self-entry tapped/untapped fallback (e.g. Mystic Sanctuary cycle and modal lands).

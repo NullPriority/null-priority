@@ -76,7 +76,7 @@ pub use draw_progress::{
     owner_draw_occurrence, prepare_draw_one, validate_draw_continuation,
 };
 pub use history::event_at;
-pub(crate) use history::event_at_rows;
+pub(crate) use history::{crime_events_in_turn, event_at_rows, has_committed_crime_in_turn};
 pub use event_time_index::{EventTimePhase, EventTimeStamp};
 pub use library_disclosure::{
     ExileFace, FaceUpExileProof, LibraryRevealReceipt, face_up_exile_proof_matches, face_up_exile_proof_matches_timing,

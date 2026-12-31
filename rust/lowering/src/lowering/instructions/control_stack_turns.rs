@@ -387,6 +387,7 @@ fn lower_conditional_base(
             "target_binding",
             "source_binding",
             "cast_fact",
+            "condition_target",
         ];
         for key in map.keys() {
             if !ALLOWED_KEYS.contains(&key.as_str()) {
@@ -402,8 +403,14 @@ fn lower_conditional_base(
                 ));
             }
         }
+        let has_condition_target = map.contains_key("condition_target");
         if let Some(target_binding) = map.get("target_binding") {
-            if map.get("schema_version").and_then(as_u16) != Some(8) {
+            let valid_tb_ver = if has_condition_target {
+                matches!(map.get("schema_version").and_then(as_u16), Some(8 | 16 | 17))
+            } else {
+                map.get("schema_version").and_then(as_u16) == Some(8)
+            };
+            if !valid_tb_ver {
                 return Err(err(
                     "apply_if_public_condition `target_binding` requires `schema_version: 8`",
                 ));
@@ -437,7 +444,32 @@ fn lower_conditional_base(
                 "apply_if_public_condition requires `player: \"$controller\"`",
             ));
         }
-        let effect_condition = if map.contains_key("cast_fact") {
+        let effect_condition = if has_condition_target {
+            use crate::lowering::predicates::public_state_choice::{
+                ConditionTargetClassification, classify_condition_target_envelope,
+            };
+            match classify_condition_target_envelope(map, targets)? {
+                ConditionTargetClassification::ControllerCondition(inner) => {
+                    EffectCondition::PublicCondition(lower_public_condition(
+                        inner,
+                        ctx.schema_version,
+                    )?)
+                }
+                ConditionTargetClassification::TargetPredicateRequired { kind, scope } => {
+                    let missing = if scope == "night" {
+                        "PublicCondition::IsNight"
+                    } else {
+                        "PublicCondition::TargetMatches"
+                    };
+                    return fail_missing_variant(
+                        format!(
+                            "apply_if_public_condition ({kind}, scope={scope}, condition_target)"
+                        ),
+                        missing,
+                    );
+                }
+            }
+        } else if map.contains_key("cast_fact") {
             match crate::lowering::instructions::control_stack_turns::outcome::validate_cast_fact_envelope(ctx, map)? {
                 Some(condition) => EffectCondition::PublicCondition(condition),
                 None => EffectCondition::PaidKicker,
@@ -1801,5 +1833,215 @@ mod tests {
             "expected CopyStackItem diagnostic, got: {}",
             err.message
         );
+    }
+
+    #[test]
+    fn target_guard_condition_target_classification_and_fail_closed() {
+        let target_schema = json!({
+            "categories": ["permanent"],
+            "controller_relation": "you",
+            "count": 1,
+            "types_any": ["creature"],
+            "zones": ["battlefield"]
+        });
+        let controller_snow = json!({
+            "op": "apply_if_public_condition",
+            "schema_version": 16,
+            "player": "$controller",
+            "condition_target": "$target.0",
+            "target_binding": target_schema.clone(),
+            "condition": {
+                "kind": "bound_preparation_condition",
+                "schema_version": 1,
+                "scope": "controller",
+                "condition": {
+                    "kind": "query_count_at_least",
+                    "schema_version": 2,
+                    "amount": 3,
+                    "counter_name": null,
+                    "predicate": null,
+                    "quantity": {
+                        "schema_version": 1,
+                        "scope": "controller_zone",
+                        "counter_name": null,
+                        "exclude_attached_object": false,
+                        "exclude_source": false,
+                        "query": {
+                            "colors_all": [],
+                            "colors_any": [],
+                            "controller": null,
+                            "exclude_ref": null,
+                            "excluded_types": [],
+                            "include_phased_out": false,
+                            "keywords_all": [],
+                            "known_to_actor": null,
+                            "owner": null,
+                            "subtypes_all": [],
+                            "supertypes_all": ["snow"],
+                            "tapped": null,
+                            "token": null,
+                            "types_all": [],
+                            "types_any": [],
+                            "zones": ["battlefield"]
+                        }
+                    }
+                }
+            },
+            "effects": [
+                { "op": "place_counters", "card": "$target.0", "counter": "+1/+1", "amount": 1, "source": "$source" }
+            ],
+            "otherwise_effects": [],
+            "mechanic_ids": ["cr-122-counters"],
+            "prefix_mechanic_ids": [],
+            "otherwise_mechanic_ids": []
+        });
+        let (rec, mut prog) = make_spell_ctx_data(vec![controller_snow.clone()]);
+        prog.abilities[0].target_schema = Some(target_schema.clone());
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivatives = Vec::new();
+        let lowered = lower_conditional_base(
+            &ctx,
+            controller_snow.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .expect("controller-scoped bound_preparation_condition should lower");
+        assert!(matches!(
+            lowered,
+            Operation::Conditional {
+                condition: EffectCondition::PublicCondition(_),
+                ..
+            }
+        ));
+
+        // Out-of-bounds target slot and non-target binding fail closed.
+        let mut bad_slot = controller_snow.clone();
+        bad_slot["condition_target"] = json!("$target.1");
+        assert!(lower_conditional_base(
+            &ctx,
+            bad_slot.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .is_err());
+
+        let mut bad_ref = controller_snow.clone();
+        bad_ref["condition_target"] = json!("$source");
+        assert!(lower_conditional_base(
+            &ctx,
+            bad_ref.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .is_err());
+
+        // sv 16 target scope fails closed naming PublicCondition::TargetMatches.
+        let mut target_scope = controller_snow.clone();
+        target_scope["condition"] = json!({
+            "kind": "bound_preparation_condition",
+            "schema_version": 1,
+            "scope": "target",
+            "condition": {
+                "kind": "source_entered_this_turn",
+                "schema_version": 1,
+                "amount": null,
+                "counter_name": null
+            }
+        });
+        let err = lower_conditional_base(
+            &ctx,
+            target_scope.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(
+            err.message.contains("PublicCondition::TargetMatches"),
+            "expected TargetMatches diagnostic, got: {}",
+            err.message
+        );
+
+        // sv 16 night scope fails closed naming PublicCondition::IsNight.
+        let mut night_scope = controller_snow;
+        night_scope["condition"] = json!({
+            "kind": "bound_preparation_condition",
+            "schema_version": 1,
+            "scope": "night",
+            "condition": null
+        });
+        let err = lower_conditional_base(
+            &ctx,
+            night_scope.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(
+            err.message.contains("PublicCondition::IsNight"),
+            "expected IsNight diagnostic, got: {}",
+            err.message
+        );
+
+        // sv 17 current_target_replacement_condition target & night scopes fail closed.
+        let sv17_target = json!({
+            "op": "apply_if_public_condition",
+            "schema_version": 17,
+            "player": "$controller",
+            "condition_target": "$target.0",
+            "target_binding": target_schema,
+            "condition": {
+                "kind": "current_target_replacement_condition",
+                "schema_version": 1,
+                "scope": "target",
+                "queries_any": []
+            },
+            "effects": [],
+            "otherwise_effects": []
+        });
+        let err = lower_conditional_base(
+            &ctx,
+            sv17_target.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(err.message.contains("PublicCondition::TargetMatches"));
+
+        let mut sv17_night = sv17_target;
+        sv17_night["condition"]["scope"] = json!("night");
+        let err = lower_conditional_base(
+            &ctx,
+            sv17_night.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(err.message.contains("PublicCondition::IsNight"));
+
+        // sv 40 target-relative counter/animate shapes fail closed naming TargetMatches.
+        let sv40 = json!({
+            "op": "apply_if_public_condition",
+            "schema_version": 40,
+            "player": "$controller",
+            "condition_target": "$target.0",
+            "condition": {
+                "kind": "untap_then_subtype_counter",
+                "subtype": "bear",
+                "predicate": { "types_all": ["creature"], "subtypes_any": ["bear"], "zones": ["battlefield"] }
+            },
+            "effects": []
+        });
+        let err = lower_conditional_base(
+            &ctx,
+            sv40.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivatives,
+        )
+        .unwrap_err();
+        assert!(err.message.contains("PublicCondition::TargetMatches"));
     }
 }

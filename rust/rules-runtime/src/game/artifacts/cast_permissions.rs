@@ -482,14 +482,37 @@ pub enum CastPermission {
     },
 }
 
-/// A printed prohibition constrains, but does not grant, ordinary timing.
 #[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CombatWindowTurn {
+    Any,
+    Controller,
+    Opponent,
+}
+
+/// A printed prohibition constrains, but does not grant, ordinary timing.
+#[derive(Clone, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
 #[serde(rename_all = "snake_case", tag = "kind", deny_unknown_fields)]
 pub enum CastRestriction {
     DeclareAttackers { require_attacked: bool },
     OpponentTurn,
     DuringOpponentUpkeep,
     AfterOpponentUpkeep,
+    ControllerTurn,
+    CombatWindow { turn: CombatWindowTurn },
+    CombatBeforeBlockers,
+    CombatAfterBlockers,
+    DeclareBlockersStep,
+    FirstCombatBeforeAttackers,
+    AnyCreatureDiedThisTurn,
+    ControllerSpellCastThisTurn {
+        color: Option<ManaColor>,
+        amount: u8,
+    },
+    OpponentLostLifeThisTurn { amount: u32 },
+    ExcludeFirstOwnTurns { max_excluded: u8 },
+    ControllerControlsBattlefieldSubtype { subtype: String, amount: u8 },
+    ControllerControlsBattlefieldSnowLand { amount: u8 },
 }
 
 impl CastPermission {
@@ -1263,8 +1286,24 @@ impl CastPermission {
             | Self::Megamorph { .. }
             | Self::Cloak { .. }
             | Self::CastFromExile { .. }
-            | Self::PrintedPublicZones { .. }
-            | Self::RestrictedWindow { .. } => Ok(()),
+            | Self::PrintedPublicZones { .. } => Ok(()),
+            Self::RestrictedWindow { window } => match window {
+                CastRestriction::ControllerSpellCastThisTurn { amount, .. }
+                | CastRestriction::ControllerControlsBattlefieldSnowLand { amount }
+                    if *amount == 0 =>
+                {
+                    Err("RestrictedWindow amount must be at least 1")
+                }
+                CastRestriction::ControllerControlsBattlefieldSubtype { subtype, amount }
+                    if *amount == 0 || subtype.trim().is_empty() =>
+                {
+                    Err("RestrictedWindow subtype filter must be non-empty with amount >= 1")
+                }
+                CastRestriction::OpponentLostLifeThisTurn { amount } if *amount == 0 => {
+                    Err("RestrictedWindow life-loss amount must be at least 1")
+                }
+                _ => Ok(()),
+            },
         }
     }
 }
