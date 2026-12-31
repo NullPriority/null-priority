@@ -7409,6 +7409,8 @@ for (const [style, reducedMotion] of [["neutral", "no-preference"], ["shatter", 
 
 for (const reducedMotion of ["no-preference", "reduce"] as const) {
   test("@browser-rules @T15 follows proven stack arrivals with " + reducedMotion, async ({ page }, info) => {
+    await quietTable(page);
+    await page.clock.install();
     await page.setViewportSize({ width: 1366, height: 768 });
     await page.emulateMedia({ reducedMotion });
     const fixture = await table(page, { autoPass: false }, "A", "/tabletop");
@@ -7463,7 +7465,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     ];
     fixture.setLocalZones({ gy: [fizzle], ex: [countered], life: 40, lib_n: 91, bf: [played] });
     fixture.showMotionEvents(events);
-    await fixture.publish(priority("landed"), "active", [old[0]], [played]);
+    await publishOnFreshFrames(page, () => fixture.publish(priority("landed"), "active", [old[0]], [played]));
     await expect(field.getByTestId("zone-A-graveyard")).toHaveAccessibleName("Graveyard 1");
     await expect(field.getByTestId("zone-A-exile")).toHaveAccessibleName("Exile 1");
     await expect(field.locator("[data-card-ref='played']")).toBeVisible();
@@ -7479,7 +7481,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await pass.press("Enter");
     await expect.poll(() => fixture.commands.map(command => command.action_id)).toEqual(["pass"]);
     fixture.showMotionEvents(events, false);
-    await fixture.publish(priority("full"), "active", [], [played]);
+    await publishOnFreshFrames(page, () => fixture.publish(priority("full"), "active", [], [played]));
     await expect(page.locator("[data-stack-arrival]")).toHaveCount(0);
     expect(await sample()).toHaveLength(3);
     await info.attach("stack-arrivals", { contentType: "application/json", body: JSON.stringify(await sample()) });
@@ -11349,6 +11351,8 @@ test("@T09 @T24 @T31 Meridian searches a full library and retains the exact filt
 });
 
 test("@browser-lifecycle @T09 overlays a deck search on the right and preserves a draft on collapse", async ({ page }) => {
+  await quietTable(page);
+  await page.emulateMedia({ reducedMotion: "reduce" });
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
   await fixture.publish(null);
