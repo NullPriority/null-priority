@@ -84,16 +84,99 @@ fn is_plain_announced_x_obj(val: &Value) -> bool {
 }
 
 
+fn is_any_number_group(group: &Map<String, Value>) -> bool {
+    let has_min = group.contains_key("min");
+    let has_max = group.contains_key("max");
+    let has_param = group.contains_key("count_parameter");
+    if group.contains_key("count") || group.contains_key("up_to") {
+        return false;
+    }
+    if has_min && has_max && !has_param {
+        return group.get("min").and_then(as_u16) == Some(0)
+            && group.get("max").and_then(as_u16) == Some(0);
+    }
+    if !has_min && !has_max && has_param {
+        let Some(param) = group.get("count_parameter").and_then(Value::as_object) else {
+            return false;
+        };
+        if str_field(param, "parameter") != Some("any_number") {
+            return false;
+        }
+        return matches!(
+            (
+                param.get("schema_version").and_then(as_u16),
+                str_field(param, "selection"),
+            ),
+            (Some(2), Some("up_to")) | (Some(3), Some("one_or_more"))
+        );
+    }
+    false
+}
+
+fn is_valid_split_group_bounds(group: &Map<String, Value>, total: u32) -> bool {
+    if is_any_number_group(group) {
+        return true;
+    }
+    if let Some(count) = group.get("count").and_then(as_positive_u32) {
+        return !group.contains_key("min")
+            && !group.contains_key("max")
+            && !group.contains_key("up_to")
+            && !group.contains_key("count_parameter")
+            && count <= total;
+    }
+    let min = group.get("min").and_then(as_u16);
+    let max = group.get("max").and_then(as_positive_u32);
+    !group.contains_key("count")
+        && !group.contains_key("up_to")
+        && !group.contains_key("count_parameter")
+        && min == Some(1)
+        && max.is_some_and(|m| m > 0 && m <= total)
+}
+
+fn value_mentions_target_slot_or_allocation(val: &Value) -> bool {
+    match val {
+        Value::String(s) => s.starts_with("$target.") || s.starts_with("$target_group."),
+        Value::Array(items) => items.iter().any(value_mentions_target_slot_or_allocation),
+        Value::Object(map) => {
+            map.contains_key("announced_allocation")
+                || map.contains_key("multikicker_target_spell_version")
+                || map.values().any(value_mentions_target_slot_or_allocation)
+        }
+        _ => false,
+    }
+}
+
+fn has_single_allocated_damage_owner(ability: &AbilityIR, current: &Map<String, Value>) -> bool {
+    let mut matched_current = 0usize;
+    for effect in &ability.effects {
+        let Some(obj) = effect.as_object() else {
+            return false;
+        };
+        if obj == current {
+            matched_current += 1;
+            continue;
+        }
+        if value_mentions_target_slot_or_allocation(effect) {
+            return false;
+        }
+    }
+    matched_current == 1
+}
+
 /// Lowers `damage_fixed_set` with `announced_allocation: true` directly into:
 /// - `AllocatedDamage::Split { group: TargetGroupId(0), total }` for any positive fixed `total`
-///   with `min: 1` and `1 <= max <= total` on a damageable or creature group (`Flameshot`,
-///   dist=5 solo=5 — removes the obsolete `total == 2 || total == 3` cap to match
-///   `effects/admission.rs:1244-1260`).
+///   with `min: 1` and `1 <= max <= total`, `count: 1..=total`, or `AnyNumber` (bounded by
+///   `total / min_per_target` at runtime in `grouped_targets.rs`) on a damageable or creature
+///   group (`Flameshot`, `Boulderfall`, `Pyrotechnics`, etc.) from a resolving spell or V6
+///   battlefield activated ability, including multi-effect bodies where no other effect claims
+///   target slots or allocations.
 /// - `AllocatedDamage::SplitAmount { group: TargetGroupId(0), total: AnnouncedX }` for V2 X-damage
 ///   allocated spells (`Rock Slide`, dist=4 solo=4 — matches `effects/admission.rs:1262-1280`).
 ///
-/// Fails closed on non-spell sources (`Arc Mage`, dist=12), `min == 0` / `combat_state`
-/// (`Arrow Volley Trap`, dist=9), non-zero `increment`, non-null `double_from`, or missing `{X}`.
+/// Fails closed on triggered abilities (no persisted `damage_shares` carrier on `StackEntry`
+/// yet), `min == 0` with `max > 0` / `combat_state` (`Arrow Volley Trap`, dist=9), `max > total`,
+/// multi-effect bodies that reference target slots or duplicate allocations, non-zero `increment`,
+/// non-null `double_from`, or missing `{X}`.
 pub(crate) fn lower_allocated_damage_w7(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -102,11 +185,11 @@ pub(crate) fn lower_allocated_damage_w7(
         return Err(err("allocated damage requires schema version 6+"));
     }
     let ability = require_ability(ctx)?;
-    if !is_spell_source(ctx) || ability.effects.len() != 1 {
-        return Err(err(
-            "allocated damage needs its exact single resolving spell body",
-        ));
-    }
+    let is_spell = is_spell_source(ctx);
+    let is_activated = ability.event == "activate"
+        && ability.active_zone == "battlefield"
+        && ctx.has_capability("damage.source.stack_current_or_lki");
+    let is_triggered = ability.event != "resolve" && ability.event != "activate";
     require_exact_keys(map, &["op", "source", "amount", "announced_allocation"])?;
     if req_str(map, "op")? != "damage_fixed_set"
         || map.get("announced_allocation").and_then(Value::as_bool) != Some(true)
@@ -136,19 +219,29 @@ pub(crate) fn lower_allocated_damage_w7(
         ));
     }
 
-    match as_u16(&alloc["schema_version"]) {
+    match alloc.get("schema_version").and_then(as_u16) {
         Some(1) => {
+            if !is_spell && !is_activated {
+                return Err(err(if is_triggered {
+                    "triggered allocated damage requires persisted damage_shares carrier on StackEntry"
+                } else {
+                    "allocated damage requires a resolving spell or V6 battlefield activated ability"
+                }));
+            }
+            if !has_single_allocated_damage_owner(ability, map) {
+                return Err(err(
+                    "allocated damage multi-effect body cannot share target slots or duplicate allocations",
+                ));
+            }
             if !ctx.has_capability("damage.batch.announced_allocation") {
                 return Err(err("divided damage lacks its source or capability"));
             }
             let total = as_positive_u32(req_field(map, "amount")?)
                 .ok_or_else(|| err("divided damage fixed total must be positive"))?;
-            if as_positive_u32(&alloc["total"]) != Some(total) {
+            if alloc.get("total").and_then(as_positive_u32) != Some(total) {
                 return Err(err("damage_allocation does not match declared fixed total"));
             }
-            let min = as_u16(&group["min"]);
-            let max = as_positive_u32(&group["max"]);
-            if min != Some(1) || max.is_none_or(|m| m == 0 || m > total) {
+            if !is_valid_split_group_bounds(group, total) {
                 return Err(err("divided damage group bounds do not match fixed total"));
             }
             Ok(Operation::AllocatedDamage {
@@ -159,6 +252,13 @@ pub(crate) fn lower_allocated_damage_w7(
             })
         }
         Some(2) => {
+            if !is_spell || ability.effects.len() != 1 {
+                return Err(err(if is_triggered {
+                    "triggered allocated damage requires persisted damage_shares carrier on StackEntry"
+                } else {
+                    "variable allocated damage needs its exact single resolving spell body"
+                }));
+            }
             if !ctx.has_capability("damage.batch.announced_variable_allocation")
                 && !ctx.has_capability("damage.batch.announced_allocation")
             {
@@ -170,7 +270,7 @@ pub(crate) fn lower_allocated_damage_w7(
             let eff_amount = req_field(map, "amount")?
                 .as_object()
                 .ok_or_else(|| err("variable divided damage `amount` must be an object"))?;
-            if as_u16(&eff_amount["schema_version"]) != Some(2)
+            if eff_amount.get("schema_version").and_then(as_u16) != Some(2)
                 || !is_plain_announced_x_obj(req_field(eff_amount, "amount")?)
                 || !is_plain_announced_x_obj(req_field(alloc, "amount")?)
             {
@@ -398,6 +498,174 @@ mod tests {
                 .unwrap_err()
                 .message
                 .contains("two permanent groups")
+        );
+    }
+
+    #[test]
+    fn allocated_damage_supports_max_lt_total_any_number_activated_and_safe_multi_effect() {
+        let (record, program) = base_record("Boulderfall", Some("{6}{R}{R}"));
+        let eff = json!({
+            "op": "damage_fixed_set",
+            "source": "$source",
+            "amount": 5,
+            "announced_allocation": true
+        });
+        let split_expected = Operation::AllocatedDamage {
+            allocation: AllocatedDamage::Split {
+                group: TargetGroupId(0),
+                total: 5,
+            },
+        };
+
+        // 1. Range 1..=max where max < total (2 < 5).
+        let range_lt = AbilityIR {
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            capability_dependencies: caps(&["damage.batch.announced_allocation"]),
+            effects: vec![eff.clone()],
+            target_schema: Some(json!({
+                "damage_allocation": { "schema_version": 1, "total": 5 },
+                "groups": [{
+                    "predicate": "damageable",
+                    "categories": ["player", "permanent"],
+                    "zones": ["player", "battlefield"],
+                    "min": 1,
+                    "max": 2
+                }]
+            })),
+            ..AbilityIR::default()
+        };
+        assert_eq!(
+            lower_allocated_damage_w7(&make_ctx(&record, &program, &range_lt, 6), eff.as_object().unwrap())
+                .unwrap(),
+            split_expected
+        );
+
+        // 2. AnyNumber forms: min=0/max=0, count_parameter v2 (up_to), v3 (one_or_more).
+        for group_bounds in [
+            json!({
+                "predicate": "damageable",
+                "categories": ["player", "permanent"],
+                "zones": ["player", "battlefield"],
+                "min": 0,
+                "max": 0
+            }),
+            json!({
+                "predicate": "damageable",
+                "categories": ["player", "permanent"],
+                "zones": ["player", "battlefield"],
+                "count_parameter": { "schema_version": 2, "parameter": "any_number", "selection": "up_to" }
+            }),
+            json!({
+                "predicate": "damageable",
+                "categories": ["player", "permanent"],
+                "zones": ["player", "battlefield"],
+                "count_parameter": { "schema_version": 3, "parameter": "any_number", "selection": "one_or_more" }
+            }),
+        ] {
+            let ab = AbilityIR {
+                target_schema: Some(json!({
+                    "damage_allocation": { "schema_version": 1, "total": 5 },
+                    "groups": [group_bounds]
+                })),
+                ..range_lt.clone()
+            };
+            assert_eq!(
+                lower_allocated_damage_w7(&make_ctx(&record, &program, &ab, 6), eff.as_object().unwrap())
+                    .unwrap(),
+                split_expected
+            );
+        }
+
+        // 3. V6 battlefield activated ability admitted (paid_cost + damage_shares sealed).
+        let (act_rec, act_prog) = base_record("Arc Mage", Some("{2}{R}"));
+        let act_ab = AbilityIR {
+            event: "activate".to_string(),
+            active_zone: "battlefield".to_string(),
+            capability_dependencies: caps(&[
+                "damage.batch.announced_allocation",
+                "damage.source.stack_current_or_lki",
+            ]),
+            ..range_lt.clone()
+        };
+        assert_eq!(
+            lower_allocated_damage_w7(
+                &make_ctx(&act_rec, &act_prog, &act_ab, 6),
+                eff.as_object().unwrap()
+            )
+            .unwrap(),
+            split_expected
+        );
+
+        // 4. Triggered ability fails closed with explicit damage_shares carrier diagnostic.
+        let trig_ab = AbilityIR {
+            event: "creature.attacks".to_string(),
+            active_zone: "battlefield".to_string(),
+            ..range_lt.clone()
+        };
+        let trig_err = lower_allocated_damage_w7(
+            &make_ctx(&record, &program, &trig_ab, 6),
+            eff.as_object().unwrap(),
+        )
+        .unwrap_err();
+        assert!(trig_err.message.contains("damage_shares"));
+
+        // 5. Safe multi-effect body admitted; target-sharing and duplicate allocation rejected.
+        let safe_multi = AbilityIR {
+            effects: vec![eff.clone(), json!({ "op": "draw", "amount": 1 })],
+            ..range_lt.clone()
+        };
+        assert_eq!(
+            lower_allocated_damage_w7(
+                &make_ctx(&record, &program, &safe_multi, 6),
+                eff.as_object().unwrap()
+            )
+            .unwrap(),
+            split_expected
+        );
+        let unsafe_target_multi = AbilityIR {
+            effects: vec![eff.clone(), json!({ "op": "destroy", "target": "$target.0" })],
+            ..range_lt.clone()
+        };
+        assert!(
+            lower_allocated_damage_w7(
+                &make_ctx(&record, &program, &unsafe_target_multi, 6),
+                eff.as_object().unwrap()
+            )
+            .is_err()
+        );
+        let dup_alloc = AbilityIR {
+            effects: vec![eff.clone(), eff.clone()],
+            ..range_lt.clone()
+        };
+        assert!(
+            lower_allocated_damage_w7(
+                &make_ctx(&record, &program, &dup_alloc, 6),
+                eff.as_object().unwrap()
+            )
+            .is_err()
+        );
+
+        // 6. max > total rejected.
+        let over_max = AbilityIR {
+            target_schema: Some(json!({
+                "damage_allocation": { "schema_version": 1, "total": 5 },
+                "groups": [{
+                    "predicate": "damageable",
+                    "categories": ["player", "permanent"],
+                    "zones": ["player", "battlefield"],
+                    "min": 1,
+                    "max": 6
+                }]
+            })),
+            ..range_lt
+        };
+        assert!(
+            lower_allocated_damage_w7(
+                &make_ctx(&record, &program, &over_max, 6),
+                eff.as_object().unwrap()
+            )
+            .is_err()
         );
     }
 

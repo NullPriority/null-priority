@@ -1266,11 +1266,11 @@ pub(crate) fn lower_place_counters_on_targets(
 /// `TargetCount::UpTo(max)` or `TargetCount::Range { minimum, maximum }`.
 ///
 /// Expands target slots to `0..max as u8` with `up_to: Some(max as u32)`, capped
-/// strictly within `Operation::AddCountersToTargets::validate()` (`1..=3`).
+/// strictly within `Operation::AddCountersToTargets::validate()` (`1..=6`).
 /// Supports fixed positive integer amounts and (when `max == 2`)
 /// `split_two_counter_target_amount`, plus optional `support_source_context`.
 /// Fails closed on dynamic counts, multiple groups, non-empty flat `targets`,
-/// division specs, mismatched `maximum_targets`, or `max > 3`.
+/// division specs, mismatched `maximum_targets`, or `max > 6`.
 pub(crate) fn lower_place_counters_on_targets_with_group(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -1309,9 +1309,9 @@ pub(crate) fn lower_place_counters_on_targets_with_group(
             )));
         }
     };
-    if max == 0 || max > 3 {
+    if max == 0 || max > 6 {
         return Err(err(format!(
-            "place_counters_on_targets target group max={max} exceeds Operation::AddCountersToTargets 3-slot cap"
+            "place_counters_on_targets target group max={max} exceeds Operation::AddCountersToTargets 6-slot cap"
         )));
     }
     if !is_permanent_target_req(&group.requirement) {
@@ -2489,12 +2489,85 @@ mod tests {
             "amount": 1,
             "maximum_targets": 4
         });
-        assert!(
+        assert_eq!(
             lower_place_counters_on_targets_with_group(
                 &ctx,
                 as_map(&node4),
                 &[],
                 &[make_group(TargetCount::UpTo(4))],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::AddCountersToTargets {
+                targets: vec![0, 1, 2, 3],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(1),
+                up_to: Some(4),
+                support_source_context: Some(SupportSourceContext::Permanent),
+                announced_target_count: false,
+            }
+        );
+
+        let node6 = json!({
+            "op": "place_counters_on_targets",
+            "source": "$source",
+            "cards": "$targets",
+            "counter": "+1/+1",
+            "amount": 1,
+            "maximum_targets": 6
+        });
+        assert_eq!(
+            lower_place_counters_on_targets_with_group(
+                &ctx,
+                as_map(&node6),
+                &[],
+                &[make_group(TargetCount::UpTo(6))],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::AddCountersToTargets {
+                targets: vec![0, 1, 2, 3, 4, 5],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(1),
+                up_to: Some(6),
+                support_source_context: Some(SupportSourceContext::Permanent),
+                announced_target_count: false,
+            }
+        );
+
+        let node0 = json!({
+            "op": "place_counters_on_targets",
+            "source": "$source",
+            "cards": "$targets",
+            "counter": "+1/+1",
+            "amount": 1,
+            "maximum_targets": 0
+        });
+        assert!(
+            lower_place_counters_on_targets_with_group(
+                &ctx,
+                as_map(&node0),
+                &[],
+                &[make_group(TargetCount::UpTo(0))],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        let node7 = json!({
+            "op": "place_counters_on_targets",
+            "source": "$source",
+            "cards": "$targets",
+            "counter": "+1/+1",
+            "amount": 1,
+            "maximum_targets": 7
+        });
+        assert!(
+            lower_place_counters_on_targets_with_group(
+                &ctx,
+                as_map(&node7),
+                &[],
+                &[make_group(TargetCount::UpTo(7))],
                 &mut derivs,
             )
             .is_err()

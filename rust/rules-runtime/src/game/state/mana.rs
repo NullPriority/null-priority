@@ -747,6 +747,7 @@ fn restricted_tiers(player: &Player) -> Result<RestrictedManaTiers, StateError> 
             Some(ManaSpendRestriction::SpellTypesAny(_)) => &mut tiers.spell_types_any,
             Some(
                 ManaSpendRestriction::AbilityAny
+                | ManaSpendRestriction::AbilityTypesAny(_)
                 | ManaSpendRestriction::KickedSpellOnly
                 | ManaSpendRestriction::SpellSubtypesAny(_)
                 | ManaSpendRestriction::AnyOf(_),

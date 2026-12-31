@@ -59,6 +59,7 @@ impl SubjectRelation {
 #[serde(rename_all = "snake_case")]
 pub enum ZoneTiming {
     Enter,
+    EnterGraveyard,
     Leave,
     Dies,
     PutIntoGraveyard,
@@ -74,7 +75,7 @@ pub enum ObservationWindow {
 impl ZoneTiming {
     fn window(self) -> ObservationWindow {
         match self {
-            Self::Enter => ObservationWindow::AfterCommit,
+            Self::Enter | Self::EnterGraveyard => ObservationWindow::AfterCommit,
             Self::Leave | Self::Dies | Self::PutIntoGraveyard => {
                 ObservationWindow::BeforeDeparture
             }
@@ -145,6 +146,8 @@ pub enum Timing {
         equipped: Option<bool>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         from_zone: Option<Zone>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        exclude_from_zone: Option<Zone>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         to_zones: Vec<Zone>,
         #[serde(default)]
@@ -875,7 +878,7 @@ impl Subscription {
                         | AttackSubject::SourceSaddled,
                 }
                 | Timing::Zone {
-                    transition: ZoneTiming::PutIntoGraveyard,
+                    transition: ZoneTiming::PutIntoGraveyard | ZoneTiming::EnterGraveyard,
                     ..
                 }
                 | Timing::Zone {
@@ -944,8 +947,10 @@ impl Subscription {
                 equipped,
                 ..
             } => {
-                *transition == ZoneTiming::PutIntoGraveyard
-                    || predicate.requires_v4()
+                matches!(
+                    transition,
+                    ZoneTiming::PutIntoGraveyard | ZoneTiming::EnterGraveyard
+                ) || predicate.requires_v4()
                     || equipped.is_some()
             }
             Timing::Step { .. } | Timing::Draw { .. } => false,
@@ -1039,6 +1044,7 @@ impl Subscription {
                         Timing::Step { .. }
                             | Timing::Zone {
                                 transition: ZoneTiming::Enter
+                                    | ZoneTiming::EnterGraveyard
                                     | ZoneTiming::Dies
                                     | ZoneTiming::Leave
                                     | ZoneTiming::PutIntoGraveyard,
@@ -1047,6 +1053,7 @@ impl Subscription {
                             }
                             | Timing::ZoneFiltered {
                                 transition: ZoneTiming::Enter
+                                    | ZoneTiming::EnterGraveyard
                                     | ZoneTiming::Dies
                                     | ZoneTiming::Leave
                                     | ZoneTiming::PutIntoGraveyard,
@@ -1077,6 +1084,12 @@ impl Subscription {
                         } | Timing::ZoneFiltered {
                             transition: ZoneTiming::Enter,
                             subject: SubjectRelation::Other,
+                            ..
+                        } | Timing::Zone {
+                            transition: ZoneTiming::EnterGraveyard,
+                            ..
+                        } | Timing::ZoneFiltered {
+                            transition: ZoneTiming::EnterGraveyard,
                             ..
                         }
                     ))
@@ -1159,6 +1172,7 @@ impl Subscription {
                 mana_value_at_most,
                 equipped,
                 from_zone,
+                exclude_from_zone,
                 to_zones,
                 ..
             } => {
@@ -1172,6 +1186,7 @@ impl Subscription {
                 if let Some(origin) = from_zone {
                     let valid_origin = match transition {
                         ZoneTiming::Enter => !matches!(origin, Zone::Battlefield | Zone::Outside),
+                        ZoneTiming::EnterGraveyard => *origin != Zone::Graveyard,
                         ZoneTiming::Leave | ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard => {
                             *origin == Zone::Battlefield
                         }
@@ -1179,6 +1194,16 @@ impl Subscription {
                     if !valid_origin {
                         return Err(EventError::Unsupported(
                             "zone trigger origin does not match its transition",
+                        ));
+                    }
+                }
+                if let Some(excluded) = exclude_from_zone {
+                    if *transition != ZoneTiming::EnterGraveyard
+                        || *excluded == Zone::Graveyard
+                        || *from_zone == Some(*excluded)
+                    {
+                        return Err(EventError::Unsupported(
+                            "zone trigger excluded origin does not match its transition",
                         ));
                     }
                 }
@@ -1194,7 +1219,9 @@ impl Subscription {
                 if to_zones.iter().any(|dest| match transition {
                     ZoneTiming::Enter => *dest != Zone::Battlefield,
                     ZoneTiming::Leave => matches!(dest, Zone::Battlefield | Zone::Outside),
-                    ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard => *dest != Zone::Graveyard,
+                    ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard | ZoneTiming::EnterGraveyard => {
+                        *dest != Zone::Graveyard
+                    }
                 }) {
                     return Err(EventError::Unsupported(
                         "zone trigger destination does not match its transition",
@@ -1596,7 +1623,7 @@ impl Subscription {
             ));
         }
         let valid_source = match transition {
-            ZoneTiming::Enter => {
+            ZoneTiming::Enter | ZoneTiming::EnterGraveyard => {
                 matches!(
                     self.source,
                     SourceRoster::Battlefield | SourceRoster::Graveyard
@@ -1604,14 +1631,18 @@ impl Subscription {
             }
             _ => self.source == SourceRoster::Battlefield,
         };
-        if !valid_source || predicate.zones != [Zone::Battlefield] {
+        let expected_zone = match transition {
+            ZoneTiming::EnterGraveyard => Zone::Graveyard,
+            _ => Zone::Battlefield,
+        };
+        if !valid_source || predicate.zones != [expected_zone] {
             return Err(EventError::Unsupported(
                 "zone trigger requires its fixed observation stage",
             ));
         }
         predicate.validate().map_err(EventError::Dependency)?;
         let expected = match transition {
-            ZoneTiming::Enter => UsageLimit::OncePerTurnLiveIncarnation,
+            ZoneTiming::Enter | ZoneTiming::EnterGraveyard => UsageLimit::OncePerTurnLiveIncarnation,
             ZoneTiming::Leave | ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard => {
                 UsageLimit::OncePerTurnEventIncarnation
             }
@@ -1884,19 +1915,32 @@ pub fn match_zone_batch(
                 equipped,
                 ..
             } => {
-                let (from_zone, to_zones, active_player_only) = match &subscription.timing {
-                    Timing::ZoneFiltered {
-                        from_zone,
-                        to_zones,
-                        active_player_only,
-                        ..
-                    } => (*from_zone, to_zones.as_slice(), *active_player_only),
-                    _ => (None, &[][..], false),
-                };
+                let (from_zone, exclude_from_zone, to_zones, active_player_only) =
+                    match &subscription.timing {
+                        Timing::ZoneFiltered {
+                            from_zone,
+                            exclude_from_zone,
+                            to_zones,
+                            active_player_only,
+                            ..
+                        } => (
+                            *from_zone,
+                            *exclude_from_zone,
+                            to_zones.as_slice(),
+                            *active_player_only,
+                        ),
+                        _ => (None, None, &[][..], false),
+                    };
                 let facts = match transition {
                     ZoneTiming::Enter
                         if member.origin != Zone::Battlefield
                             && member.destination == Zone::Battlefield =>
+                    {
+                        member.arrival
+                    }
+                    ZoneTiming::EnterGraveyard
+                        if member.origin != Zone::Graveyard
+                            && member.destination == Zone::Graveyard =>
                     {
                         member.arrival
                     }
@@ -1920,7 +1964,33 @@ pub fn match_zone_batch(
                 if *transition == ZoneTiming::Dies && !facts.has_type(CardType::Creature) {
                     continue;
                 }
+                let owner_ok = if *transition == ZoneTiming::EnterGraveyard {
+                    predicate.owner.is_none_or(|relation| {
+                        member
+                            .participants
+                            .map(|participants| participants.owner)
+                            .is_some_and(|actual_owner| {
+                                relation.matches(
+                                    observer.controller,
+                                    Some(observer.owner),
+                                    None,
+                                    actual_owner,
+                                )
+                            })
+                    })
+                } else {
+                    true
+                };
+                let predicate_ok =
+                    if *transition == ZoneTiming::EnterGraveyard && predicate.owner.is_some() {
+                        let mut stripped = predicate.clone();
+                        stripped.owner = None;
+                        matches(facts, &stripped, relative)
+                    } else {
+                        matches(facts, predicate, relative)
+                    };
                 let ok = from_zone.is_none_or(|expected| member.origin == expected)
+                    && exclude_from_zone.is_none_or(|excluded| member.origin != excluded)
                     && (to_zones.is_empty() || to_zones.contains(&member.destination))
                     && (!active_player_only || member.active_player == Some(observer.controller))
                     && mana_value_at_most
@@ -1932,7 +2002,8 @@ pub fn match_zone_batch(
                     } else {
                         subject.matches(observer.source, facts.reference)
                     })
-                    && matches(facts, predicate, relative);
+                    && owner_ok
+                    && predicate_ok;
                 ok.then_some(facts.reference)
             }
             Timing::KickedEntry => {
@@ -4670,6 +4741,7 @@ mod tests {
                 mana_value_at_most: None,
                 equipped: None,
                 from_zone: Some(Zone::Battlefield),
+                exclude_from_zone: None,
                 to_zones: vec![Zone::Graveyard, Zone::Exile],
                 active_player_only: true,
             },
@@ -4840,5 +4912,280 @@ mod tests {
             controller,
             &spell,
         ));
+    }
+
+    #[test]
+    fn enter_graveyard_matches_mill_discard_dies_and_filters_origin_and_owner() {
+        use crate::game::artifacts::SeatRelation;
+        use super::super::event_context::ZoneChangeParticipants;
+
+        let controller = SeatId(0);
+        let opponent = SeatId(1);
+        let observer = Observer {
+            source: reference(1, 1),
+            owner: controller,
+            controller,
+            zone: Zone::Battlefield,
+        };
+        let gy_creature = |id: u64, seat: SeatId| CharacteristicFacts {
+            reference: reference(id, 2),
+            zone: Zone::Graveyard,
+            controller: seat,
+            name: "creature".into(),
+            types: vec![CardType::Creature],
+            subtypes: Vec::new(),
+            all_creature_types: false,
+            basic: false,
+            legendary: false,
+            colors: Vec::new(),
+            power: Some(2),
+            toughness: Some(2),
+            keywords: Vec::new(),
+            protection: Vec::new(),
+            declaration_rules: Vec::new(),
+            band_qualities: Vec::new(),
+            snow: false,
+            world: false,
+            hexproof_from: Vec::new(),
+            hexproof_from_qualities: Vec::new(),
+            toxic_value: 0,
+            mana_value: Some(2),
+        };
+        let mill_opp = gy_creature(10, opponent);
+        let discard_opp = gy_creature(11, opponent);
+        let dies_opp = gy_creature(12, opponent);
+        let mill_own = gy_creature(13, controller);
+        let members = [
+            ZoneMember {
+                event: EventId(500),
+                origin: Zone::Library,
+                destination: Zone::Graveyard,
+                before: None,
+                arrival: Some(&mill_opp),
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: Some(ZoneChangeParticipants {
+                    owner: opponent,
+                    controller: opponent,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(501),
+                origin: Zone::Hand,
+                destination: Zone::Graveyard,
+                before: None,
+                arrival: Some(&discard_opp),
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: Some(ZoneChangeParticipants {
+                    owner: opponent,
+                    controller: opponent,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(502),
+                origin: Zone::Battlefield,
+                destination: Zone::Graveyard,
+                before: None,
+                arrival: Some(&dies_opp),
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: Some(ZoneChangeParticipants {
+                    owner: opponent,
+                    controller: opponent,
+                }),
+                active_player: Some(controller),
+            },
+            ZoneMember {
+                event: EventId(503),
+                origin: Zone::Library,
+                destination: Zone::Graveyard,
+                before: None,
+                arrival: Some(&mill_own),
+                token: false,
+                mana_value: None,
+                commander_owner: None,
+                kicked_entry: false,
+                equipped: None,
+                sacrificed: false,
+                participants: Some(ZoneChangeParticipants {
+                    owner: controller,
+                    controller,
+                }),
+                active_player: Some(controller),
+            },
+        ];
+
+        // Vulturous Zombie: opponent-owned card from anywhere (rejects controller's own mill).
+        let opp_any = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::Zone {
+                transition: ZoneTiming::EnterGraveyard,
+                subject: SubjectRelation::Any,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    owner: Some(SeatRelation::Opponent),
+                    ..Default::default()
+                },
+                token: Some(false),
+                mana_value_at_most: None,
+                equipped: None,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        opp_any.validate().unwrap();
+        assert!(opp_any.requires_v6());
+        assert_eq!(opp_any.window(), ObservationWindow::AfterCommit);
+        let decoded: Subscription =
+            serde_json::from_value(serde_json::to_value(&opp_any).unwrap()).unwrap();
+        assert_eq!(decoded, opp_any);
+        assert_eq!(
+            match_zone_batch(&opp_any, observer, ObservationWindow::AfterCommit, &members).unwrap(),
+            vec![
+                SubscriptionContext::Zone {
+                    members: vec![BoundMember {
+                        event: EventId(500),
+                        subject: reference(10, 2),
+                    }],
+                },
+                SubscriptionContext::Zone {
+                    members: vec![BoundMember {
+                        event: EventId(501),
+                        subject: reference(11, 2),
+                    }],
+                },
+                SubscriptionContext::Zone {
+                    members: vec![BoundMember {
+                        event: EventId(502),
+                        subject: reference(12, 2),
+                    }],
+                },
+            ],
+        );
+
+        // Library origin filter (Sidisi / Dreadhound / Pedantic Learning).
+        let from_lib = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::ZoneFiltered {
+                transition: ZoneTiming::EnterGraveyard,
+                subject: SubjectRelation::Any,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_all: vec![CardType::Creature],
+                    owner: Some(SeatRelation::ContextController),
+                    ..Default::default()
+                },
+                token: Some(false),
+                mana_value_at_most: None,
+                equipped: None,
+                from_zone: Some(Zone::Library),
+                exclude_from_zone: None,
+                to_zones: Vec::new(),
+                active_player_only: false,
+            },
+            cardinality: Cardinality::OneOrMore,
+            limit: None,
+            intervening: None,
+        };
+        from_lib.validate().unwrap();
+        assert_eq!(
+            match_zone_batch(&from_lib, observer, ObservationWindow::AfterCommit, &members)
+                .unwrap(),
+            vec![SubscriptionContext::Zone {
+                members: vec![BoundMember {
+                    event: EventId(503),
+                    subject: reference(13, 2),
+                }],
+            }],
+        );
+
+        // Excluded battlefield origin (Syr Konrad non-battlefield creature branch).
+        let excl_bf = Subscription {
+            source: SourceRoster::Battlefield,
+            timing: Timing::ZoneFiltered {
+                transition: ZoneTiming::EnterGraveyard,
+                subject: SubjectRelation::Any,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Graveyard],
+                    types_all: vec![CardType::Creature],
+                    ..Default::default()
+                },
+                token: Some(false),
+                mana_value_at_most: None,
+                equipped: None,
+                from_zone: None,
+                exclude_from_zone: Some(Zone::Battlefield),
+                to_zones: Vec::new(),
+                active_player_only: false,
+            },
+            cardinality: Cardinality::EachMember,
+            limit: None,
+            intervening: None,
+        };
+        excl_bf.validate().unwrap();
+        assert_eq!(
+            match_zone_batch(&excl_bf, observer, ObservationWindow::AfterCommit, &members).unwrap(),
+            vec![
+                SubscriptionContext::Zone {
+                    members: vec![BoundMember {
+                        event: EventId(500),
+                        subject: reference(10, 2),
+                    }],
+                },
+                SubscriptionContext::Zone {
+                    members: vec![BoundMember {
+                        event: EventId(501),
+                        subject: reference(11, 2),
+                    }],
+                },
+                SubscriptionContext::Zone {
+                    members: vec![BoundMember {
+                        event: EventId(503),
+                        subject: reference(13, 2),
+                    }],
+                },
+            ],
+        );
+
+        // Invalid origin/destination filters fail validation.
+        let mut bad_from = from_lib.clone();
+        if let Timing::ZoneFiltered { from_zone, .. } = &mut bad_from.timing {
+            *from_zone = Some(Zone::Graveyard);
+        }
+        assert!(bad_from.validate().is_err());
+
+        let mut bad_dest = from_lib;
+        if let Timing::ZoneFiltered { to_zones, .. } = &mut bad_dest.timing {
+            *to_zones = vec![Zone::Hand];
+        }
+        assert!(bad_dest.validate().is_err());
+
+        let mut bad_excl = excl_bf;
+        if let Timing::ZoneFiltered {
+            from_zone,
+            exclude_from_zone,
+            ..
+        } = &mut bad_excl.timing
+        {
+            *from_zone = Some(Zone::Library);
+            *exclude_from_zone = Some(Zone::Library);
+        }
+        assert!(bad_excl.validate().is_err());
     }
 }

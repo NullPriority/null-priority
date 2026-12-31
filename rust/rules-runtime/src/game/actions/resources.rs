@@ -134,6 +134,22 @@ impl SpendContext {
         }
     }
 
+    pub(super) fn activated_ability(types: impl IntoIterator<Item = CardType>) -> Self {
+        let card_types = types
+            .into_iter()
+            .fold(0u16, |acc, kind| acc | card_type_bit(kind));
+        Self {
+            purpose: SpendPurpose::ActivatedAbility,
+            card_types,
+            colors: 0,
+            origin_zone: None,
+            requires_snow: false,
+            is_kicked: false,
+            subtype_count: 0,
+            subtype_hashes: [0; MAX_SPELL_SUBTYPES],
+        }
+    }
+
     pub(super) const fn with_kicked(mut self, is_kicked: bool) -> Self {
         self.is_kicked = is_kicked;
         self
@@ -210,6 +226,16 @@ impl SpendContext {
             ManaSpendRestriction::AbilityAny => {
                 self.permits(ManaSpendRule::ActivatedAbilityOnly)
             }
+            ManaSpendRestriction::AbilityTypesAny(types) => {
+                if !matches!(self.purpose, SpendPurpose::ActivatedAbility) || types.is_empty() {
+                    return false;
+                }
+                let mask = types
+                    .iter()
+                    .copied()
+                    .fold(0u16, |acc, kind| acc | card_type_bit(kind));
+                (self.card_types & mask) != 0
+            }
             ManaSpendRestriction::KickedSpellOnly => self.allows_kicked_only(),
             ManaSpendRestriction::SpellSubtypesAny(subtypes) => {
                 self.allows_spell_subtypes_any(subtypes)
@@ -270,6 +296,9 @@ impl TryFrom<&ManaSpendRestriction> for ManaSpendRule {
                     .fold(0u16, |acc, kind| acc | card_type_bit(kind)),
             )),
             ManaSpendRestriction::AbilityAny => Ok(Self::ActivatedAbilityOnly),
+            ManaSpendRestriction::AbilityTypesAny(_) => Err(
+                "AbilityTypesAny mana restriction is not representable in Copy ManaSpendRule",
+            ),
             ManaSpendRestriction::KickedSpellOnly => Err(
                 "KickedSpellOnly mana restriction is not representable in Copy ManaSpendRule",
             ),
@@ -965,5 +994,44 @@ mod tests {
             .is_err()
         );
         assert!(ManaSpendRule::try_from(ability_or_creature).is_err());
+    }
+
+    #[test]
+    fn ability_types_any_and_artifact_union_evaluate_strictly() {
+        let ability_artifact = ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact]);
+        let cargo_ship = ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact]),
+            ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact]),
+        ]);
+
+        let artifact_spell = SpendContext::spell([CardType::Artifact], [], Zone::Hand, false);
+        let creature_spell = SpendContext::spell([CardType::Creature], [], Zone::Hand, false);
+        let artifact_ability = SpendContext::activated_ability([CardType::Artifact]);
+        let artifact_creature_ability =
+            SpendContext::activated_ability([CardType::Artifact, CardType::Creature]);
+        let creature_ability = SpendContext::activated_ability([CardType::Creature]);
+        let unknown_ability = SpendContext::OTHER;
+        let resolution = SpendContext::RESOLUTION;
+
+        // AbilityTypesAny([Artifact]) accepts only activated abilities of artifact sources.
+        assert!(artifact_ability.permits_restriction(&ability_artifact));
+        assert!(artifact_creature_ability.permits_restriction(&ability_artifact));
+        assert!(!creature_ability.permits_restriction(&ability_artifact));
+        assert!(!unknown_ability.permits_restriction(&ability_artifact));
+        assert!(!artifact_spell.permits_restriction(&ability_artifact));
+        assert!(!creature_spell.permits_restriction(&ability_artifact));
+        assert!(!resolution.permits_restriction(&ability_artifact));
+
+        // Cargo Ship / Oaken Siren union: artifact spell OR ability of an artifact.
+        assert!(artifact_spell.permits_restriction(&cargo_ship));
+        assert!(artifact_ability.permits_restriction(&cargo_ship));
+        assert!(artifact_creature_ability.permits_restriction(&cargo_ship));
+        assert!(!creature_spell.permits_restriction(&cargo_ship));
+        assert!(!creature_ability.permits_restriction(&cargo_ship));
+        assert!(!unknown_ability.permits_restriction(&cargo_ship));
+        assert!(!resolution.permits_restriction(&cargo_ship));
+
+        assert!(ManaSpendRule::try_from(ability_artifact).is_err());
+        assert!(ManaSpendRule::try_from(cargo_ship).is_err());
     }
 }

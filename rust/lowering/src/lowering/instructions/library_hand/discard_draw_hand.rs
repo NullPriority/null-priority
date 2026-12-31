@@ -367,9 +367,31 @@ mod tests {
             top_order::lower_choose_owner_library_position(&ctx_v5, &choose_pos, &[], &mut derivs)
                 .is_err()
         );
-        let err = top_order::lower_choose_owner_library_position(&ctx_v6, &choose_pos, &[], &mut derivs)
-            .expect_err("choose_owner_library_position must fail closed on fixed LibraryPosition");
-        assert!(format!("{err:?}").contains("fixed LibraryPosition"));
+        let op = top_order::lower_choose_owner_library_position(&ctx_v6, &choose_pos, &[], &mut derivs)
+            .expect("choose_owner_library_position must lower to ChooseOption in v6");
+        assert_eq!(
+            op,
+            _np_rules_native::game::artifacts::instruction::Operation::ChooseOption {
+                player: _np_rules_native::game::artifacts::instruction::RecipientRef::TargetOwner {
+                    slot: 0,
+                },
+                target: Some(0),
+                options: vec![
+                    vec![
+                        _np_rules_native::game::artifacts::instruction::Operation::MoveToOwnerLibrary {
+                            target: 0,
+                            position: _np_rules_native::game::state::LibraryPosition::Top,
+                        },
+                    ],
+                    vec![
+                        _np_rules_native::game::artifacts::instruction::Operation::MoveToOwnerLibrary {
+                            target: 0,
+                            position: _np_rules_native::game::state::LibraryPosition::Bottom,
+                        },
+                    ],
+                ],
+            }
+        );
 
         // 5. exile_top_library_card (plain controller & ingest shapes).
         let exile_top = obj(json!({

@@ -126,6 +126,17 @@ pub fn lower_trigger(
     if ability.event == "object.enter_graveyard" {
         return entry_and_zone::arrivals::lower_enter_graveyard_hook(schema_version, ability);
     }
+    if matches!(
+        ability.event.as_str(),
+        "card.enter_graveyard"
+            | "card.library_creature_graveyard_arrival.v1"
+            | "card.owned_land_graveyard_arrival.v1"
+            | "card.library_land_graveyard_arrival.v1"
+            | "card.leave_graveyard.lookback.v1"
+            | "card_put_into_exile_from_graveyard"
+    ) {
+        return entry_and_zone::arrivals::lower_graveyard_transition_hook(schema_version, ability);
+    }
     if ability.event == "spell.cast.self" || is_self_spell_cast_envelope(ability) {
         return lower_self_spell_cast(schema_version, ability).map(Some);
     }

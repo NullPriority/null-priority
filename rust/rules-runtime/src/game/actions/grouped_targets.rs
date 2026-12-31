@@ -105,6 +105,28 @@ fn group_bounds(count: TargetCount, addons: &[DeclaredAddon]) -> Result<Option<(
     }
 }
 
+fn division_group_bounds(
+    group: &TargetGroup,
+    addons: &[DeclaredAddon],
+    announced_x: Option<u32>,
+) -> Result<Option<(u16, u16)>, Error> {
+    if let TargetCount::AnyNumber { minimum } = group.count {
+        if !has_division(group) {
+            return Ok(None);
+        }
+        let Some(division) = resolved_division(group, announced_x)? else {
+            return Ok(None);
+        };
+        let max_targets = division
+            .total
+            .checked_div(division.min_per_target)
+            .ok_or_else(|| invalid("A division requires a positive per-target minimum"))?;
+        let maximum = u16::try_from(max_targets).unwrap_or(u16::MAX);
+        return Ok(Some((minimum, maximum)));
+    }
+    group_bounds(group.count, addons)
+}
+
 fn group_floor(count: TargetCount) -> u16 {
     match count {
         TargetCount::Fixed(count) => count,
@@ -376,6 +398,12 @@ pub(super) fn group_slots(
             TargetCount::Fixed(count) => count.min(group_capacity),
             TargetCount::UpTo(maximum) => maximum.min(group_capacity),
             TargetCount::Range { maximum, .. } => maximum.min(group_capacity),
+            TargetCount::AnyNumber { .. } if has_division(group) => {
+                let Some((_, bound)) = division_group_bounds(group, &[], None)? else {
+                    return Ok(None);
+                };
+                bound.min(group_capacity)
+            }
             TargetCount::AnnouncedX { .. } | TargetCount::AnyNumber { .. } => return Ok(None),
             TargetCount::PaidAddon { .. } => group_capacity,
         };
@@ -510,9 +538,15 @@ pub(super) fn quote_groups(
     let mut globally_locked = BTreeSet::new();
     let mut all_chosen: Vec<Target> = Vec::new();
     for group in groups {
-        let Some((minimum, authored_maximum)) = group_bounds(group.count, addons)? else {
+        let Some((minimum, authored_maximum)) =
+            division_group_bounds(group, addons, announced_x)?
+        else {
             if !choice_values(selection, &target_slot(group.id)).is_empty() {
-                return Err(invalid("Choose the repeatable price before its targets"));
+                return Err(invalid(if has_division(group) {
+                    "Choose the announced X value before its targets"
+                } else {
+                    "Choose the repeatable price before its targets"
+                }));
             }
             quote.complete = false;
             quote
@@ -584,6 +618,7 @@ pub(super) fn quote_groups(
             TargetCount::Fixed(count) => count,
             TargetCount::UpTo(maximum) => maximum,
             TargetCount::Range { maximum, .. } => maximum,
+            TargetCount::AnyNumber { .. } if has_division(group) => authored_maximum,
             TargetCount::PaidAddon { .. }
             | TargetCount::AnnouncedX { .. }
             | TargetCount::AnyNumber { .. } => {
@@ -650,8 +685,14 @@ pub(super) fn announce_groups(
     let mut chosen_by_group: Vec<(TargetGroupId, Vec<Target>)> = Vec::new();
     let mut globally_locked = BTreeSet::new();
     for group in groups {
-        let (minimum, maximum) = group_bounds(group.count, addons)?
-            .ok_or_else(|| invalid("Missing paid addon target count"))?;
+        let (minimum, maximum) = division_group_bounds(group, addons, announced_x)?
+            .ok_or_else(|| {
+                invalid(if has_division(group) {
+                    "Division requires its announced X value"
+                } else {
+                    "Missing paid addon target count"
+                })
+            })?;
         let raw_legal = group_candidates(frame, context, trigger, &group.requirement)?;
         let excluded = excluded_targets_for_group(
             group,
@@ -792,8 +833,14 @@ pub(super) fn validate_locked_groups_with_x(
         if previous.is_some_and(|id| id >= scoped.group) {
             return Err(invalid("Target groups do not follow authored order"));
         }
-        let (minimum, maximum) = group_bounds(group.count, addons)?
-            .ok_or_else(|| invalid("Saved target group lost its paid count"))?;
+        let (minimum, maximum) = division_group_bounds(group, addons, announced_x)?
+            .ok_or_else(|| {
+                invalid(if has_division(group) {
+                    "Saved division_spec requires its announced X value"
+                } else {
+                    "Saved target group lost its paid count"
+                })
+            })?;
         let target_end = target_start
             .checked_add(usize::from(scoped.count))
             .ok_or_else(|| invalid("Saved target group span overflow"))?;
@@ -1456,6 +1503,174 @@ mod tests {
                 None,
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn any_number_division_bounds_max_targets_and_enforces_cr_601_2d() {
+        use crate::game::artifacts::action_targets::TargetDivision;
+
+        let t1 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(20),
+                incarnation: 1,
+            },
+        };
+        let t2 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(21),
+                incarnation: 1,
+            },
+        };
+        let t3 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(22),
+                incarnation: 1,
+            },
+        };
+
+        let make_any_div = |minimum: u16, total: TargetDivisionTotal, min_per_target: u32| {
+            TargetGroup {
+                division_spec: Some(TargetDivision {
+                    kind: TargetDivisionKind::Damage,
+                    total,
+                    min_per_target,
+                }),
+                ..TargetGroup::new(
+                    TargetGroupId(0),
+                    TargetRequirement::AnyTarget,
+                    TargetCount::AnyNumber { minimum },
+                )
+            }
+        };
+
+        // Fixed(5) with min_per_target=1 bounds AnyNumber to 5; min_per_target=2 bounds to 2.
+        let g1 = make_any_div(0, TargetDivisionTotal::Fixed(5), 1);
+        assert_eq!(division_group_bounds(&g1, &[], None).unwrap(), Some((0, 5)));
+        let g2 = make_any_div(1, TargetDivisionTotal::Fixed(5), 2);
+        assert_eq!(division_group_bounds(&g2, &[], None).unwrap(), Some((1, 2)));
+
+        // Fail closed when min_per_target == 0.
+        let g_zero = make_any_div(0, TargetDivisionTotal::Fixed(5), 0);
+        assert!(division_group_bounds(&g_zero, &[], None).is_err());
+
+        // AnnouncedX awaits X, then bounds by resolved total / min_per_target.
+        let gx = make_any_div(
+            0,
+            TargetDivisionTotal::AnnouncedX {
+                increment: 0,
+                double_from: None,
+            },
+            1,
+        );
+        assert_eq!(division_group_bounds(&gx, &[], None).unwrap(), None);
+        assert_eq!(division_group_bounds(&gx, &[], Some(4)).unwrap(), Some((0, 4)));
+
+        // Valid 2-target split (3 + 2 = 5, each >= 2).
+        let ok_decl = [DeclaredTargetGroup {
+            group: TargetGroupId(0),
+            count: 2,
+            controllers: Vec::new(),
+        }];
+        let ok_shares = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 3,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 2,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(&[g2.clone()], &ok_decl, &[t1, t2], &[], &ok_shares, None)
+                .is_ok()
+        );
+
+        // 3 targets exceeds total / min_per_target (5 / 2 = 2).
+        let over_decl = [DeclaredTargetGroup {
+            group: TargetGroupId(0),
+            count: 3,
+            controllers: Vec::new(),
+        }];
+        let over_shares = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 2,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 2,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 2,
+                amount: 1,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(
+                &[g2],
+                &over_decl,
+                &[t1, t2, t3],
+                &[],
+                &over_shares,
+                None,
+            )
+            .is_err()
+        );
+
+        // AnyNumber { minimum: 0 } with positive total rejects 0 targets, zero share, and wrong sum.
+        let empty_decl = [DeclaredTargetGroup {
+            group: TargetGroupId(0),
+            count: 0,
+            controllers: Vec::new(),
+        }];
+        assert!(
+            validate_locked_groups_with_x(&[g1.clone()], &empty_decl, &[], &[], &[], None).is_err()
+        );
+        let zero_shares = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 0,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 5,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(
+                &[g1.clone()],
+                &ok_decl,
+                &[t1, t2],
+                &[],
+                &zero_shares,
+                None,
+            )
+            .is_err()
+        );
+        let wrong_sum = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 2,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 2,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(&[g1], &ok_decl, &[t1, t2], &[], &wrong_sum, None)
+                .is_err()
         );
     }
 }

@@ -372,13 +372,21 @@ pub(super) fn bound_player_set(
             Ok(player.in_game.then_some(controller).into_iter().collect())
         }
         RecipientRef::TargetOwner { slot } => {
-            let receipt = prior_zone_target(state, entry, usize::from(*slot))?;
-            let player = state.player(receipt.before.owner).map_err(invalid_state)?;
-            Ok(player
-                .in_game
-                .then_some(receipt.before.owner)
-                .into_iter()
-                .collect())
+            let owner = match prior_zone_target(state, entry, usize::from(*slot)) {
+                Ok(receipt) => receipt.before.owner,
+                Err(prior_err) => {
+                    match current_bound_target(state, entry, usize::from(*slot))? {
+                        Some(Target::Object { object }) => {
+                            state.object(object).map_err(invalid_state)?.owner
+                        }
+                        Some(Target::Player { .. } | Target::Stack { .. }) | None => {
+                            return Err(prior_err);
+                        }
+                    }
+                }
+            };
+            let player = state.player(owner).map_err(invalid_state)?;
+            Ok(player.in_game.then_some(owner).into_iter().collect())
         }
         RecipientRef::DeclaredAttack => Ok(declared_attack_defending_player(state, entry)?
             .into_iter()
@@ -1420,5 +1428,121 @@ mod tests {
             resolve_declared_attack_defending_player(&state, Some(pw_aim)),
             None
         );
+    }
+
+    #[test]
+    fn target_owner_falls_back_to_live_object_owner_and_fails_closed_on_player_or_stale() {
+        use super::bound_player_set;
+        use crate::game::artifacts::recipient::RecipientRef;
+        use crate::game::artifacts::{
+            AbilityDefinition, AbilityKind, CardDefinition, CardProvenance, CardType, ManaColor,
+            ManaCost, fixture_catalog_v6_with_tokens,
+        };
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, State, Zone};
+        use crate::game::wire::Target;
+
+        let owner = SeatId(1);
+        let controller = SeatId(0);
+        let creature_id = "92000000-0000-0000-0000-000000000001";
+        let pin = "2".repeat(64);
+        let def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: creature_id.into(),
+            name: "Borrowed Creature".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: Some(2),
+            toughness: Some(2),
+            keywords: vec![],
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 1, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{creature_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: Vec::new(),
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6_with_tokens(vec![def], vec![]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "bindings-target-owner-live".into(),
+                seed: 3,
+                first_player: controller,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: creature_id.into(),
+                    owner,
+                    controller,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let creature = state
+            .card(state.objects_in(controller, Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+
+        let mut entry = triggered_entry(
+            None,
+            controller,
+            TriggerContext::default(),
+            None,
+            None,
+        );
+        entry.object.targets = vec![Target::Object { object: creature }];
+
+        assert_eq!(
+            bound_player_set(&state, &entry, &RecipientRef::TargetOwner { slot: 0 }).unwrap(),
+            vec![owner]
+        );
+
+        // Player target fails closed when no prior zone receipt exists.
+        entry.object.targets = vec![Target::Player { seat: owner }];
+        assert!(bound_player_set(&state, &entry, &RecipientRef::TargetOwner { slot: 0 }).is_err());
+
+        // Stale / phased-out object fails closed when no prior zone receipt exists.
+        entry.object.targets = vec![Target::Object { object: creature }];
+        state.object_mut(creature).unwrap().phased_out = true;
+        assert!(bound_player_set(&state, &entry, &RecipientRef::TargetOwner { slot: 0 }).is_err());
     }
 }

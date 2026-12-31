@@ -405,6 +405,28 @@ pub fn publish_face_up_exile(
     publish_face_up_exile_with_duration(state, actor, arrivals, cause, price, PlayPermissionDuration::ThroughNextOwnTurn)
 }
 
+fn is_discarded_graveyard_exile_arrival(
+    state: &State,
+    actual: &super::DepartureReceipt,
+    cause: Option<EventId>,
+) -> bool {
+    if actual.before.origin != Zone::Graveyard || actual.destination != Zone::Exile {
+        return false;
+    }
+    let Some(cause_id) = cause else {
+        return false;
+    };
+    matches!(
+        event_at(state, cause_id).map(|row| &row.kind),
+        Some(EventKind::ZoneChanged {
+            origin: Zone::Hand,
+            destination: Zone::Graveyard,
+            to: Some(discarded),
+            ..
+        }) if *discarded == actual.before.object
+    )
+}
+
 pub fn publish_face_up_exile_with_duration(
     state: &mut State,
     actor: SeatId,
@@ -437,11 +459,18 @@ pub fn publish_face_up_exile_with_duration(
         let actual = departure(state, arrival.previous).ok_or(EventError::Invalid(
             "face-up exile lacks an ordinary retained departure",
         ))?;
+        let discarded_graveyard_exile = matches!(
+            duration,
+            PlayPermissionDuration::ThisTurn | PlayPermissionDuration::ThroughEndOfNextTurn
+        ) && is_discarded_graveyard_exile_arrival(state, actual, cause);
         let origin_allowed = match duration {
             PlayPermissionDuration::ReboundNextUpkeep => actual.before.origin == Zone::Stack,
             PlayPermissionDuration::WhileExiled => {
                 actual.before.origin == Zone::Library
                     || (actual.before.origin == Zone::Hand && actual.before.owner == actor)
+            }
+            PlayPermissionDuration::ThisTurn | PlayPermissionDuration::ThroughEndOfNextTurn => {
+                actual.before.origin == Zone::Library || discarded_graveyard_exile
             }
             _ => actual.before.origin == Zone::Library,
         };
@@ -450,10 +479,15 @@ pub fn publish_face_up_exile_with_duration(
                 "face-up exile differs from the authorized exact arrival",
             ));
         }
+        let expected_owner = if discarded_graveyard_exile {
+            actual.before.owner
+        } else {
+            actor
+        };
         let actual = validate_retained_arrival(
             state,
             arrival,
-            actor,
+            expected_owner,
             actual.before.origin,
             "face-up exile lacks an ordinary retained departure",
             "face-up exile differs from the authorized exact arrival",

@@ -583,6 +583,7 @@ fn zone_triggers_cover_enchantment_constellation_subtype_and_departure_filters()
                     mana_value_at_most: None,
                     equipped: None,
                     from_zone: None,
+                    exclude_from_zone: None,
                     to_zones: vec![Zone::Exile],
                     active_player_only: false,
                 },

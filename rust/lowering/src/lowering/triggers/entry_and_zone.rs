@@ -1023,7 +1023,9 @@ pub(super) fn lower_zone_subscription(
                 let valid_dest = match transition {
                     ZoneTiming::Enter => zone == Zone::Battlefield,
                     ZoneTiming::Leave => !matches!(zone, Zone::Battlefield | Zone::Outside),
-                    ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard => zone == Zone::Graveyard,
+                    ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard | ZoneTiming::EnterGraveyard => {
+                        zone == Zone::Graveyard
+                    }
                 };
                 if !to_zones.is_empty() || !valid_dest {
                     return Ok(None);
@@ -1046,7 +1048,9 @@ pub(super) fn lower_zone_subscription(
                     let valid_dest = match transition {
                         ZoneTiming::Enter => zone == Zone::Battlefield,
                         ZoneTiming::Leave => !matches!(zone, Zone::Battlefield | Zone::Outside),
-                        ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard => zone == Zone::Graveyard,
+                        ZoneTiming::Dies
+                        | ZoneTiming::PutIntoGraveyard
+                        | ZoneTiming::EnterGraveyard => zone == Zone::Graveyard,
                     };
                     if !valid_dest || parsed.contains(&zone) {
                         return Ok(None);
@@ -1111,6 +1115,7 @@ pub(super) fn lower_zone_subscription(
             mana_value_at_most: acc.mana_value_at_most,
             equipped: None,
             from_zone,
+            exclude_from_zone: None,
             to_zones,
             active_player_only,
         }
@@ -1383,6 +1388,7 @@ mod tests {
                         mana_value_at_most: None,
                         equipped: None,
                         from_zone: None,
+                        exclude_from_zone: None,
                         to_zones: vec![Zone::Graveyard],
                         active_player_only: false,
                     },
@@ -1418,6 +1424,7 @@ mod tests {
                         mana_value_at_most: None,
                         equipped: None,
                         from_zone: None,
+                        exclude_from_zone: None,
                         to_zones: vec![],
                         active_player_only: true,
                     },
@@ -1460,6 +1467,7 @@ mod tests {
                         mana_value_at_most: None,
                         equipped: None,
                         from_zone: Some(Zone::Graveyard),
+                        exclude_from_zone: None,
                         to_zones: vec![],
                         active_player_only: false,
                     },
@@ -1494,6 +1502,7 @@ mod tests {
                         mana_value_at_most: None,
                         equipped: None,
                         from_zone: None,
+                        exclude_from_zone: None,
                         to_zones: vec![Zone::Graveyard, Zone::Exile],
                         active_player_only: false,
                     },

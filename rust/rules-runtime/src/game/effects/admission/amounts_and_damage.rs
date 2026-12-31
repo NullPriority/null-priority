@@ -17,6 +17,7 @@ use super::targets::operation_target_is_supported;
 pub(super) fn validate_amounts(
     catalog: &Catalog,
     ability: &AbilityDefinition,
+    targets: &[TargetRequirement],
     operation: &Operation,
 ) -> Result<(), Error> {
     for amount in operation.amount_operands() {
@@ -133,7 +134,7 @@ pub(super) fn validate_amounts(
                     "target_characteristic requires artifact schema 6",
                 ));
             }
-            if usize::from(*slot) >= ability.targets.len() {
+            if usize::from(*slot) >= targets.len() {
                 return Err(invalid_artifact(
                     "target_characteristic slot exceeds declared target count",
                 ));
@@ -145,7 +146,7 @@ pub(super) fn validate_amounts(
                     "target_player_hand_count requires artifact schema 6",
                 ));
             }
-            if usize::from(*slot) >= ability.targets.len() {
+            if usize::from(*slot) >= targets.len() {
                 return Err(invalid_artifact(
                     "target_player_hand_count slot exceeds declared target count",
                 ));

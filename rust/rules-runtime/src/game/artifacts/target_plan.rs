@@ -6,6 +6,7 @@ use super::{Operation, RecipientRef, TargetRequirement};
 const MAX_MULTI_TARGET_DEPTH: u8 = 1;
 const MAX_SIMPLE_MULTI_TARGETS: usize = 4;
 const MAX_DESTRUCTION_BATCH_TARGETS: usize = 6;
+const MAX_ADD_COUNTERS_BATCH_TARGETS: usize = 6;
 
 fn is_creature_power_damage_pair(instructions: &[Operation]) -> bool {
     matches!(
@@ -121,12 +122,14 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
         | Operation::ExileTargets { targets: slots }
         | Operation::ReturnToHandTargets { targets: slots }
         | Operation::ModifyTargets { targets: slots, .. }
-        | Operation::AddCountersToTargets { targets: slots, .. }
         | Operation::DoubleCountersOnTargets { targets: slots, .. }
         | Operation::LinkedExileSetup {
             subject: LinkedExileSubject::Targets { slots },
             ..
         } if !slots.is_empty() => Some(slots.len().min(MAX_SIMPLE_MULTI_TARGETS)),
+        Operation::AddCountersToTargets { targets: slots, .. } if !slots.is_empty() => {
+            Some(slots.len().min(MAX_ADD_COUNTERS_BATCH_TARGETS))
+        }
         Operation::MoveCounters {
             from: Some(from),
             to: Some(to),
@@ -556,5 +559,57 @@ mod tests {
         ];
         assert_eq!(multi_target_limit(&gapped, 6), None);
         assert!(!target_slots_within_limit(&targets(3), &gapped, 6, 4));
+    }
+
+    #[test]
+    fn add_counters_to_targets_allows_up_to_six_slots_on_v6() {
+        use crate::game::artifacts::instruction::MultiTargetCounterAmount;
+
+        let empty = [Operation::AddCountersToTargets {
+            targets: vec![],
+            kind: CounterKind::PlusOnePlusOne,
+            count: MultiTargetCounterAmount::Fixed(1),
+            up_to: None,
+            support_source_context: None,
+            announced_target_count: false,
+        }];
+        assert_eq!(multi_target_limit(&empty, 6), None);
+
+        let four = [Operation::AddCountersToTargets {
+            targets: vec![0, 1, 2, 3],
+            kind: CounterKind::PlusOnePlusOne,
+            count: MultiTargetCounterAmount::Fixed(1),
+            up_to: Some(4),
+            support_source_context: None,
+            announced_target_count: false,
+        }];
+        assert_eq!(multi_target_limit(&four, 6), Some(4));
+        assert_eq!(multi_target_limit(&four, 5), None);
+        assert!(target_slots_within_limit(&targets(4), &four, 6, 4));
+        assert!(!target_slots_within_limit(&targets(5), &four, 6, 4));
+
+        let six = [Operation::AddCountersToTargets {
+            targets: vec![0, 1, 2, 3, 4, 5],
+            kind: CounterKind::PlusOnePlusOne,
+            count: MultiTargetCounterAmount::Fixed(1),
+            up_to: Some(6),
+            support_source_context: None,
+            announced_target_count: false,
+        }];
+        assert_eq!(multi_target_limit(&six, 6), Some(6));
+        assert_eq!(multi_target_limit(&six, 5), None);
+        assert!(target_slots_within_limit(&targets(6), &six, 6, 4));
+        assert!(!target_slots_within_limit(&targets(6), &six, 5, 4));
+
+        let seven = [Operation::AddCountersToTargets {
+            targets: vec![0, 1, 2, 3, 4, 5, 6],
+            kind: CounterKind::PlusOnePlusOne,
+            count: MultiTargetCounterAmount::Fixed(1),
+            up_to: Some(7),
+            support_source_context: None,
+            announced_target_count: false,
+        }];
+        assert_eq!(multi_target_limit(&seven, 6), Some(6));
+        assert!(!target_slots_within_limit(&targets(7), &seven, 6, 4));
     }
 }

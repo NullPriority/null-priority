@@ -152,7 +152,7 @@ pub(super) fn validate_root(
         operation,
     )?;
     validate_version(catalog, ability, operation)?;
-    validate_amounts(catalog, ability, operation)?;
+    validate_amounts(catalog, ability, targets, operation)?;
     validate_target_reference(
         catalog,
         ability,

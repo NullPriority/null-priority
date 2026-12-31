@@ -2913,6 +2913,15 @@ fn finalize_card_definition_with_secondary(
             sec_abilities_slice,
             &mut actual_keywords,
         );
+        reconcile_modal_heading_keywords(
+            record,
+            program,
+            &header.primary_face_id,
+            &expected_keywords,
+            &abilities,
+            sec_abilities_slice,
+            &mut actual_keywords,
+        );
     }
     reconcile_printed_heading_keywords(
         record,
@@ -3530,7 +3539,12 @@ fn should_lower_target_groups(v6: bool, kind: &AbilityKind, schema: &Value) -> b
     if !v6 {
         return false;
     }
-    if matches!(kind, AbilityKind::Spell)
+    if (matches!(kind, AbilityKind::Spell)
+        || matches!(
+            kind,
+            AbilityKind::Activated { activation }
+                if activation.result == _np_rules_native::game::artifacts::activation::ActivationResult::Stack
+        ))
         && schema
             .as_object()
             .is_some_and(|map| map.contains_key("damage_allocation"))
@@ -5967,6 +5981,710 @@ fn reconcile_printed_heading_keywords(
         };
         if host_ok {
             actual_keywords.insert(binding.label.to_string());
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ModalHostKind {
+    Spell,
+    Triggered,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ModalBulletBinding {
+    ordinal: u16,
+    line: u32,
+    label: &'static str,
+    /// `true` when the bullet heading is an expected keyword tag to bind into
+    /// `actual_keywords`; `false` for parity-only printed bullets (e.g. Secret
+    /// Identity bullet 2 `"reveal"`).
+    bind_keyword: bool,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct ModalHeadingBinding {
+    oracle_id: &'static str,
+    host_key: &'static str,
+    face: &'static str,
+    header_line: u32,
+    host_kind: ModalHostKind,
+    min_modes: u16,
+    max_modes: u16,
+    allow_repeat_modes: bool,
+    bullets: &'static [ModalBulletBinding],
+}
+
+/// Audited modal bullet-heading bindings for the 17 `mode-heading` cards in
+/// `kw122_modal.md` (13 `Spell`, 4 `Triggered`, 38 printed bullet lines,
+/// 37 bound keyword labels). *Secret Identity* verifies both printed bullets
+/// and lowered modes while binding only bullet 1 (`"conceal"`).
+/// *T'Pring, Never Parted* (`29775eb6-f658-4839-a434-2fa063069f1c`) remains
+/// held out upstream; tiered, random-mode, and no-mode cards are excluded.
+const MODAL_HEADING_BINDINGS: &[ModalHeadingBinding] = &[
+    ModalHeadingBinding {
+        oracle_id: "101b2387-58a1-4ef9-8395-0024713e217b", // Test of Courage
+        host_key: "101b2387-58a1-4ef9-8395-0024713e217b:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "alter the past",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "obliterate the transwarp network",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "1e2ee630-9d37-4396-ae18-697c1a3a4e62", // Pip-Boy 3000
+        host_key: "1e2ee630-9d37-4396-ae18-697c1a3a4e62:trigger:front:n1",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Triggered,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "sort inventory",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "pick a perk",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 3,
+                line: 4,
+                label: "check map",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "4da9b548-898d-431b-8aa5-9cb7bf579219", // Set Phasers to . . .
+        host_key: "4da9b548-898d-431b-8aa5-9cb7bf579219:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "stun",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "kill",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "78c423ad-1f8b-4262-b64f-a98899da9372", // Encounter the Unknown
+        host_key: "78c423ad-1f8b-4262-b64f-a98899da9372:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "come in peace",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "shoot to kill",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "7d10ad59-e90d-4726-bd55-5680d7c21638", // You're Confronted by Robbers
+        host_key: "7d10ad59-e90d-4726-bd55-5680d7c21638:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "stall for time",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "call for aid",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "8af57b80-bbc6-47ce-83f6-34ae8e2f5bd5", // Battle Menu
+        host_key: "8af57b80-bbc6-47ce-83f6-34ae8e2f5bd5:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "attack",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "ability",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 3,
+                line: 4,
+                label: "magic",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 4,
+                line: 5,
+                label: "item",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "8cb700bb-daa5-4a26-bb84-e22bc11bdaff", // Test of Identity
+        host_key: "8cb700bb-daa5-4a26-bb84-e22bc11bdaff:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "i am klingon",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "i am starfleet",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "9f1d416c-60de-4796-a513-097d1d9a2305", // Consider the Prime Directive
+        host_key: "9f1d416c-60de-4796-a513-097d1d9a2305:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "interfere",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "observe",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "af2275ea-1085-4145-aa6b-36924d53d88a", // School Daze
+        host_key: "af2275ea-1085-4145-aa6b-36924d53d88a:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "do homework",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "fight crime",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "beffaea5-beeb-4d4e-aca3-82c698caf6f8", // Test of Conviction
+        host_key: "beffaea5-beeb-4d4e-aca3-82c698caf6f8:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "battle stations",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "begin negotiations",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "ccd248ec-1029-47cd-b6b4-876505efd9dd", // Ghastly Death Tyrant
+        host_key: "ccd248ec-1029-47cd-b6b4-876505efd9dd:trigger:front:n1",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Triggered,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "disintegration ray",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "death ray",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "cd24de4f-ce88-4fbb-9e8d-93ea7c260b4c", // Test of Priorities
+        host_key: "cd24de4f-ce88-4fbb-9e8d-93ea7c260b4c:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "power to engines",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "power to life support",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "d2664f28-49e1-46f8-a863-b217e961a57c", // Black Market Connections
+        host_key: "d2664f28-49e1-46f8-a863-b217e961a57c:trigger:front:n1",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Triggered,
+        min_modes: 1,
+        max_modes: 3,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "sell contraband",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "buy information",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 3,
+                line: 4,
+                label: "hire a mercenary",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "e6637f9f-8293-43a5-a134-93799a016ecb", // Secret Identity
+        host_key: "e6637f9f-8293-43a5-a134-93799a016ecb:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "conceal",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "reveal",
+                bind_keyword: false,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "f1f77fb4-2c83-4cbf-894e-624abe6cd95f", // Perils of the Past
+        host_key: "f1f77fb4-2c83-4cbf-894e-624abe6cd95f:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "use the relic",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "destroy the relic",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "f48f69c0-cca8-4f44-84cc-71e7cbbb9208", // Your Temple Is Under Attack
+        host_key: "f48f69c0-cca8-4f44-84cc-71e7cbbb9208:spell:front",
+        face: "front",
+        header_line: 1,
+        host_kind: ModalHostKind::Spell,
+        min_modes: 1,
+        max_modes: 1,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 2,
+                label: "pray for protection",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 3,
+                label: "strike a deal",
+                bind_keyword: true,
+            },
+        ],
+    },
+    ModalHeadingBinding {
+        oracle_id: "f536a518-160e-4267-89da-3d34accc6d2c", // Flash Thompson, Spider-Fan
+        host_key: "f536a518-160e-4267-89da-3d34accc6d2c:trigger:front:n2",
+        face: "front",
+        header_line: 2,
+        host_kind: ModalHostKind::Triggered,
+        min_modes: 1,
+        max_modes: 2,
+        allow_repeat_modes: false,
+        bullets: &[
+            ModalBulletBinding {
+                ordinal: 1,
+                line: 3,
+                label: "heckle",
+                bind_keyword: true,
+            },
+            ModalBulletBinding {
+                ordinal: 2,
+                line: 4,
+                label: "hero worship",
+                bind_keyword: true,
+            },
+        ],
+    },
+];
+
+/// Strict anchored modal bullet-heading matcher:
+/// `^[ \t]*\u{2022}[ \t]+<label>[ \t]+\u{2014}[ \t]+\S`.
+fn modal_bullet_line_matches(face_text: &str, line_no: u32, label: &str) -> bool {
+    let Some(idx) = line_no.checked_sub(1) else {
+        return false;
+    };
+    let Some(line) = face_text.lines().nth(idx as usize) else {
+        return false;
+    };
+    let Some(after_bullet) = line.trim_start().strip_prefix('\u{2022}') else {
+        return false;
+    };
+    let trimmed = after_bullet.trim_start_matches(|c: char| c == ' ' || c == '\t');
+    if trimmed.len() == after_bullet.len() {
+        return false;
+    }
+    let Some(prefix) = trimmed.get(..label.len()) else {
+        return false;
+    };
+    if !prefix.eq_ignore_ascii_case(label) {
+        return false;
+    }
+    let Some(after_label) = trimmed.get(label.len()..) else {
+        return false;
+    };
+    let after_ws = after_label.trim_start_matches(|c: char| c == ' ' || c == '\t');
+    if after_ws.len() == after_label.len() {
+        return false;
+    }
+    let Some(after_dash) = after_ws.strip_prefix('\u{2014}') else {
+        return false;
+    };
+    let body = after_dash.trim_start_matches(|c: char| c == ' ' || c == '\t');
+    body.len() != after_dash.len() && !body.trim().is_empty()
+}
+
+/// Strict evidence-gated modal bullet-heading binder for the 17 audited
+/// `mode-heading` cards. All-or-nothing per modal host; inserts bound bullet
+/// labels into `actual_keywords` only when:
+/// 1. `record.oracle_id` matches an audited binding and every `bind_keyword`
+///    bullet label is present in `expected_keywords`,
+/// 2. the exact face's `header_line` ends with `\u{2014}`, every consecutive
+///    bullet line matches `^• <label> — <body>` in exact printed ordinal order
+///    (never sorted keyword order), and no extra bullet line follows,
+/// 3. a unique source `AbilityIR` matches exact non-empty
+///    `src.key == "{oracle_id}:{ability_id}" == binding.host_key`, face,
+///    `source_line == binding.header_line`, and `target_schema` modal bounds
+///    (`mode_count == 1`, `min_modes`, `max_modes`, `allow_repeat_modes`,
+///    contiguous `mode_1..=mode_N` with non-empty `effects`), AND
+/// 4. a unique lowered host `AbilityDefinition` on the same face matches
+///    `binding.host_key`, `binding.host_kind`, exact lowered
+///    `(mode_count, min_modes, max_modes, allow_repeat_modes)`, empty top-level
+///    `targets`/`instructions`, `host.modes.len() == binding.bullets.len()`,
+///    contiguous `ModeId(0..N)`, and non-empty `instructions` in every mode.
+/// Caller MUST gate on `schema_version >= 6`.
+fn reconcile_modal_heading_keywords(
+    record: &CardRecord,
+    program: &CardProgram,
+    primary_face_id: &str,
+    expected_keywords: &BTreeSet<String>,
+    primary_abilities: &[AbilityDefinition],
+    secondary_abilities: &[AbilityDefinition],
+    actual_keywords: &mut BTreeSet<String>,
+) {
+    for binding in MODAL_HEADING_BINDINGS {
+        if binding.oracle_id != record.oracle_id {
+            continue;
+        }
+        if !binding
+            .bullets
+            .iter()
+            .filter(|b| b.bind_keyword)
+            .all(|b| expected_keywords.contains(b.label))
+        {
+            continue;
+        }
+        let Some(face_text) = heading_face_oracle_text(record, binding.face, primary_face_id)
+        else {
+            continue;
+        };
+        let Some(header_idx) = binding.header_line.checked_sub(1) else {
+            continue;
+        };
+        let Some(header_text) = face_text.lines().nth(header_idx as usize) else {
+            continue;
+        };
+        if header_text.trim_start().starts_with('\u{2022}')
+            || !header_text.trim_end().ends_with('\u{2014}')
+        {
+            continue;
+        }
+        let bullets_ok = binding.bullets.iter().enumerate().all(|(idx, bullet)| {
+            let expected_ordinal = (idx as u16) + 1;
+            let expected_line = binding.header_line.saturating_add((idx as u32) + 1);
+            bullet.ordinal == expected_ordinal
+                && bullet.line == expected_line
+                && modal_bullet_line_matches(face_text, bullet.line, bullet.label)
+        });
+        if !bullets_ok {
+            continue;
+        }
+        let after_last_idx = header_idx.saturating_add((binding.bullets.len() as u32) + 1);
+        if face_text
+            .lines()
+            .nth(after_last_idx as usize)
+            .is_some_and(|line| line.trim_start().starts_with('\u{2022}'))
+        {
+            continue;
+        }
+
+        let mut matched_src = program
+            .abilities
+            .iter()
+            .filter(|cand| !cand.key.is_empty() && cand.key == binding.host_key);
+        let Some(src) = matched_src.next() else {
+            continue;
+        };
+        if matched_src.next().is_some()
+            || src.ability_id.is_empty()
+            || src.key != format!("{}:{}", record.oracle_id, src.ability_id)
+            || resolved_heading_face_id(record, program, src) != Some(binding.face)
+            || src.source_line() != Some(binding.header_line)
+        {
+            continue;
+        }
+
+        let Some(schema_map) = src.target_schema.as_ref().and_then(Value::as_object) else {
+            continue;
+        };
+        let Some(src_mode_count) = schema_map
+            .get("mode_count")
+            .and_then(Value::as_u64)
+            .and_then(|v| u16::try_from(v).ok())
+        else {
+            continue;
+        };
+        let src_min_modes = match schema_map.get("min_modes") {
+            None => src_mode_count,
+            Some(v) => match v.as_u64().and_then(|n| u16::try_from(n).ok()) {
+                Some(n) => n,
+                None => continue,
+            },
+        };
+        let src_max_modes = match schema_map.get("max_modes") {
+            None => src_mode_count,
+            Some(v) => match v.as_u64().and_then(|n| u16::try_from(n).ok()) {
+                Some(n) => n,
+                None => continue,
+            },
+        };
+        let src_allow_repeat = match schema_map.get("allow_repeat_modes") {
+            None => false,
+            Some(v) => match v.as_bool() {
+                Some(b) => b,
+                None => continue,
+            },
+        };
+        let Some(src_modes) = schema_map.get("modes").and_then(Value::as_object) else {
+            continue;
+        };
+        if src_mode_count != 1
+            || src_min_modes != binding.min_modes
+            || src_max_modes != binding.max_modes
+            || src_allow_repeat != binding.allow_repeat_modes
+            || src_modes.len() != binding.bullets.len()
+        {
+            continue;
+        }
+        let src_modes_ok = (1..=binding.bullets.len()).all(|ord| {
+            src_modes
+                .get(&format!("mode_{ord}"))
+                .and_then(Value::as_object)
+                .and_then(|m| m.get("effects"))
+                .and_then(Value::as_array)
+                .is_some_and(|fx| !fx.is_empty())
+        });
+        if !src_modes_ok {
+            continue;
+        }
+
+        let face_abilities = if binding.face == primary_face_id {
+            primary_abilities
+        } else {
+            secondary_abilities
+        };
+        let mut matched_host = face_abilities
+            .iter()
+            .filter(|ab| ab.id == binding.host_key);
+        let Some(host) = matched_host.next() else {
+            continue;
+        };
+        if matched_host.next().is_some() {
+            continue;
+        }
+        let kind_ok = match binding.host_kind {
+            ModalHostKind::Spell => matches!(host.kind, AbilityKind::Spell),
+            ModalHostKind::Triggered => matches!(host.kind, AbilityKind::Triggered { .. }),
+        };
+        let (expected_mode_count, expected_min_modes, expected_max_modes) =
+            if binding.min_modes == binding.max_modes {
+                (
+                    (binding.min_modes > 1).then_some(binding.min_modes),
+                    None,
+                    None,
+                )
+            } else {
+                (None, Some(binding.min_modes), Some(binding.max_modes))
+            };
+        if !kind_ok
+            || !host.targets.is_empty()
+            || !host.instructions.is_empty()
+            || host.mode_count != expected_mode_count
+            || host.min_modes != expected_min_modes
+            || host.max_modes != expected_max_modes
+            || host.allow_repeat_modes != binding.allow_repeat_modes
+            || host.modes.len() != binding.bullets.len()
+        {
+            continue;
+        }
+        let lowered_modes_ok = host.modes.iter().enumerate().all(|(idx, mode)| {
+            mode.id == ModeId(idx as u16) && !mode.instructions.is_empty()
+        });
+        if !lowered_modes_ok {
+            continue;
+        }
+        for bullet in binding.bullets {
+            if bullet.bind_keyword {
+                actual_keywords.insert(bullet.label.to_string());
+            }
         }
     }
 }
@@ -10467,5 +11185,407 @@ mod tests {
             &mut actual,
         );
         assert!(!actual.contains("reinforce"));
+    }
+
+    #[test]
+    fn modal_heading_bindings_match_audited_counts() {
+        assert_eq!(MODAL_HEADING_BINDINGS.len(), 17);
+        let mut oracle_ids = BTreeSet::new();
+        let mut host_keys = BTreeSet::new();
+        let mut labels = BTreeSet::new();
+        let mut spell_count = 0usize;
+        let mut trigger_count = 0usize;
+        let mut total_bullets = 0usize;
+        let mut bound_labels = 0usize;
+        for binding in MODAL_HEADING_BINDINGS {
+            assert!(oracle_ids.insert(binding.oracle_id));
+            assert!(host_keys.insert(binding.host_key));
+            assert!(binding.host_key.starts_with(&format!("{}:", binding.oracle_id)));
+            assert_eq!(binding.face, "front");
+            assert!(binding.header_line >= 1);
+            assert!(binding.min_modes >= 1 && binding.min_modes <= binding.max_modes);
+            assert!(!binding.allow_repeat_modes);
+            match binding.host_kind {
+                ModalHostKind::Spell => spell_count += 1,
+                ModalHostKind::Triggered => trigger_count += 1,
+            }
+            for (idx, bullet) in binding.bullets.iter().enumerate() {
+                total_bullets += 1;
+                assert_eq!(bullet.ordinal, (idx as u16) + 1);
+                assert_eq!(bullet.line, binding.header_line + (idx as u32) + 1);
+                if bullet.bind_keyword {
+                    bound_labels += 1;
+                    assert!(labels.insert(bullet.label));
+                }
+            }
+        }
+        assert_eq!(spell_count, 13);
+        assert_eq!(trigger_count, 4);
+        assert_eq!(total_bullets, 38);
+        assert_eq!(bound_labels, 37);
+        // T'Pring, Never Parted remains held out; excluded packets stay out.
+        for excluded in [
+            "29775eb6-f658-4839-a434-2fa063069f1c", // T'Pring, Never Parted
+            "ddbe0d17-5cac-417c-afc0-e4aebae83205", // Restoration Magic (tiered)
+            "c87db803-3490-41bc-af7a-78f99bcd77c8", // Fire Magic (tiered)
+            "623c1873-cd83-4a5f-b391-fd0d2bb89061", // Thunder Magic (tiered)
+            "867b3923-692c-4444-a071-518a290e43d8", // Typhoid Mary, Fractured (random)
+            "06f11ff8-cc99-411d-b00b-464ba4b7b87d", // Summon: Magus Sisters (random)
+            "c7bdbf7a-8054-4e91-bb32-84f47e98553c", // Kimoyo Beads (no-mode)
+        ] {
+            assert!(!oracle_ids.contains(excluded));
+        }
+    }
+
+    #[test]
+    fn reconcile_modal_heading_keywords_positive_and_fail_closed() {
+        let make_card = |oracle_id: &str, oracle_text: &str| {
+            let mut card = base_record("Modal Test", "Sorcery", Some("{1}"));
+            card.oracle_id = oracle_id.to_string();
+            card.oracle_text = oracle_text.to_string();
+            card
+        };
+        let make_program = |oracle_id: &str, abilities: Vec<AbilityIR>| {
+            let mut program = base_program();
+            program.oracle_id = oracle_id.to_string();
+            program.faces = vec![FaceIR {
+                face_id: "front".to_string(),
+                ..FaceIR::default()
+            }];
+            program.abilities = abilities;
+            program
+        };
+        let make_mode_schema = |count: usize, min_modes: Option<u16>, max_modes: Option<u16>, allow_repeat: Option<bool>| {
+            let mut modes = serde_json::Map::new();
+            for ord in 1..=count {
+                modes.insert(
+                    format!("mode_{ord}"),
+                    json!({ "effects": [{ "op": "life", "delta": 1 }], "mechanics": ["cr-119-life"] }),
+                );
+            }
+            let mut schema = serde_json::Map::new();
+            schema.insert("mode_count".to_string(), json!(1));
+            if let Some(min) = min_modes {
+                schema.insert("min_modes".to_string(), json!(min));
+            }
+            if let Some(max) = max_modes {
+                schema.insert("max_modes".to_string(), json!(max));
+            }
+            if let Some(rep) = allow_repeat {
+                schema.insert("allow_repeat_modes".to_string(), json!(rep));
+            }
+            schema.insert("modes".to_string(), Value::Object(modes));
+            Value::Object(schema)
+        };
+        let make_src = |oracle_id: &str, ability_id: &str, face_id: &str, line: u32, schema: Value| {
+            AbilityIR {
+                key: format!("{oracle_id}:{ability_id}"),
+                ability_id: ability_id.to_string(),
+                face_id: Some(face_id.to_string()),
+                target_schema: Some(schema),
+                provenance: json!({ "source_span": { "line": line } }),
+                ..AbilityIR::default()
+            }
+        };
+        let make_modes = |count: usize| -> Vec<ModeDefinition> {
+            (0..count)
+                .map(|i| ModeDefinition {
+                    id: ModeId(i as u16),
+                    targets: Vec::new(),
+                    instructions: vec![Operation::SacrificeSource],
+                    target_groups: Vec::new(),
+                })
+                .collect()
+        };
+        let make_host = |id: &str,
+                         kind: AbilityKind,
+                         modes: Vec<ModeDefinition>,
+                         min_modes: Option<u16>,
+                         max_modes: Option<u16>,
+                         allow_repeat_modes: bool| AbilityDefinition {
+            id: id.to_string(),
+            kind,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes,
+            mode_count: None,
+            min_modes,
+            max_modes,
+            allow_repeat_modes,
+            target_groups: Vec::new(),
+        };
+        let expected_set = |tags: &[&str]| -> BTreeSet<String> {
+            tags.iter().map(|s| (*s).to_string()).collect()
+        };
+
+        // 1. Battle Menu (4 modes, printed order != sorted keyword order).
+        let bm_oid = "8af57b80-bbc6-47ce-83f6-34ae8e2f5bd5";
+        let bm_key = "8af57b80-bbc6-47ce-83f6-34ae8e2f5bd5:spell:front";
+        let bm_text = "Choose one \u{2014}\n\u{2022} Attack \u{2014} Create a Knight.\n\u{2022} Ability \u{2014} Target creature gets +0/+4.\n\u{2022} Magic \u{2014} Destroy target creature with power 4 or greater.\n\u{2022} Item \u{2014} You gain 4 life.";
+        let bm_card = make_card(bm_oid, bm_text);
+        let bm_expected = expected_set(&["ability", "attack", "item", "magic"]);
+        let bm_src = make_src(bm_oid, "spell:front", "front", 1, make_mode_schema(4, Some(1), Some(1), None));
+        let bm_host = make_host(bm_key, AbilityKind::Spell, make_modes(4), None, None, false);
+
+        let mut actual = BTreeSet::new();
+        reconcile_modal_heading_keywords(
+            &bm_card,
+            &make_program(bm_oid, vec![bm_src.clone()]),
+            "front",
+            &bm_expected,
+            &[bm_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert_eq!(actual, bm_expected);
+
+        // Missing mode on lowered host fails closed.
+        actual.clear();
+        let bm_missing_mode = make_host(bm_key, AbilityKind::Spell, make_modes(3), None, None, false);
+        reconcile_modal_heading_keywords(
+            &bm_card,
+            &make_program(bm_oid, vec![bm_src.clone()]),
+            "front",
+            &bm_expected,
+            &[bm_missing_mode],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.is_empty());
+
+        // Missing mode_4 in source target_schema fails closed.
+        actual.clear();
+        let bm_src_3 = make_src(bm_oid, "spell:front", "front", 1, make_mode_schema(3, Some(1), Some(1), None));
+        reconcile_modal_heading_keywords(
+            &bm_card,
+            &make_program(bm_oid, vec![bm_src_3]),
+            "front",
+            &bm_expected,
+            &[bm_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.is_empty());
+
+        // Empty instructions in one lowered mode fails closed.
+        actual.clear();
+        let mut bm_empty_instr_modes = make_modes(4);
+        bm_empty_instr_modes[2].instructions.clear();
+        let bm_empty_instr_host = make_host(bm_key, AbilityKind::Spell, bm_empty_instr_modes, None, None, false);
+        reconcile_modal_heading_keywords(
+            &bm_card,
+            &make_program(bm_oid, vec![bm_src.clone()]),
+            "front",
+            &bm_expected,
+            &[bm_empty_instr_host],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.is_empty());
+
+        // Swapped ModeId order fails closed.
+        actual.clear();
+        let mut bm_swapped_ids = make_modes(4);
+        bm_swapped_ids[1].id = ModeId(2);
+        bm_swapped_ids[2].id = ModeId(1);
+        let bm_swapped_host = make_host(bm_key, AbilityKind::Spell, bm_swapped_ids, None, None, false);
+        reconcile_modal_heading_keywords(
+            &bm_card,
+            &make_program(bm_oid, vec![bm_src.clone()]),
+            "front",
+            &bm_expected,
+            &[bm_swapped_host],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.is_empty());
+
+        // Wrong src.key (bare ability_id, mismatched ability_id, duplicate src.key) fails closed.
+        let mut bm_bare_src = bm_src.clone();
+        bm_bare_src.key = "spell:front".to_string();
+        let mut bm_mismatched_ab_id = bm_src.clone();
+        bm_mismatched_ab_id.ability_id = "spell:other".to_string();
+        for bad_abs in [
+            vec![bm_bare_src],
+            vec![bm_mismatched_ab_id],
+            vec![bm_src.clone(), bm_src.clone()],
+        ] {
+            actual.clear();
+            reconcile_modal_heading_keywords(
+                &bm_card,
+                &make_program(bm_oid, bad_abs),
+                "front",
+                &bm_expected,
+                &[bm_host.clone()],
+                &[],
+                &mut actual,
+            );
+            assert!(actual.is_empty());
+        }
+
+        // Wrong face and wrong line fail closed.
+        let bm_wrong_face_src = make_src(bm_oid, "spell:front", "back", 1, make_mode_schema(4, Some(1), Some(1), None));
+        let bm_wrong_line_src = make_src(bm_oid, "spell:front", "front", 2, make_mode_schema(4, Some(1), Some(1), None));
+        for (src, pri, sec) in [
+            (bm_wrong_face_src, vec![bm_host.clone()], vec![]),
+            (bm_src.clone(), vec![], vec![bm_host.clone()]),
+            (bm_wrong_line_src, vec![bm_host.clone()], vec![]),
+        ] {
+            actual.clear();
+            reconcile_modal_heading_keywords(
+                &bm_card,
+                &make_program(bm_oid, vec![src]),
+                "front",
+                &bm_expected,
+                &pri,
+                &sec,
+                &mut actual,
+            );
+            assert!(actual.is_empty());
+        }
+
+        // Sorted bullet order or trailing extra bullet line fails closed.
+        let bm_sorted_text = "Choose one \u{2014}\n\u{2022} Ability \u{2014} A.\n\u{2022} Attack \u{2014} B.\n\u{2022} Item \u{2014} C.\n\u{2022} Magic \u{2014} D.";
+        let bm_extra_bullet = format!("{bm_text}\n\u{2022} Extra \u{2014} E.");
+        for bad_text in [bm_sorted_text, bm_extra_bullet.as_str()] {
+            actual.clear();
+            reconcile_modal_heading_keywords(
+                &make_card(bm_oid, bad_text),
+                &make_program(bm_oid, vec![bm_src.clone()]),
+                "front",
+                &bm_expected,
+                &[bm_host.clone()],
+                &[],
+                &mut actual,
+            );
+            assert!(actual.is_empty());
+        }
+
+        // 2. Secret Identity (2 printed bullets / 2 modes, binds only bullet 1 "conceal").
+        let si_oid = "e6637f9f-8293-43a5-a134-93799a016ecb";
+        let si_key = "e6637f9f-8293-43a5-a134-93799a016ecb:spell:front";
+        let si_text = "Choose one \u{2014}\n\u{2022} Conceal \u{2014} Citizen 1/1 hexproof.\n\u{2022} Reveal \u{2014} Hero 3/4 flying vigilance.";
+        let si_card = make_card(si_oid, si_text);
+        let si_expected = expected_set(&["conceal"]);
+        let si_src = make_src(si_oid, "spell:front", "front", 1, make_mode_schema(2, None, None, None));
+        let si_host = make_host(si_key, AbilityKind::Spell, make_modes(2), None, None, false);
+
+        actual.clear();
+        reconcile_modal_heading_keywords(
+            &si_card,
+            &make_program(si_oid, vec![si_src.clone()]),
+            "front",
+            &si_expected,
+            &[si_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert_eq!(actual, si_expected);
+        assert!(!actual.contains("reveal"));
+
+        // Dropping parity-only bullet 2 fails closed.
+        actual.clear();
+        reconcile_modal_heading_keywords(
+            &make_card(si_oid, "Choose one \u{2014}\n\u{2022} Conceal \u{2014} Citizen 1/1 hexproof."),
+            &make_program(si_oid, vec![si_src]),
+            "front",
+            &si_expected,
+            &[si_host],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.is_empty());
+
+        // 3. Black Market Connections (triggered, variable min=1 max=3, preserves "treasure").
+        let bmc_oid = "d2664f28-49e1-46f8-a863-b217e961a57c";
+        let bmc_key = "d2664f28-49e1-46f8-a863-b217e961a57c:trigger:front:n1";
+        let bmc_text = "At the beginning of your first main phase, choose one or more \u{2014}\n\u{2022} Sell Contraband \u{2014} Create a Treasure token.\n\u{2022} Buy Information \u{2014} Draw a card.\n\u{2022} Hire a Mercenary \u{2014} Create a Shapeshifter token.";
+        let bmc_card = make_card(bmc_oid, bmc_text);
+        let bmc_expected = expected_set(&["buy information", "hire a mercenary", "sell contraband", "treasure"]);
+        let bmc_src = make_src(bmc_oid, "trigger:front:n1", "front", 1, make_mode_schema(3, Some(1), Some(3), None));
+        let bmc_kind = || AbilityKind::Triggered {
+            event: TriggerEvent::SelfAttacked,
+        };
+        let bmc_host = make_host(bmc_key, bmc_kind(), make_modes(3), Some(1), Some(3), false);
+
+        actual = expected_set(&["treasure"]);
+        reconcile_modal_heading_keywords(
+            &bmc_card,
+            &make_program(bmc_oid, vec![bmc_src.clone()]),
+            "front",
+            &bmc_expected,
+            &[bmc_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert_eq!(actual, bmc_expected);
+
+        // Wrong variable bounds or repeat flag fail closed.
+        for bad_host in [
+            make_host(bmc_key, bmc_kind(), make_modes(3), Some(1), Some(2), false),
+            make_host(bmc_key, bmc_kind(), make_modes(3), None, None, false),
+            make_host(bmc_key, bmc_kind(), make_modes(3), Some(1), Some(3), true),
+        ] {
+            actual = expected_set(&["treasure"]);
+            reconcile_modal_heading_keywords(
+                &bmc_card,
+                &make_program(bmc_oid, vec![bmc_src.clone()]),
+                "front",
+                &bmc_expected,
+                &[bad_host],
+                &[],
+                &mut actual,
+            );
+            assert_eq!(actual, expected_set(&["treasure"]));
+        }
+
+        // Source missing min_modes/max_modes fails closed for variable modal host.
+        let bmc_src_no_bounds = make_src(bmc_oid, "trigger:front:n1", "front", 1, make_mode_schema(3, None, None, None));
+        actual = expected_set(&["treasure"]);
+        reconcile_modal_heading_keywords(
+            &bmc_card,
+            &make_program(bmc_oid, vec![bmc_src_no_bounds]),
+            "front",
+            &bmc_expected,
+            &[bmc_host],
+            &[],
+            &mut actual,
+        );
+        assert_eq!(actual, expected_set(&["treasure"]));
+
+        // 4. Flash Thompson, Spider-Fan (header line 2, min=1 max=2, preserves "flash").
+        let ft_oid = "f536a518-160e-4267-89da-3d34accc6d2c";
+        let ft_key = "f536a518-160e-4267-89da-3d34accc6d2c:trigger:front:n2";
+        let ft_text = "Flash\nWhen Flash Thompson enters, choose one or both \u{2014}\n\u{2022} Heckle \u{2014} Tap target creature.\n\u{2022} Hero Worship \u{2014} Untap target creature.";
+        let ft_card = make_card(ft_oid, ft_text);
+        let ft_expected = expected_set(&["flash", "heckle", "hero worship"]);
+        let ft_src = make_src(ft_oid, "trigger:front:n2", "front", 2, make_mode_schema(2, Some(1), Some(2), None));
+        let ft_host = make_host(ft_key, bmc_kind(), make_modes(2), Some(1), Some(2), false);
+
+        actual = expected_set(&["flash"]);
+        reconcile_modal_heading_keywords(
+            &ft_card,
+            &make_program(ft_oid, vec![ft_src]),
+            "front",
+            &ft_expected,
+            &[ft_host.clone()],
+            &[],
+            &mut actual,
+        );
+        assert_eq!(actual, ft_expected);
+
+        let ft_wrong_line = make_src(ft_oid, "trigger:front:n2", "front", 1, make_mode_schema(2, Some(1), Some(2), None));
+        actual = expected_set(&["flash"]);
+        reconcile_modal_heading_keywords(
+            &ft_card,
+            &make_program(ft_oid, vec![ft_wrong_line]),
+            "front",
+            &ft_expected,
+            &[ft_host],
+            &[],
+            &mut actual,
+        );
+        assert_eq!(actual, expected_set(&["flash"]));
     }
 }

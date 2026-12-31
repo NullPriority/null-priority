@@ -1,13 +1,30 @@
 //! Homogeneous union lowering, predicate accumulator, and attack/zone/spell-cast predicate builders.
 
 use _np_rules_native::game::artifacts::CardType;
-use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, PowerBound};
+use _np_rules_native::game::artifacts::object_predicate::{MAX_ANY_OF_BRANCHES, ManaValueFilter, ObjectPredicate, PowerBound, SeatRelation};
 use _np_rules_native::game::events::{SubjectRelation, ZoneTiming};
 use _np_rules_native::game::state::Zone;
 use serde_json::Value;
 use std::collections::BTreeSet;
 
 use super::common::{conjuncts, exact_i32_value, exact_nonneg_i32_value, flatten_conjuncts, is_atom, json_exact_eq, parse_bool_flag, parse_colorless, parse_colors_any, parse_colors_none, parse_controller_relation, parse_legendary_supertype, parse_mana_value_filter, parse_min_color_count, parse_single_color, parse_single_keyword, parse_union_card_type, push_unique, source_object_clause};
+
+pub(crate) fn parse_owner_relation(clause: &Value) -> Option<SeatRelation> {
+    if let Some(val) = is_atom(clause, "owner", "eq") {
+        return match val.as_str()? {
+            "$source.controller" | "$controller" => Some(SeatRelation::ContextController),
+            "$source.owner" => Some(SeatRelation::SourceOwner),
+            _ => None,
+        };
+    }
+    if let Some(val) = is_atom(clause, "owner", "ne") {
+        return match val.as_str()? {
+            "$source.controller" | "$controller" => Some(SeatRelation::Opponent),
+            _ => None,
+        };
+    }
+    None
+}
 
 enum UnionMatch {
     Types(Vec<CardType>),
@@ -182,6 +199,16 @@ impl PredicateAccumulator {
             self.seen_controller = true;
             return true;
         }
+        if schema_version >= 6
+            && fields.zone_mode == Some(ZoneTiming::EnterGraveyard)
+            && let Some(rel) = parse_owner_relation(clause)
+        {
+            if self.predicate.owner.is_some() {
+                return false;
+            }
+            self.predicate.owner = Some(rel);
+            return true;
+        }
         if fields.card_subject {
             if json_exact_eq(clause, &source_object_clause()) {
                 if self.is_any_of_branch {
@@ -297,7 +324,12 @@ impl PredicateAccumulator {
                     ManaValueFilter::AtMost(max) => self.mana_value_at_most = Some(max),
                     _ => return false,
                 },
-                Some(ZoneTiming::Dies | ZoneTiming::Leave | ZoneTiming::PutIntoGraveyard) => {
+                Some(
+                    ZoneTiming::Dies
+                    | ZoneTiming::Leave
+                    | ZoneTiming::PutIntoGraveyard
+                    | ZoneTiming::EnterGraveyard,
+                ) => {
                     return false;
                 }
                 None => {
@@ -765,5 +797,32 @@ mod tests {
 
         let lte = json!({"field": "power", "op": "lte", "value": 2});
         assert!(lower_bare_attack_predicate(&[&gte, &lte], 6).is_none());
+    }
+
+    #[test]
+    fn parse_owner_relation_accepts_known_relations_and_rejects_unknown() {
+        assert_eq!(
+            parse_owner_relation(&json!({"field": "owner", "op": "eq", "value": "$source.controller"})),
+            Some(SeatRelation::ContextController)
+        );
+        assert_eq!(
+            parse_owner_relation(&json!({"field": "owner", "op": "ne", "value": "$source.controller"})),
+            Some(SeatRelation::Opponent)
+        );
+        assert_eq!(
+            parse_owner_relation(&json!({"field": "owner", "op": "eq", "value": "$source.owner"})),
+            Some(SeatRelation::SourceOwner)
+        );
+        assert_eq!(
+            parse_owner_relation(&json!({"field": "owner", "op": "eq", "value": "$target.owner"})),
+            None
+        );
+
+        let fields = zone_fields(Some(ZoneTiming::EnterGraveyard));
+        let mut acc = PredicateAccumulator::new(vec![Zone::Graveyard], None);
+        let opp = json!({"field": "owner", "op": "ne", "value": "$source.controller"});
+        assert!(acc.apply_clause(&opp, &fields, 6));
+        assert_eq!(acc.predicate.owner, Some(SeatRelation::Opponent));
+        assert!(!acc.apply_clause(&opp, &fields, 6));
     }
 }

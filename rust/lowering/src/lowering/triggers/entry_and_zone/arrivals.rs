@@ -25,8 +25,9 @@ use _np_rules_native::game::artifacts::object_predicate::{
 use _np_rules_native::game::artifacts::{CardType, ManaColor};
 use _np_rules_native::game::artifacts::trigger::{LifeDirection, PlayerRelation, TriggerEvent};
 use _np_rules_native::game::events::{
-    AttackSubject, Cardinality, DamageRecipientKind, SelfCombatDamageRecipient, SourceRoster,
-    StepPlayer, SubjectRelation, Subscription, Timing, UsageLimit, ZoneTiming,
+    AttackSubject, Cardinality, DamageRecipientKind, InterveningCondition,
+    SelfCombatDamageRecipient, SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing,
+    UsageLimit, ZoneTiming,
 };
 use _np_rules_native::game::scheduler::Step;
 use _np_rules_native::game::state::Zone;
@@ -52,7 +53,381 @@ pub(crate) fn lower_enter_graveyard_hook(
         return Ok(None);
     }
     let spec = parse_enter_graveyard_spec(schema_version, ability)?;
-    Err(LoweringError::native(spec.missing_runtime_diagnostic()))
+    let sub = spec.to_runtime_subscription()?;
+    let event = TriggerEvent::Subscription(sub);
+    if !event.is_closed() {
+        return Ok(None);
+    }
+    Ok(Some(
+        _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+    ))
+}
+
+/// Hook for `card.enter_graveyard`, library/owned graveyard arrivals,
+/// `card.leave_graveyard.lookback.v1`, and `card_put_into_exile_from_graveyard`.
+pub(crate) fn lower_graveyard_transition_hook(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<_np_rules_native::game::artifacts::AbilityKind>> {
+    if schema_version < 6 {
+        return Ok(None);
+    }
+    if ability.event == "card_put_into_exile_from_graveyard" {
+        return Err(LoweringError::native(
+            "card_put_into_exile_from_graveyard requires destination filtering (to_zones: [exile]) on Timing::LeaveGraveyard",
+        ));
+    }
+    let Some(source) = parse_source_roster(&ability.active_zone) else {
+        return Ok(None);
+    };
+    let limit = parse_usage_limit(non_null_opt(&ability.trigger_limit))?;
+    let batch = ability.has_coverage(COVERAGE_BATCH);
+    let Some(condition) = condition_opt(ability) else {
+        return Ok(None);
+    };
+    if let Some(subs) = extract_event_subscriptions(condition) {
+        let mut ready = Vec::with_capacity(subs.len());
+        for entry in subs {
+            let Some(map) = entry.as_object() else {
+                return Ok(None);
+            };
+            let Some(event_name) = map.get("event").and_then(Value::as_str) else {
+                return Ok(None);
+            };
+            let branch_cond = map.get("condition").filter(|v| !v.is_null());
+            let sub = match event_name {
+                "card.enter_graveyard" => {
+                    let Some(cond) = branch_cond else {
+                        return Ok(None);
+                    };
+                    lower_card_enter_graveyard_subscription(source, cond, false, limit)?
+                }
+                "card.leave_graveyard.lookback.v1" => {
+                    let Some(cond) = branch_cond else {
+                        return Ok(None);
+                    };
+                    lower_leave_graveyard_lookback_subscription(source, cond, false, limit)?
+                }
+                "creature.dies" => match lower_departure_branch(
+                    source,
+                    "creature.dies",
+                    branch_cond,
+                    false,
+                    limit,
+                )? {
+                    Some(PermanentEnterBranch::Ready(sub)) => Some(sub),
+                    _ => None,
+                },
+                _ => None,
+            };
+            let Some(sub) = sub else {
+                return Ok(None);
+            };
+            ready.push(sub);
+        }
+        let event = if ready.len() == 1 {
+            TriggerEvent::Subscription(ready.pop().expect("len checked"))
+        } else {
+            TriggerEvent::Subscriptions(ready)
+        };
+        if !event.is_closed() {
+            return Ok(None);
+        }
+        return Ok(Some(
+            _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+        ));
+    }
+
+    let sub = match ability.event.as_str() {
+        "card.enter_graveyard" => {
+            lower_card_enter_graveyard_subscription(source, condition, batch, limit)?
+        }
+        "card.library_creature_graveyard_arrival.v1" => lower_owned_gy_arrival_shortcut(
+            source,
+            condition,
+            CardType::Creature,
+            Some(Zone::Library),
+            true,
+            limit,
+        )?,
+        "card.owned_land_graveyard_arrival.v1" => {
+            lower_owned_gy_arrival_shortcut(source, condition, CardType::Land, None, true, limit)?
+        }
+        "card.library_land_graveyard_arrival.v1" => lower_owned_gy_arrival_shortcut(
+            source,
+            condition,
+            CardType::Land,
+            Some(Zone::Library),
+            true,
+            limit,
+        )?,
+        "card.leave_graveyard.lookback.v1" => {
+            lower_leave_graveyard_lookback_subscription(source, condition, batch, limit)?
+        }
+        _ => None,
+    };
+    let Some(sub) = sub else {
+        return Ok(None);
+    };
+    let event = TriggerEvent::Subscription(sub);
+    if !event.is_closed() {
+        return Ok(None);
+    }
+    Ok(Some(
+        _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+    ))
+}
+
+fn graveyard_predicate() -> ObjectPredicate {
+    ObjectPredicate {
+        zones: vec![Zone::Graveyard],
+        ..ObjectPredicate::default()
+    }
+}
+
+fn lower_owned_gy_arrival_shortcut(
+    source: SourceRoster,
+    condition: &Value,
+    required_type: CardType,
+    from_zone: Option<Zone>,
+    aggregate: bool,
+    limit: Option<UsageLimit>,
+) -> LoweringResult<Option<Subscription>> {
+    if source != SourceRoster::Battlefield {
+        return Ok(None);
+    }
+    let Some(clauses) = flatten_all(condition) else {
+        return Ok(None);
+    };
+    if clauses.len() != 1 {
+        return Ok(None);
+    }
+    if crate::lowering::triggers::predicates::parse_owner_relation(clauses[0])
+        != Some(SeatRelation::ContextController)
+    {
+        return Ok(None);
+    }
+    let mut predicate = graveyard_predicate();
+    predicate.owner = Some(SeatRelation::ContextController);
+    predicate.types_all.push(required_type);
+    let timing = if from_zone.is_some() {
+        Timing::ZoneFiltered {
+            transition: ZoneTiming::EnterGraveyard,
+            subject: SubjectRelation::Any,
+            predicate,
+            token: Some(false),
+            mana_value_at_most: None,
+            equipped: None,
+            from_zone,
+            exclude_from_zone: None,
+            to_zones: Vec::new(),
+            active_player_only: false,
+        }
+    } else {
+        Timing::Zone {
+            transition: ZoneTiming::EnterGraveyard,
+            subject: SubjectRelation::Any,
+            predicate,
+            token: Some(false),
+            mana_value_at_most: None,
+            equipped: None,
+        }
+    };
+    Ok(Some(build_sub(source, timing, aggregate, limit)?))
+}
+
+fn lower_card_enter_graveyard_subscription(
+    source: SourceRoster,
+    condition: &Value,
+    aggregate: bool,
+    limit: Option<UsageLimit>,
+) -> LoweringResult<Option<Subscription>> {
+    let Some(clauses) = flatten_all(condition) else {
+        return Ok(None);
+    };
+    let mut predicate = graveyard_predicate();
+    let mut subject = SubjectRelation::Any;
+    let mut token: Option<bool> = None;
+    let mut from_zone: Option<Zone> = None;
+    let mut exclude_from_zone: Option<Zone> = None;
+    let mut active_player_only = false;
+    let mut intervening: Option<InterveningCondition> = None;
+
+    for clause in clauses {
+        if let Some(rel) = crate::lowering::triggers::predicates::parse_owner_relation(clause) {
+            if predicate.owner.is_some() {
+                return Ok(None);
+            }
+            predicate.owner = Some(rel);
+        } else if let Some(val) = is_atom(clause, "token", "eq") {
+            let Some(flag) = val.as_bool() else {
+                return Ok(None);
+            };
+            if token.is_some() {
+                return Ok(None);
+            }
+            token = Some(flag);
+        } else if let Some(val) = is_atom(clause, "card", "ne") {
+            if val.as_str() != Some("$source.ref") || subject != SubjectRelation::Any {
+                return Ok(None);
+            }
+            subject = SubjectRelation::Other;
+        } else if let Some(val) = is_atom(clause, "card", "eq") {
+            if val.as_str() != Some("$source.ref") || subject != SubjectRelation::Any {
+                return Ok(None);
+            }
+            subject = SubjectRelation::Source;
+        } else if let Some(val) = is_atom(clause, "types", "contains_any") {
+            if !predicate.types_any.is_empty() {
+                return Ok(None);
+            }
+            predicate.types_any = parse_card_type_list(val)?;
+        } else if let Some(val) = is_atom(clause, "subtypes", "contains_any") {
+            if !predicate.subtypes_any.is_empty() {
+                return Ok(None);
+            }
+            predicate.subtypes_any = parse_string_list(val, "subtypes")?;
+        } else if let Some(val) = is_atom(clause, "colors", "contains_any") {
+            if !predicate.colors_any.is_empty() {
+                return Ok(None);
+            }
+            predicate.colors_any = parse_color_list_json(val)?;
+        } else if let Some(val) = is_atom(clause, "from", "eq") {
+            let Some(zone) = val.as_str().and_then(parse_zone_name) else {
+                return Ok(None);
+            };
+            if from_zone.is_some() || zone == Zone::Graveyard {
+                return Ok(None);
+            }
+            from_zone = Some(zone);
+        } else if let Some(val) = is_atom(clause, "from", "ne") {
+            let Some(zone) = val.as_str().and_then(parse_zone_name) else {
+                return Ok(None);
+            };
+            if exclude_from_zone.is_some() || zone == Zone::Graveyard {
+                return Ok(None);
+            }
+            exclude_from_zone = Some(zone);
+        } else if let Some(val) = is_atom(clause, "source_controller_is_active_player", "eq") {
+            if val.as_bool() != Some(true) || active_player_only {
+                return Ok(None);
+            }
+            active_player_only = true;
+        } else if let Some(map) = clause.as_object()
+            && map.get("field").and_then(Value::as_str) == Some("fixed_public_state_condition")
+            && map.get("op").and_then(Value::as_str) == Some("truthy")
+            && map.get("value").and_then(Value::as_bool) == Some(true)
+            && let Some(cond_map) = map.get("condition").and_then(Value::as_object)
+            && cond_map.get("kind").and_then(Value::as_str) == Some("source_counter_at_least")
+            && cond_map.get("schema_version").and_then(Value::as_u64) == Some(1)
+            && let Some(counter) = cond_map.get("counter_name").and_then(Value::as_str)
+            && let Some(minimum) = cond_map
+                .get("amount")
+                .and_then(Value::as_u64)
+                .and_then(|v| u32::try_from(v).ok())
+        {
+            if intervening.is_some() {
+                return Ok(None);
+            }
+            intervening = Some(InterveningCondition::SourceCounterAtLeast {
+                counter: counter.to_string(),
+                minimum,
+            });
+        } else {
+            return Ok(None);
+        }
+    }
+
+    let timing = if from_zone.is_some() || exclude_from_zone.is_some() || active_player_only {
+        Timing::ZoneFiltered {
+            transition: ZoneTiming::EnterGraveyard,
+            subject,
+            predicate,
+            token,
+            mana_value_at_most: None,
+            equipped: None,
+            from_zone,
+            exclude_from_zone,
+            to_zones: Vec::new(),
+            active_player_only,
+        }
+    } else {
+        Timing::Zone {
+            transition: ZoneTiming::EnterGraveyard,
+            subject,
+            predicate,
+            token,
+            mana_value_at_most: None,
+            equipped: None,
+        }
+    };
+    let sub = Subscription {
+        source,
+        timing,
+        cardinality: if aggregate {
+            Cardinality::OneOrMore
+        } else {
+            Cardinality::EachMember
+        },
+        limit,
+        intervening,
+    };
+    sub.validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(Some(sub))
+}
+
+fn lower_leave_graveyard_lookback_subscription(
+    source: SourceRoster,
+    condition: &Value,
+    aggregate: bool,
+    limit: Option<UsageLimit>,
+) -> LoweringResult<Option<Subscription>> {
+    if source != SourceRoster::Battlefield {
+        return Ok(None);
+    }
+    let Some(clauses) = flatten_all(condition) else {
+        return Ok(None);
+    };
+    let mut owner: Option<PlayerRelation> = None;
+    let mut predicate = graveyard_predicate();
+    let mut active_player_only = false;
+    for clause in clauses {
+        if let Some(rel) = crate::lowering::triggers::predicates::parse_owner_relation(clause) {
+            if owner.is_some() {
+                return Ok(None);
+            }
+            owner = match rel {
+                SeatRelation::ContextController => Some(PlayerRelation::Controller),
+                SeatRelation::Opponent => Some(PlayerRelation::Opponent),
+                SeatRelation::Any => Some(PlayerRelation::Any),
+                _ => return Ok(None),
+            };
+        } else if let Some(val) = is_atom(clause, "types", "contains_any") {
+            if !predicate.types_any.is_empty() {
+                return Ok(None);
+            }
+            predicate.types_any = parse_card_type_list(val)?;
+        } else if let Some(val) = is_atom(clause, "source_controller_is_active_player", "eq") {
+            if val.as_bool() != Some(true) || active_player_only {
+                return Ok(None);
+            }
+            active_player_only = true;
+        } else {
+            return Ok(None);
+        }
+    }
+    let sub = build_sub(
+        source,
+        Timing::LeaveGraveyard {
+            owner: owner.unwrap_or(PlayerRelation::Any),
+            predicate,
+            active_player_only,
+        },
+        aggregate,
+        limit,
+    )?;
+    Ok(Some(sub))
 }
 
 /// Hook for `permanent.enter` (single-event and `event_subscriptions` multi-event)
@@ -100,11 +475,39 @@ pub(crate) struct EnterGraveyardSpec {
 }
 
 impl EnterGraveyardSpec {
-    pub(crate) fn missing_runtime_diagnostic(&self) -> String {
-        format!(
-            "object.enter_graveyard requires a dedicated ZoneTiming::EnterGraveyard / Timing::EnterGraveyard arrival variant (from={:?}, identity_pinned={}); ZoneTiming::PutIntoGraveyard only observes battlefield departures BeforeDeparture",
-            self.from, self.identity_pinned,
-        )
+    pub(crate) fn to_runtime_subscription(&self) -> LoweringResult<Subscription> {
+        let mut predicate = graveyard_predicate();
+        if self.owner_matches_source {
+            predicate.owner = Some(SeatRelation::SourceOwner);
+        }
+        let from_zone = match self.from {
+            EnterGraveyardFrom::Anywhere => None,
+            EnterGraveyardFrom::Library => Some(Zone::Library),
+        };
+        let timing = if from_zone.is_some() {
+            Timing::ZoneFiltered {
+                transition: ZoneTiming::EnterGraveyard,
+                subject: self.subject,
+                predicate,
+                token: Some(false),
+                mana_value_at_most: None,
+                equipped: None,
+                from_zone,
+                exclude_from_zone: None,
+                to_zones: Vec::new(),
+                active_player_only: false,
+            }
+        } else {
+            Timing::Zone {
+                transition: ZoneTiming::EnterGraveyard,
+                subject: self.subject,
+                predicate,
+                token: Some(false),
+                mana_value_at_most: None,
+                equipped: None,
+            }
+        };
+        build_sub(self.source_zone, timing, false, None)
     }
 }
 
@@ -661,6 +1064,7 @@ fn lower_enter_branch(
             mana_value_at_most,
             equipped: None,
             from_zone,
+            exclude_from_zone: None,
             to_zones: Vec::new(),
             active_player_only: false,
         }
@@ -1207,7 +1611,11 @@ fn lower_departure_branch(
             return Ok(None);
         };
         for clause in clauses {
-            if let Some(val) = is_atom(clause, "card", "eq")
+            if let Some(val) = is_atom(clause, "card", "ne")
+                && val.as_str() == Some("$source.ref")
+            {
+                subject = SubjectRelation::Other;
+            } else if let Some(val) = is_atom(clause, "card", "eq")
                 && val.as_str() == Some("$source.ref")
             {
                 subject = SubjectRelation::Source;
@@ -1261,6 +1669,7 @@ fn lower_departure_branch(
             mana_value_at_most: None,
             equipped: None,
             from_zone,
+            exclude_from_zone: None,
             to_zones,
             active_player_only: false,
         }
@@ -1336,7 +1745,9 @@ fn parse_zone_name(zone: &str) -> Option<Zone> {
 fn valid_departure_dest(transition: ZoneTiming, zone: Zone) -> bool {
     match transition {
         ZoneTiming::Leave => !matches!(zone, Zone::Battlefield | Zone::Outside),
-        ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard => zone == Zone::Graveyard,
+        ZoneTiming::Dies | ZoneTiming::PutIntoGraveyard | ZoneTiming::EnterGraveyard => {
+            zone == Zone::Graveyard
+        }
         ZoneTiming::Enter => zone == Zone::Battlefield,
     }
 }
@@ -1859,7 +2270,7 @@ mod tests {
     }
 
     #[test]
-    fn kozilek_and_ulamog_enter_graveyard_parse_and_fail_closed() {
+    fn kozilek_and_ulamog_enter_graveyard_lower_to_enter_graveyard_timing() {
         let titan = make_ability(
             "object.enter_graveyard",
             "graveyard",
@@ -1873,8 +2284,28 @@ mod tests {
         assert_eq!(spec.from, EnterGraveyardFrom::Anywhere);
         assert!(spec.identity_pinned);
         assert!(spec.owner_matches_source);
-        let err = lower_enter_graveyard_hook(6, &titan).unwrap_err();
-        assert!(err.to_string().contains("ZoneTiming::EnterGraveyard"));
+        match lower_enter_graveyard_hook(6, &titan)
+            .expect("ok")
+            .expect("lowered")
+        {
+            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => {
+                assert_eq!(sub.source, SourceRoster::Graveyard);
+                assert!(matches!(
+                    sub.timing,
+                    Timing::Zone {
+                        transition: ZoneTiming::EnterGraveyard,
+                        subject: SubjectRelation::Source,
+                        token: Some(false),
+                        ref predicate,
+                        ..
+                    } if predicate.zones == vec![Zone::Graveyard]
+                        && predicate.owner == Some(SeatRelation::SourceOwner)
+                ));
+            }
+            other => panic!("expected EnterGraveyard subscription, got {other:?}"),
+        }
 
         let from_lib = make_ability(
             "object.enter_graveyard",
@@ -1888,6 +2319,208 @@ mod tests {
         );
         let lspec = parse_enter_graveyard_spec(6, &from_lib).expect("from-library spec");
         assert_eq!(lspec.from, EnterGraveyardFrom::Library);
+        match lower_enter_graveyard_hook(6, &from_lib)
+            .expect("ok")
+            .expect("lowered")
+        {
+            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => {
+                assert!(matches!(
+                    sub.timing,
+                    Timing::ZoneFiltered {
+                        transition: ZoneTiming::EnterGraveyard,
+                        from_zone: Some(Zone::Library),
+                        ..
+                    }
+                ));
+            }
+            other => panic!("expected ZoneFiltered EnterGraveyard, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn graveyard_transition_hook_lowers_iconic_cards_and_fails_closed() {
+        // Vulturous Zombie / The Haunt of Hightower
+        let vulturous = make_ability(
+            "card.enter_graveyard",
+            "battlefield",
+            json!({"all": [
+                {"field": "token", "op": "eq", "value": false},
+                {"field": "owner", "op": "ne", "value": "$source.controller"}
+            ]}),
+        );
+        match lower_graveyard_transition_hook(6, &vulturous)
+            .expect("ok")
+            .expect("lowered")
+        {
+            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => {
+                assert!(matches!(
+                    sub.timing,
+                    Timing::Zone {
+                        transition: ZoneTiming::EnterGraveyard,
+                        token: Some(false),
+                        ref predicate,
+                        ..
+                    } if predicate.owner == Some(SeatRelation::Opponent)
+                ));
+            }
+            other => panic!("expected Vulturous Zombie subscription, got {other:?}"),
+        }
+
+        // Bloodchief Ascension (intervening source counter >= 3)
+        let bloodchief = make_ability(
+            "card.enter_graveyard",
+            "battlefield",
+            json!({"all": [
+                {"all": [
+                    {"field": "token", "op": "eq", "value": false},
+                    {"field": "owner", "op": "ne", "value": "$source.controller"}
+                ]},
+                {
+                    "field": "fixed_public_state_condition",
+                    "op": "truthy",
+                    "value": true,
+                    "condition": {
+                        "kind": "source_counter_at_least",
+                        "schema_version": 1,
+                        "counter_name": "quest",
+                        "amount": 3
+                    }
+                }
+            ]}),
+        );
+        match lower_graveyard_transition_hook(6, &bloodchief)
+            .expect("ok")
+            .expect("lowered")
+        {
+            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => {
+                assert_eq!(
+                    sub.intervening,
+                    Some(InterveningCondition::SourceCounterAtLeast {
+                        counter: "quest".to_string(),
+                        minimum: 3,
+                    })
+                );
+            }
+            other => panic!("expected Bloodchief Ascension subscription, got {other:?}"),
+        }
+
+        // Sidisi, Brood Tyrant
+        let sidisi = make_ability(
+            "card.library_creature_graveyard_arrival.v1",
+            "battlefield",
+            json!({"field": "owner", "op": "eq", "value": "$source.controller"}),
+        );
+        match lower_graveyard_transition_hook(6, &sidisi)
+            .expect("ok")
+            .expect("lowered")
+        {
+            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => {
+                assert_eq!(sub.cardinality, Cardinality::OneOrMore);
+                assert!(matches!(
+                    sub.timing,
+                    Timing::ZoneFiltered {
+                        transition: ZoneTiming::EnterGraveyard,
+                        from_zone: Some(Zone::Library),
+                        ref predicate,
+                        ..
+                    } if predicate.owner == Some(SeatRelation::ContextController)
+                        && predicate.types_all == vec![CardType::Creature]
+                ));
+            }
+            other => panic!("expected Sidisi subscription, got {other:?}"),
+        }
+
+        // The Gitrog Monster
+        let gitrog = make_ability(
+            "card.owned_land_graveyard_arrival.v1",
+            "battlefield",
+            json!({"field": "owner", "op": "eq", "value": "$source.controller"}),
+        );
+        assert!(lower_graveyard_transition_hook(6, &gitrog)
+            .expect("ok")
+            .is_some());
+
+        // Crawling Sensation (first_owned_land_batch fails closed)
+        let crawling = make_ability(
+            "card.owned_land_graveyard_arrival.v1",
+            "battlefield",
+            json!({"all": [
+                {"field": "owner", "op": "eq", "value": "$source.controller"},
+                {"field": "first_owned_land_batch", "op": "eq", "value": true}
+            ]}),
+        );
+        assert_eq!(lower_graveyard_transition_hook(6, &crawling).expect("ok"), None);
+
+        // Syr Konrad, the Grim (3-branch multi-event)
+        let konrad = make_ability(
+            "card.leave_graveyard.lookback.v1",
+            "battlefield",
+            json!({"event_subscriptions": [
+                {"event": "card.leave_graveyard.lookback.v1", "condition": {"all": [
+                    {"field": "owner", "op": "eq", "value": "$source.controller"},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]}
+                ]}},
+                {"event": "creature.dies", "condition": {
+                    "field": "card", "op": "ne", "value": "$source.ref"
+                }},
+                {"event": "card.enter_graveyard", "condition": {"all": [
+                    {"field": "from", "op": "ne", "value": "battlefield"},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]}
+                ]}}
+            ]}),
+        );
+        match lower_graveyard_transition_hook(6, &konrad)
+            .expect("ok")
+            .expect("lowered")
+        {
+            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: TriggerEvent::Subscriptions(subs),
+            } => {
+                assert_eq!(subs.len(), 3);
+                assert!(matches!(subs[0].timing, Timing::LeaveGraveyard { .. }));
+                assert!(matches!(
+                    subs[1].timing,
+                    Timing::Zone {
+                        transition: ZoneTiming::Dies,
+                        subject: SubjectRelation::Other,
+                        ..
+                    }
+                ));
+                assert!(matches!(
+                    subs[2].timing,
+                    Timing::ZoneFiltered {
+                        transition: ZoneTiming::EnterGraveyard,
+                        exclude_from_zone: Some(Zone::Battlefield),
+                        ..
+                    }
+                ));
+            }
+            other => panic!("expected Syr Konrad Subscriptions(3), got {other:?}"),
+        }
+
+        // Rakshasa Vizier fails closed with destination-filter diagnostic.
+        let vizier = make_ability(
+            "card_put_into_exile_from_graveyard",
+            "battlefield",
+            Value::Null,
+        );
+        assert!(lower_graveyard_transition_hook(6, &vizier).is_err());
+
+        // Nihilith (active_zone == "exile") stays closed.
+        let nihilith = make_ability(
+            "card.enter_graveyard",
+            "exile",
+            json!({"field": "suspended_time_intervening", "op": "eq", "value": "owner"}),
+        );
+        assert_eq!(lower_graveyard_transition_hook(6, &nihilith).expect("ok"), None);
     }
 
     #[test]

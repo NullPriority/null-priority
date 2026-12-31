@@ -107,9 +107,36 @@ pub(super) fn validate_result_operands(
                     "fixed target role damage requires matching V6 damageable groups",
                 ));
             }
-            if !source || !targets.is_empty() || instructions.len() != 1 {
+            let split_origin_ok = source
+                || (catalog.schema_version() >= 6
+                    && matches!(allocation, AllocatedDamage::Split { .. })
+                    && stack_activation(&ability.kind));
+            if !split_origin_ok {
+                return Err(invalid_artifact(if matches!(
+                    ability.kind,
+                    AbilityKind::Triggered { .. }
+                ) {
+                    "triggered allocated damage requires persisted damage_shares carrier on StackEntry"
+                } else {
+                    "allocated damage needs one exact resolving spell or V6 activated group"
+                }));
+            }
+            if !targets.is_empty() || instructions.is_empty() {
                 return Err(invalid_artifact(
-                    "allocated damage needs one exact resolving spell group",
+                    "allocated damage needs one exact resolving group and no flat targets",
+                ));
+            }
+            let multi_effect_ok = instructions.len() == 1
+                || (catalog.schema_version() >= 6
+                    && matches!(allocation, AllocatedDamage::Split { .. })
+                    && instructions
+                        .iter()
+                        .filter(|op| matches!(op, Operation::AllocatedDamage { .. }))
+                        .count()
+                        == 1);
+            if !multi_effect_ok {
+                return Err(invalid_artifact(
+                    "allocated damage cannot share a multi-instruction body with another allocation or outside V6 Split",
                 ));
             }
             let [group] = target_groups else {
@@ -131,8 +158,10 @@ pub(super) fn validate_result_operands(
                                 Some(spec)
                                     if spec.kind == TargetDivisionKind::Damage
                                         && spec.total == TargetDivisionTotal::Fixed(*total)
+                                        && spec.min_per_target > 0
+                                        && spec.min_per_target <= *total
                             );
-                        (legacy_division || spec_division)
+                        let bounded_ok = (legacy_division || spec_division)
                             && matches!(
                                 group.count,
                                 TargetCount::Range {
@@ -140,7 +169,21 @@ pub(super) fn validate_result_operands(
                                     maximum
                                 } | TargetCount::Fixed(maximum)
                                     if maximum > 0 && u32::from(maximum) <= *total
-                            )
+                            );
+                        let any_number_ok = spec_division
+                            && matches!(
+                                group.count,
+                                TargetCount::AnyNumber { minimum }
+                                    if minimum <= 1
+                                        && matches!(
+                                            &group.division_spec,
+                                            Some(spec)
+                                                if u32::from(minimum)
+                                                    .checked_mul(spec.min_per_target)
+                                                    .is_some_and(|needed| needed <= *total)
+                                        )
+                            );
+                        bounded_ok || any_number_ok
                     }
                     AllocatedDamage::SplitAmount { total, .. } => {
                         group.division.is_none()
@@ -938,5 +981,264 @@ mod tests {
         assert!(
             validate_result_operands(&v3, &ability, &[], &ability.instructions, &[], &op).is_err()
         );
+    }
+
+    #[test]
+    fn allocated_damage_split_admits_max_lt_total_any_number_activated_and_multi_effect() {
+        use crate::game::artifacts::action_targets::{
+            TargetCount, TargetDivision, TargetDivisionKind, TargetDivisionTotal, TargetGroup,
+            TargetGroupId,
+        };
+        use crate::game::artifacts::activation::{ActivationAccess, ActivationCost, ActivationSpec};
+        use crate::game::artifacts::activation_requirements::ActivationRequirements;
+        use crate::game::artifacts::allocated_damage::AllocatedDamage;
+
+        let pin = "4".repeat(64);
+        let dummy = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            snow: false,
+            world: false,
+            id: "31000000-0000-0000-0000-000000000002".into(),
+            name: "Split Test Card".into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            token: false,
+            subtypes: vec![],
+            power: None,
+            toughness: None,
+            keywords: vec![],
+            colors: vec![ManaColor::Red],
+            color_identity: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 4,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: "31000000-0000-0000-0000-000000000002:spell".into(),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![Operation::Draw { amount: 1 }],
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: Vec::new(),
+            }],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let v6 = fixture_catalog_v6(vec![dummy]).unwrap();
+        let split_op = Operation::AllocatedDamage {
+            allocation: AllocatedDamage::Split {
+                group: TargetGroupId(0),
+                total: 5,
+            },
+        };
+        let make_group = |count: TargetCount, legacy: bool| TargetGroup {
+            id: TargetGroupId(0),
+            requirement: TargetRequirement::AnyTarget,
+            count,
+            division: legacy.then_some(5),
+            division_spec: (!legacy).then_some(TargetDivision {
+                kind: TargetDivisionKind::Damage,
+                total: TargetDivisionTotal::Fixed(5),
+                min_per_target: 1,
+            }),
+            distinct_controllers: false,
+            globally_distinct: false,
+            different_from_groups: Vec::new(),
+        };
+        let make_ability = |kind: AbilityKind, instructions: Vec<Operation>, group: TargetGroup| {
+            AbilityDefinition {
+                id: "31000000-0000-0000-0000-000000000002:ab".into(),
+                kind,
+                targets: Vec::new(),
+                instructions,
+                costs: None,
+                modes: Vec::new(),
+                mode_count: None,
+                min_modes: None,
+                max_modes: None,
+                allow_repeat_modes: false,
+                target_groups: vec![group],
+            }
+        };
+
+        // Range 1..=2 with total=5 (max < total).
+        let range_ab = make_ability(
+            AbilityKind::Spell,
+            vec![split_op.clone()],
+            make_group(
+                TargetCount::Range {
+                    minimum: 1,
+                    maximum: 2,
+                },
+                false,
+            ),
+        );
+        assert!(
+            validate_result_operands(
+                &v6,
+                &range_ab,
+                &[],
+                &range_ab.instructions,
+                &range_ab.target_groups,
+                &split_op,
+            )
+            .is_ok()
+        );
+
+        // AnyNumber (min 0 and min 1) admitted with division_spec, rejected with legacy division.
+        for min in [0, 1] {
+            let ab = make_ability(
+                AbilityKind::Spell,
+                vec![split_op.clone()],
+                make_group(TargetCount::AnyNumber { minimum: min }, false),
+            );
+            assert!(
+                validate_result_operands(
+                    &v6,
+                    &ab,
+                    &[],
+                    &ab.instructions,
+                    &ab.target_groups,
+                    &split_op,
+                )
+                .is_ok()
+            );
+        }
+        let legacy_any = make_ability(
+            AbilityKind::Spell,
+            vec![split_op.clone()],
+            make_group(TargetCount::AnyNumber { minimum: 0 }, true),
+        );
+        assert!(
+            validate_result_operands(
+                &v6,
+                &legacy_any,
+                &[],
+                &legacy_any.instructions,
+                &legacy_any.target_groups,
+                &split_op,
+            )
+            .is_err()
+        );
+
+        // V6 stack-activated ability admitted.
+        let act_ab = make_ability(
+            AbilityKind::Activated {
+                activation: ActivationSpec {
+                    access: ActivationAccess::BattlefieldController,
+                    timing: ActivationTiming::Priority,
+                    cost: ActivationCost {
+                        mana: ManaCost {
+                            generic: 2,
+                            colored: [0, 0, 0, 1, 0, 0],
+                        },
+                        tap_source: true,
+                        sacrifice_source: false,
+                        exile_source: false,
+                        discard_source: false,
+                        life_payment: 0,
+                        loyalty_delta: None,
+                        crew_power: None,
+                        energy_payment: 0,
+                        selected_cost: None,
+                        station: None,
+                    },
+                    result: ActivationResult::Stack,
+                    spend_restriction: None,
+                    requirements: ActivationRequirements::default(),
+                },
+            },
+            vec![split_op.clone()],
+            make_group(
+                TargetCount::Range {
+                    minimum: 1,
+                    maximum: 2,
+                },
+                false,
+            ),
+        );
+        assert!(
+            validate_result_operands(
+                &v6,
+                &act_ab,
+                &[],
+                &act_ab.instructions,
+                &act_ab.target_groups,
+                &split_op,
+            )
+            .is_ok()
+        );
+
+        // Safe multi-effect body admitted; duplicate allocation rejected.
+        let multi_ok = make_ability(
+            AbilityKind::Spell,
+            vec![split_op.clone(), Operation::Draw { amount: 1 }],
+            make_group(TargetCount::AnyNumber { minimum: 1 }, false),
+        );
+        assert!(
+            validate_result_operands(
+                &v6,
+                &multi_ok,
+                &[],
+                &multi_ok.instructions,
+                &multi_ok.target_groups,
+                &split_op,
+            )
+            .is_ok()
+        );
+        let multi_dup = make_ability(
+            AbilityKind::Spell,
+            vec![split_op.clone(), split_op.clone()],
+            make_group(TargetCount::AnyNumber { minimum: 1 }, false),
+        );
+        assert!(
+            validate_result_operands(
+                &v6,
+                &multi_dup,
+                &[],
+                &multi_dup.instructions,
+                &multi_dup.target_groups,
+                &split_op,
+            )
+            .is_err()
+        );
+
+        // Triggered ability rejected with explicit damage_shares diagnostic.
+        let trig_ab = make_ability(
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfAttacked,
+            },
+            vec![split_op.clone()],
+            make_group(
+                TargetCount::Range {
+                    minimum: 1,
+                    maximum: 2,
+                },
+                false,
+            ),
+        );
+        let trig_err = validate_result_operands(
+            &v6,
+            &trig_ab,
+            &[],
+            &trig_ab.instructions,
+            &trig_ab.target_groups,
+            &split_op,
+        )
+        .unwrap_err();
+        assert!(trig_err.detail.contains("damage_shares"));
     }
 }

@@ -9,6 +9,7 @@ use _np_rules_native::game::artifacts::{
     LibraryInstruction, LibrarySelection, TokenDefinition,
 };
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::state::LibraryPosition;
 
 use crate::lowering::context::{
     LoweringContext, LoweringResult, as_u16, err, exact_keys, is_spell_source, str_field,
@@ -319,19 +320,10 @@ pub(crate) fn lower_shuffle(
     ))
 }
 
-/// Fail-closed schema-v6 validator for `choose_owner_library_position`.
-///
-/// NOTE: `Operation::ChooseOption { player: RecipientRef::TargetOwner { slot },
-/// target: Some(slot), options: [[MoveToOwnerLibrary Top], [MoveToOwnerLibrary
-/// Bottom]] }` already exists in `rules-runtime`, but is blocked from emission
-/// here by cross-file hooks outside this edit window:
-/// - `batch::bound_player` (`batch.rs:669`) and `bindings::recipient_players`
-///   (`bindings.rs:374`) resolve `RecipientRef::TargetOwner` only via
-///   `prior_zone_target` instead of live bound object owner when unmoved.
-/// - The lowering dispatcher does not yet route `choose_owner_library_position`
-///   to this function.
-/// - Existing unit tests in `discard_draw_hand.rs:370` and `selection.rs:1762`
-///   assert this fail-closed error text.
+/// Lower schema-v6 `choose_owner_library_position` to an interactive
+/// [`Operation::ChooseOption`] for [`RecipientRef::TargetOwner`] offering
+/// [`Operation::MoveToOwnerLibrary`] with [`LibraryPosition::Top`] or
+/// [`LibraryPosition::Bottom`].
 pub(crate) fn lower_choose_owner_library_position(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -340,10 +332,32 @@ pub(crate) fn lower_choose_owner_library_position(
 ) -> LoweringResult<Operation> {
     let spec =
         crate::lowering::instructions::library_hand::selection_lib_impulsive::parse_choose_owner_library_position(map, ctx.schema_version)?;
-    Err(err(format!(
-        "opcode `choose_owner_library_position` (card `{}`, owner index {}) is unrepresented: Operation::MoveToOwnerLibrary requires a fixed LibraryPosition",
-        spec.card, spec.player.index
-    )))
+    let slot = u8::try_from(spec.player.index).map_err(|_| {
+        err(format!(
+            "opcode `choose_owner_library_position` owner index {} exceeds u8 target slot range",
+            spec.player.index
+        ))
+    })?;
+    let op = Operation::ChooseOption {
+        player: RecipientRef::TargetOwner { slot },
+        target: Some(0),
+        options: vec![
+            vec![Operation::MoveToOwnerLibrary {
+                target: 0,
+                position: LibraryPosition::Top,
+            }],
+            vec![Operation::MoveToOwnerLibrary {
+                target: 0,
+                position: LibraryPosition::Bottom,
+            }],
+        ],
+    };
+    op.validate().map_err(|validation_err| {
+        err(format!(
+            "opcode `choose_owner_library_position` produced invalid ChooseOption: {validation_err:?}"
+        ))
+    })?;
+    Ok(op)
 }
 
 /// Fail-closed stub for `look_at_top` (0 exact corpus occurrences).
@@ -610,5 +624,67 @@ pub(super) mod tests {
         )
         .expect_err("must reject non-$target.0 card binding");
         assert!(err.message.contains("$target.0"));
+    }
+
+    #[test]
+    fn choose_owner_library_position_lowers_to_validated_choose_option() {
+        let valid = json!({
+            "op": "choose_owner_library_position",
+            "schema_version": 1,
+            "card": "$target.0",
+            "player": {
+                "schema_version": 1,
+                "kind": "target_owner_information",
+                "index": 0
+            }
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec![], vec![valid.clone()]);
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert!(
+            lower_choose_owner_library_position(
+                &ctx_v5,
+                valid.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        let op = lower_choose_owner_library_position(
+            &ctx_v6,
+            valid.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect("canonical choose_owner_library_position should lower in v6");
+        assert!(op.validate().is_ok());
+        assert_eq!(
+            op,
+            Operation::ChooseOption {
+                player: RecipientRef::TargetOwner { slot: 0 },
+                target: Some(0),
+                options: vec![
+                    vec![Operation::MoveToOwnerLibrary {
+                        target: 0,
+                        position: LibraryPosition::Top,
+                    }],
+                    vec![Operation::MoveToOwnerLibrary {
+                        target: 0,
+                        position: LibraryPosition::Bottom,
+                    }],
+                ],
+            }
+        );
     }
 }

@@ -4072,13 +4072,19 @@ fn bound_timing_subscription(
         event: actual,
     } = trigger.context
     {
+        let source_owner = state
+            .object(source)
+            .ok()
+            .map(|card| card.owner)
+            .unwrap_or(trigger.controller);
         return Ok(actual == event
             && matches_zone_receipt(
                 state,
+                catalog,
                 event,
                 subject,
                 subscription,
-                observer(trigger.controller),
+                observer(source_owner),
             )?);
     }
     Ok(match (trigger.context, event_kind(state, event)) {
@@ -4499,7 +4505,11 @@ fn zone_observers(
                             && matches!(
                                 subscription.timing,
                                 super::Timing::Zone {
-                                    transition: super::ZoneTiming::Enter,
+                                    transition: super::ZoneTiming::Enter
+                                        | super::ZoneTiming::EnterGraveyard,
+                                    ..
+                                } | super::Timing::ZoneFiltered {
+                                    transition: super::ZoneTiming::EnterGraveyard,
                                     ..
                                 }
                             )
@@ -4877,8 +4887,124 @@ fn matches_leave_graveyard_member(
     Some(super::BoundMember { event, subject })
 }
 
+fn matches_enter_graveyard_member(
+    state: &State,
+    catalog: &Catalog,
+    subscription: &super::Subscription,
+    observer: Observer,
+    event: EventId,
+) -> Result<Option<super::BoundMember>, EventError> {
+    let (
+        subject,
+        predicate,
+        token,
+        from_zone,
+        exclude_from_zone,
+        to_zones,
+        active_player_only,
+    ) = match &subscription.timing {
+        super::Timing::Zone {
+            transition: super::ZoneTiming::EnterGraveyard,
+            subject,
+            predicate,
+            token,
+            ..
+        } => (*subject, predicate, *token, None, None, &[][..], false),
+        super::Timing::ZoneFiltered {
+            transition: super::ZoneTiming::EnterGraveyard,
+            subject,
+            predicate,
+            token,
+            from_zone,
+            exclude_from_zone,
+            to_zones,
+            active_player_only,
+            ..
+        } => (
+            *subject,
+            predicate,
+            *token,
+            *from_zone,
+            *exclude_from_zone,
+            to_zones.as_slice(),
+            *active_player_only,
+        ),
+        _ => return Ok(None),
+    };
+    let Some(EventKind::ZoneChanged {
+        origin,
+        to: Some(to_ref),
+        destination: Zone::Graveyard,
+        details: Some(details),
+        ..
+    }) = event_kind(state, event)
+    else {
+        return Ok(None);
+    };
+    if subscription.source.zone() != observer.zone
+        || *origin == Zone::Graveyard
+        || from_zone.is_some_and(|expected| *origin != expected)
+        || exclude_from_zone.is_some_and(|excluded| *origin == excluded)
+        || (!to_zones.is_empty() && !to_zones.contains(&Zone::Graveyard))
+        || (active_player_only && event_active_player(state, event) != Some(observer.controller))
+        || token.is_some_and(|expected| expected != details.token)
+        || !subject.matches(observer.source, *to_ref)
+    {
+        return Ok(None);
+    }
+    let card_owner = details
+        .participants
+        .map(|participants| participants.owner)
+        .or_else(|| state.retained_object_owner(to_ref.id));
+    if let Some(relation) = predicate.owner {
+        let Some(actual_owner) = card_owner else {
+            return Ok(None);
+        };
+        if !relation.matches(
+            observer.controller,
+            Some(observer.owner),
+            None,
+            actual_owner,
+        ) {
+            return Ok(None);
+        }
+    }
+    let facts = match current_characteristics(state, catalog, *to_ref)
+        .map_err(facts_error)?
+        .filter(|facts| facts.reference == *to_ref && facts.zone == Zone::Graveyard)
+    {
+        Some(facts) => facts,
+        None => match state
+            .events
+            .departures
+            .get(*to_ref)
+            .and_then(|receipt| receipt.effective())
+            .cloned()
+        {
+            Some(facts) => facts,
+            None => return Ok(None),
+        },
+    };
+    let relative = MatchContext {
+        controller: observer.controller,
+        source: Some(observer.source),
+    };
+    let matched = if predicate.owner.is_some() {
+        let mut stripped = predicate.clone();
+        stripped.owner = None;
+        matches(&facts, &stripped, relative)
+    } else {
+        matches(&facts, predicate, relative)
+    };
+    Ok(matched.then_some(super::BoundMember {
+        event,
+        subject: *to_ref,
+    }))
+}
+
 fn match_zone_subscription_batch(
     state: &State,
+    catalog: Option<&Catalog>,
     subscription: &super::Subscription,
     observer: Observer,
     window: ObservationWindow,
@@ -4922,6 +5048,47 @@ fn match_zone_subscription_batch(
                 }
                 if let Some(member) =
                     matches_leave_graveyard_member(state, subscription, observer, event)
+                {
+                    matched.push(member);
+                }
+            }
+            Ok(match subscription.cardinality {
+                super::Cardinality::EachMember => matched
+                    .into_iter()
+                    .map(|member| SubscriptionContext::Zone {
+                        members: vec![member],
+                    })
+                    .collect(),
+                super::Cardinality::OneOrMore if !matched.is_empty() => {
+                    vec![SubscriptionContext::Zone { members: matched }]
+                }
+                super::Cardinality::OneOrMore => Vec::new(),
+            })
+        }
+        super::Timing::Zone {
+            transition: super::ZoneTiming::EnterGraveyard,
+            ..
+        }
+        | super::Timing::ZoneFiltered {
+            transition: super::ZoneTiming::EnterGraveyard,
+            ..
+        } => {
+            if window != ObservationWindow::AfterCommit {
+                return Ok(Vec::new());
+            }
+            let Some(catalog) = catalog else {
+                return match_zone_batch(subscription, observer, window, members);
+            };
+            let mut matched = Vec::new();
+            let mut seen = std::collections::BTreeSet::new();
+            for &event in events {
+                if event.0 == 0 || !seen.insert(event) {
+                    return Err(EventError::Invalid(
+                        "zone subscription has a missing or repeated committed member",
+                    ));
+                }
+                if let Some(member) =
+                    matches_enter_graveyard_member(state, catalog, subscription, observer, event)?
                 {
                     matched.push(member);
                 }
@@ -4996,7 +5163,9 @@ pub(super) fn publish_zone_subscriptions(
         return Ok(());
     }
     let after = if events.iter().any(|&event| {
-        zone_member_at(state, event).is_some_and(|member| member.destination == Zone::Battlefield)
+        zone_member_at(state, event).is_some_and(|member| {
+            matches!(member.destination, Zone::Battlefield | Zone::Graveyard)
+        })
     }) {
         zone_observers(state, catalog, ObservationWindow::AfterCommit)?
     } else {
@@ -5435,6 +5604,7 @@ fn publish_zone_windows(
         for observer in before.observers.into_iter().chain(after) {
             let contexts = match_zone_subscription_batch(
                 state,
+                catalog,
                 &observer.subscription,
                 observer.source,
                 observer.subscription.window(),
@@ -5610,6 +5780,7 @@ fn publish_zone_windows(
 
 fn matches_zone_receipt(
     state: &State,
+    catalog: &Catalog,
     event: EventId,
     subject: ObjectRef,
     subscription: &super::Subscription,
@@ -5638,6 +5809,7 @@ fn matches_zone_receipt(
     let event_ids: Vec<EventId> = claimed.iter().map(|claim| claim.event).collect();
     let expected = match_zone_subscription_batch(
         state,
+        Some(catalog),
         subscription,
         observer,
         subscription.window(),

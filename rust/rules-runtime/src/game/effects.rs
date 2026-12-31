@@ -5077,11 +5077,77 @@ fn execute_instruction(
         Operation::MoveEventCardToOwnerZone { .. } | Operation::ExileDeathArrivals => {
             return start_zone_change(state, catalog, entry, operation, None, path);
         }
-        Operation::ExileDiscardedCardForPlay { .. } => {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "exile_discarded_card_for_play requires graveyard-origin face-up exile permission support in events/library_disclosure.rs",
-            ));
+        Operation::ExileDiscardedCardForPlay { duration } => {
+            let events::TriggerContext::Discard {
+                event: discard_event,
+            } = entry.trigger_context
+            else {
+                return Err(invalid_state(
+                    "exile_discarded_card_for_play requires a discard trigger context",
+                ));
+            };
+            let Some(events::EventKind::ZoneChanged {
+                origin: Zone::Hand,
+                destination,
+                to,
+                ..
+            }) = events::event_at(state, discard_event).map(|row| &row.kind)
+            else {
+                return Err(invalid_state(
+                    "exile_discarded_card_for_play discard context lacks a hand zone change",
+                ));
+            };
+            let (Some(discarded), Zone::Graveyard) = (*to, *destination) else {
+                // Redirected away from graveyard (e.g., Madness or replacement) — fail closed.
+                return Ok(completed(false));
+            };
+            let Ok(card) = state.object(discarded) else {
+                return Ok(completed(false));
+            };
+            if card.zone != Zone::Graveyard {
+                // Card already left graveyard (CR 400.7) — fail closed without granting permission.
+                return Ok(completed(false));
+            }
+            let proposals = vec![
+                ZoneProposal::for_object(state, discarded, Zone::Exile, None)
+                    .map_err(|error| effect_error(entry, error))?,
+            ];
+            let events::ZoneProgress::Complete(draft) =
+                events::prepare_zone_change(state, catalog, proposals)
+                    .map_err(|error| effect_error(entry, error))?
+            else {
+                return Err(invalid_state(
+                    "exile_discarded_card_for_play encountered an unrepresented destination choice",
+                ));
+            };
+            let mut demands = std::collections::BTreeMap::new();
+            demands.insert(discarded, events::DepartureDemand::default());
+            let arrivals = events::commit_zone_change_with_demands(state, catalog, draft, demands)
+                .map_err(|error| effect_error(entry, error))?;
+            if arrivals.is_empty()
+                || arrivals
+                    .iter()
+                    .all(|arrival| arrival.destination != Zone::Exile)
+            {
+                // Exile was replaced/redirected — fail closed with no phantom play permission.
+                return Ok(completed(false));
+            }
+            let proof = events::publish_face_up_exile_with_duration(
+                state,
+                entry.object.controller,
+                &arrivals,
+                Some(discard_event),
+                crate::game::state::PermittedPlayPrice::Printed,
+                crate::game::state::PlayPermissionDuration::from_impulse_duration(*duration),
+            )
+            .map_err(|error| effect_error(entry, error))?;
+            if proof.arrivals().is_empty() {
+                return Ok(completed(false));
+            }
+            state
+                .bank_play_permissions(&proof)
+                .map_err(|error| effect_error(entry, error))?;
+            return Ok(completed(true));
         }
         Operation::GrantSetDeclarationRestriction {
             predicate,
@@ -9122,5 +9188,227 @@ mod p1_f_effect_tests {
                 blocker: Some(blocker_ref),
             }]
         );
+    }
+
+    fn discard_exile_play_setup(
+        card_owner: SeatId,
+        controller: SeatId,
+        duration: crate::game::artifacts::library::ImpulseDuration,
+        name: &str,
+    ) -> (Catalog, State, ObjectRef, ObjectRef, events::EventId, StackEntry) {
+        let mut source_def = card_def(
+            SPELL_ID,
+            "Discard Exile Play Fixture",
+            CardType::Enchantment,
+            Vec::new(),
+            Vec::new(),
+        );
+        source_def.abilities.push(AbilityDefinition {
+            id: format!("{SPELL_ID}:spell"),
+            kind: AbilityKind::Spell,
+            targets: Vec::new(),
+            instructions: Vec::new(),
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        source_def.abilities.push(AbilityDefinition {
+            id: format!("{SPELL_ID}:on-discard"),
+            kind: AbilityKind::Triggered {
+                event: crate::game::artifacts::TriggerEvent::CardDiscarded {
+                    player: crate::game::artifacts::trigger::PlayerRelation::Any,
+                    predicate: None,
+                },
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::ExileDiscardedCardForPlay { duration }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        });
+        let card_def_item = card_def(
+            CREATURE_ID,
+            "Discarded Card Fixture",
+            CardType::Creature,
+            Vec::new(),
+            Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![source_def, card_def_item]).unwrap();
+        let mut state = fixture_state(
+            &catalog,
+            name,
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: controller,
+                    controller,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: card_owner,
+                    controller: card_owner,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        events::enable_event_time(&mut state).unwrap();
+        state.scheduler.turn.number = 1;
+        state.scheduler.turn.step = scheduler::Step::PrecombatMain;
+        state.scheduler.step_occurrence = 1;
+        let source_ref = state
+            .battlefield()
+            .find(|card| card.definition == SPELL_ID)
+            .unwrap()
+            .reference();
+        let hand_ref = state
+            .objects_in(card_owner, Zone::Hand)
+            .into_iter()
+            .next()
+            .map(|id| state.card(*id).unwrap().reference())
+            .unwrap();
+        let proposal =
+            events::ZoneProposal::for_object(&state, hand_ref, Zone::Graveyard, None).unwrap();
+        let events::ZoneProgress::Complete(draft) =
+            events::prepare_zone_change(&mut state, &catalog, vec![proposal]).unwrap()
+        else {
+            panic!("expected complete discard zone draft");
+        };
+        let arrivals = events::commit_zone_change_with_demands(
+            &mut state,
+            &catalog,
+            draft,
+            std::collections::BTreeMap::new(),
+        )
+        .unwrap();
+        assert_eq!(arrivals.len(), 1);
+        let gy_ref = arrivals[0].object;
+        let discard_event = arrivals[0].event;
+        let mut entry = stack_entry(source_ref, Vec::new());
+        entry.object.controller = controller;
+        entry.object.kind = StackKind::TriggeredAbility;
+        entry.object.program = ProgramRef {
+            card: SPELL_ID.into(),
+            ability: Some(format!("{SPELL_ID}:on-discard")),
+        };
+        entry.trigger_context = events::TriggerContext::Discard {
+            event: discard_event,
+        };
+        (catalog, state, source_ref, gy_ref, discard_event, entry)
+    }
+
+    #[test]
+    fn exile_discarded_card_for_play_grants_permission_for_owner_and_opponent() {
+        // Same seat (owner == controller) with ThisTurn.
+        let (catalog, mut state, _source, gy_ref, _ev, entry) = discard_exile_play_setup(
+            CASTER,
+            CASTER,
+            crate::game::artifacts::library::ImpulseDuration::ThisTurn,
+            "exile-discarded-play-self-this-turn",
+        );
+        assert!(matches!(
+            resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        let exiled = state
+            .objects_in(CASTER, Zone::Exile)
+            .into_iter()
+            .next()
+            .map(|id| state.card(*id).unwrap().reference())
+            .expect("discarded card should be exiled");
+        assert_ne!(exiled, gy_ref);
+        assert!(state.play_permission(CASTER, exiled).is_some());
+
+        // Opponent discarded, controller gets UntilEndOfNextTurn permission.
+        let opponent = SeatId(1);
+        let (catalog, mut state, _source, _gy_ref, _ev, entry) = discard_exile_play_setup(
+            opponent,
+            CASTER,
+            crate::game::artifacts::library::ImpulseDuration::UntilEndOfNextTurn,
+            "exile-discarded-play-opponent-next-turn",
+        );
+        assert!(matches!(
+            resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        let exiled = state
+            .objects_in(opponent, Zone::Exile)
+            .into_iter()
+            .next()
+            .map(|id| state.card(*id).unwrap().reference())
+            .expect("opponent discarded card should be exiled");
+        assert!(state.play_permission(CASTER, exiled).is_some());
+        assert!(state.play_permission(opponent, exiled).is_none());
+    }
+
+    #[test]
+    fn exile_discarded_card_for_play_fails_closed_when_redirected_or_stale() {
+        // Stale incarnation: card already moved out of graveyard before trigger resolves.
+        let (catalog, mut state, _source, gy_ref, _ev, entry) = discard_exile_play_setup(
+            CASTER,
+            CASTER,
+            crate::game::artifacts::library::ImpulseDuration::ThisTurn,
+            "exile-discarded-play-stale",
+        );
+        let proposal =
+            events::ZoneProposal::for_object(&state, gy_ref, Zone::Exile, None).unwrap();
+        let events::ZoneProgress::Complete(draft) =
+            events::prepare_zone_change(&mut state, &catalog, vec![proposal]).unwrap()
+        else {
+            panic!("expected complete exile draft");
+        };
+        let moved = events::commit_zone_change_with_demands(
+            &mut state,
+            &catalog,
+            draft,
+            std::collections::BTreeMap::new(),
+        )
+        .unwrap();
+        let already_exiled = moved[0].object;
+        assert!(matches!(
+            resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert!(state.play_permission(CASTER, already_exiled).is_none());
+
+        // Redirected discard (e.g., Hand -> Exile instead of Hand -> Graveyard).
+        let (catalog, mut state, source_ref, _gy_ref, _ev, mut entry) = discard_exile_play_setup(
+            CASTER,
+            CASTER,
+            crate::game::artifacts::library::ImpulseDuration::ThisTurn,
+            "exile-discarded-play-redirected",
+        );
+        let redirected_event = events::emit(
+            &mut state,
+            events::EventKind::ZoneChanged {
+                from: None,
+                origin: Zone::Hand,
+                to: Some(source_ref),
+                destination: Zone::Exile,
+                entry: None,
+                details: None,
+            },
+        )
+        .unwrap();
+        entry.trigger_context = events::TriggerContext::Discard {
+            event: redirected_event,
+        };
+        assert!(matches!(
+            resolve_next_instruction(&mut state, &catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+        assert!(state.play_permission(CASTER, source_ref).is_none());
     }
 }

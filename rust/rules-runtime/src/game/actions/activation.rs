@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use super::funding::{FundingGroup, FundingStep};
 use super::modal_targets;
 use super::payment::{PaymentPlan, PaymentWindow, Price};
-use super::resources::SpendScope;
+use super::resources::{SpendContext, SpendScope};
 use super::{
     ActionOutcome, PaidCostReceipt, PriorityContext, TargetContext, choice_values, definition,
     live_player, reject,
@@ -1135,11 +1135,20 @@ fn window_for_price<'a>(
         *mana,
         spec.requirements.local_mana_adjustment.as_ref(),
     )?;
+    let spend_scope = if catalog.schema_version() >= 6 {
+        let source_types = CharacteristicRead::new(state, catalog)
+            .current(card.reference())?
+            .map(|facts| facts.types)
+            .unwrap_or_default();
+        SpendScope::Context(SpendContext::activated_ability(source_types))
+    } else {
+        SpendScope::Other
+    };
     PaymentWindow::for_player(
         state,
         player,
         catalog,
-        SpendScope::Other,
+        spend_scope,
         Price::new(&adjusted_mana, 0)
             .with_snow(snow)
             .add_generic(extra_generic),

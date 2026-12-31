@@ -2245,16 +2245,78 @@ fn parses_v4_and_v6_mana_spend_restrictions_and_fails_closed() {
             "dragon".to_string(),
         ])
     );
-    // Trailing composite clause, negated type, empty/non-ASCII subtype, and unknown card type fail closed.
+    // Ability-type and union spend restrictions (e.g. Cargo Ship / Oaken Siren).
+    assert_eq!(
+        parse_mana_spend_restriction(
+            6,
+            &json!("mana-restriction-v1|ability.types_any=artifact"),
+            true,
+            true
+        )
+        .unwrap(),
+        ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact])
+    );
+    assert_eq!(
+        parse_mana_spend_restriction(
+            6,
+            &json!("mana-restriction-v1|ability.types_any=Artifact,creature,Creature"),
+            true,
+            true
+        )
+        .unwrap(),
+        ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact, CardType::Creature])
+    );
+    assert_eq!(
+        parse_mana_spend_restriction(
+            6,
+            &json!("mana-restriction-v1|ability.types_any=artifact|spell.types_any=artifact"),
+            true,
+            true
+        )
+        .unwrap(),
+        ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact]),
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact]),
+        ])
+    );
+    assert_eq!(
+        parse_mana_spend_restriction(
+            6,
+            &json!("mana-restriction-v1|spell.types_any=artifact|ability.any=*"),
+            true,
+            true
+        )
+        .unwrap(),
+        ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact]),
+            ManaSpendRestriction::AbilityAny,
+        ])
+    );
+    assert_eq!(
+        parse_mana_spend_restriction(
+            6,
+            &json!("mana-restriction-v1|spell.subtypes_any=dragon|ability.any=*"),
+            true,
+            true
+        )
+        .unwrap(),
+        ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::SpellSubtypesAny(vec!["dragon".to_string()]),
+            ManaSpendRestriction::AbilityAny,
+        ])
+    );
+    // Trailing composite clause, negated type, empty/duplicate/unknown qualifier, and invalid type/subtype fail closed.
     for bad in [
-        "mana-restriction-v1|spell.types_any=artifact|ability.any=*",
         "mana-restriction-v1|ability.any=*|spell.types_any=artifact|extra=1",
         "mana-restriction-v1|ability.any=*|spell.types_any=",
         "mana-restriction-v1|ability.any=*|spell.types_any=bogus",
+        "mana-restriction-v1|ability.types_any=",
+        "mana-restriction-v1|ability.types_any=bogus",
+        "mana-restriction-v1|ability.types_any=artifact|",
+        "mana-restriction-v1|ability.any=*|ability.any=*",
         "mana-restriction-v1|spell.types_none=creature",
         "mana-restriction-v1|spell.subtypes_any=",
         "mana-restriction-v1|spell.subtypes_any= ,",
-        "mana-restriction-v1|spell.subtypes_any=dragon|ability.any=*",
         "mana-restriction-v1|spell.subtypes_any=café",
         "mana-restriction-v1|spell.types_any=",
         "mana-restriction-v1|spell.types_any=bogus",

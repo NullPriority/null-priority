@@ -3542,9 +3542,9 @@ impl Operation {
                 announced_target_count,
                 ..
             } => {
-                if (!*announced_target_count && targets.is_empty()) || targets.len() > 3 {
+                if (!*announced_target_count && targets.is_empty()) || targets.len() > 6 {
                     return Err(invalid_artifact(
-                        "add_counters_to_targets requires 1 to 3 target slots unless announced_target_count is true",
+                        "add_counters_to_targets requires 1 to 6 target slots unless announced_target_count is true",
                     ));
                 }
                 for (index, slot) in targets.iter().enumerate() {
@@ -6578,6 +6578,28 @@ mod tests {
         assert_eq!(valid_ops[13].target_slot(), Some(1));
         assert_eq!(valid_ops[13].token_definition(), None);
 
+        for op in [
+            Operation::AddCountersToTargets {
+                targets: vec![0, 1, 2, 3],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(1),
+                up_to: Some(4),
+                support_source_context: None,
+                announced_target_count: false,
+            },
+            Operation::AddCountersToTargets {
+                targets: vec![0, 1, 2, 3, 4, 5],
+                kind: CounterKind::PlusOnePlusOne,
+                count: MultiTargetCounterAmount::Fixed(1),
+                up_to: Some(6),
+                support_source_context: Some(SupportSourceContext::Permanent),
+                announced_target_count: false,
+            },
+        ] {
+            assert!(op.requires_v6(), "{op:?} must require v6");
+            assert!(op.validate().is_ok(), "{op:?} must validate");
+        }
+
         let invalid_ops = vec![
             Operation::AddCountersToTargets {
                 targets: vec![],
@@ -6588,7 +6610,7 @@ mod tests {
                 announced_target_count: false,
             },
             Operation::AddCountersToTargets {
-                targets: vec![0, 1, 2, 3],
+                targets: vec![0, 1, 2, 3, 4, 5, 6],
                 kind: CounterKind::PlusOnePlusOne,
                 count: MultiTargetCounterAmount::Fixed(1),
                 up_to: None,

@@ -532,7 +532,13 @@ fn lower_allocated_damage(
         Ok(op) => Ok(op),
         Err(existing_err) if map.contains_key("announced_allocation") => {
             crate::lowering::instructions::damage_life::allocated_damage_damage_combat::lower_allocated_damage_w7(ctx, map)
-                .map_err(|_| existing_err)
+                .map_err(|w7_err| {
+                    if w7_err.message == existing_err.message {
+                        existing_err
+                    } else {
+                        err(format!("{existing_err}; w7: {w7_err}"))
+                    }
+                })
         }
         Err(existing_err) => Err(existing_err),
     }
@@ -581,9 +587,11 @@ fn lower_allocated_damage_base(
         let group = groups[0]
             .as_object()
             .ok_or_else(|| err("divided damage group must be an object"))?;
+        let min = group.get("min").and_then(as_u16);
+        let max = group.get("max").and_then(as_positive_i32_as_u32);
         if !is_damageable_group(group)
-            || as_u16(&group["min"]) != Some(1)
-            || as_positive_i32_as_u32(&group["max"]) != Some(total)
+            || min != Some(1)
+            || max.is_none_or(|m| m == 0 || m > total)
         {
             return Err(err("divided damage group bounds do not match fixed total"));
         }
@@ -2659,6 +2667,67 @@ mod tests {
                 &mut derivs,
             )
             .is_err()
+        );
+    }
+
+    #[test]
+    fn allocated_damage_relaxes_max_lt_total_and_preserves_w7_diagnostics() {
+        let mut derivs = Vec::new();
+        let eff = json!({
+            "op": "damage_fixed_set",
+            "source": "$source",
+            "amount": 5,
+            "announced_allocation": true
+        });
+        let boulderfall_schema = json!({
+            "damage_allocation": { "schema_version": 1, "total": 5 },
+            "groups": [{
+                "predicate": "damageable",
+                "categories": ["player", "permanent"],
+                "zones": ["player", "battlefield"],
+                "min": 1,
+                "max": 2
+            }]
+        });
+        let (rec, mut prog) = damage_ctx_data(Some(boulderfall_schema), "resolve", "stack");
+        prog.abilities[0].effects = vec![eff.clone()];
+        prog.abilities[0].capability_dependencies =
+            vec!["damage.batch.announced_allocation".to_string()];
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base.for_ability(&prog.abilities[0]).unwrap();
+        let op = lower_damage_fixed_set(&ctx, &obj(eff.clone()), &[], &mut derivs).unwrap();
+        assert_eq!(
+            op,
+            Operation::AllocatedDamage {
+                allocation: AllocatedDamage::Split {
+                    group: TargetGroupId(0),
+                    total: 5,
+                }
+            }
+        );
+
+        // Preserve w7 diagnostic when both base and w7 reject with distinct reasons.
+        let bad_schema = json!({
+            "damage_allocation": { "schema_version": 1, "total": 5 },
+            "groups": [{
+                "categories": ["permanent"],
+                "zones": ["battlefield"],
+                "types_any": ["artifact"],
+                "min": 1,
+                "max": 2
+            }]
+        });
+        let (brec, mut bprog) = damage_ctx_data(Some(bad_schema), "resolve", "stack");
+        bprog.abilities[0].effects = vec![eff.clone()];
+        bprog.abilities[0].capability_dependencies =
+            vec!["damage.batch.announced_allocation".to_string()];
+        let bbase = LoweringContext::new(&brec, &bprog, 6);
+        let bctx = bbase.for_ability(&bprog.abilities[0]).unwrap();
+        let err = lower_damage_fixed_set(&bctx, &obj(eff), &[], &mut derivs).unwrap_err();
+        assert!(
+            err.message.contains("; w7: "),
+            "expected preserved w7 diagnostic, got: {}",
+            err.message
         );
     }
 }

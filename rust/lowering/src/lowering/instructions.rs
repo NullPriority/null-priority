@@ -227,6 +227,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("explore", lower_explore),
     ("search", lower_search),
     ("order_library_top", lower_order_library_top),
+    (
+        "choose_owner_library_position",
+        library_hand::top_order::lower_choose_owner_library_position,
+    ),
     ("fixed_library_selection", lower_fixed_library_selection),
     (
         "shuffle_controller_library",

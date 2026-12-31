@@ -112,6 +112,7 @@ pub enum ManaSpendRestriction {
     NonartifactSpellProhibited,
     SpellTypesAny(Vec<CardType>),
     AbilityAny,
+    AbilityTypesAny(Vec<CardType>),
     KickedSpellOnly,
     SpellSubtypesAny(Vec<String>),
     AnyOf(Vec<ManaSpendRestriction>),
@@ -124,6 +125,7 @@ impl ManaSpendRestriction {
             Self::NonartifactSpellProhibited
                 | Self::SpellTypesAny(_)
                 | Self::AbilityAny
+                | Self::AbilityTypesAny(_)
                 | Self::KickedSpellOnly
                 | Self::SpellSubtypesAny(_)
                 | Self::AnyOf(_)
@@ -143,6 +145,19 @@ impl ManaSpendRestriction {
                 for (index, card_type) in types.iter().enumerate() {
                     if types[..index].contains(card_type) {
                         return Err("SpellTypesAny mana restriction contains duplicate card types");
+                    }
+                }
+                Ok(())
+            }
+            Self::AbilityTypesAny(types) => {
+                if types.is_empty() {
+                    return Err("AbilityTypesAny mana restriction requires at least one card type");
+                }
+                for (index, card_type) in types.iter().enumerate() {
+                    if types[..index].contains(card_type) {
+                        return Err(
+                            "AbilityTypesAny mana restriction contains duplicate card types",
+                        );
                     }
                 }
                 Ok(())
@@ -1651,6 +1666,38 @@ mod tests {
             ..powerstone.clone()
         };
         assert!(duplicate_types.validate(None).is_err());
+
+        let ability_artifact = ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::AbilityTypesAny(vec![
+                CardType::Artifact,
+            ])),
+            ..powerstone.clone()
+        };
+        assert!(ability_artifact.validate(None).is_ok());
+
+        let empty_ability_types = ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::AbilityTypesAny(vec![])),
+            ..powerstone.clone()
+        };
+        assert!(empty_ability_types.validate(None).is_err());
+
+        let duplicate_ability_types = ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::AbilityTypesAny(vec![
+                CardType::Artifact,
+                CardType::Artifact,
+            ])),
+            ..powerstone.clone()
+        };
+        assert!(duplicate_ability_types.validate(None).is_err());
+
+        let cargo_ship_union = ActivationSpec {
+            spend_restriction: Some(ManaSpendRestriction::AnyOf(vec![
+                ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact]),
+                ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact]),
+            ])),
+            ..powerstone.clone()
+        };
+        assert!(cargo_ship_union.validate(None).is_ok());
 
         let non_mana_restricted = ActivationSpec {
             result: ActivationResult::Stack,

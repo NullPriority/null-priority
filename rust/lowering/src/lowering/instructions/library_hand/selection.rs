@@ -1758,16 +1758,34 @@ mod tests {
                 "index": 0
             }
         });
-        assert!(
+        assert_eq!(
             lower_choose_owner_library_position(
                 &v6_ctx,
                 lib_pos.as_object().unwrap(),
                 &[],
                 &mut derivs,
             )
-            .unwrap_err()
-            .message
-            .contains("MoveToOwnerLibrary")
+            .expect("choose_owner_library_position must lower to ChooseOption in v6"),
+            _np_rules_native::game::artifacts::instruction::Operation::ChooseOption {
+                player: _np_rules_native::game::artifacts::instruction::RecipientRef::TargetOwner {
+                    slot: 0,
+                },
+                target: Some(0),
+                options: vec![
+                    vec![
+                        _np_rules_native::game::artifacts::instruction::Operation::MoveToOwnerLibrary {
+                            target: 0,
+                            position: _np_rules_native::game::state::LibraryPosition::Top,
+                        },
+                    ],
+                    vec![
+                        _np_rules_native::game::artifacts::instruction::Operation::MoveToOwnerLibrary {
+                            target: 0,
+                            position: _np_rules_native::game::state::LibraryPosition::Bottom,
+                        },
+                    ],
+                ],
+            }
         );
 
         let disc = json!({

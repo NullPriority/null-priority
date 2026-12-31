@@ -36,7 +36,7 @@ const SELECTED_COST_V3_REQUIRED_KEYS: &[&str] = &[
     "tap_source",
 ];
 
-fn parse_spell_types_any(raw: &str, types_csv: &str) -> LoweringResult<ManaSpendRestriction> {
+fn parse_card_types_csv(raw: &str, types_csv: &str) -> LoweringResult<Vec<CardType>> {
     if types_csv.is_empty() || types_csv.contains('|') {
         return Err(LoweringError::native(format!(
             "mana spend restriction `{raw}` contains unsupported or composite clauses"
@@ -59,7 +59,29 @@ fn parse_spell_types_any(raw: &str, types_csv: &str) -> LoweringResult<ManaSpend
             "mana spend restriction `{raw}` is not supported"
         )));
     }
-    Ok(ManaSpendRestriction::SpellTypesAny(types))
+    Ok(types)
+}
+
+fn parse_single_mana_spend_clause(raw: &str, clause: &str) -> LoweringResult<ManaSpendRestriction> {
+    if clause == "ability.any=*" {
+        return Ok(ManaSpendRestriction::AbilityAny);
+    }
+    if let Some(types_csv) = clause.strip_prefix("ability.types_any=") {
+        return Ok(ManaSpendRestriction::AbilityTypesAny(parse_card_types_csv(
+            raw, types_csv,
+        )?));
+    }
+    if let Some(types_csv) = clause.strip_prefix("spell.types_any=") {
+        return Ok(ManaSpendRestriction::SpellTypesAny(parse_card_types_csv(
+            raw, types_csv,
+        )?));
+    }
+    if let Some(subtypes_csv) = clause.strip_prefix("spell.subtypes_any=") {
+        return parse_spell_subtypes_any(raw, subtypes_csv);
+    }
+    Err(LoweringError::native(format!(
+        "mana spend restriction `{raw}` is not supported"
+    )))
 }
 
 fn parse_spell_subtypes_any(raw: &str, subtypes_csv: &str) -> LoweringResult<ManaSpendRestriction> {
@@ -118,22 +140,25 @@ pub(super) fn parse_mana_spend_restriction(
         ])),
         _ => {
             if let Some(clause) = raw.strip_prefix("mana-restriction-v1|") {
-                if clause == "ability.any=*" {
-                    return Ok(ManaSpendRestriction::AbilityAny);
+                if clause.is_empty() {
+                    return Err(LoweringError::native(format!(
+                        "mana spend restriction `{raw}` is not supported"
+                    )));
                 }
-                if let Some(types_csv) = clause.strip_prefix("ability.any=*|spell.types_any=") {
-                    let types_restriction = parse_spell_types_any(raw, types_csv)?;
-                    return Ok(ManaSpendRestriction::AnyOf(vec![
-                        ManaSpendRestriction::AbilityAny,
-                        types_restriction,
-                    ]));
+                let mut branches = Vec::new();
+                for part in clause.split('|') {
+                    let parsed = parse_single_mana_spend_clause(raw, part)?;
+                    if branches.contains(&parsed) {
+                        return Err(LoweringError::native(format!(
+                            "mana spend restriction `{raw}` contains duplicate alternatives"
+                        )));
+                    }
+                    branches.push(parsed);
                 }
-                if let Some(types_csv) = clause.strip_prefix("spell.types_any=") {
-                    return parse_spell_types_any(raw, types_csv);
-                }
-                if let Some(subtypes_csv) = clause.strip_prefix("spell.subtypes_any=") {
-                    return parse_spell_subtypes_any(raw, subtypes_csv);
-                }
+                return match branches.len() {
+                    1 => Ok(branches.pop().expect("single branch")),
+                    _ => Ok(ManaSpendRestriction::AnyOf(branches)),
+                };
             }
             Err(LoweringError::native(format!(
                 "mana spend restriction `{raw}` is not supported"

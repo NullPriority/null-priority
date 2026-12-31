@@ -667,9 +667,28 @@ impl<'a> Binding<'a> {
                 self.player(controller)
             }
             RecipientRef::TargetOwner { slot } => {
-                let receipt =
-                    bindings::prior_zone_target(self.state, self.entry, usize::from(*slot))?;
-                self.player(receipt.before.owner)
+                let owner = match bindings::prior_zone_target(
+                    self.state,
+                    self.entry,
+                    usize::from(*slot),
+                ) {
+                    Ok(receipt) => receipt.before.owner,
+                    Err(prior_err) => {
+                        match bindings::current_bound_target(
+                            self.state,
+                            self.entry,
+                            usize::from(*slot),
+                        )? {
+                            Some(Target::Object { object }) => {
+                                self.state.object(object).map_err(invalid_state)?.owner
+                            }
+                            Some(Target::Player { .. } | Target::Stack { .. }) | None => {
+                                return Err(prior_err);
+                            }
+                        }
+                    }
+                };
+                self.player(owner)
             }
             RecipientRef::DeclaredAttack => {
                 let bound =
@@ -1634,6 +1653,45 @@ mod tests {
                 )
                 .unwrap(),
             Vec::<SeatId>::new()
+        );
+    }
+
+    #[test]
+    fn target_owner_binding_uses_live_owner_when_unmoved_and_fails_closed_on_player_or_stale() {
+        let (catalog, mut state, source, creature) = setup();
+        // Transfer control so controller (CASTER) != owner (OPPONENT).
+        state.object_mut(creature).unwrap().controller = CASTER;
+        let entry = make_entry(source, vec![Target::Object { object: creature }]);
+        assert_eq!(
+            Binding::new(&state, &catalog, &entry)
+                .bind_players(
+                    &RecipientRef::TargetOwner { slot: 0 },
+                    "owner choice requires a player",
+                )
+                .unwrap(),
+            vec![OPPONENT]
+        );
+
+        // Player target fails closed when no prior zone receipt exists.
+        let player_entry = make_entry(source, vec![Target::Player { seat: OPPONENT }]);
+        assert!(
+            Binding::new(&state, &catalog, &player_entry)
+                .bind_players(
+                    &RecipientRef::TargetOwner { slot: 0 },
+                    "owner choice requires a player",
+                )
+                .is_err()
+        );
+
+        // Phased-out / stale target fails closed when no prior zone receipt exists.
+        state.object_mut(creature).unwrap().phased_out = true;
+        assert!(
+            Binding::new(&state, &catalog, &entry)
+                .bind_players(
+                    &RecipientRef::TargetOwner { slot: 0 },
+                    "owner choice requires a player",
+                )
+                .is_err()
         );
     }
 }
