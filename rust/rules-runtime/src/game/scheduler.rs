@@ -63,7 +63,8 @@ pub(crate) use super::events::TriggerReceiptId;
 use choices::decision_for;
 pub(crate) use choices::{
     damage_replacement_slot, damage_source_choice_slot, decode_damage_replacement,
-    decode_damage_source_choice, decode_optional_effect, optional_effect_slot, priority_context,
+    decode_damage_source_choice, decode_destruction_replacement, decode_optional_effect,
+    destruction_replacement_slot, optional_effect_slot, priority_context,
 };
 pub(crate) use continuation::validate_restored;
 pub(crate) use entry::{decode_zone_choice, zone_choice_slot};

@@ -123,6 +123,12 @@ pub fn lower_trigger(
     if ability.event == "object.became_target" {
         return targeting::lower_became_target_hook(schema_version, ability);
     }
+    if matches!(
+        ability.event.as_str(),
+        "player.committed_crime" | "crime.committed"
+    ) {
+        return targeting::lower_committed_crime_hook(schema_version, ability);
+    }
     if ability.event == "object.enter_graveyard" {
         return entry_and_zone::arrivals::lower_enter_graveyard_hook(schema_version, ability);
     }

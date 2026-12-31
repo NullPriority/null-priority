@@ -200,7 +200,7 @@ pub(super) fn operation_target_is_supported(
             requirement,
             TargetRequirement::Player | TargetRequirement::OpponentPlayer
         ),
-        Operation::CounterUnlessPaid { .. } => matches!(
+        Operation::CounterUnlessPaid { .. } | Operation::CounterUnlessPaidAmount { .. } => matches!(
             requirement,
             TargetRequirement::StackSpell { exclude_self, .. } if *exclude_self || !is_spell
         ),
@@ -394,8 +394,20 @@ pub(super) fn operation_target_is_supported(
         }
         Operation::ChooseAttackingTokenDestinations {
             source: crate::game::artifacts::instruction::AttackingTokenSource::CopyOf { .. },
+            destination_scope,
+            declared_defender_token: false,
+            other_attacker_token_result: false,
             ..
-        } if schema_version >= 6 => permanent,
+        } if schema_version >= 6
+            && matches!(
+                destination_scope,
+                crate::game::artifacts::instruction::AttackDestinationScope::ChooseAnyDefender
+                    | crate::game::artifacts::instruction::AttackDestinationScope::EachOpponentPlayer
+                    | crate::game::artifacts::instruction::AttackDestinationScope::EachOpponentOrTheirPlaneswalker
+            ) =>
+        {
+            permanent
+        }
         Operation::CounterStackTarget { .. } => {
             matches!(
                 requirement,

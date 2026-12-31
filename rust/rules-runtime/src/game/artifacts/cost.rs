@@ -330,6 +330,118 @@ impl BargainCostSpec {
     }
 }
 
+/// Required host spell quality for CR 702.47 Splice static abilities.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Ord, PartialEq, PartialOrd, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpliceQuality {
+    Arcane,
+    InstantOrSorcery,
+}
+
+impl SpliceQuality {
+    /// Returns whether a host spell with the given types/subtypes admits this splice quality.
+    pub fn matches_host_spell(self, card_types: &[CardType], subtypes: &[String]) -> bool {
+        match self {
+            Self::Arcane => subtypes.iter().any(|s| s.eq_ignore_ascii_case("arcane")),
+            Self::InstantOrSorcery => card_types
+                .iter()
+                .any(|t| matches!(t, CardType::Instant | CardType::Sorcery)),
+        }
+    }
+}
+
+/// Nonmana zone-change operation attached to a Splice cost (CR 702.47).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SpliceZoneChangeOp {
+    ExileOneFromGraveyard,
+    ReturnOneToOwnerHand,
+    SacrificeOne,
+}
+
+/// Typed zone-change payment component of a Splice cost.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpliceZoneChangeSpec {
+    pub choice_field: String,
+    pub count: u16,
+    pub operation: SpliceZoneChangeOp,
+    pub predicate: ObjectPredicate,
+}
+
+/// Typed fixed tap payment component of a Splice cost.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpliceTapCostSpec {
+    pub colors_all: Vec<String>,
+    pub count: u16,
+    pub permanent_types: Vec<String>,
+}
+
+/// Typed Splice static ability specification (CR 702.47).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SpliceCostSpec {
+    pub quality: SpliceQuality,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mana: Option<ManaCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub zone_change: Option<SpliceZoneChangeSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tap: Option<SpliceTapCostSpec>,
+}
+
+impl SpliceCostSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        let present_count = usize::from(self.mana.is_some())
+            + usize::from(self.zone_change.is_some())
+            + usize::from(self.tap.is_some());
+        if present_count == 0 {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "SpliceCostSpec requires at least one of mana, zone_change, or tap",
+            ));
+        }
+        if let Some(mana) = self.mana {
+            let _ = checked_mana_cost_value(mana)?;
+        }
+        if let Some(zc) = &self.zone_change {
+            if zc.count == 0 {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "SpliceZoneChangeSpec count must be >= 1",
+                ));
+            }
+            if zc.choice_field.trim().is_empty() {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "SpliceZoneChangeSpec choice_field must be non-empty",
+                ));
+            }
+            zc.predicate.validate()?;
+        }
+        if let Some(tap) = &self.tap {
+            if tap.count == 0 {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "SpliceTapCostSpec count must be >= 1",
+                ));
+            }
+            if tap.permanent_types.is_empty() {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "SpliceTapCostSpec permanent_types must be non-empty",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Casting-payment keyword or cost-reduction mechanism attached to a `CostSpec`.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -936,6 +1048,23 @@ pub enum ObjectCost {
     },
     /// Pay X life where X is declared via `CostDeclaration::announced_x` (non-object cost).
     AnnouncedXLife,
+    /// Remove counters from one controlled permanent (or distribute across
+    /// one or two distinct permanents when `distributed` is true).
+    RemoveCounter {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        counter: Option<CounterKind>,
+        amount: u32,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        distributed: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        allowed_counters: Vec<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        include_suspended_exile: bool,
+        #[serde(default)]
+        source_relation: SourceRelation,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        predicate: Option<ObjectPredicate>,
+    },
     /// Choose one of two alternative additional costs (selected via `CostDeclaration::alternative_option`).
     Alternative {
         options: Box<[AlternativeCostOption; 2]>,
@@ -950,7 +1079,10 @@ impl ObjectCost {
             | Self::ExileFromGraveyard { count, .. }
             | Self::DiscardMultiple { count, .. } => *count,
             Self::Sacrifice { .. } | Self::Discard | Self::TapOther { .. } => 1,
-            Self::LifePayment { .. } | Self::AnnouncedXLife | Self::Alternative { .. } => 0,
+            Self::LifePayment { .. }
+            | Self::AnnouncedXLife
+            | Self::RemoveCounter { .. }
+            | Self::Alternative { .. } => 0,
         }
     }
 
@@ -992,6 +1124,7 @@ impl ObjectCost {
                 | Self::Alternative { .. }
                 | Self::TapOther { .. }
                 | Self::TapMultiple { .. }
+                | Self::RemoveCounter { .. }
         )
     }
 
@@ -1043,6 +1176,7 @@ impl ObjectCost {
             | Self::Discard
             | Self::LifePayment { .. }
             | Self::AnnouncedXLife
+            | Self::RemoveCounter { .. }
             | Self::Alternative { .. } => None,
         }
     }
@@ -1118,6 +1252,72 @@ impl ObjectCost {
                 Ok(())
             }
             Self::AnnouncedXLife => Ok(()),
+            Self::RemoveCounter {
+                counter,
+                amount,
+                distributed,
+                allowed_counters,
+                include_suspended_exile,
+                source_relation: _,
+                predicate,
+            } => {
+                if !activation {
+                    return Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "RemoveCounter cost is only admitted on activated abilities",
+                    ));
+                }
+                if *amount == 0 {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "RemoveCounter cost requires a positive amount",
+                    ));
+                }
+                if *distributed
+                    && (*amount != 2
+                        || *counter != Some(CounterKind::PlusOnePlusOne)
+                        || !allowed_counters.is_empty()
+                        || *include_suspended_exile)
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Distributed RemoveCounter cost requires two +1/+1 counters on battlefield permanents",
+                    ));
+                }
+                if counter.is_some() && !allowed_counters.is_empty() {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "RemoveCounter cost cannot mix fixed counter kind with allowed_counters",
+                    ));
+                }
+                if allowed_counters.iter().any(|name| name.is_empty()) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "RemoveCounter allowed_counters entries must be non-empty",
+                    ));
+                }
+                if *include_suspended_exile
+                    && (*counter != Some(CounterKind::Time) || *amount != 1 || *distributed)
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidArtifact,
+                        "Suspended exile RemoveCounter cost requires exactly one time counter",
+                    ));
+                }
+                if let Some(pred) = predicate {
+                    pred.validate()?;
+                    if pred.zones != [Zone::Battlefield]
+                        || pred.controller != ControllerRelation::Any
+                        || pred.exclude_source
+                    {
+                        return Err(Error::new(
+                            ErrorCode::InvalidArtifact,
+                            "RemoveCounter predicate changes its scoped payer or source",
+                        ));
+                    }
+                }
+                Ok(())
+            }
             Self::Alternative { options } => {
                 options[0].validate(activation)?;
                 options[1].validate(activation)?;
@@ -1659,7 +1859,52 @@ impl CostDeclaration {
             .flat_map(|spec| spec.addons.iter())
             .map(|addon| addon.slot);
         let escape_slot = cost.map_or(0, |spec| spec.objects.len());
-        let objects_match = if self.cast_method == CastMethod::Escape
+        let has_remove_counter = cost.is_some_and(|spec| {
+            spec.objects
+                .iter()
+                .any(|term| matches!(term, ObjectCost::RemoveCounter { .. }))
+        });
+        let objects_match = if has_remove_counter {
+            let spec = cost.expect("checked above");
+            let mut expected = Vec::new();
+            let mut ok = true;
+            for (slot_idx, term) in spec.objects.iter().enumerate() {
+                if let ObjectCost::RemoveCounter { distributed, .. } = term {
+                    let chosen: Vec<_> = self
+                        .objects
+                        .iter()
+                        .filter(|c| usize::from(c.slot.0) == slot_idx)
+                        .collect();
+                    let len_ok = if *distributed {
+                        matches!(chosen.len(), 1 | 2)
+                    } else {
+                        chosen.len() == 1
+                    };
+                    if !len_ok {
+                        ok = false;
+                        break;
+                    }
+                    for occ in 0..chosen.len() {
+                        expected.push((slot_idx, occ as u16));
+                    }
+                } else {
+                    let count = match (term, self.alternative_option) {
+                        (ObjectCost::Alternative { options }, Some(idx)) => options
+                            .get(usize::from(idx))
+                            .map_or(0, AlternativeCostOption::count),
+                        _ => term.count(),
+                    };
+                    for occ in 0..count {
+                        expected.push((slot_idx, occ));
+                    }
+                }
+            }
+            ok && self
+                .objects
+                .iter()
+                .map(|choice| (usize::from(choice.slot.0), choice.occurrence))
+                .eq(expected)
+        } else if self.cast_method == CastMethod::Escape
             && self.objects.len() > authored.len()
         {
             let (prefix, escape_choices) = self.objects.split_at(authored.len());
@@ -2026,6 +2271,10 @@ impl PaidCostReceipt {
                                 ..
                             })
                             | Some(ObjectCost::ExileFromGraveyard {
+                                source_relation: SourceRelation::Another,
+                                ..
+                            })
+                            | Some(ObjectCost::RemoveCounter {
                                 source_relation: SourceRelation::Another,
                                 ..
                             })
@@ -3654,5 +3903,36 @@ mod tests {
             ..CostDeclaration::default()
         };
         assert!(overlap_bargain_object.validate_for(Some(&combined)).is_err());
+    }
+
+    #[test]
+    fn splice_cost_spec_validates_roundtrip_and_host_quality() {
+        let arcane_mana = SpliceCostSpec {
+            quality: SpliceQuality::Arcane,
+            mana: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            zone_change: None,
+            tap: None,
+        };
+        assert!(arcane_mana.requires_v6());
+        assert!(arcane_mana.validate().is_ok());
+        let rt: SpliceCostSpec =
+            serde_json::from_str(&serde_json::to_string(&arcane_mana).unwrap()).unwrap();
+        assert_eq!(rt, arcane_mana);
+
+        assert!(SpliceQuality::Arcane.matches_host_spell(&[CardType::Instant], &["Arcane".into()]));
+        assert!(!SpliceQuality::Arcane.matches_host_spell(&[CardType::Instant], &[]));
+        assert!(SpliceQuality::InstantOrSorcery.matches_host_spell(&[CardType::Sorcery], &[]));
+        assert!(!SpliceQuality::InstantOrSorcery.matches_host_spell(&[CardType::Creature], &[]));
+
+        let empty = SpliceCostSpec {
+            quality: SpliceQuality::Arcane,
+            mana: None,
+            zone_change: None,
+            tap: None,
+        };
+        assert!(empty.validate().is_err());
     }
 }

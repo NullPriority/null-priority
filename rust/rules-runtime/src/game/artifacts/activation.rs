@@ -115,6 +115,7 @@ pub enum ManaSpendRestriction {
     AbilityTypesAny(Vec<CardType>),
     KickedSpellOnly,
     SpellSubtypesAny(Vec<String>),
+    AbilitySubtypesAny(Vec<String>),
     AnyOf(Vec<ManaSpendRestriction>),
 }
 
@@ -128,6 +129,7 @@ impl ManaSpendRestriction {
                 | Self::AbilityTypesAny(_)
                 | Self::KickedSpellOnly
                 | Self::SpellSubtypesAny(_)
+                | Self::AbilitySubtypesAny(_)
                 | Self::AnyOf(_)
         )
     }
@@ -162,19 +164,19 @@ impl ManaSpendRestriction {
                 }
                 Ok(())
             }
-            Self::SpellSubtypesAny(subtypes) => {
+            Self::SpellSubtypesAny(subtypes) | Self::AbilitySubtypesAny(subtypes) => {
                 if subtypes.is_empty() {
-                    return Err("SpellSubtypesAny mana restriction requires at least one subtype");
+                    return Err("subtype mana restriction requires at least one subtype");
                 }
                 for (index, subtype) in subtypes.iter().enumerate() {
                     if !is_normalized_subtype(subtype) {
                         return Err(
-                            "SpellSubtypesAny mana restriction requires normalized subtypes",
+                            "subtype mana restriction requires normalized subtypes",
                         );
                     }
                     if subtypes[..index].contains(subtype) {
                         return Err(
-                            "SpellSubtypesAny mana restriction contains duplicate subtypes",
+                            "subtype mana restriction contains duplicate subtypes",
                         );
                     }
                 }

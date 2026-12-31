@@ -68,7 +68,10 @@ pub use continuous::{
     QualifiedContinuousModifier, RecipientBinding, RecipientQuantityKind,
     RecipientQuantityModifier, StationSymbol, StationSymbols,
 };
-pub use cost::{CostSpec, ModeId};
+pub use cost::{
+    CostSpec, ModeId, SpliceCostSpec, SpliceQuality, SpliceTapCostSpec, SpliceZoneChangeOp,
+    SpliceZoneChangeSpec,
+};
 pub use damage_filter::{
     DamageDealtContext, DamageDealtFilter, DamageRecipientFilter, DamageSourceRelation,
 };
@@ -110,9 +113,11 @@ pub use private_selection::{
 };
 pub use program::{
     AbilityDefinition, AbilityKind, CounterProhibitionRule, HandSizeScope, LegendRuleExemption,
-    ModeDefinition, ToughnessAssignmentRule, ToughnessAssignmentScope, TriggerMultiplierFaction, TriggerMultiplierPredicate,
-    TriggerMultiplierPredicateV2, TriggerMultiplierRuleV2, TriggerProhibitionKind,
-    TriggerProhibitionRule,
+    ModeDefinition, TokenCreationReplacementRule, TokenReplacementController,
+    TokenReplacementEffect, TokenReplacementFilter, TokenReplacementQuantity,
+    TokenReplacementSpec, ToughnessAssignmentRule, ToughnessAssignmentScope,
+    TriggerMultiplierFaction, TriggerMultiplierPredicate, TriggerMultiplierPredicateV2,
+    TriggerMultiplierRuleV2, TriggerProhibitionKind, TriggerProhibitionRule,
 };
 pub use quantity::{
     AmountArithmetic, ColorSet, DefinedStat, EffectiveStat, MAX_AMOUNT_EXPR_DEPTH,

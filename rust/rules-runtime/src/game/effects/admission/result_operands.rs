@@ -34,6 +34,10 @@ pub(super) fn validate_result_operands(
         Operation::CounterUnlessPaid { price, .. } => {
             matches!(ability.kind, AbilityKind::Spell | AbilityKind::Activated { .. } | AbilityKind::Triggered { .. }) && price.generic > 0 && price.colored == [0; 6]
         }
+        Operation::CounterUnlessPaidAmount { .. } => {
+            catalog.schema_version() >= 6
+                && matches!(ability.kind, AbilityKind::Spell | AbilityKind::Activated { .. } | AbilityKind::Triggered { .. })
+        }
         Operation::ControlledAttachmentSet { target } => {
             use crate::game::artifacts::trigger::PlayerRelation;
             use crate::game::events::{Cardinality, SourceRoster, StepPlayer, Subscription, Timing};
@@ -598,9 +602,23 @@ pub(super) fn validate_result_operands(
                 && targets.len() == 1
                 && *target == 0
         }
-        Operation::ChooseAttackingTokenDestinations { source, .. } => {
+        Operation::ChooseAttackingTokenDestinations {
+            source,
+            destination_scope,
+            declared_defender_token,
+            other_attacker_token_result,
+            ..
+        } => {
             catalog.schema_version() >= 6
                 && is_resolving_kind(&ability.kind)
+                && !declared_defender_token
+                && !other_attacker_token_result
+                && matches!(
+                    destination_scope,
+                    crate::game::artifacts::instruction::AttackDestinationScope::ChooseAnyDefender
+                        | crate::game::artifacts::instruction::AttackDestinationScope::EachOpponentPlayer
+                        | crate::game::artifacts::instruction::AttackDestinationScope::EachOpponentOrTheirPlaneswalker
+                )
                 && match source {
                     crate::game::artifacts::instruction::AttackingTokenSource::Fixed { .. } => true,
                     crate::game::artifacts::instruction::AttackingTokenSource::CopyOf {
@@ -856,6 +874,7 @@ pub(super) fn validate_result_operands(
         Operation::CreaturePowerDamageBy { .. }
         | Operation::Station
         | Operation::Incubate { .. }
+        | Operation::Earthbend { .. }
         | Operation::RemoveCounters { .. }
         | Operation::DoubleCountersOnTargets { .. }
         | Operation::MoveCounters {
@@ -1058,6 +1077,7 @@ mod tests {
             distinct_controllers: false,
             globally_distinct: false,
             different_from_groups: Vec::new(),
+            same_player_group: None,
         };
         let make_ability = |kind: AbilityKind, instructions: Vec<Operation>, group: TargetGroup| {
             AbilityDefinition {

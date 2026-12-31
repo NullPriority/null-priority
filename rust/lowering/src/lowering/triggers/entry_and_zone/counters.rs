@@ -1,9 +1,11 @@
-#![allow(dead_code)]
-
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+#[cfg(test)]
+use serde_json::Map;
+use serde_json::Value;
 
-use crate::lowering::context::{LoweringResult, exact_bool, exact_str, exact_u64, err};
+#[cfg(test)]
+use crate::lowering::context::{LoweringResult, err, exact_bool, exact_str, exact_u64};
+#[cfg(test)]
 use crate::lowering::instructions::control_stack_turns::counterspell::{
     CONTEXT_CARD_BINDING, CONTEXT_CARD_ZCC_BINDING, check_map_exact_keys, require_schema_v6,
 };
@@ -11,12 +13,14 @@ use crate::lowering::triggers::common::{
     conjuncts, exact_i32_value, is_atom, parse_normalized_counter_name,
 };
 
+#[cfg(test)]
 const RETURN_GY_LKI_KEYS: &[&str] = &[
     "op",
     "schema_version",
     "card",
     "expected_zone_change_counter",
 ];
+#[cfg(test)]
 const REANIMATE_LKI_KEYS: &[&str] = &[
     "op",
     "schema_version",
@@ -55,6 +59,7 @@ pub(crate) struct ZoneChangeCounterSpec {
 
 /// Validates and lowers `return_graveyard_card_to_owner_hand` or `reanimate` instructions
 /// carrying `expected_zone_change_counter` (`schema_version >= 6`).
+#[cfg(test)]
 pub(crate) fn lower_expected_zone_change_counter_ext(
     schema_version: u32,
     map: &Map<String, Value>,

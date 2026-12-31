@@ -6,7 +6,7 @@ pub(crate) mod extort_s01_remaining;
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ObjectPredicate, SeatRelation};
 use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
-use _np_rules_native::game::events::{SourceRoster, SubjectRelation, Timing};
+use _np_rules_native::game::events::{EventTimePhase, SourceRoster, SubjectRelation, Timing};
 use _np_rules_native::game::state::Zone;
 use serde_json::{Value, json};
 use super::super::context::{LoweringError, LoweringResult, exact_keys as has_exact_keys};
@@ -387,6 +387,17 @@ fn parse_qualified_spell_cast_query(node: &Value) -> Option<QualifiedSpellCastQu
     })
 }
 
+fn parse_event_time_phase(name: &str) -> Option<EventTimePhase> {
+    match name {
+        "beginning" => Some(EventTimePhase::Beginning),
+        "precombat_main" => Some(EventTimePhase::PrecombatMain),
+        "combat" => Some(EventTimePhase::Combat),
+        "postcombat_main" => Some(EventTimePhase::PostcombatMain),
+        "ending" => Some(EventTimePhase::Ending),
+        _ => None,
+    }
+}
+
 fn same_card_type_set(a: &[CardType], b: &[CardType]) -> bool {
     a.len() == b.len() && a.iter().all(|ty| b.contains(ty))
 }
@@ -483,9 +494,16 @@ pub(super) fn lower_spell_cast_subscription(
     let mut zero_mana_spent = false;
     let mut no_colored_mana_spent = false;
     let mut paid_with_treasure_mana = false;
+    let mut own_turn = false;
+    let mut off_turn = false;
+    let mut phases: Vec<EventTimePhase> = Vec::new();
+    let mut matches_source_chosen_creature_type = false;
+    let mut has_adventure = false;
+    let mut min_mana_spent: Option<u32> = None;
     let mut owner: Option<SeatRelation> = None;
     let source_controller = Value::String("$source.controller".to_string());
     let context_colors_ref = Value::String("$context.colors".to_string());
+    let context_subtypes_ref = Value::String("$context.subtypes".to_string());
     let source_controller_targets = json!(["$source.controller"]);
     let mut remaining: Vec<&Value> = Vec::new();
     for (i, clause) in clauses.into_iter().enumerate() {
@@ -557,6 +575,77 @@ pub(super) fn lower_spell_cast_subscription(
             paid_with_treasure_mana = true;
             continue;
         }
+        if let Some(value) = is_atom(clause, "source_annotation.chosen_creature_type", "in") {
+            if schema_version < 6
+                || matches_source_chosen_creature_type
+                || !json_exact_eq(value, &context_subtypes_ref)
+            {
+                return Ok(None);
+            }
+            matches_source_chosen_creature_type = true;
+            continue;
+        }
+        if is_truthy_atom(clause, "has_adventure", true) {
+            if schema_version < 6 || has_adventure {
+                return Ok(None);
+            }
+            has_adventure = true;
+            continue;
+        }
+        if let Some(value) = is_atom(clause, "mana_spent_total", "gte") {
+            let Some(n) = value.as_u64().and_then(|raw| u32::try_from(raw).ok()) else {
+                return Ok(None);
+            };
+            if schema_version < 6 || min_mana_spent.is_some() || n < 1 {
+                return Ok(None);
+            }
+            min_mana_spent = Some(n);
+            continue;
+        }
+        if let Some(value) = is_atom(clause, "active_player", "eq") {
+            if schema_version < 6 || own_turn || off_turn || !json_exact_eq(value, &source_controller)
+            {
+                return Ok(None);
+            }
+            own_turn = true;
+            continue;
+        }
+        if let Some(value) = is_atom(clause, "active_player", "ne") {
+            if schema_version < 6 || own_turn || off_turn || !json_exact_eq(value, &source_controller)
+            {
+                return Ok(None);
+            }
+            off_turn = true;
+            continue;
+        }
+        if let Some(value) = is_atom(clause, "phase", "eq") {
+            let Some(phase) = value.as_str().and_then(parse_event_time_phase) else {
+                return Ok(None);
+            };
+            if schema_version < 6 || !phases.is_empty() {
+                return Ok(None);
+            }
+            phases.push(phase);
+            continue;
+        }
+        if let Some(value) = is_atom(clause, "phase", "in") {
+            let Some(arr) = value.as_array() else {
+                return Ok(None);
+            };
+            if schema_version < 6 || !phases.is_empty() || arr.is_empty() {
+                return Ok(None);
+            }
+            for item in arr {
+                let Some(phase) = item.as_str().and_then(parse_event_time_phase) else {
+                    return Ok(None);
+                };
+                if phases.contains(&phase) {
+                    return Ok(None);
+                }
+                phases.push(phase);
+            }
+            continue;
+        }
         if let Some(value) = is_atom(clause, "from", "eq").or_else(|| is_atom(clause, "origin", "eq"))
         {
             let Some(zone) = value.as_str().and_then(|s| parse_zone(s).ok()) else {
@@ -618,19 +707,34 @@ pub(super) fn lower_spell_cast_subscription(
     }
     if has_unresolved_intervening
         && (ability.has_coverage(COVERAGE_PUBLIC_STATE_INTERVENING)
-            || !(zero_mana_spent || paid_with_treasure_mana))
+            || !(zero_mana_spent || paid_with_treasure_mana || min_mana_spent.is_some()))
     {
         return Ok(None);
     }
+    let Some(mut predicate) = lower_spell_cast_clauses(&remaining, schema_version) else {
+        return Ok(None);
+    };
     // Leave ordinary v4-v6 spell.cast (no limit, no card != $source.ref, no intervening,
     // no from_zone/exclude_from_zone/kicked/qualified_spell_cast_number/creature_target_controllers
-    // or v6 cast-time filters) to TriggerEvent::SpellCast.
+    // or v6 cast-time filters) to TriggerEvent::SpellCast, and leave pure own_turn/off_turn
+    // without spell characteristic predicates to TriggerEvent::SpellCastObserved.
+    let predicate_has_spell_filters = predicate
+        != ObjectPredicate {
+            zones: vec![Zone::Stack],
+            controller: predicate.controller,
+            ..ObjectPredicate::default()
+        };
     let has_extra_filters = matches_source_chosen_color
+        || matches_source_chosen_creature_type
         || creature_target_controlled_by_source
         || zero_mana_spent
         || no_colored_mana_spent
         || paid_with_treasure_mana
+        || has_adventure
+        || min_mana_spent.is_some()
+        || !phases.is_empty()
         || owner.is_some();
+    let has_turn_with_predicate = (own_turn || off_turn) && predicate_has_spell_filters;
     if raw_limit.is_none()
         && other_indices.is_empty()
         && intervening.is_none()
@@ -640,6 +744,7 @@ pub(super) fn lower_spell_cast_subscription(
         && qualified_spell_cast_number.is_none()
         && !creature_target_controllers
         && !has_extra_filters
+        && !has_turn_with_predicate
     {
         return Ok(None);
     }
@@ -650,9 +755,6 @@ pub(super) fn lower_spell_cast_subscription(
         SubjectRelation::Any
     } else {
         SubjectRelation::Other
-    };
-    let Some(mut predicate) = lower_spell_cast_clauses(&remaining, schema_version) else {
-        return Ok(None);
     };
     if let Some(owner_rel) = owner {
         if predicate.owner.is_some() {
@@ -678,7 +780,7 @@ pub(super) fn lower_spell_cast_subscription(
             creature_target_controllers,
             kicked,
             subject,
-            has_extra_filters,
+            has_extra_filters || own_turn || off_turn,
         )
     {
         return Ok(None);
@@ -699,6 +801,12 @@ pub(super) fn lower_spell_cast_subscription(
             zero_mana_spent,
             no_colored_mana_spent,
             paid_with_treasure_mana,
+            own_turn,
+            off_turn,
+            phases,
+            matches_source_chosen_creature_type,
+            has_adventure,
+            min_mana_spent,
         },
         false,
         limit,
@@ -1344,5 +1452,195 @@ mod tests {
             })),
         );
         assert!(lower_spell_cast_subscription(6, &dup).unwrap().is_none());
+    }
+
+    #[test]
+    fn spell_cast_turn_phase_chosen_type_adventure_and_min_spent_lower() {
+        // Pure off-turn without spell predicate stays delegated to SpellCastObserved.
+        let dream_spoilers = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "active_player", "op": "ne", "value": "$source.controller"},
+                ]
+            })),
+        );
+        assert!(lower_spell_cast_subscription(6, &dream_spoilers).unwrap().is_none());
+
+        // Turn + spell color predicate (Eyes of the Wisent shape).
+        let eyes = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "ne", "value": "$source.controller"},
+                    {"field": "colors", "op": "contains_any", "value": ["U"]},
+                    {"field": "active_player", "op": "eq", "value": "$source.controller"},
+                ]
+            })),
+        );
+        assert!(lower_spell_cast_subscription(5, &eyes).unwrap().is_none());
+        match lower_spell_cast_subscription(6, &eyes).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => match sub.timing {
+                Timing::SpellCast {
+                    own_turn,
+                    off_turn,
+                    predicate,
+                    ..
+                } => {
+                    assert!(own_turn);
+                    assert!(!off_turn);
+                    assert_eq!(predicate.controller, ControllerRelation::Opponent);
+                }
+                other => panic!("unexpected timing: {other:?}"),
+            },
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // Phase eq and phase in (Zuko / Dovin's Acuity shapes).
+        let combat_cast = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "phase", "op": "eq", "value": "combat"},
+                ]
+            })),
+        );
+        match lower_spell_cast_subscription(6, &combat_cast).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => match sub.timing {
+                Timing::SpellCast { phases, .. } => {
+                    assert_eq!(phases, vec![EventTimePhase::Combat]);
+                }
+                other => panic!("unexpected timing: {other:?}"),
+            },
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        let main_instant = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "types", "op": "contains_any", "value": ["instant"]},
+                    {"field": "active_player", "op": "eq", "value": "$source.controller"},
+                    {"field": "phase", "op": "in", "value": ["precombat_main", "postcombat_main"]},
+                ]
+            })),
+        );
+        match lower_spell_cast_subscription(6, &main_instant).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => match sub.timing {
+                Timing::SpellCast {
+                    own_turn, phases, ..
+                } => {
+                    assert!(own_turn);
+                    assert_eq!(
+                        phases,
+                        vec![EventTimePhase::PrecombatMain, EventTimePhase::PostcombatMain]
+                    );
+                }
+                other => panic!("unexpected timing: {other:?}"),
+            },
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        // Duplicate or unknown phase rejected.
+        let dup_phase = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "phase", "op": "in", "value": ["combat", "combat"]})),
+        );
+        assert!(lower_spell_cast_subscription(6, &dup_phase).unwrap().is_none());
+
+        // Chosen creature type + Adventure + min_mana_spent.
+        let chosen_type = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "source_annotation.chosen_creature_type", "op": "in", "value": "$context.subtypes"},
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                ]
+            })),
+        );
+        assert!(lower_spell_cast_subscription(5, &chosen_type).unwrap().is_none());
+        match lower_spell_cast_subscription(6, &chosen_type).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    matches_source_chosen_creature_type: true,
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        let adv = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "has_adventure", "op": "truthy", "value": true},
+                ]
+            })),
+        );
+        match lower_spell_cast_subscription(6, &adv).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    has_adventure: true,
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        let mut spent4 = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"not": {"field": "types", "op": "contains_any", "value": ["creature"]}},
+                    {"field": "mana_spent_total", "op": "gte", "value": 4},
+                ]
+            })),
+        );
+        spent4.coverage = vec![COVERAGE_INTERVENING.to_string()];
+        match lower_spell_cast_subscription(6, &spent4).unwrap().unwrap() {
+            AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => assert!(matches!(
+                sub.timing,
+                Timing::SpellCast {
+                    min_mana_spent: Some(4),
+                    ..
+                }
+            )),
+            other => panic!("unexpected kind: {other:?}"),
+        }
+
+        let spent0 = base_ability(
+            "spell.cast",
+            "battlefield",
+            Some(json!({"field": "mana_spent_total", "op": "gte", "value": 0})),
+        );
+        assert!(lower_spell_cast_subscription(6, &spent0).unwrap().is_none());
     }
 }

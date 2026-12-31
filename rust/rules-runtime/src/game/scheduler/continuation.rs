@@ -630,6 +630,43 @@ fn validate_paid_action(
                     PaidDepartureKind::Sacrifice,
                 )?
             }
+            Some(ObjectCost::RemoveCounter {
+                source_relation,
+                ..
+            }) => {
+                if choice.tap_paid {
+                    return Err(invalid_state(
+                        "Counter removal cost receipt must not be marked tap-paid",
+                    ));
+                }
+                if *source_relation == SourceRelation::Another
+                    && choice.object.id == paid.announced_source.id
+                {
+                    return Err(invalid_state(
+                        "Counter removal cost cannot pay with the source card itself",
+                    ));
+                }
+                let cause = events::CounterPaymentCause {
+                    payer: paid.payer,
+                    ability: paid.ability.clone(),
+                    slot: choice.slot,
+                };
+                match events::event_at(state, choice.departure_event).map(|row| &row.kind) {
+                    Some(events::EventKind::CounterRemoved {
+                        subject,
+                        amount,
+                        payment: Some(actual_cause),
+                        ..
+                    }) if *subject == choice.object && *amount > 0 && actual_cause == &cause => {
+                        continue;
+                    }
+                    _ => {
+                        return Err(invalid_state(
+                            "Counter removal cost receipt does not match its committed event",
+                        ));
+                    }
+                }
+            }
             Some(
                 cost @ (ObjectCost::Selected { .. }
                 | ObjectCost::TapOther { .. }

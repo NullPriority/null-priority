@@ -432,6 +432,260 @@ pub(crate) fn try_lower_target_subtype_characteristics_v6(
     }))
 }
 
+/// Closed V6+ handler for single `card_type` and single `basic_type` nested
+/// `characteristics` payloads on `apply_source_characteristics_until_end_of_turn`.
+///
+/// - `card_type` with `duration: "until_end_of_turn"` (or omitted) and zero P/T
+///   delta on `$target.0` lowers losslessly to `Operation::ModifyTargetCharacteristics`
+///   with `retain_types: true` (additive card type until end of turn).
+/// - `card_type` with `duration: "zone_object"`, nonzero P/T delta, or
+///   replacement (`$source.zone_object` / `retain_types: false`) validates its
+///   closed field set and fails closed with an exact capability diagnostic.
+/// - `basic_type` validates its closed field set (`basic_type`,
+///   `controller_relation`, `duration`, `retain_other_land_types`) and fails
+///   closed with an explicit CR 305.7 diagnostic until land-subtype replacement
+///   and duration support are wired in `TimedModifier`/`forms.rs`.
+///
+/// Returns `Ok(None)` when `characteristics` contains neither `card_type` nor
+/// `basic_type` so callers preserve existing behavior unchanged.
+pub(crate) fn try_lower_single_type_characteristics_v6(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    char_val: &Value,
+    targets: &[TargetRequirement],
+    card: &str,
+) -> LoweringResult<Option<Operation>> {
+    let Some(char_obj) = char_val.as_object() else {
+        return Ok(None);
+    };
+    let has_card_type = char_obj.contains_key("card_type");
+    let has_basic_type = char_obj.contains_key("basic_type");
+    if !has_card_type && !has_basic_type {
+        return Ok(None);
+    }
+    if has_card_type && has_basic_type {
+        return Err(err(
+            "source modifier `characteristics` cannot specify both `card_type` and `basic_type`",
+        ));
+    }
+    if ctx.schema_version < 6 {
+        return Err(err(
+            "source modifier `characteristics` type overrides require schema version 6+",
+        ));
+    }
+    if has_basic_type {
+        const ALLOWED_BASIC_KEYS: &[&str] = &[
+            "basic_type",
+            "controller_relation",
+            "duration",
+            "retain_other_land_types",
+            "schema_version",
+        ];
+        for key in char_obj.keys() {
+            if !ALLOWED_BASIC_KEYS.contains(&key.as_str()) {
+                return Err(err(format!(
+                    "source modifier `characteristics` basic land override has unexpected field `{key}`"
+                )));
+            }
+        }
+        let raw_basic = char_obj
+            .get("basic_type")
+            .and_then(Value::as_str)
+            .ok_or_else(|| err("characteristics.basic_type must be a non-empty string"))?;
+        let basic_type = raw_basic.trim().to_ascii_lowercase();
+        if !matches!(
+            basic_type.as_str(),
+            "plains" | "island" | "swamp" | "mountain" | "forest"
+        ) {
+            return Err(err(format!(
+                "characteristics.basic_type `{raw_basic}` must be one of plains, island, swamp, mountain, forest"
+            )));
+        }
+        if let Some(rel_val) = char_obj.get("controller_relation") {
+            let rel = rel_val
+                .as_str()
+                .ok_or_else(|| err("characteristics.controller_relation must be a string"))?;
+            if !matches!(rel, "any" | "opponent") {
+                return Err(err(format!(
+                    "unsupported characteristics.controller_relation `{rel}`"
+                )));
+            }
+        }
+        let duration = match char_obj.get("duration") {
+            None | Some(Value::Null) => "until_end_of_turn",
+            Some(v) => v
+                .as_str()
+                .ok_or_else(|| err("characteristics.duration must be a string"))?,
+        };
+        if !matches!(
+            duration,
+            "until_end_of_turn"
+                | "end_of_turn"
+                | "zone_object"
+                | "until_source_leaves"
+                | "until_source_battlefield_exit"
+                | "until_recipient_controller_untap"
+        ) {
+            return Err(err(format!(
+                "unsupported characteristics.duration `{duration}` for basic land override"
+            )));
+        }
+        let retain_other = match char_obj.get("retain_other_land_types") {
+            None | Some(Value::Null) => false,
+            Some(v) => v
+                .as_bool()
+                .ok_or_else(|| err("characteristics.retain_other_land_types must be a boolean"))?,
+        };
+        if card != "$target.0" {
+            return Err(err(format!(
+                "basic land type override requires `card: \"$target.0\"`, got `{card}`"
+            )));
+        }
+        if targets.is_empty() {
+            return Err(err(
+                "basic land type override requires at least one declared battlefield target",
+            ));
+        }
+        return Err(err(format!(
+            "target basic land type override (`{basic_type}`, duration `{duration}`, retain_other_land_types={retain_other}) requires CR 305.7 land-subtype replacement and duration support on TimedModifier"
+        )));
+    }
+
+    // Single `card_type` shape (schema v18/v20).
+    const ALLOWED_CARD_TYPE_KEYS: &[&str] = &[
+        "card_type",
+        "duration",
+        "power",
+        "retain_types",
+        "schema_version",
+        "toughness",
+    ];
+    for key in char_obj.keys() {
+        if !ALLOWED_CARD_TYPE_KEYS.contains(&key.as_str()) {
+            return Err(err(format!(
+                "source modifier `characteristics` card_type override has unexpected field `{key}`"
+            )));
+        }
+    }
+    let raw_type = char_obj
+        .get("card_type")
+        .and_then(Value::as_str)
+        .ok_or_else(|| err("characteristics.card_type must be a non-empty string"))?;
+    let card_type = crate::lowering::predicates::parse_card_type(raw_type)?;
+    let duration = match char_obj.get("duration") {
+        None | Some(Value::Null) => "until_end_of_turn",
+        Some(v) => v
+            .as_str()
+            .ok_or_else(|| err("characteristics.duration must be a string"))?,
+    };
+    if !matches!(duration, "until_end_of_turn" | "end_of_turn" | "zone_object") {
+        return Err(err(format!(
+            "unsupported characteristics.duration `{duration}` for single card_type override"
+        )));
+    }
+    let power = match char_obj.get("power") {
+        None | Some(Value::Null) => 0,
+        Some(v) => exact_i32(v, "characteristics.power")?,
+    };
+    let toughness = match char_obj.get("toughness") {
+        None | Some(Value::Null) => 0,
+        Some(v) => exact_i32(v, "characteristics.toughness")?,
+    };
+    let retain_types = match char_obj.get("retain_types") {
+        None | Some(Value::Null) => card == "$target.0",
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| err("characteristics.retain_types must be a boolean"))?,
+    };
+    if card == "$target.0" {
+        if targets.is_empty() {
+            return Err(err(
+                "target card_type override requires at least one declared battlefield target",
+            ));
+        }
+        let is_battlefield_target = match targets.first() {
+            Some(
+                TargetRequirement::Creature
+                | TargetRequirement::CreatureOrPlaneswalker
+                | TargetRequirement::Planeswalker
+                | TargetRequirement::Battle,
+            ) => true,
+            Some(TargetRequirement::Object { predicate }) => {
+                predicate.zones == [Zone::Battlefield]
+            }
+            Some(TargetRequirement::ObjectAlternatives { predicates }) => {
+                !predicates.is_empty()
+                    && predicates
+                        .iter()
+                        .all(|predicate| predicate.zones == [Zone::Battlefield])
+            }
+            _ => false,
+        };
+        if !is_battlefield_target {
+            return Err(err(
+                "target card_type override requires a battlefield permanent target",
+            ));
+        }
+        if map.get("exclude_source").and_then(Value::as_bool) == Some(true) {
+            return Err(err(
+                "target card_type override with `exclude_source: true` requires source-exclusion semantics",
+            ));
+        }
+        if map.get("printed_only").and_then(Value::as_bool) == Some(true) {
+            return Err(err(
+                "target card_type override with `printed_only: true` requires printed-only semantics",
+            ));
+        }
+        if power != 0 || toughness != 0 {
+            return Err(err(
+                "single `card_type` modifier with nonzero power/toughness delta requires combined stat+type support on ModifyTargetCharacteristics",
+            ));
+        }
+        if duration == "zone_object" {
+            return Err(err(
+                "single `card_type` modifier with duration `zone_object` requires duration support on ModifyTargetCharacteristics",
+            ));
+        }
+        if !retain_types {
+            return Err(err(
+                "single `card_type` replacement (`retain_types: false`) requires non-additive Layer 4 type replacement support in forms.rs",
+            ));
+        }
+        let op = Operation::ModifyTargetCharacteristics {
+            target: 0,
+            base_power: None,
+            base_toughness: None,
+            card_types: Some(vec![card_type]),
+            colors: None,
+            subtypes: None,
+            keywords: Vec::new(),
+            retain_types: true,
+            retain_creature_subtypes: false,
+            remove_all_abilities: false,
+        };
+        op.validate().map_err(|e| err(e.detail))?;
+        return Ok(Some(op));
+    }
+    if matches!(card, "$source.zone_object" | "$source") {
+        if !targets.is_empty() {
+            return Err(err(
+                "source card_type override cannot carry unsupported targets",
+            ));
+        }
+        if !retain_types {
+            return Err(err(
+                "source single `card_type` replacement (`retain_types: false`) requires duration `zone_object` and non-additive Layer 4 type replacement support in forms.rs",
+            ));
+        }
+        return Err(err(
+            "source single `card_type` override requires duration `zone_object` support on ModifySourceCharacteristics",
+        ));
+    }
+    Err(err(format!(
+        "unsupported modifier `card` binding `{card}` for single card_type override"
+    )))
+}
+
 pub(crate) fn lower_target_condition(
     ctx: &LoweringContext<'_>,
     raw: &Value,

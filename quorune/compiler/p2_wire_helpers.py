@@ -397,7 +397,11 @@ def _build_wired_node(
     )
     # Exact recognition alone cannot certify an unexecuted effect. Preserve
     # this distinction through CardProgram assembly, including mixed faces.
-    if spec.effects and (not spec.lowerable or spec.kind == "spell_effect"):
+    if (
+        spec.effects
+        and (not spec.lowerable or spec.kind == "spell_effect")
+        and "requires_effect_lowering" not in runtime_coverage
+    ):
         runtime_coverage = (*runtime_coverage, "requires_effect_lowering")
     handlers = (
         tuple(dict(h) for h in spec.handlers)
@@ -413,7 +417,7 @@ def _build_wired_node(
     active_zone = node.active_zone if "active_zone" in preserve else spec.active_zone
     event = node.event if "event" in preserve and spec.event is None else spec.event
 
-    return OracleNode(
+    built = OracleNode(
         node_id=node.node_id,
         kind=kind,
         text=text,
@@ -435,6 +439,45 @@ def _build_wired_node(
         **gate.node_capabilities(),
         linked_static_paragraph=linked_static_paragraph,
     )
+    # Static and replacement nodes marked lowerable without a handler or
+    # generated static declaration cannot obtain a generated ability ID and
+    # are silently dropped during composition unless marked for lowering
+    # accounting (including zero-effect specs like Return the Past).
+    if (
+        built.kind in {"static_ability", "replacement_effect"}
+        and built.lowerable
+        and not built.handlers
+        and "requires_effect_lowering" not in built.runtime_coverage
+    ):
+        from .program_generation import _generated_static_declaration
+
+        if not _generated_static_declaration(built):
+            built = OracleNode(
+                node_id=built.node_id,
+                kind=built.kind,
+                text=built.text,
+                span=built.span,
+                active_zone=built.active_zone,
+                event=built.event,
+                lowerable=built.lowerable,
+                exact=built.exact,
+                template_id=built.template_id,
+                cost=built.cost,
+                effects=built.effects,
+                handlers=built.handlers,
+                target_schema=built.target_schema,
+                event_condition=built.event_condition,
+                trigger_limit=built.trigger_limit,
+                runtime_coverage=(*built.runtime_coverage, "requires_effect_lowering"),
+                mechanics=built.mechanics,
+                residual_ids=built.residual_ids,
+                capability_dependencies=built.capability_dependencies,
+                capability_closure=built.capability_closure,
+                capability_profile=built.capability_profile,
+                capability_fingerprint=built.capability_fingerprint,
+                linked_static_paragraph=built.linked_static_paragraph,
+            )
+    return built
 
 
 def rewrite_residual_nodes(

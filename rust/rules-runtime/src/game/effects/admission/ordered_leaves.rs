@@ -232,19 +232,32 @@ pub(super) fn validate_ordered_leaf(
                 && is_resolving_kind(&ability.kind)
                 && targets.len() == 1
                 && *target == 0 => {}
-        Operation::ChooseAttackingTokenDestinations { source, .. }
-            if version >= 6
-                && depth > 0
-                && is_resolving_kind(&ability.kind)
-                && match source {
-                    crate::game::artifacts::instruction::AttackingTokenSource::Fixed { .. } => true,
-                    crate::game::artifacts::instruction::AttackingTokenSource::CopyOf {
-                        target,
-                        ..
-                    } => targets.get(usize::from(*target)).is_some_and(|requirement| {
-                        is_permanent_target_requirement(requirement, version)
-                    }),
-                } => {}
+        Operation::ChooseAttackingTokenDestinations {
+            source,
+            destination_scope,
+            declared_defender_token,
+            other_attacker_token_result,
+            ..
+        } if version >= 6
+            && depth > 0
+            && is_resolving_kind(&ability.kind)
+            && !declared_defender_token
+            && !other_attacker_token_result
+            && matches!(
+                destination_scope,
+                crate::game::artifacts::instruction::AttackDestinationScope::ChooseAnyDefender
+                    | crate::game::artifacts::instruction::AttackDestinationScope::EachOpponentPlayer
+                    | crate::game::artifacts::instruction::AttackDestinationScope::EachOpponentOrTheirPlaneswalker
+            )
+            && match source {
+                crate::game::artifacts::instruction::AttackingTokenSource::Fixed { .. } => true,
+                crate::game::artifacts::instruction::AttackingTokenSource::CopyOf {
+                    target,
+                    ..
+                } => targets.get(usize::from(*target)).is_some_and(|requirement| {
+                    is_permanent_target_requirement(requirement, version)
+                }),
+            } => {}
         Operation::OfferModularCounterTransfer { .. }
             if version >= 6 && depth > 0 && is_resolving_kind(&ability.kind) => {}
         Operation::ProhibitNextUntap { steps, .. }

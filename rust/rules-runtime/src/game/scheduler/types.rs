@@ -3,7 +3,7 @@ use super::turn_agenda::ScheduledEndCleanupQueue;
 use crate::priority::yield_policy::{OpenGrant, YieldInvalidation};
 use serde::{Deserialize, Serialize};
 
-use crate::game::artifacts::{AbilityId, CardId};
+use crate::game::artifacts::{AbilityId, CardId, CardType};
 use crate::game::combat::CombatPrompt;
 use crate::game::effects::EffectContinuation;
 use crate::game::events::{
@@ -145,6 +145,14 @@ pub struct CounterTargetSnapshot {
     pub controller: SeatId,
     pub mana_value: u32,
     pub countered: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub legendary: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paid_mana: Option<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]

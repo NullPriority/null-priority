@@ -14,6 +14,7 @@ pub(super) const KICKER_SLOT: &str = "kicker";
 pub(super) const ENTWINE_SLOT: &str = "entwine";
 pub(super) const CONSPIRE_SLOT: &str = "conspire";
 pub(super) const BARGAIN_SLOT: &str = "bargain";
+pub(super) const SPLICE_SLOT: &str = "splice";
 const BASE: &str = "base";
 const PAID: &str = "pay";
 
@@ -36,6 +37,35 @@ pub(super) fn is_conspire_slot(id: &str) -> bool {
 #[allow(dead_code)]
 pub(super) fn is_bargain_slot(id: &str) -> bool {
     id == BARGAIN_SLOT
+}
+
+#[allow(dead_code)]
+pub(super) fn is_splice_slot(id: &str) -> bool {
+    id == SPLICE_SLOT
+}
+
+/// Read ordered distinct hand-card splice sources from `selection`.
+///
+/// CR 702.47a: each distinct card with splice in hand may be revealed once
+/// when announcing an eligible host spell; announcement order is preserved.
+#[allow(dead_code)]
+pub(super) fn read_splice_sources(selection: &Selection) -> Result<Vec<ObjectRef>, Error> {
+    let mut seen = std::collections::BTreeSet::new();
+    let mut sources = Vec::new();
+    for value in choice_values(selection, SPLICE_SLOT) {
+        let ChoiceValue::CostObject { object } = value else {
+            return Err(invalid_selection(
+                "The selected splice source must be a cost object choice",
+            ));
+        };
+        if !seen.insert(object.id) {
+            return Err(invalid_selection(
+                "The same card cannot be spliced onto a spell more than once",
+            ));
+        }
+        sources.push(*object);
+    }
+    Ok(sources)
 }
 
 pub(super) fn read_conspire_payments(
@@ -794,5 +824,52 @@ mod tests {
             }],
         };
         assert!(read_bargain_sacrifice(Some(&bargain_spec), &two_bargain).is_err());
+    }
+
+    #[test]
+    fn splice_slot_reader_preserves_order_and_rejects_duplicates() {
+        let obj = |id: u64, incarnation: u32| ObjectRef {
+            id: ObjectId(id),
+            incarnation,
+        };
+        let empty = Selection {
+            choices: Vec::new(),
+        };
+        assert!(read_splice_sources(&empty).unwrap().is_empty());
+        assert!(is_splice_slot(SPLICE_SLOT));
+        assert!(!is_splice_slot(BARGAIN_SLOT));
+
+        let ordered = Selection {
+            choices: vec![ChoiceInput {
+                slot: SPLICE_SLOT.into(),
+                values: vec![
+                    ChoiceValue::CostObject { object: obj(11, 1) },
+                    ChoiceValue::CostObject { object: obj(7, 2) },
+                ],
+            }],
+        };
+        assert_eq!(
+            read_splice_sources(&ordered).unwrap(),
+            vec![obj(11, 1), obj(7, 2)]
+        );
+
+        let duplicate_id = Selection {
+            choices: vec![ChoiceInput {
+                slot: SPLICE_SLOT.into(),
+                values: vec![
+                    ChoiceValue::CostObject { object: obj(11, 1) },
+                    ChoiceValue::CostObject { object: obj(11, 2) },
+                ],
+            }],
+        };
+        assert!(read_splice_sources(&duplicate_id).is_err());
+
+        let wrong_variant = Selection {
+            choices: vec![ChoiceInput {
+                slot: SPLICE_SLOT.into(),
+                values: vec![ChoiceValue::Option { id: PAID.into() }],
+            }],
+        };
+        assert!(read_splice_sources(&wrong_variant).is_err());
     }
 }

@@ -21,7 +21,7 @@ use _np_rules_native::game::artifacts::continuous::{
 };
 use _np_rules_native::game::artifacts::instruction::CounterKind;
 use _np_rules_native::game::artifacts::object_predicate::{
-    ControllerRelation, ObjectPredicate, ObjectStatePredicate, PowerBound,
+    ControllerRelation, ObjectPredicate, ObjectStatePredicate, PowerBound, ToughnessBound,
 };
 use _np_rules_native::game::artifacts::quantity::{
     ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric,
@@ -106,6 +106,14 @@ const TEMPLATE_CAST_CREATURE_ATTACK_UNLESS: &str =
 const TEMPLATE_PUBLIC_STATE_EVASION_AS_LONG_AS: &str =
     "intrinsic-public-state-evasion-as-long-as-v1";
 const TEMPLATE_PUBLIC_STATE_EVASION_IF: &str = "intrinsic-public-state-evasion-if-v1";
+const TEMPLATE_OPPONENT_GOADED_BLOCK_PROHIBITION: &str =
+    "opponent-goaded-creature-block-prohibition-v1";
+const TEMPLATE_GLOBAL_SOURCE_CONTROLLER_BLOCK: &str = "global-source-controller-block-v1";
+const TEMPLATE_CONTROLLER_STAT_VS_BLOCKER_STAT: &str = "controller-stat-vs-blocker-stat-v1";
+const TEMPLATE_CONTROLLER_STAT_UNBLOCKABLE: &str = "controller-stat-unblockable-v1";
+const TEMPLATE_NO_OTHER_CREATURE_EVASION: &str = "intrinsic-no-other-creature-evasion-v1";
+const TEMPLATE_CONTROLLED_CREATURE_DIED_ATTACK_BLOCK_UNLESS: &str =
+    "intrinsic-controlled-creature-died-this-turn-attack-block-unless-v1";
 
 const PREDICATE_SEQ_FIELDS: &[&str] = &[
     "types_any",
@@ -448,7 +456,8 @@ fn is_supported_static_shell(
             | TEMPLATE_ATTACK_BLOCK_NOT_ALONE
             | TEMPLATE_ATTACK_BLOCK_PROHIBITION
             | TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS
-            | TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_IF,
+            | TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_IF
+            | TEMPLATE_CONTROLLED_CREATURE_DIED_ATTACK_BLOCK_UNLESS,
         ) => expected_participation,
         _ => expected_block,
     };
@@ -2140,6 +2149,483 @@ fn lower_global_keywordless_attack_prohibition(
     Ok(AbilityKind::QualifiedContinuous { modifier })
 }
 
+fn battlefield_declaration_ability(
+    schema_version: u16,
+    predicate: ObjectPredicate,
+    restrictions: Vec<DeclarationRestriction>,
+) -> LoweringResult<AbilityKind> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "battlefield-scoped declaration restriction requires schema-v6",
+        ));
+    }
+    let mut validated = Vec::with_capacity(restrictions.len());
+    for restriction in restrictions {
+        validated.push(validate_restriction(restriction, schema_version)?);
+    }
+    let modifier = QualifiedContinuousModifier {
+        base: ContinuousModifier {
+            recipients: RecipientBinding::Battlefield { predicate },
+            modifier: empty_modifier(),
+        },
+        condition: None,
+        quantity: None,
+        exclude_recipient_from_quantity: false,
+        recipient_quantity: None,
+        protection: Vec::new(),
+        declaration_rules: validated,
+        form: None,
+        form_changes: Vec::new(),
+        hexproof_from: Vec::new(),
+        hexproof_from_qualities: Vec::new(),
+        granted_abilities: Vec::new(),
+        all_creature_types: false,
+        leveler_bands: None,
+        control_change: None,
+        station_symbols: None,
+    };
+    modifier
+        .validate(schema_version)
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok(AbilityKind::QualifiedContinuous { modifier })
+}
+
+fn is_default_except(pred: &Map<String, Value>, allowed: &[&str]) -> bool {
+    for key in PREDICATE_SEQ_FIELDS {
+        if allowed.contains(key) {
+            if !pred.get(*key).is_some_and(Value::is_array) {
+                return false;
+            }
+            continue;
+        }
+        if !pred
+            .get(*key)
+            .and_then(Value::as_array)
+            .is_some_and(Vec::is_empty)
+        {
+            return false;
+        }
+    }
+    for key in PREDICATE_NULL_FIELDS {
+        if allowed.contains(key) {
+            continue;
+        }
+        if !pred.get(*key).is_some_and(Value::is_null) {
+            return false;
+        }
+    }
+    if !allowed.contains(&"stat") && !pred.get("stat").is_some_and(Value::is_null) {
+        return false;
+    }
+    if let Some(has_counter) = pred.get("has_any_counter")
+        && !allowed.contains(&"has_any_counter")
+        && !has_counter.is_null()
+    {
+        return false;
+    }
+    if let Some(mv_even) = pred.get("mana_value_even")
+        && !allowed.contains(&"mana_value_even")
+        && mv_even.as_bool() != Some(false)
+    {
+        return false;
+    }
+    let allowed_extra = pred.contains_key("has_any_counter") as usize
+        + pred.contains_key("mana_value_even") as usize;
+    pred.len() == 16 + allowed_extra
+}
+
+fn apply_fixed_stat_bound(
+    predicate: &mut ObjectPredicate,
+    pred: &Map<String, Value>,
+    label: &str,
+) -> LoweringResult<()> {
+    match extract_stat_comparison(pred, label)? {
+        ("power", "le", "fixed", Some(bound)) => {
+            predicate.power = Some(PowerBound::AtMost(bound));
+            Ok(())
+        }
+        ("power", "ge", "fixed", Some(bound)) => {
+            predicate.power = Some(PowerBound::AtLeast(bound));
+            Ok(())
+        }
+        ("toughness", "le", "fixed", Some(bound)) => {
+            predicate.toughness = Some(ToughnessBound::AtMost(bound));
+            Ok(())
+        }
+        ("toughness", "ge", "fixed", Some(bound)) => {
+            predicate.toughness = Some(ToughnessBound::AtLeast(bound));
+            Ok(())
+        }
+        _ => Err(LoweringError::native(format!(
+            "unsupported {label} fixed stat bound"
+        ))),
+    }
+}
+
+fn lower_opponent_goaded_block_prohibition(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if !has_expected_envelope(
+        val,
+        TEMPLATE_OPPONENT_GOADED_BLOCK_PROHIBITION,
+        "source_opponents",
+        "prohibit",
+        0,
+        "block",
+        true,
+        true,
+    ) {
+        return Err(LoweringError::native(
+            "unsupported opponent goaded block prohibition envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_except(subject, &["goaded"])
+        || subject.get("goaded").and_then(Value::as_bool) != Some(true)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported opponent goaded block prohibition predicate",
+        ));
+    }
+    battlefield_declaration_ability(
+        ctx.schema_version,
+        ObjectPredicate {
+            controller: ControllerRelation::Opponent,
+            state_predicate: Some(ObjectStatePredicate {
+                goaded: Some(true),
+                ..ObjectStatePredicate::default()
+            }),
+            ..battlefield_creature_predicate()
+        },
+        vec![DeclarationRestriction::CantBlock],
+    )
+}
+
+fn lower_global_source_controller_block(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if val.get("template_id").and_then(Value::as_str)
+        != Some(TEMPLATE_GLOBAL_SOURCE_CONTROLLER_BLOCK)
+        || val.get("scope").and_then(Value::as_str) != Some("global")
+        || val.get("mode").and_then(Value::as_str) != Some("prohibit")
+        || val.get("count").and_then(Value::as_u64) != Some(0)
+        || val.get("option_relation").and_then(Value::as_str) != Some("source_controller")
+        || val
+            .get("declarations")
+            .and_then(Value::as_array)
+            .is_none_or(|d| d.len() != 1 || d[0].as_str() != Some("block"))
+        || !val.get("condition").is_some_and(Value::is_null)
+        || val.get("applies_when_condition").and_then(Value::as_bool) != Some(true)
+        || val.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false)
+        || val
+            .get("cant_transform")
+            .is_some_and(|v| v.as_bool() != Some(false))
+    {
+        return Err(LoweringError::native(
+            "unsupported global source-controller block prohibition envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_except(subject, &["keywords_any"])
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported global source-controller block prohibition predicate",
+        ));
+    }
+    let raw_keywords = subject
+        .get("keywords_any")
+        .and_then(Value::as_array)
+        .filter(|items| !items.is_empty())
+        .ok_or_else(|| {
+            LoweringError::native(
+                "global source-controller block prohibition requires non-empty subject.keywords_any",
+            )
+        })?;
+    let mut rules = Vec::with_capacity(raw_keywords.len());
+    for item in raw_keywords {
+        let name = exact_str(item, "subject.keywords_any")?;
+        let kw = keyword_from_name(name).ok_or_else(|| {
+            LoweringError::native(format!(
+                "unsupported global source-controller block prohibition keyword {name:?}"
+            ))
+        })?;
+        rules.push(DeclarationRestriction::CantBeBlockedBy {
+            predicate: ObjectPredicate {
+                keywords_all: vec![kw],
+                ..battlefield_creature_predicate()
+            },
+        });
+    }
+    battlefield_declaration_ability(
+        ctx.schema_version,
+        ObjectPredicate {
+            controller: ControllerRelation::ContextController,
+            ..battlefield_creature_predicate()
+        },
+        rules,
+    )
+}
+
+fn lower_controller_stat_vs_blocker_stat(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if val.get("template_id").and_then(Value::as_str)
+        != Some(TEMPLATE_CONTROLLER_STAT_VS_BLOCKER_STAT)
+        || val.get("scope").and_then(Value::as_str) != Some("global")
+        || val.get("mode").and_then(Value::as_str) != Some("prohibit")
+        || val.get("count").and_then(Value::as_u64) != Some(0)
+        || val.get("option_relation").and_then(Value::as_str) != Some("source_controller")
+        || val
+            .get("declarations")
+            .and_then(Value::as_array)
+            .is_none_or(|d| d.len() != 1 || d[0].as_str() != Some("block"))
+        || !val.get("condition").is_some_and(Value::is_null)
+        || val.get("applies_when_condition").and_then(Value::as_bool) != Some(true)
+        || val.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false)
+        || val
+            .get("cant_transform")
+            .is_some_and(|v| v.as_bool() != Some(false))
+    {
+        return Err(LoweringError::native(
+            "unsupported controller stat vs blocker stat envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, true, false)
+        || !is_default_declaration_predicate(opposing, true, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported controller stat vs blocker stat predicate",
+        ));
+    }
+    let mut attacker_predicate = ObjectPredicate {
+        controller: ControllerRelation::ContextController,
+        ..battlefield_creature_predicate()
+    };
+    apply_fixed_stat_bound(&mut attacker_predicate, opposing, "opposing")?;
+    let mut blocker_predicate = battlefield_creature_predicate();
+    apply_fixed_stat_bound(&mut blocker_predicate, subject, "subject")?;
+    battlefield_declaration_ability(
+        ctx.schema_version,
+        attacker_predicate,
+        vec![DeclarationRestriction::CantBeBlockedBy {
+            predicate: blocker_predicate,
+        }],
+    )
+}
+
+fn lower_controller_stat_unblockable(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if val.get("template_id").and_then(Value::as_str) != Some(TEMPLATE_CONTROLLER_STAT_UNBLOCKABLE)
+        || val.get("scope").and_then(Value::as_str) != Some("global")
+        || val.get("mode").and_then(Value::as_str) != Some("prohibit")
+        || val.get("count").and_then(Value::as_u64) != Some(0)
+        || val.get("option_relation").and_then(Value::as_str) != Some("source_controller")
+        || val
+            .get("declarations")
+            .and_then(Value::as_array)
+            .is_none_or(|d| d.len() != 1 || d[0].as_str() != Some("block"))
+        || !val.get("condition").is_some_and(Value::is_null)
+        || val.get("applies_when_condition").and_then(Value::as_bool) != Some(true)
+        || val.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false)
+        || val
+            .get("cant_transform")
+            .is_some_and(|v| v.as_bool() != Some(false))
+    {
+        return Err(LoweringError::native(
+            "unsupported controller stat unblockable envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, false, false)
+        || !is_default_declaration_predicate(opposing, true, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported controller stat unblockable predicate",
+        ));
+    }
+    let mut attacker_predicate = ObjectPredicate {
+        controller: ControllerRelation::ContextController,
+        ..battlefield_creature_predicate()
+    };
+    apply_fixed_stat_bound(&mut attacker_predicate, opposing, "opposing")?;
+    battlefield_declaration_ability(
+        ctx.schema_version,
+        attacker_predicate,
+        vec![DeclarationRestriction::CantBeBlocked],
+    )
+}
+
+fn lower_no_other_creature_evasion(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if !has_expected_envelope(
+        val,
+        TEMPLATE_NO_OTHER_CREATURE_EVASION,
+        "source_option",
+        "prohibit",
+        0,
+        "block",
+        true,
+        false,
+    ) {
+        return Err(LoweringError::native(
+            "unsupported no-other-creature evasion envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, false, false)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported no-other-creature evasion predicate",
+        ));
+    }
+    let cond = val
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("no-other-creature evasion condition must be an object")
+        })?;
+    if cond.get("kind").and_then(Value::as_str) != Some("battlefield_count")
+        || cond.get("player").and_then(Value::as_str) != Some("source_controller")
+        || cond.get("exclude_source").and_then(Value::as_bool) != Some(true)
+        || cond.get("maximum").and_then(Value::as_u64) != Some(0)
+        || cond.get("minimum").and_then(Value::as_u64).unwrap_or(0) != 0
+        || !cond
+            .get("compare_player")
+            .is_none_or(Value::is_null)
+    {
+        return Err(LoweringError::native(
+            "unsupported no-other-creature evasion condition",
+        ));
+    }
+    let predicates = cond
+        .get("predicates_any")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            LoweringError::native("no-other-creature evasion lacks predicates_any")
+        })?;
+    if predicates.len() != 1 {
+        return Err(LoweringError::native(
+            "no-other-creature evasion requires exactly one predicate",
+        ));
+    }
+    let pred_map = predicates[0].as_object().ok_or_else(|| {
+        LoweringError::native("no-other-creature evasion predicate must be an object")
+    })?;
+    if !is_default_except(pred_map, &["types_any"])
+        || pred_map
+            .get("types_any")
+            .and_then(Value::as_array)
+            .is_none_or(|t| t.len() != 1 || t[0].as_str() != Some("Creature"))
+    {
+        return Err(LoweringError::native(
+            "no-other-creature evasion requires Creature types_any predicate",
+        ));
+    }
+    conditional_self_declaration_ability(
+        ctx.schema_version,
+        PublicCondition::QuantityAtMost {
+            quantity: QueryQuantity {
+                domain: QueryDomain::Battlefield,
+                predicate: ObjectPredicate {
+                    controller: ControllerRelation::ContextController,
+                    exclude_source: true,
+                    ..battlefield_creature_predicate()
+                },
+                reduction: QueryReduction::Count,
+            },
+            maximum: 0,
+        },
+        DeclarationRestriction::CantBeBlocked,
+    )
+}
+
+fn lower_controlled_creature_died_attack_block_unless(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    let declarations = val
+        .get("declarations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            LoweringError::native("controlled-creature-died restriction lacks declarations")
+        })?;
+    if val.get("template_id").and_then(Value::as_str)
+        != Some(TEMPLATE_CONTROLLED_CREATURE_DIED_ATTACK_BLOCK_UNLESS)
+        || val.get("scope").and_then(Value::as_str) != Some("self")
+        || val.get("mode").and_then(Value::as_str) != Some("prohibit")
+        || val.get("count").and_then(Value::as_u64) != Some(0)
+        || declarations.len() != 2
+        || declarations[0].as_str() != Some("attack")
+        || declarations[1].as_str() != Some("block")
+        || val.get("applies_when_condition").and_then(Value::as_bool) != Some(false)
+        || !val.get("option_relation").is_some_and(Value::is_null)
+        || val.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false)
+        || val
+            .get("cant_transform")
+            .is_some_and(|v| v.as_bool() != Some(false))
+    {
+        return Err(LoweringError::native(
+            "unsupported controlled-creature-died attack-block restriction envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, false, false)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported controlled-creature-died attack-block restriction predicate",
+        ));
+    }
+    let cond = val
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| {
+            LoweringError::native("controlled-creature-died condition must be an object")
+        })?;
+    if cond.get("kind").and_then(Value::as_str) != Some("turn_history")
+        || cond.get("player").and_then(Value::as_str) != Some("source_controller")
+        || cond.get("fact").and_then(Value::as_str) != Some("creature_died_under_control")
+    {
+        return Err(LoweringError::native(
+            "unsupported controlled-creature-died turn_history condition",
+        ));
+    }
+    conditional_self_declaration_abilities(
+        ctx.schema_version,
+        PublicCondition::QuantityAtMost {
+            quantity: QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::CreaturesDied {
+                    scope: ZoneScope::Controller,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            },
+            maximum: 0,
+        },
+        vec![
+            DeclarationRestriction::CantAttack,
+            DeclarationRestriction::CantBlock,
+        ],
+    )
+}
+
 fn lower_controller_battlefield_declaration_condition(
     ctx: &LoweringContext<'_>,
     val: &Map<String, Value>,
@@ -3364,6 +3850,20 @@ fn lower_declaration_restriction_fragment(
                 true,
             )
         }
+        Some(TEMPLATE_OPPONENT_GOADED_BLOCK_PROHIBITION) => {
+            lower_opponent_goaded_block_prohibition(ctx, val)
+        }
+        Some(TEMPLATE_GLOBAL_SOURCE_CONTROLLER_BLOCK) => {
+            lower_global_source_controller_block(ctx, val)
+        }
+        Some(TEMPLATE_CONTROLLER_STAT_VS_BLOCKER_STAT) => {
+            lower_controller_stat_vs_blocker_stat(ctx, val)
+        }
+        Some(TEMPLATE_CONTROLLER_STAT_UNBLOCKABLE) => lower_controller_stat_unblockable(ctx, val),
+        Some(TEMPLATE_NO_OTHER_CREATURE_EVASION) => lower_no_other_creature_evasion(ctx, val),
+        Some(TEMPLATE_CONTROLLED_CREATURE_DIED_ATTACK_BLOCK_UNLESS) => {
+            lower_controlled_creature_died_attack_block_unless(ctx, val)
+        }
         Some(other) => {
             if val.get("mode").and_then(Value::as_str) == Some("maximum_total_selections") {
                 return lower_block_cap(ctx, val, other, "maximum_total_selections");
@@ -3432,6 +3932,8 @@ fn lower_compound_declaration_fragments(
     ability: &AbilityIR,
 ) -> LoweringResult<AbilityKind> {
     let mut rules = Vec::new();
+    let mut battlefield_modifiers = Vec::new();
+    let mut has_battlefield = false;
     for raw_handler in &ability.handlers {
         let handler = require_keys(
             raw_handler,
@@ -3478,14 +3980,38 @@ fn lower_compound_declaration_fragments(
                     && modifier.leveler_bands.is_none()
                     && !modifier.declaration_rules.is_empty() =>
             {
-                rules.extend(modifier.declaration_rules);
+                match &modifier.base.recipients {
+                    RecipientBinding::SourceObject { .. } => {
+                        rules.extend(modifier.declaration_rules.clone());
+                        battlefield_modifiers.push(modifier);
+                    }
+                    RecipientBinding::Battlefield { .. } => {
+                        has_battlefield = true;
+                        battlefield_modifiers.push(modifier);
+                    }
+                    _ => {
+                        return Err(LoweringError::native(
+                            "compound declaration restriction fragment has unsupported recipient binding",
+                        ));
+                    }
+                }
             }
             _ => {
                 return Err(LoweringError::native(
-                    "compound declaration restriction fragment must lower to self DeclarationRestriction rules",
+                    "compound declaration restriction fragment must lower to DeclarationRestriction rules",
                 ));
             }
         }
+    }
+    if has_battlefield {
+        if battlefield_modifiers.is_empty() {
+            return Err(LoweringError::native(
+                "compound declaration restriction produced no rules",
+            ));
+        }
+        return Ok(AbilityKind::QualifiedContinuousGroup {
+            modifiers: battlefield_modifiers,
+        });
     }
     if rules.is_empty() {
         return Err(LoweringError::native(

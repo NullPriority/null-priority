@@ -567,6 +567,8 @@ pub enum BoundAmountRef {
     TargetPlayerHandCount {
         slot: u8,
     },
+    CounterTargetManaValue,
+    CounterTargetPaidMana,
 }
 
 /// Rounding direction for integer division in `AmountArithmetic` (CR 107.1a).
@@ -753,6 +755,8 @@ impl AmountExpr {
                 | BoundAmountRef::CommittedEventAmount
                 | BoundAmountRef::SourceEntryX
                 | BoundAmountRef::TargetPlayerHandCount { .. }
+                | BoundAmountRef::CounterTargetManaValue
+                | BoundAmountRef::CounterTargetPaidMana
                 | BoundAmountRef::PaidObject {
                     characteristic: PaidObjectCharacteristic::ManaValue,
                     ..

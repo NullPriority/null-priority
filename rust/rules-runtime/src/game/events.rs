@@ -97,8 +97,9 @@ pub use life::{
     lose_life_batch, pay_life, pay_life_with_event,
 };
 pub use replacement_order::{
-    ReplacementClass, ReplacementResumeKind, ReplacementResumeTarget, next_offer_for_resume,
-    validate_resume_candidates,
+    ReplacementClass, ReplacementResumeKind, ReplacementResumeTarget, TokenBatchEntry,
+    TokenBatchOutcome, TokenCreatureChoice, TokenDescriptor, TokenReplacementRuleRef,
+    apply_token_creation_replacements, next_offer_for_resume, validate_resume_candidates,
 };
 pub(crate) use life::pay_activation_life;
 pub(crate) use mana_production::mana_modes;
@@ -107,8 +108,7 @@ pub(crate) use mana_production::{
     publish_resolution_mana_paid, publish_resolution_mana_paid_with_catalog,
 };
 pub(crate) use modifiers::{
-    ChosenSourceMatcher, ChosenSourceRedirectionVersion, SourceScopedShield,
-    build_chosen_source_redirection_modifier, build_chosen_source_shield_modifier,
+    build_chosen_source_shield_modifier,
     register_chosen_source_redirection, register_chosen_source_shield,
 };
 pub use mana_production::{
@@ -143,6 +143,7 @@ pub use triggers::{
     order_triggers, schedule_trigger, schedule_registered_trigger, validate_trigger_order,
     DelayRepetition, DelayedRegistration, DelayedTriggerRef,
 };
+pub(crate) use triggers::{enqueue_state_trigger, waiting_triggers_for_source};
 pub use turn_occurrences::controller_created_token_this_turn;
 
 pub use zone::{
@@ -804,6 +805,11 @@ pub fn journal(state: &State) -> &[Event] {
 
 pub fn tail(state: &State) -> EventId {
     state.events.last_event()
+}
+
+pub(crate) fn last_event_id(state: &State) -> Option<EventId> {
+    let id = state.events.last_event();
+    (id.0 != 0).then_some(id)
 }
 
 pub fn events_after(state: &State, cursor: EventId) -> &[Event] {

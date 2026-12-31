@@ -169,17 +169,45 @@ fn snapshot_authorized_stack_target(
     let Some(target_entry) = stack(state).iter().find(|item| item.id == target) else {
         return Ok(None);
     };
-    let mana_value = match (target_entry.object.kind, target_entry.object.source) {
-        (StackKind::Spell, Some(source)) => {
-            layers::predicates::mana_value_of(state, catalog, source)?.unwrap_or(0)
-        }
-        _ => 0,
-    };
+    let (mana_value, types, subtypes, legendary, paid_mana) =
+        match (target_entry.object.kind, target_entry.object.source) {
+            (StackKind::Spell, Some(source)) => {
+                let (mv, types, subtypes, legendary) =
+                    match layers::current_characteristics(state, catalog, source)? {
+                        Some(facts) => (
+                            facts.mana_value.unwrap_or(0),
+                            facts.types,
+                            facts.subtypes,
+                            facts.legendary,
+                        ),
+                        None => (0, Vec::new(), Vec::new(), false),
+                    };
+                let paid = target_entry
+                    .paid_cost
+                    .as_ref()
+                    .map(|c| {
+                        c.mana_spent
+                            .iter()
+                            .copied()
+                            .try_fold(0u32, u32::checked_add)
+                            .ok_or_else(|| {
+                                invalid_state("counter target paid mana exceeds u32 range")
+                            })
+                    })
+                    .transpose()?;
+                (mv, types, subtypes, legendary, paid)
+            }
+            _ => (0, Vec::new(), Vec::new(), false, None),
+        };
     Ok(Some(CounterTargetSnapshot {
         stack: target,
         controller: target_entry.object.controller,
         mana_value,
         countered: false,
+        types,
+        subtypes,
+        legendary,
+        paid_mana,
     }))
 }
 
@@ -819,6 +847,10 @@ mod tests {
                 controller: OPPONENT,
                 mana_value: 2,
                 countered: true,
+                types: vec![CardType::Instant],
+                subtypes: Vec::new(),
+                legendary: false,
+                paid_mana: None,
             })
         );
     }
@@ -845,6 +877,10 @@ mod tests {
                 controller: OPPONENT,
                 mana_value: 2,
                 countered: false,
+                types: vec![CardType::Instant],
+                subtypes: Vec::new(),
+                legendary: false,
+                paid_mana: Some(0),
             })
         );
     }
@@ -1017,5 +1053,129 @@ mod tests {
         )
         .unwrap();
         assert_eq!(outcome, CounterOutcome::Missing);
+    }
+
+    #[test]
+    fn snapshot_captures_types_subtypes_legendary_and_paid_mana() {
+        let counter_def = spell_def(
+            COUNTER_CARD,
+            vec![TargetRequirement::StackSpell {
+                exclude_self: true,
+                predicate: None,
+            }],
+            vec![Operation::CounterStackFollowup {
+                target: 0,
+                body: lose_life_followup(1),
+                destination:
+                    crate::game::artifacts::instruction::CounterTargetDestination::Graveyard,
+            }],
+        );
+        let mut target_def = spell_def(TARGET_SPELL, vec![], vec![]);
+        target_def.card_types = vec![CardType::Creature];
+        target_def.subtypes = vec!["Wizard".into()];
+        target_def.legendary = true;
+        target_def.power = Some(2);
+        target_def.toughness = Some(2);
+        target_def.mana_cost = Some(ManaCost {
+            generic: 2,
+            colored: [0, 1, 0, 0, 0, 0],
+        });
+        let catalog =
+            fixture_catalog_v6_with_tokens(vec![counter_def, target_def], vec![]).unwrap();
+        let fixture = Fixture {
+            game_id: "counter-snapshot-facts-test".into(),
+            seed: 12,
+            first_player: CASTER,
+            config: GameConfig::default(),
+            players: vec![
+                FixturePlayer {
+                    label: "Caster".into(),
+                    life: 40,
+                },
+                FixturePlayer {
+                    label: "Opponent".into(),
+                    life: 40,
+                },
+            ],
+            cards: vec![FixtureCard {
+                definition: TARGET_SPELL.into(),
+                owner: OPPONENT,
+                controller: OPPONENT,
+                zone: Zone::Hand,
+                tapped: false,
+                commander: false,
+            }],
+        };
+        let mut state = State::from_fixture(&catalog, fixture).unwrap();
+        let target_hand_id = state.objects_in(OPPONENT, Zone::Hand)[0];
+        let target_hand_ref = state.card(target_hand_id).unwrap().reference();
+        let target_source = state
+            .move_object(target_hand_ref, Zone::Stack, Some(OPPONENT))
+            .unwrap();
+        let target_id = StackId(1);
+        state.scheduler.stack.push(StackEntry {
+            id: target_id,
+            note: None,
+            public_announcement: None,
+            paid_cost: Some(PaidCostReceipt {
+                payer: OPPONENT,
+                announced_source: target_source,
+                ability: format!("{TARGET_SPELL}:spell"),
+                declaration: CostDeclaration::default(),
+                mana_spent: [1, 2, 0, 0, 0, 0],
+                spent_sources: Vec::new(),
+                default_destination: None,
+                intrinsic_counter_prohibition: false,
+                objects: Vec::new(),
+                source_damage: None,
+                source_payment: None,
+                counter: None,
+                activation_price: None,
+                granted_play: None,
+            }),
+            previous_effect_result: None,
+            action_announcement: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            ward_payment: None,
+            trigger_context: Default::default(),
+            trigger_source_damage: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            triggered_damage_shares: Vec::new(),
+            trigger_declaration: None,
+            trigger_occurrence: None,
+            object: StackObject {
+                controller: OPPONENT,
+                kind: StackKind::Spell,
+                source: Some(target_source),
+                program: ProgramRef {
+                    card: TARGET_SPELL.into(),
+                    ability: Some(format!("{TARGET_SPELL}:spell")),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: true,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+        });
+
+        let snapshot = snapshot_authorized_stack_target(&state, &catalog, target_id)
+            .unwrap()
+            .expect("stack spell snapshot");
+        assert_eq!(
+            snapshot,
+            CounterTargetSnapshot {
+                stack: target_id,
+                controller: OPPONENT,
+                mana_value: 3,
+                countered: false,
+                types: vec![CardType::Creature],
+                subtypes: vec!["Wizard".into()],
+                legendary: true,
+                paid_mana: Some(3),
+            }
+        );
     }
 }

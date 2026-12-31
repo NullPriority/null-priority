@@ -234,8 +234,11 @@ fn legacy_kind(ability: &super::AbilityDefinition) -> bool {
         | AbilityKind::LegendRuleExemption { .. }
         | AbilityKind::CounterProhibition { .. }
         | AbilityKind::ToughnessAssignment { .. }
+        | AbilityKind::Splice { .. }
+        | AbilityKind::TokenCreationReplacement { .. }
         | AbilityKind::ActivationCost { .. }
         | AbilityKind::Entry { .. }
+        | AbilityKind::Ascend
         | AbilityKind::StartYourEngines
         | AbilityKind::Daybound
         | AbilityKind::Nightbound => false,
@@ -1445,6 +1448,10 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     ));
                 }
             }
+            AbilityKind::Ascend => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "ascend", &invalid)?;
+            }
             AbilityKind::StartYourEngines => {
                 check_static_shell(instant_or_sorcery, ability, &invalid)?;
                 check_schema_min(version, 6, "Start your engines!", &invalid)?;
@@ -1490,6 +1497,21 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     version,
                     6,
                     "toughness assignment requires schema-v6",
+                    &invalid,
+                )?;
+                rule.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::Splice { spec } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(version, 6, "splice requires schema-v6", &invalid)?;
+                spec.validate().map_err(|error| invalid(&error.to_string()))?;
+            }
+            AbilityKind::TokenCreationReplacement { rule } => {
+                check_static_shell(instant_or_sorcery, ability, &invalid)?;
+                check_schema_min(
+                    version,
+                    6,
+                    "token creation replacement requires schema-v6",
                     &invalid,
                 )?;
                 rule.validate().map_err(|error| invalid(&error.to_string()))?;
@@ -1561,6 +1583,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                             | AbilityKind::LegendRuleExemption { .. }
                             | AbilityKind::CounterProhibition { .. }
                             | AbilityKind::ToughnessAssignment { .. }
+                            | AbilityKind::TokenCreationReplacement { .. }
                     )
                 })));
     if version >= 5 && land && !distinct_intrinsic_mana(card, mana_count) {
@@ -2209,6 +2232,11 @@ fn validate_groups(
             if usize::from(other.0) >= groups.len() {
                 return Err("target group refers to an undeclared distinctness group");
             }
+        }
+        if let Some(other) = group.same_player_group
+            && usize::from(other.0) >= index
+        {
+            return Err("target group same_player_group must reference an earlier group");
         }
         if let TargetCount::PaidAddon { slot, .. } = group.count
             && !costs.is_some_and(|cost| cost.addons.iter().any(|addon| addon.slot == slot))
@@ -3289,6 +3317,7 @@ mod tests {
                 distinct_controllers: true,
                 globally_distinct: false,
                 different_from_groups: Vec::new(),
+                same_player_group: None,
             }],
         };
         assert!(validate_card(&grouped_modal, 6).is_ok());

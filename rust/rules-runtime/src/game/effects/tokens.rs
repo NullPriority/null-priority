@@ -18,6 +18,8 @@ use crate::game::scheduler::{self, StackEntry, Step};
 use crate::game::state::{CopiedTokenForm, ObjectKind, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{Error, ErrorCode};
 
+pub(super) mod attacking;
+
 /// Resolved CR 707.2 copy plan backed by state invariants accepted by
 /// `state::object_forms::valid_synthetic_form`.
 enum CopyPlan {
@@ -843,6 +845,87 @@ pub(super) fn create_attacking_tokens_with_aims(
     )
 }
 
+fn resolve_token_creation_count(
+    state: &State,
+    catalog: &Catalog,
+    actor: SeatId,
+    count: u32,
+    card_types: Vec<CardType>,
+    subtypes: Vec<String>,
+) -> Result<u32, Error> {
+    if catalog.schema_version() < 6 || count == 0 {
+        return Ok(count);
+    }
+    let read = layers::CharacteristicRead::new(state, catalog);
+    let mut rules = Vec::new();
+    for permanent in state.battlefield() {
+        let source_ref = permanent.reference();
+        let Some(abilities) = layers::active_source_abilities(&read, source_ref)? else {
+            continue;
+        };
+        for ability in abilities.programs {
+            if let crate::game::artifacts::AbilityKind::TokenCreationReplacement { rule } =
+                &ability.kind
+            {
+                rules.push(events::TokenReplacementRuleRef {
+                    provider: source_ref,
+                    provider_controller: permanent.controller,
+                    ability: ability.id.clone(),
+                    rule: rule.clone(),
+                });
+            }
+        }
+    }
+    if rules.is_empty() {
+        return Ok(count);
+    }
+    rules.sort_by(|left, right| {
+        (left.provider, &left.ability).cmp(&(right.provider, &right.ability))
+    });
+    let apnap = crate::game::scheduler::apnap_order(state);
+    let outcome = events::apply_token_creation_replacements(
+        EventId(1),
+        true,
+        vec![events::TokenBatchEntry {
+            controller: actor,
+            descriptor: events::TokenDescriptor::Original(0),
+            count,
+            card_types,
+            subtypes,
+        }],
+        &rules,
+        &apnap,
+        &std::collections::BTreeSet::new(),
+        &std::collections::BTreeMap::new(),
+    )?;
+    match outcome {
+        events::TokenBatchOutcome::NeedsCreatureChoice { .. } => Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "optional token definition choice requires a PendingInstruction choice API",
+        )),
+        events::TokenBatchOutcome::Applied { entries, .. } => {
+            let mut total = 0u32;
+            for entry in entries {
+                match entry.descriptor {
+                    events::TokenDescriptor::Original(0) => {
+                        total = total.checked_add(entry.count).ok_or_else(|| {
+                            Error::new(ErrorCode::InvalidState, "token creation quantity overflow")
+                        })?;
+                    }
+                    events::TokenDescriptor::Original(_)
+                    | events::TokenDescriptor::Replaced(_) => {
+                        return Err(Error::new(
+                            ErrorCode::UnsupportedCapability,
+                            "token replacement descriptor materialization requires catalog/synthetic token storage",
+                        ));
+                    }
+                }
+            }
+            Ok(total)
+        }
+    }
+}
+
 fn create_checked(
     state: &mut State,
     catalog: &Catalog,
@@ -856,6 +939,14 @@ fn create_checked(
     attack_this_combat: bool,
 ) -> Result<Vec<ObjectRef>, Error> {
     validate_creation_flags(catalog, tapped, attacking, cleanup)?;
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let (card_types, subtypes) = catalog
+        .token(definition)
+        .map(|def| (def.card_types.clone(), def.subtypes.clone()))
+        .unwrap_or_default();
+    let count = resolve_token_creation_count(state, catalog, actor, count, card_types, subtypes)?;
     if count == 0 {
         return Ok(Vec::new());
     }
@@ -1066,6 +1157,46 @@ pub fn create_token_copy_extended(
     let (resolved_exception, eot_keywords) =
         resolve_copy_exception_and_keywords(copy_exception, temporary_keywords, keyword_duration)?;
     let plan = plan_token_copy(state, catalog, entry, source, origin, resolved_exception)?;
+    if count == 0 {
+        return Ok(Vec::new());
+    }
+    let (card_types, subtypes) = match &plan {
+        CopyPlan::BattlefieldPermanent {
+            source: permanent,
+            additional_type,
+            ..
+        } => {
+            let (mut types, subs) = layers::current_characteristics(state, catalog, *permanent)?
+                .map(|facts| (facts.types, facts.subtypes))
+                .unwrap_or_default();
+            if let Some(extra) = additional_type
+                && !types.contains(extra)
+            {
+                types.push(*extra);
+            }
+            (types, subs)
+        }
+        CopyPlan::GraveyardCopiedForm(form) => {
+            let (mut types, subs) = catalog
+                .card(&form.definition)
+                .map(|def| (def.card_types.clone(), def.subtypes.clone()))
+                .unwrap_or_default();
+            if let Some(extra) = form.additional_type
+                && !types.contains(&extra)
+            {
+                types.push(extra);
+            }
+            (types, subs)
+        }
+    };
+    let count = resolve_token_creation_count(
+        state,
+        catalog,
+        controller,
+        count,
+        card_types,
+        subtypes,
+    )?;
     if count == 0 {
         return Ok(Vec::new());
     }

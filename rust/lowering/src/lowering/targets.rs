@@ -2830,14 +2830,10 @@ fn lower_target_group_internal(
             let normalized = strip_cardinality_to_one(&body);
             if let Some(simple) = match_simple_target(version, &normalized) {
                 let group = TargetGroup {
-                    id,
-                    requirement: simple,
-                    count,
-                    division: None,
                     division_spec,
-                    distinct_controllers: false,
                     globally_distinct,
                     different_from_groups,
+                    ..TargetGroup::new(id, simple, count)
                 };
                 group.validate().map_err(LoweringError::native)?;
                 return Ok((group, raw_label));
@@ -2852,14 +2848,11 @@ fn lower_target_group_internal(
         ));
     }
     let group = TargetGroup {
-        id,
-        requirement: domain.requirement,
-        count: domain.count,
-        division: None,
         division_spec,
         distinct_controllers: domain.distinct_controllers,
         globally_distinct,
         different_from_groups,
+        ..TargetGroup::new(id, domain.requirement, domain.count)
     };
     group.validate().map_err(LoweringError::native)?;
     Ok((group, raw_label))

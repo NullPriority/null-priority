@@ -1576,6 +1576,10 @@ pub enum Operation {
         target: u8,
         price: super::ManaCost,
     },
+    CounterUnlessPaidAmount {
+        target: u8,
+        amount: AmountExpr,
+    },
     UntapTarget {
         target: u8,
     },
@@ -2382,6 +2386,13 @@ pub enum Operation {
         amount: AmountExpr,
         repetitions: u32,
     },
+    /// Earthbend (CR 701.66): animate target land you control as a 0/0 creature with
+    /// haste (still a land), place `amount` +1/+1 counters on it, and register its
+    /// delayed die-or-exile return-to-battlefield-tapped trigger.
+    Earthbend {
+        target: u8,
+        amount: AmountExpr,
+    },
     /// Create a token from `token` and place `amount` counters on it.
     CreateTokenThenCounters {
         token: TokenDefinition,
@@ -2493,6 +2504,7 @@ impl Operation {
             Self::CounterUnlessPaid { price, .. } | Self::Echo { price } => {
                 validate_nonzero_mana_cost(*price, "mana payment cost must be non-zero")
             }
+            Self::CounterUnlessPaidAmount { amount, .. } => amount.validate(),
             Self::Damage { amount, .. } | Self::DamageTo { amount, .. } => {
                 validate_positive_u32(*amount, "damage amount must be positive")
                     .map_err(invalid_artifact)?;
@@ -3738,6 +3750,9 @@ impl Operation {
                 validate_positive_u32(*repetitions, "incubate repetitions must be positive")
                     .map_err(invalid_artifact)
             }
+            Self::Earthbend { amount, .. } => {
+                validate_positive_amount_expr(amount, "earthbend amount must be positive")
+            }
             Self::CreateTokenThenCounters { token, amount } => {
                 if !token.validate_for_pack(6) {
                     return Err(invalid_artifact(
@@ -3878,6 +3893,7 @@ impl Operation {
             | Self::UnearthSource
             | Self::AllocatedDamage { .. }
             | Self::CounterUnlessPaid { .. }
+            | Self::CounterUnlessPaidAmount { .. }
             | Self::UntapTarget { .. }
             | Self::UntapSource
             | Self::UnattachSource
@@ -4002,6 +4018,7 @@ impl Operation {
             | Self::CreaturePowerDamageBy { .. }
             | Self::Station
             | Self::Incubate { .. }
+            | Self::Earthbend { .. }
             | Self::CreateTokenThenCounters { .. }
             | Self::ChooseDamageSource { .. }
             | Self::RemoveCounters { .. }
@@ -4193,6 +4210,7 @@ impl Operation {
             | Self::TapTarget { target }
             | Self::UntapTarget { target }
             | Self::CounterUnlessPaid { target, .. }
+            | Self::CounterUnlessPaidAmount { target, .. }
             | Self::Regenerate { target }
             | Self::GrantDeclarationRestriction { target, .. }
             | Self::AddCounters { target, .. }
@@ -4442,6 +4460,7 @@ impl Operation {
             | Self::Endure { amount }
             | Self::ChooseAttackingTokenDestinations { amount, .. }
             | Self::Incubate { amount, .. }
+            | Self::Earthbend { amount, .. }
             | Self::CreateTokenThenCounters { amount, .. }
             | Self::ChooseDamageSource {
                 outcome:

@@ -431,6 +431,7 @@ fn target_groups_and_v6_operations_validate_strictly() {
         distinct_controllers: false,
         globally_distinct: false,
         different_from_groups: vec![],
+        same_player_group: None,
     }];
     assert!(fixture_catalog_v6(vec![split_spell.clone()]).is_ok());
 
@@ -3355,6 +3356,7 @@ fn wave8_admission_widenings_positive_reject_and_prev6_gates() {
             distinct_controllers: false,
             globally_distinct: false,
             different_from_groups: vec![],
+            same_player_group: None,
         }];
         card
     };

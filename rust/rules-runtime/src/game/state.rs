@@ -29,7 +29,10 @@ pub use links::ObjectLki;
 pub use mana::{
     ManaClearBoundary, ManaRetention, ManaSourceLot, ReversibleManaStamp, SpentManaPortion,
 };
-pub use object_forms::{CopiedTokenForm, FaceDownForm, FaceState, SyntheticTokenForm};
+pub use object_forms::{
+    CopiedTokenForm, FaceDownForm, FaceState, RoomDoor, RoomDoorTransition, SharedTypeDoors,
+    SyntheticTokenForm,
+};
 pub use objects::LibraryPosition;
 pub(crate) use play_permissions::ConsumedPlayPermission;
 pub(crate) use play_permissions::ExileDesignationKind;
@@ -273,6 +276,8 @@ pub struct Card {
     pub source_continuity: Option<super::layers::SourceContinuityHistory>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub battle_protector: Option<SeatId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unlocked_doors: Option<SharedTypeDoors>,
     pub known_to: BTreeSet<SeatId>,
     pub revealed_to: BTreeSet<SeatId>,
     pub attached_to: Option<AttachmentTarget>,

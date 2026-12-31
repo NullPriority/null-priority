@@ -5,11 +5,12 @@ use super::turn;
 use super::{
     SchedulerEvent, StackKind, active_player, apnap_order, invalid_state, live, record, stack,
 };
-use crate::game::artifacts::Catalog;
+use crate::game::artifacts::{AbilityKind, Catalog};
 use crate::game::combat;
-use crate::game::events::{self, EventKind};
+use crate::game::events::{self, EventKind, InterveningCondition, Timing, TriggerSpec};
+use crate::game::layers::{MatchContext, public_condition_holds};
 use crate::game::sba::{self, SbaCommit, SbaProgress};
-use crate::game::state::{GameResult, SeatId, State, Zone};
+use crate::game::state::{GameResult, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::Error;
 
 pub(super) fn check_priority(anchor: SeatId) -> Work {
@@ -109,10 +110,13 @@ pub(super) fn continue_sba(
     progress: SbaProgress,
 ) -> Result<Work, Error> {
     match progress {
-        SbaProgress::Stable => Ok(Work::PlaceWaiting {
-            resume,
-            recheck: false,
-        }),
+        SbaProgress::Stable => {
+            check_state_triggers(catalog, state)?;
+            Ok(Work::PlaceWaiting {
+                resume,
+                recheck: false,
+            })
+        }
         SbaProgress::Awaiting(continuation) => {
             let actor = sba::choice(&continuation).actor();
             Ok(Work::Issue(
@@ -154,11 +158,98 @@ pub(super) fn after_commit(
     if committed.state_changed || committed.performed || !committed.defeated.is_empty() {
         Ok(Work::Check(resume))
     } else {
+        check_state_triggers(catalog, state)?;
         Ok(Work::PlaceWaiting {
             resume,
             recheck: false,
         })
     }
+}
+
+/// Returns whether a state-triggered instance for `(source, ability_id)` is
+/// currently waiting to be placed or already on the stack (CR 603.8).
+fn state_trigger_pending(state: &State, source: ObjectRef, ability_id: &str) -> bool {
+    state.scheduler.stack.iter().any(|entry| {
+        entry.object.source == Some(source)
+            && entry.object.program.ability.as_deref() == Some(ability_id)
+    }) || events::waiting_triggers_for_source(state, source)
+        .iter()
+        .any(|trigger| trigger.ability == ability_id)
+}
+
+/// Evaluates CR 603.8 `Timing::StateCondition` abilities on live battlefield
+/// permanents at the rules checkpoint (after SBAs stabilize). Inhibits
+/// duplicate enqueues while an instance from the same `(source, ability)` is
+/// still waiting or on the stack; allows re-triggering once it leaves.
+pub(super) fn check_state_triggers(catalog: &Catalog, state: &mut State) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(false);
+    }
+    let Some(cause) = events::last_event_id(state) else {
+        return Ok(false);
+    };
+    let mut to_enqueue: Vec<TriggerSpec> = Vec::new();
+    for seat in apnap_order(state) {
+        for obj_id in state.objects_in(seat, Zone::Battlefield) {
+            let Some(card) = state.card(*obj_id) else {
+                continue;
+            };
+            if card.phased_out {
+                continue;
+            }
+            let source = card.reference();
+            let controller = card.controller;
+            let Some(def) = catalog.card(&card.definition) else {
+                continue;
+            };
+            let ctx = MatchContext {
+                controller,
+                source: Some(source),
+            };
+            for ability in &def.abilities {
+                let AbilityKind::Triggered { event } = &ability.kind else {
+                    continue;
+                };
+                if state_trigger_pending(state, source, &ability.id) {
+                    continue;
+                }
+                let mut matched = false;
+                for sub in event.subscriptions() {
+                    let Timing::StateCondition { condition } = &sub.timing else {
+                        continue;
+                    };
+                    if !public_condition_holds(state, catalog, condition, ctx, None)? {
+                        continue;
+                    }
+                    if let Some(inter) = &sub.intervening {
+                        match inter {
+                            InterveningCondition::Public { condition: inter_cond } => {
+                                if !public_condition_holds(state, catalog, inter_cond, ctx, None)? {
+                                    continue;
+                                }
+                            }
+                            _ => continue,
+                        }
+                    }
+                    matched = true;
+                    break;
+                }
+                if matched {
+                    to_enqueue.push(TriggerSpec {
+                        source: Some(source),
+                        controller,
+                        card: def.id.clone(),
+                        ability: ability.id.clone(),
+                    });
+                }
+            }
+        }
+    }
+    let mut queued = false;
+    for spec in to_enqueue {
+        queued |= events::enqueue_state_trigger(state, spec, cause)?;
+    }
+    Ok(queued)
 }
 
 pub(super) fn require_cleanup_priority(resume: &mut AfterChecks) {

@@ -1206,7 +1206,13 @@ fn early_facts_inner<'a>(
     }
     for effect in &state.continuous_effects {
         if effect.target == reference && !effect.added_card_types.is_empty() {
-            apply_type_add(facts.types.to_mut(), &effect.added_card_types);
+            if effect.retain_types {
+                apply_type_add(facts.types.to_mut(), &effect.added_card_types);
+            } else {
+                let types = facts.types.to_mut();
+                types.clear();
+                apply_type_add(types, &effect.added_card_types);
+            }
         }
         if effect.target == reference && !effect.added_subtypes.is_empty() {
             apply_subtype_add(facts.subtypes.to_mut(), &effect.added_subtypes);

@@ -3778,12 +3778,8 @@ fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> Lowerin
                 )));
             }
             splice::SPLICE_HANDLER_ID => {
-                let spec = splice::parse_splice_handler(schema_version, map)?;
-                return Err(LoweringError::native(format!(
-                    "Splice cost handler ({}, quality={:?}) has no CostSpec/AbilityKind variant yet",
-                    splice::SPLICE_HANDLER_ID,
-                    spec.quality
-                )));
+                let _spec = splice::parse_splice_handler(schema_version, map)?;
+                continue;
             }
             additional::PER_TARGET_MANA_HANDLER_ID => {
                 let spec =
@@ -4134,6 +4130,19 @@ pub fn lower_cost_modifier(
             return Err(LoweringError::native(
                 "Nonmana kicker requires CostSpec optional nonmana kicker support",
             ));
+        }
+        if ctx.schema_version >= 6 {
+            for row in &ability.handlers {
+                if row.get("handler_id").and_then(Value::as_str)
+                    == Some(splice::SPLICE_HANDLER_ID)
+                {
+                    let map = row.as_object().ok_or_else(|| {
+                        LoweringError::native("Splice cost handler must be an object")
+                    })?;
+                    let spec = splice::lower_splice_spec(ctx.schema_version, map)?;
+                    return Ok(Some(AbilityKind::Splice { spec }));
+                }
+            }
         }
         check_w8_cast_cost_addon(ctx.schema_version, ability)?;
     }

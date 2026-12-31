@@ -1395,11 +1395,14 @@ fn window_for_price<'a>(
         declared_targets,
     )?;
     let spend_scope = if catalog.schema_version() >= 6 {
-        let source_types = CharacteristicRead::new(state, catalog)
-            .current(card.reference())?
-            .map(|facts| facts.types)
+        let source_facts = CharacteristicRead::new(state, catalog).current(card.reference())?;
+        let (source_types, source_subtypes) = source_facts
+            .map(|facts| (facts.types, facts.subtypes))
             .unwrap_or_default();
-        SpendScope::Context(SpendContext::activated_ability(source_types))
+        SpendScope::Context(
+            SpendContext::activated_ability(source_types)
+                .with_subtypes(source_subtypes.iter().map(String::as_str)),
+        )
     } else {
         SpendScope::Other
     };

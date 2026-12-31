@@ -245,6 +245,26 @@ pub(crate) fn waiting_triggers_for_source(state: &State, object: ObjectRef) -> V
         .collect()
 }
 
+/// Enqueue a CR 603.8 state-triggered ability unless an instance from the
+/// same `(source, ability)` is already waiting in the trigger queue.
+pub(crate) fn enqueue_state_trigger(
+    state: &mut State,
+    spec: TriggerSpec,
+    cause: EventId,
+) -> Result<bool, EventError> {
+    if cause.0 == 0 || cause > state.events.last_event() {
+        return Err(EventError::Invalid("state trigger cause is not committed"));
+    }
+    let duplicate = state.events.triggers.waiting().any(|trigger| {
+        trigger.source == spec.source && trigger.ability == spec.ability
+    });
+    if duplicate {
+        return Ok(false);
+    }
+    state.events.triggers.enqueue(spec, cause)?;
+    Ok(true)
+}
+
 fn next_batch_actor(batch: &TriggerBatch, apnap: &[SeatId]) -> Option<SeatId> {
     apnap.iter().copied().find(|seat| {
         batch

@@ -4742,6 +4742,7 @@ mod v6_actions_tests {
                 distinct_controllers: false,
                 globally_distinct: false,
                 different_from_groups: Vec::new(),
+                same_player_group: None,
             }],
         });
         let catalog = build_v6_catalog(&[modal.clone(), split.clone()]);

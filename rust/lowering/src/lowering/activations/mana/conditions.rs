@@ -10,7 +10,7 @@ use _np_rules_native::game::artifacts::activation_requirements::{
 };
 use _np_rules_native::game::artifacts::{
     ActivationAccess, ActivationCost, ActivationRequirements, ActivationResult, ActivationSpec,
-    ActivationTiming, ManaBundle, ManaColor, ManaColorDomain, ManaCost, ManaOutput,
+    ActivationTiming, CardType, ManaBundle, ManaColor, ManaColorDomain, ManaCost, ManaOutput,
     ManaSpendRestriction,
 };
 
@@ -128,12 +128,10 @@ pub(crate) fn lower_w8_spend_restriction(
         W8ManaSpendRestrictionSpec::SpellSubtypesAny { subtypes } => {
             ManaSpendRestriction::SpellSubtypesAny(subtypes.clone())
         }
-        W8ManaSpendRestrictionSpec::ArtifactSpellOrAbility => {
-            return Err(err(
-                "mana condition `mana_spend_restriction` (`artifact_spell_or_ability`) has no \
-                 matching variant on artifacts/activation.rs::ManaSpendRestriction",
-            ));
-        }
+        W8ManaSpendRestrictionSpec::ArtifactSpellOrAbility => ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact]),
+            ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact]),
+        ]),
     };
     converted.validate().map_err(err)?;
     Ok(converted)

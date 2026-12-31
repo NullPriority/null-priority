@@ -63,7 +63,8 @@ pub use modifiers::{
     expire_end_of_combat, expire_end_of_turn, expire_on_turn_advance, expire_on_upkeep,
     order_layer_effects, prune_stale_modifiers, remove_keywords_until_end_of_turn_set,
     resolve_linked_exile_stats, resolve_linked_exile_subtypes, set_base_pt_until_end_of_turn,
-    set_source_characteristics_until_end_of_turn, validate_journal,
+    set_creature_type_until_end_of_turn, set_source_characteristics_until_end_of_turn,
+    validate_journal,
 };
 pub use predicates::{
     ExtendedObjectFilters, MatchContext, matches, matches_any, matches_source_facts,

@@ -23,6 +23,10 @@ use _np_rules_native::game::artifacts::activation_requirements::{ActivationRequi
 use _np_rules_native::game::artifacts::cost::{CostSpec, validate_priced_mana_input};
 use _np_rules_native::game::artifacts::{AbilityKind, ManaColor, Operation, TargetRequirement};
 
+pub use self::catalog::{
+    ActivationBanControllerRelation, ActivationBanPlayerRestriction, ActivationBanScope,
+    ActivationBanSpec, ActivationBanSubjectRelation, parse_activation_permission_rule,
+};
 use self::catalog::{ActivationFlags, CATALOG, CREW, FIXED_COUNTER_KEYWORD, FIXED_RESULT, GRANTED_EQUIP_CAPABILITIES, PUBLIC_QUANTITY, RECONFIGURE_CAPABILITY, RESTRICTED_MANA_CAPABILITY, SELF_ZONE_MOVE, SourceMeta, base_cost, catalog_envelope, catalog_matches, describe_unported_catalog_field, expected_cost_schema, handler_id, is_valid_public_activation_marker, mana_cost_to_json, mana_is_nonzero, parse_catalog_context, parse_handler_envelope, partition_handlers, stack_activation_for_version, zero_mana};
 use self::equipment::{canonical_equip, equip_planeswalker_target_schema, equip_target_schema, granted_equip_activation, is_verified_equip_builtin_key, reconfigure_activation, reconfigure_target_schema, reconfigure_unattach_condition, verified_restricted_equip_target_schema};
 use self::granted::{is_catalogless_granted_battlefield_activation, lower_catalogless_granted_with_choices, lower_compact_granted_choices};
@@ -1516,5 +1520,175 @@ mod zero_mana_tests {
             let v6 = LoweringContext::new(&rec, &prog, 6);
             assert!(lower_activation(&v6, &prog.abilities[0]).is_err());
         }
+    }
+
+    fn empty_predicate(types_any: &[&str], zones: &[&str]) -> Value {
+        json!({
+            "colors_all": [],
+            "colors_any": [],
+            "controller": null,
+            "exclude_ref": null,
+            "excluded_types": [],
+            "include_phased_out": false,
+            "keywords_all": [],
+            "known_to_actor": null,
+            "owner": null,
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "tapped": null,
+            "token": null,
+            "types_all": [],
+            "types_any": types_any,
+            "zones": zones
+        })
+    }
+
+    fn activation_permission_ability(caps: &[&str], handler: Value) -> AbilityIR {
+        AbilityIR {
+            event: "activation.permission".into(),
+            active_zone: "battlefield".into(),
+            capability_dependencies: caps.iter().map(|s| (*s).to_string()).collect(),
+            handlers: vec![handler],
+            ..AbilityIR::default()
+        }
+    }
+
+    #[test]
+    fn activation_permission_lowers_fixed_public_and_chosen_name_envelopes() {
+        let fixed_query = activation_permission_ability(
+            &["activation.restriction.fixed_public_query"],
+            json!({
+                "ability_scope": "all",
+                "controller_relation": "any",
+                "event": "activation.permission",
+                "handler_id": "restriction.activation.fixed-public.v1",
+                "predicate": empty_predicate(&["artifact"], &["battlefield"]),
+                "prevents_untap": false,
+                "schema_version": 1,
+                "subject_relation": "query"
+            }),
+        );
+        let attached_untap = activation_permission_ability(
+            &[
+                "activation.restriction.fixed_public_query",
+                "untap.step.static_participation",
+            ],
+            json!({
+                "ability_scope": "all",
+                "controller_relation": "any",
+                "event": "activation.permission",
+                "handler_id": "restriction.activation.fixed-public.v1",
+                "predicate": empty_predicate(&[], &[]),
+                "prevents_untap": true,
+                "schema_version": 1,
+                "subject_relation": "enchanted_object"
+            }),
+        );
+        let player_restriction = activation_permission_ability(
+            &[
+                "actions.restriction.static_player",
+                "activation.restriction.fixed_public_query",
+            ],
+            json!({
+                "ability_scope": "all",
+                "controller_relation": "source_opponents",
+                "event": "activation.permission",
+                "handler_id": "restriction.activation.fixed-public.v1",
+                "player_restriction": {"kind": "source_turn_opponents", "schema_version": 1},
+                "predicate": empty_predicate(&["artifact", "creature", "enchantment"], &["battlefield"]),
+                "prevents_untap": false,
+                "schema_version": 1,
+                "subject_relation": "query"
+            }),
+        );
+        let chosen_name_nonmana = activation_permission_ability(
+            &["activation.restriction.chosen_name_nonmana"],
+            json!({
+                "ability_scope": "nonmana",
+                "event": "activation.permission",
+                "handler_id": "restriction.activation.chosen-name-nonmana.v1",
+                "schema_version": 1,
+                "source_name_relation": "chosen_name"
+            }),
+        );
+
+        let (rec, prog) = make_ctx(vec![
+            fixed_query,
+            attached_untap,
+            player_restriction,
+            chosen_name_nonmana,
+        ]);
+        let v6 = LoweringContext::new(&rec, &prog, 6);
+        let v5 = LoweringContext::new(&rec, &prog, 5);
+
+        let q = parse_activation_permission_rule(&v6, &prog.abilities[0])
+            .expect("fixed query")
+            .expect("some");
+        assert_eq!(q.scope, ActivationBanScope::All);
+        assert_eq!(q.subject_relation, ActivationBanSubjectRelation::Query);
+        assert_eq!(q.predicate_types_any, vec!["artifact"]);
+
+        let a = parse_activation_permission_rule(&v6, &prog.abilities[1])
+            .expect("attached untap")
+            .expect("some");
+        assert_eq!(a.subject_relation, ActivationBanSubjectRelation::EnchantedObject);
+        assert!(a.prevents_untap);
+
+        let p = parse_activation_permission_rule(&v6, &prog.abilities[2])
+            .expect("player restriction")
+            .expect("some");
+        assert_eq!(
+            p.controller_relation,
+            ActivationBanControllerRelation::SourceOpponents
+        );
+        assert_eq!(
+            p.player_restriction,
+            Some(ActivationBanPlayerRestriction::SourceTurnOpponents)
+        );
+
+        let c = parse_activation_permission_rule(&v6, &prog.abilities[3])
+            .expect("chosen name nonmana")
+            .expect("some");
+        assert_eq!(c.scope, ActivationBanScope::Nonmana);
+        assert_eq!(c.subject_relation, ActivationBanSubjectRelation::ChosenName);
+
+        // Schema v5 fails closed for activation.permission.
+        assert!(parse_activation_permission_rule(&v5, &prog.abilities[0]).is_err());
+    }
+
+    #[test]
+    fn activation_permission_rejects_missing_caps_and_extra_predicate_filters() {
+        let missing_cap = activation_permission_ability(
+            &[],
+            json!({
+                "ability_scope": "all",
+                "controller_relation": "any",
+                "event": "activation.permission",
+                "handler_id": "restriction.activation.fixed-public.v1",
+                "predicate": empty_predicate(&["artifact"], &["battlefield"]),
+                "prevents_untap": false,
+                "schema_version": 1,
+                "subject_relation": "query"
+            }),
+        );
+        let mut pred = empty_predicate(&["artifact"], &["battlefield"]);
+        pred["colors_any"] = json!(["red"]);
+        let unsupported_filter = activation_permission_ability(
+            &["activation.restriction.fixed_public_query"],
+            json!({
+                "ability_scope": "all",
+                "controller_relation": "any",
+                "event": "activation.permission",
+                "handler_id": "restriction.activation.fixed-public.v1",
+                "predicate": pred,
+                "prevents_untap": false,
+                "schema_version": 1,
+                "subject_relation": "query"
+            }),
+        );
+        let (rec, prog) = make_ctx(vec![missing_cap, unsupported_filter]);
+        let v6 = LoweringContext::new(&rec, &prog, 6);
+        assert!(parse_activation_permission_rule(&v6, &prog.abilities[0]).is_err());
+        assert!(parse_activation_permission_rule(&v6, &prog.abilities[1]).is_err());
     }
 }

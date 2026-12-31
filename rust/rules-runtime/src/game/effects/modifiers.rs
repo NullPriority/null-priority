@@ -1,12 +1,12 @@
 //! Exact recipient sets and single-target resolution modifiers.
 
-use super::{amounts, bindings, effect_error, invalid_artifact, invalid_state};
+use super::{amounts, bindings, cause, effect_error, invalid_artifact, invalid_state};
 use crate::game::artifacts::quantity::{
     AmountExpr, ObjectRead, QuantityModifier, QueryReduction,
 };
-use crate::game::artifacts::{CardType, Catalog, Keyword, ObjectPredicate};
+use crate::game::artifacts::{CardType, Catalog, CounterKind, Keyword, ObjectPredicate};
 use crate::game::attachments::{self, AttachmentPurpose};
-use crate::game::events::{self, EventId, EventKind};
+use crate::game::events::{self, CounterDirection, EventId, EventKind, ResolvedCounterLeg};
 use crate::game::layers::{self, CharacteristicRead, LayerStep, MatchContext, Modifier};
 use crate::game::scheduler::{StackEntry, StackKind};
 use crate::game::state::{AttachmentTarget, ObjectRef, State, Zone};
@@ -729,6 +729,67 @@ pub(super) fn unattach_source(
         false,
     )?;
     Ok(true)
+}
+
+/// CR 701.66a: Check whether `target` is currently a live, face-up, phased-in
+/// battlefield land using current layered characteristics (never cached across
+/// source departure or type-changing effects).
+#[allow(dead_code)]
+pub(super) fn earthbend_target_is_live_land(
+    state: &State,
+    catalog: &Catalog,
+    target: ObjectRef,
+) -> Result<bool, Error> {
+    let Ok(card) = state.object(target) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield || card.phased_out || card.face_down {
+        return Ok(false);
+    }
+    let Some(facts) = layers::current_characteristics(state, catalog, target)? else {
+        return Ok(false);
+    };
+    Ok(facts.has_type(CardType::Land))
+}
+
+/// CR 701.66a: Resolve the `+1/+1` counter count for an earthbend effect.
+#[allow(dead_code)]
+pub(super) fn resolve_earthbend_counter_amount(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    amount: &AmountExpr,
+) -> Result<u32, Error> {
+    let magnitude = amounts::magnitude(state, catalog, entry, amount)?;
+    u32::try_from(magnitude).map_err(|_| invalid_state("earthbend counter amount exceeds u32 range"))
+}
+
+/// CR 701.66a: Place `count` `+1/+1` counters on an earthbent land atomically
+/// through the canonical counter prepare/commit path. Returns `Ok(false)` when
+/// `count == 0` (CR 614.6 / CR 122.6).
+#[allow(dead_code)]
+pub(super) fn place_earthbend_counters(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    target: ObjectRef,
+    count: u32,
+) -> Result<bool, Error> {
+    if count == 0 {
+        return Ok(false);
+    }
+    let legs = vec![ResolvedCounterLeg {
+        object: target,
+        counter: CounterKind::PlusOnePlusOne,
+        direction: CounterDirection::Place,
+        amount: count,
+        cause: cause(entry),
+    }];
+    let prepared = events::prepare_resolved_counters(state, legs)
+        .map_err(|error| effect_error(entry, error))?;
+    let receipts = events::commit_counters_with_catalog(state, catalog, prepared)
+        .map_err(|error| effect_error(entry, error))?;
+    Ok(!receipts.is_empty())
 }
 
 #[cfg(test)]

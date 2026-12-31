@@ -17,7 +17,7 @@ use super::artifacts::{
 };
 use super::artifacts::instruction::{
     ChooseDamageSourceOutcome, ChooseDamageSourcePredicate, ConniveCardRef, ConnivePlayerRef,
-    CopySpecOrigin, DeathExileScope, EventObjectRef, LinkedReturnDestination, SetLifeTotalValue,
+    CopySpecOrigin, DeathExileScope, DestroyAllFollowup, EventObjectRef, LinkedReturnDestination, SetLifeTotalValue,
     StackCopySource, StackCopyTargetMode, TemporaryCopyScope,
 };
 use super::combat;
@@ -41,6 +41,7 @@ mod choose_mana;
 mod choose_option;
 mod conditional_counter;
 mod controlled_attachment_set;
+mod creature_type;
 pub(crate) mod counter_followup;
 mod cumulative_upkeep;
 pub(crate) mod delayed;
@@ -218,6 +219,9 @@ enum PendingInstruction {
     Soulbond {
         request: soulbond::SoulbondRequest,
     },
+    ChooseAttackingTokenDestinations {
+        request: tokens::attacking::AttackingTokenRequest,
+    },
     ControlledAttachmentSet {
         request: controlled_attachment_set::ControlledAttachmentChoice,
     },
@@ -230,6 +234,9 @@ enum PendingInstruction {
     },
     ChooseOption {
         request: choose_option::ChooseOptionRequest,
+    },
+    CreatureType {
+        request: creature_type::Request,
     },
     DiscardHandsMove {
         request: discard_hands::DiscardHandsMove,
@@ -284,6 +291,10 @@ enum PendingInstruction {
     ChooseDamageSource {
         request: ChooseDamageSourceRequest,
     },
+    DestroyAllReplacement {
+        continuation: events::DestructionContinuation,
+        path: InstructionPath,
+    },
     EffectMana,
 }
 
@@ -315,6 +326,7 @@ impl PendingInstruction {
             Self::ApnapMove { request } => Some(request.path()),
             Self::OptionalMana { request } => Some(request.path()),
             Self::ChooseOption { request } => Some(request.path()),
+            Self::CreatureType { request } => Some(request.path()),
             Self::DiscardHandsMove { request } => Some(request.path()),
             Self::HandInspection { request } => Some(request.path()),
             Self::HandInspectionMove { request } => Some(request.path()),
@@ -322,6 +334,7 @@ impl PendingInstruction {
             Self::SearchNamed { request } => Some(request.path()),
             Self::Connive { path, .. } => Some(path),
             Self::ChooseDamageSource { request } => Some(request.path()),
+            Self::DestroyAllReplacement { path, .. } => Some(path),
             Self::MadnessCast { path, .. } => Some(path),
             _ => None,
         }
@@ -423,6 +436,16 @@ impl EffectContinuation {
                 request.validate(state, catalog, entry)?;
                 request.slot()
             }
+            PendingInstruction::ChooseAttackingTokenDestinations { request } => {
+                let operation = continuation_operation(
+                    catalog,
+                    entry,
+                    self.instruction_path.as_ref(),
+                    self.branch,
+                )?;
+                request.validate(state, catalog, entry, operation)?;
+                return Ok(request.choice_slots());
+            }
             PendingInstruction::Echo { request }
             | PendingInstruction::CounterPayment { request }
             | PendingInstruction::CumulativeUpkeep { request }
@@ -445,6 +468,11 @@ impl EffectContinuation {
             }
             PendingInstruction::ChooseMana { request } => request.slot()?,
             PendingInstruction::ChooseOption { request } => request.slot(state, catalog, entry)?,
+            // Multi-seat APNAP requires a public choice event journal in events.rs;
+            // passing &[] fails closed on any non-empty answered vector during restore.
+            PendingInstruction::CreatureType { request } => {
+                request.slot(state, catalog, entry, &[])?
+            }
             PendingInstruction::DiscardHandsMove { request } => {
                 scheduler::zone_choice_slot(request.choice())?
             }
@@ -501,6 +529,9 @@ impl EffectContinuation {
             }
             PendingInstruction::ChooseDamageSource { request } => {
                 scheduler::damage_source_choice_slot(&request.candidates)?
+            }
+            PendingInstruction::DestroyAllReplacement { continuation, .. } => {
+                scheduler::destruction_replacement_slot(continuation.choice())
             }
             PendingInstruction::MadnessCast { .. } => madness_cast_slot(),
             PendingInstruction::EffectMana => effect_mana_slot(),
@@ -631,15 +662,20 @@ impl EffectContinuation {
             PendingInstruction::OptionalPayment { request } => request.actor(),
             PendingInstruction::ChooseMana { request } => request.actor(),
             PendingInstruction::ChooseOption { request } => request.actor(),
+            PendingInstruction::CreatureType { request } => request.actor(),
             PendingInstruction::Exploit { request } => request.actor(),
             PendingInstruction::Proliferate { request } => request.actor(),
             PendingInstruction::SearchNamed { request } => request.actor(),
             PendingInstruction::RingBearerChoice { request } => request.actor(),
             PendingInstruction::Connive { actor, .. } => *actor,
             PendingInstruction::ChooseDamageSource { request } => request.actor(),
+            PendingInstruction::DestroyAllReplacement { continuation, .. } => {
+                continuation.choice().actor
+            }
             PendingInstruction::MadnessCast { .. } => self.frame.controller,
             PendingInstruction::EffectMana => self.frame.controller,
             PendingInstruction::Soulbond { request } => request.actor(),
+            PendingInstruction::ChooseAttackingTokenDestinations { request } => request.actor(),
             PendingInstruction::ControlledAttachmentSet { request } => request.actor(),
             PendingInstruction::RevealedAura { choice, .. } => choice.controller,
             PendingInstruction::Optional { request } => request.actor(),
@@ -695,7 +731,8 @@ pub(crate) fn public_group_destruction(
     let parts = checked_mode_parts(ability, entry)?;
     for part in parts {
         for operation in part.instructions {
-            if let Operation::DestructionBatch { batch } = operation
+            if let Operation::DestructionBatch { batch }
+            | Operation::DestroyAllWithFollowup { batch, .. } = operation
                 && matches!(batch.recipients, RecipientRef::Battlefield { .. })
             {
                 affected.extend(
@@ -1269,6 +1306,238 @@ fn finish_damage(
             entry,
             PendingInstruction::Damage { continuation },
         )),
+    }
+}
+
+fn ensure_supported_destroy_all_followup(
+    catalog: &Catalog,
+    followup: &DestroyAllFollowup,
+) -> Result<(), Error> {
+    match followup {
+        DestroyAllFollowup::GainLifePerDestroyed { .. }
+        | DestroyAllFollowup::DrawPerDestroyed { .. }
+        | DestroyAllFollowup::AddSourceCountersPerDestroyed { .. }
+        | DestroyAllFollowup::DeadlyTempestLifeLoss => Ok(()),
+        DestroyAllFollowup::CreateTokenPerDestroyed { token, .. } => {
+            if catalog.token(token).is_none() {
+                return Err(invalid_artifact(format!(
+                    "destroy_all_with_followup token '{token}' is not registered in catalog"
+                )));
+            }
+            Ok(())
+        }
+        DestroyAllFollowup::CullingRitualMana => Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "destroy_all_with_followup culling_ritual_mana requires a held sweep mana-choice continuation",
+        )),
+        DestroyAllFollowup::SeedsOfInnocenceLife => Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "destroy_all_with_followup seeds_of_innocence_life requires indestructible-inclusive binding and multi-seat life gain batch",
+        )),
+        DestroyAllFollowup::NecromanticSelectionReturn => Err(Error::new(
+            ErrorCode::UnsupportedCapability,
+            "destroy_all_with_followup necromantic_selection_return requires held graveyard return continuation and resolved-spell exile hook",
+        )),
+    }
+}
+
+fn scoped_destroy_all_subjects(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    proposals: &[events::DestructionProposal],
+    scope: &ObjectPredicate,
+) -> Result<Vec<ObjectRef>, Error> {
+    let matches: std::collections::BTreeSet<ObjectRef> =
+        layers::select_battlefield(state, catalog, scope, match_context(entry))?
+            .into_iter()
+            .collect();
+    Ok(proposals
+        .iter()
+        .map(|proposal| proposal.subject)
+        .filter(|subject| matches.contains(subject))
+        .collect())
+}
+
+fn execute_destroy_all_with_followup(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    batch: &super::artifacts::recipient::DestructionBatch,
+    scope: &ObjectPredicate,
+    followup: &DestroyAllFollowup,
+) -> Result<EffectProgress, Error> {
+    followup.validate()?;
+    ensure_supported_destroy_all_followup(catalog, followup)?;
+    let proposals =
+        batch::destruction_event_proposals(state, catalog, entry, batch, cause(entry))?;
+    if proposals.is_empty() {
+        return Ok(completed(false));
+    }
+    let scoped = scoped_destroy_all_subjects(state, catalog, entry, &proposals, scope)?;
+    let progress =
+        events::prepare_destruction_progress(state, catalog, proposals.clone(), Vec::new())
+            .map_err(|error| effect_error(entry, error))?;
+    finish_destroy_all_with_followup(
+        state, catalog, entry, path, proposals, scoped, followup, progress,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn finish_destroy_all_with_followup(
+    state: &mut State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    path: &InstructionPath,
+    proposals: Vec<events::DestructionProposal>,
+    scoped: Vec<ObjectRef>,
+    followup: &DestroyAllFollowup,
+    progress: events::DestructionProgress,
+) -> Result<EffectProgress, Error> {
+    let draft = match progress {
+        events::DestructionProgress::Complete(draft) => draft,
+        events::DestructionProgress::Awaiting(continuation) => {
+            return Ok(pending_effect(
+                entry,
+                PendingInstruction::DestroyAllReplacement {
+                    continuation,
+                    path: path.clone(),
+                },
+            ));
+        }
+    };
+    let mut demands = zone_results::departure_demands(catalog, entry, Some(path))?;
+    if matches!(followup, DestroyAllFollowup::DeadlyTempestLifeLoss) {
+        for proposal in &proposals {
+            demands.entry(proposal.subject).or_default().effective = true;
+        }
+    }
+    let outcome = draft
+        .commit_with_demands(state, catalog, demands)
+        .map_err(|error| effect_error(entry, error))?;
+    let destroyed = outcome.destroyed_matching_proposals(&proposals);
+    let destroyed_any = !destroyed.is_empty();
+    let scoped_set: std::collections::BTreeSet<ObjectRef> = scoped.into_iter().collect();
+    let counted: Vec<events::ZoneArrival> = destroyed
+        .into_iter()
+        .filter(|arrival| scoped_set.contains(&arrival.previous))
+        .collect();
+    if counted.is_empty() {
+        return Ok(completed(destroyed_any));
+    }
+    match followup {
+        DestroyAllFollowup::GainLifePerDestroyed { multiplier } => {
+            let count = u32::try_from(counted.len())
+                .map_err(|_| invalid_state("destroy-all count exceeds u32"))?;
+            let amount = count
+                .checked_mul(*multiplier)
+                .ok_or_else(|| invalid_state("destroy-all life gain overflow"))?;
+            if amount == 0 {
+                return Ok(completed(destroyed_any));
+            }
+            events::apply_life_batch(
+                state,
+                catalog,
+                events::LifeBatch {
+                    losses: Vec::new(),
+                    gain: events::LifeGainPlan::Fixed {
+                        seat: entry.object.controller,
+                        amount,
+                    },
+                    source: bindings::source_facts(state, catalog, entry)?,
+                    cause: cause(entry),
+                },
+            )
+            .map_err(|error| effect_error(entry, error))?;
+            Ok(completed(true))
+        }
+        DestroyAllFollowup::DrawPerDestroyed { amount } => {
+            let count = u32::try_from(counted.len())
+                .map_err(|_| invalid_state("destroy-all count exceeds u32"))?;
+            let total = count
+                .checked_mul(*amount)
+                .ok_or_else(|| invalid_state("destroy-all draw count overflow"))?;
+            if total == 0 {
+                return Ok(completed(destroyed_any));
+            }
+            if catalog.schema_version() >= 5 {
+                let progress =
+                    draws::start(state, catalog, entry, entry.object.controller, total)?;
+                if matches!(progress, EffectProgress::Pending(_)) {
+                    return Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "destroy_all_with_followup does not yet support interactive draw-replacement continuations",
+                    ));
+                }
+                Ok(progress)
+            } else {
+                publish_draws_to(state, catalog, entry, entry.object.controller, total)?;
+                Ok(completed(true))
+            }
+        }
+        DestroyAllFollowup::AddSourceCountersPerDestroyed { counter, amount } => {
+            let count = u32::try_from(counted.len())
+                .map_err(|_| invalid_state("destroy-all count exceeds u32"))?;
+            let total = count
+                .checked_mul(*amount)
+                .ok_or_else(|| invalid_state("destroy-all counter count overflow"))?;
+            if total == 0 {
+                return Ok(completed(destroyed_any));
+            }
+            let Some(source) = bindings::live_battlefield_source(state, entry) else {
+                return Ok(completed(destroyed_any));
+            };
+            place_counters(state, entry, source, *counter, total)?;
+            Ok(completed(true))
+        }
+        DestroyAllFollowup::CreateTokenPerDestroyed { token, tapped } => {
+            let total = u32::try_from(counted.len())
+                .map_err(|_| invalid_state("destroy-all count exceeds u32"))?;
+            match create_token_for(
+                state, catalog, entry, token, total, None, *tapped, false, None,
+            )? {
+                EffectProgress::Complete(_) => Ok(completed(true)),
+                other => Ok(other),
+            }
+        }
+        DestroyAllFollowup::DeadlyTempestLifeLoss => {
+            let mut by_seat = std::collections::BTreeMap::<SeatId, u32>::new();
+            for arrival in &counted {
+                let controller = events::departure(state, arrival.previous)
+                    .and_then(|receipt| receipt.effective())
+                    .ok_or_else(|| {
+                        invalid_state(
+                            "destroy-all per-controller loss lacks retained pre-departure facts",
+                        )
+                    })?
+                    .controller;
+                let slot = by_seat.entry(controller).or_default();
+                *slot = slot
+                    .checked_add(1)
+                    .ok_or_else(|| invalid_state("destroy-all per-controller loss overflow"))?;
+            }
+            let losses: Vec<(SeatId, u32)> = scheduler::apnap_order(state)
+                .into_iter()
+                .filter_map(|seat| {
+                    let amount = *by_seat.get(&seat)?;
+                    (amount > 0).then_some((seat, amount))
+                })
+                .collect();
+            if losses.is_empty() {
+                return Ok(completed(destroyed_any));
+            }
+            let source = bindings::source_facts(state, catalog, entry)?;
+            events::lose_life_batch(state, catalog, &losses, source, cause(entry))
+                .map_err(|error| effect_error(entry, error))?;
+            Ok(completed(true))
+        }
+        DestroyAllFollowup::CullingRitualMana
+        | DestroyAllFollowup::SeedsOfInnocenceLife
+        | DestroyAllFollowup::NecromanticSelectionReturn => {
+            ensure_supported_destroy_all_followup(catalog, followup)?;
+            unreachable!()
+        }
     }
 }
 
@@ -3077,6 +3346,10 @@ fn execute_instruction(
         Operation::CounterUnlessPaid { target, price } => {
             return conditional_counter::begin(state, entry, usize::from(*target), price);
         }
+        Operation::CounterUnlessPaidAmount { target, amount } => {
+            let generic = amounts::magnitude(state, catalog, entry, amount)?;
+            return conditional_counter::begin_dynamic(state, entry, usize::from(*target), generic);
+        }
         Operation::AddOneMana => return Ok(pending_effect(entry, PendingInstruction::EffectMana)),
         Operation::SoulbondChoice => {
             return Ok(match soulbond::SoulbondRequest::prepare(state, catalog, entry)? {
@@ -4712,12 +4985,44 @@ fn execute_instruction(
         }
         Operation::ChooseCreatureType {
             excluded: _,
-            effect: _,
+            effect,
         } => {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "choose_creature_type requires interactive creature-type choice prompt",
-            ));
+            return match effect {
+                super::artifacts::CreatureTypeChoiceEffect::SetSubtypes { .. } => {
+                    match creature_type::Request::begin(state, catalog, entry, path.clone())? {
+                        Some(request) => Ok(pending_effect(
+                            entry,
+                            PendingInstruction::CreatureType { request },
+                        )),
+                        None => Ok(completed(false)),
+                    }
+                }
+                super::artifacts::CreatureTypeChoiceEffect::ModifyMatching { .. } => {
+                    Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "choose_creature_type modify_matching payload executor not yet wired",
+                    ))
+                }
+                super::artifacts::CreatureTypeChoiceEffect::Destroy { .. } => Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "choose_creature_type destroy payload executor requires resumable destruction continuation",
+                )),
+                super::artifacts::CreatureTypeChoiceEffect::Result {
+                    kind: super::artifacts::ChosenCreatureTypeResult::ControlledCreatureTreasure,
+                    ..
+                } => Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "choose_creature_type controlled_creature_treasure (Orcrist, Goblin-cleaver) is excluded from admission and lacks token-batch executor",
+                )),
+                super::artifacts::CreatureTypeChoiceEffect::Result { .. } => Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "choose_creature_type result payload executor not yet wired",
+                )),
+                super::artifacts::CreatureTypeChoiceEffect::ApnapGraveyardReturn => Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "choose_creature_type apnap_graveyard_return requires public choice event journal in events.rs",
+                )),
+            };
         }
         Operation::AddCountersToTargets {
             targets,
@@ -4957,10 +5262,7 @@ fn execute_instruction(
             return Ok(completed(true));
         }
         Operation::ChooseAttackingTokenDestinations { .. } => {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "choose_attacking_token_destinations requires interactive attack-destination choice",
-            ));
+            return tokens::attacking::begin(state, catalog, entry, operation);
         }
         Operation::ExileSourceAttachment { relation: _ } => {
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
@@ -5199,11 +5501,14 @@ fn execute_instruction(
             }
             return Ok(completed(applied));
         }
-        Operation::DestroyAllWithFollowup { .. } => {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "destroy_all_with_followup requires multi-step destroy-all followup helper",
-            ));
+        Operation::DestroyAllWithFollowup {
+            batch,
+            scope,
+            followup,
+        } => {
+            return execute_destroy_all_with_followup(
+                state, catalog, entry, path, batch, scope, followup,
+            );
         }
         Operation::AttachTargetToEntry { target } => {
             return Ok(completed(modifiers::attach_target_to_entry(
@@ -6160,6 +6465,12 @@ fn execute_instruction(
             }
             return Ok(completed(true));
         }
+        Operation::Earthbend { .. } => {
+            return Err(Error::new(
+                ErrorCode::UnsupportedCapability,
+                "earthbend runtime executor not yet wired",
+            ));
+        }
     }
     Ok(completed(true))
 }
@@ -6358,6 +6669,10 @@ pub fn validate_continuation(
         PendingInstruction::RecycleGraveyards { request } => {
             zone_results::validate_recycle_graveyards_continuation(state, catalog, entry, request)
         }
+        PendingInstruction::DestroyAllReplacement { continuation, .. } => {
+            events::validate_destruction_continuation(state, catalog, continuation)
+                .map_err(|error| effect_error(entry, error))
+        }
         _ => Ok(()),
     }
 }
@@ -6404,6 +6719,28 @@ fn continue_optional(
             )?;
             continue_optional(state, catalog, entry, next, progress)
         }
+    }
+}
+
+fn continuation_operation<'a>(
+    catalog: &'a Catalog,
+    entry: &'a StackEntry,
+    instruction_path: Option<&InstructionPath>,
+    branch: Option<optional::OptionalBranch>,
+) -> Result<&'a Operation, Error> {
+    let active_path = if let Some(path) = instruction_path {
+        path.clone()
+    } else if let Some(branch) = branch {
+        branch.instruction(entry, optional_parent(catalog, entry)?)?;
+        legacy_optional_child_path(entry)?
+    } else {
+        InstructionPath::flat(entry.instruction)
+            .ok_or_else(|| invalid_state("effect instruction has no stable root path"))?
+    };
+    if !entry.reflexive_body.is_empty() {
+        reflexive_operation_at(entry, &active_path)
+    } else {
+        path::operation_at(catalog, entry, &active_path)
     }
 }
 
@@ -6476,6 +6813,8 @@ fn validate_continuation_binding(
                     | Operation::ChooseDamageSource { .. }
                     | Operation::Connive { .. }
                     | Operation::CreaturePowerDamageBy { .. }
+                    | Operation::ChooseCreatureType { .. }
+                    | Operation::ChooseAttackingTokenDestinations { .. }
             )
     }) {
         Some(
@@ -6654,6 +6993,13 @@ fn validate_continuation_binding(
             conditional_counter::validate(state, entry, request, usize::from(*target), price)?;
         }
         (
+            PendingInstruction::CounterPayment { request },
+            Operation::CounterUnlessPaidAmount { target, amount },
+        ) => {
+            let generic = amounts::magnitude(state, catalog, entry, amount)?;
+            conditional_counter::validate_dynamic(state, entry, request, usize::from(*target), generic)?;
+        }
+        (
             PendingInstruction::OptionalMana { request },
             Operation::OfferOptionalManaPayment { .. },
         ) => {
@@ -6690,6 +7036,12 @@ fn validate_continuation_binding(
         (PendingInstruction::Soulbond { request }, Operation::SoulbondChoice) => {
             request.validate(state, catalog, entry)?;
         }
+        (
+            PendingInstruction::ChooseAttackingTokenDestinations { request },
+            Operation::ChooseAttackingTokenDestinations { .. },
+        ) => {
+            request.validate(state, catalog, entry, operation)?;
+        }
         (PendingInstruction::Echo { request }, Operation::Echo { price }) => {
             echo::validate(state, catalog, entry, request, price)?
         }
@@ -6705,6 +7057,17 @@ fn validate_continuation_binding(
         }
         (PendingInstruction::ChooseOption { request }, Operation::ChooseOption { .. }) => {
             request.validate(state, catalog, entry)?;
+        }
+        (
+            PendingInstruction::CreatureType { request },
+            Operation::ChooseCreatureType {
+                effect: super::artifacts::CreatureTypeChoiceEffect::SetSubtypes { .. },
+                ..
+            },
+        ) => {
+            // Validates anchor, schema, target/actor liveness, exclusion, and empty prior
+            // public answers until events.rs carries a creature-type choice event.
+            let _ = request.slot(state, catalog, entry, &[])?;
         }
         (PendingInstruction::DiscardHandsMove { request }, Operation::DiscardHands { .. }) => {
             request.validate(state, catalog, entry)?;
@@ -6914,6 +7277,29 @@ fn validate_continuation_binding(
                 ));
             }
         }
+        (
+            PendingInstruction::DestroyAllReplacement { continuation, .. },
+            Operation::DestroyAllWithFollowup {
+                batch,
+                scope: _,
+                followup,
+            },
+        ) => {
+            followup.validate()?;
+            ensure_supported_destroy_all_followup(catalog, followup)?;
+            let expected =
+                batch::destruction_event_proposals(state, catalog, entry, batch, cause(entry))?;
+            if expected.is_empty()
+                || continuation.proposals() != expected.as_slice()
+                || !continuation.companions().is_empty()
+            {
+                return Err(invalid_state(
+                    "destroy-all replacement continuation changed its original proposals",
+                ));
+            }
+            events::validate_destruction_continuation(state, catalog, continuation)
+                .map_err(|error| effect_error(entry, error))?;
+        }
         (PendingInstruction::Optional { request }, Operation::OptionalControlled { optional })
             if effect.branch.is_none() =>
         {
@@ -6934,6 +7320,78 @@ fn validate_continuation_binding(
     Ok(())
 }
 
+fn creature_type_set_subtypes_recipients(
+    state: &State,
+    catalog: &Catalog,
+    entry: &StackEntry,
+    targets: super::artifacts::CreatureTypeTargetSet,
+) -> Result<Vec<ObjectRef>, Error> {
+    use super::artifacts::CreatureTypeTargetSet;
+    match targets {
+        CreatureTypeTargetSet::SourceZoneObject => {
+            let Some(source) = entry.object.source else {
+                return Ok(Vec::new());
+            };
+            let Ok(card) = state.object(source) else {
+                return Ok(Vec::new());
+            };
+            if card.zone == Zone::Battlefield && !card.phased_out {
+                Ok(vec![source])
+            } else {
+                Ok(Vec::new())
+            }
+        }
+        CreatureTypeTargetSet::Target0 => {
+            let Some(Target::Object { object }) = bindings::current_bound_target(state, entry, 0)?
+            else {
+                return Ok(Vec::new());
+            };
+            let Ok(card) = state.object(object) else {
+                return Ok(Vec::new());
+            };
+            if card.zone != Zone::Battlefield || card.phased_out {
+                return Ok(Vec::new());
+            }
+            let Some(facts) = layers::current_characteristics(state, catalog, object)? else {
+                return Ok(Vec::new());
+            };
+            if facts.has_type(CardType::Creature) {
+                Ok(vec![object])
+            } else {
+                Ok(Vec::new())
+            }
+        }
+        CreatureTypeTargetSet::SourceEnchantedPermanent => {
+            let Some(source) = entry.object.source else {
+                return Ok(Vec::new());
+            };
+            // Note: Aura LKI after source departure (CR 608.2h) is a known remaining gap.
+            Ok(attached_permanent::resolve_attached_permanent(
+                state,
+                catalog,
+                source,
+                &[CardType::Creature],
+                None,
+            )?
+            .into_iter()
+            .collect())
+        }
+        CreatureTypeTargetSet::BattlefieldCreatures { controller_only } => {
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: if controller_only {
+                    ControllerRelation::ContextController
+                } else {
+                    ControllerRelation::Any
+                },
+                types_any: vec![CardType::Creature],
+                ..Default::default()
+            };
+            layers::select_battlefield(state, catalog, &predicate, match_context(entry))
+        }
+    }
+}
+
 pub(crate) fn resume_instruction(
     state: &mut State,
     catalog: &Catalog,
@@ -6951,6 +7409,7 @@ pub(crate) fn resume_instruction(
         .cloned()
         .or_else(|| effect.instruction_path.clone());
     let approved = effect.approved;
+    let branch = effect.branch;
     let progress = match effect.pending {
         PendingInstruction::Damage { continuation } => {
             let selected = scheduler::decode_damage_replacement(continuation.choice(), selection)?;
@@ -7064,6 +7523,11 @@ pub(crate) fn resume_instruction(
             let paired = request.resume(state, catalog, entry, selection, grant.actor())?;
             Ok(completed(paired))
         }
+        PendingInstruction::ChooseAttackingTokenDestinations { request } => {
+            let operation = continuation_operation(catalog, entry, ordered.as_ref(), branch)?;
+            let applied = request.resume(state, catalog, entry, operation, selection, grant.actor())?;
+            Ok(completed(applied))
+        }
         PendingInstruction::ControlledAttachmentSet { request } => request.resolve(state, catalog, entry, selection),
         PendingInstruction::MadnessCast {
             exiled_object,
@@ -7136,6 +7600,51 @@ pub(crate) fn resume_instruction(
                 decision.continuation.approved = approved;
             }
             return Ok(progress);
+        }
+        PendingInstruction::CreatureType { request } => {
+            let active_path = ordered
+                .as_ref()
+                .ok_or_else(|| invalid_state("creature type reply lost its authored path"))?;
+            match request.answer(state, catalog, entry, &[], grant.actor(), selection)? {
+                creature_type::Step::Next(_) => Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "multi-seat creature type choice requires public choice event journal in events.rs",
+                )),
+                creature_type::Step::Apply(answers) => {
+                    let [(_, chosen)] = answers.as_slice() else {
+                        return Err(invalid_state(
+                            "single-seat creature type reply must contain one answer",
+                        ));
+                    };
+                    let Operation::ChooseCreatureType { effect, .. } =
+                        path::operation_at(catalog, entry, active_path)?
+                    else {
+                        return Err(invalid_state(
+                            "creature type reply lost its authored parent",
+                        ));
+                    };
+                    let super::artifacts::CreatureTypeChoiceEffect::SetSubtypes { targets } =
+                        effect
+                    else {
+                        return Err(Error::new(
+                            ErrorCode::UnsupportedCapability,
+                            "creature type payload requires dedicated executor and secondary continuation",
+                        ));
+                    };
+                    let recipients = creature_type_set_subtypes_recipients(
+                        state, catalog, entry, *targets,
+                    )?;
+                    // TODO(events): publish authoritative public choice event once events.rs
+                    // adds a creature-type choice occurrence.
+                    let applied = layers::set_creature_type_until_end_of_turn(
+                        state,
+                        catalog,
+                        &recipients,
+                        chosen.clone(),
+                    )?;
+                    Ok(completed(applied))
+                }
+            }
         }
         PendingInstruction::DiscardHandsMove { request } => {
             let answer = scheduler::decode_zone_choice(request.choice(), selection)?;
@@ -7467,6 +7976,35 @@ pub(crate) fn resume_instruction(
                 )?,
             };
             Ok(completed(registered))
+        }
+        PendingInstruction::DestroyAllReplacement { continuation, path } => {
+            let selected =
+                scheduler::decode_destruction_replacement(continuation.choice(), selection)?;
+            let operation = if !entry.reflexive_body.is_empty() {
+                reflexive_operation_at(entry, &path)?
+            } else {
+                path::operation_at(catalog, entry, &path)?
+            };
+            let Operation::DestroyAllWithFollowup {
+                batch,
+                scope,
+                followup,
+            } = operation
+            else {
+                return Err(invalid_state(
+                    "destroy-all replacement continuation lost its parent instruction",
+                ));
+            };
+            followup.validate()?;
+            ensure_supported_destroy_all_followup(catalog, followup)?;
+            let proposals =
+                batch::destruction_event_proposals(state, catalog, entry, batch, cause(entry))?;
+            let scoped = scoped_destroy_all_subjects(state, catalog, entry, &proposals, scope)?;
+            let progress = events::resume_destruction(state, catalog, continuation, selected)
+                .map_err(|error| effect_error(entry, error))?;
+            finish_destroy_all_with_followup(
+                state, catalog, entry, &path, proposals, scoped, followup, progress,
+            )
         }
         PendingInstruction::Optional { request } => {
             if let Some(active_path) = &ordered {

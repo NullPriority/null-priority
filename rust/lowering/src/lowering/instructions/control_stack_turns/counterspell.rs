@@ -25,7 +25,125 @@ pub(crate) const CONTEXT_CARD_BINDING: &str = "$context.card";
 pub(crate) const CONTEXT_CARD_ZCC_BINDING: &str = "$context.card_zone_change_counter";
 pub(crate) const CONTEXT_STACK_BINDING: &str = "$context.stack";
 pub(crate) const TARGET_ZERO_BINDING: &str = "$target.0";
+pub(crate) const TARGET_ZERO_CONTROLLER_BINDING: &str = "$target.current_controller.0";
 pub(crate) const TARGET_GROUP_CLAUSE_PREFIX: &str = "$target_group.clause_";
+pub(crate) const TARGET_GROUP_CLAUSE_0_BINDING: &str = "$target_group.clause_0.0";
+pub(crate) const TARGET_GROUP_CLAUSE_0_CONTROLLER_BINDING: &str =
+    "$target_group.clause_0.current_controller.0";
+
+const COUNTER_UNLESS_PAY_KEYS: &[&str] = &["op", "cost", "player", "schema_version", "stack"];
+
+/// Classified dynamic generic mana cost shape for `counter_unless_pay` (schema_version 3).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum DynamicCounterUnlessGeneric {
+    PublicQueryEffectAmount,
+    ScalarPublicCharacteristicAggregate,
+    TargetManaValue,
+    OnePlusParty,
+}
+
+impl DynamicCounterUnlessGeneric {
+    pub(crate) fn missing_runtime_note(self) -> &'static str {
+        match self {
+            Self::PublicQueryEffectAmount => {
+                "Operation::CounterUnlessPaidAmount (AmountExpr::PublicQuery)"
+            }
+            Self::ScalarPublicCharacteristicAggregate => {
+                "Operation::CounterUnlessPaidAmount (public_characteristic_aggregate)"
+            }
+            Self::TargetManaValue => {
+                "Operation::CounterUnlessPaidAmount (target spell mana value)"
+            }
+            Self::OnePlusParty => "Operation::CounterUnlessPaidAmount (1 + party count)",
+        }
+    }
+}
+
+/// Validate a `counter_unless_pay` instruction carrying a dynamic `cost.GENERIC` object
+/// (`schema_version == 3`) and return a structured fail-closed diagnostic naming the
+/// missing runtime primitive rather than misreporting the payer binding.
+pub(crate) fn validate_counter_unless_pay_dynamic_cost(
+    map: &Map<String, Value>,
+) -> LoweringResult<()> {
+    check_map_exact_keys(map, COUNTER_UNLESS_PAY_KEYS, "counter_unless_pay")?;
+    if exact_str(&map["op"], "counter_unless_pay.op")? != "counter_unless_pay" {
+        return Err(err("expected op `counter_unless_pay`"));
+    }
+    if map["schema_version"].as_u64() != Some(3) {
+        return Err(err(
+            "dynamic counter_unless_pay requires schema_version 3",
+        ));
+    }
+    let player = exact_str(&map["player"], "counter_unless_pay.player")?;
+    let stack = exact_str(&map["stack"], "counter_unless_pay.stack")?;
+    let binding_ok = (stack == TARGET_ZERO_BINDING && player == TARGET_ZERO_CONTROLLER_BINDING)
+        || (stack == TARGET_GROUP_CLAUSE_0_BINDING
+            && player == TARGET_GROUP_CLAUSE_0_CONTROLLER_BINDING);
+    if !binding_ok {
+        return Err(err(
+            "counter_unless_pay must quote targeted spell's controller",
+        ));
+    }
+    let cost = map["cost"]
+        .as_object()
+        .ok_or_else(|| err("counter_unless_pay cost must be an object"))?;
+    for color in ["W", "U", "B", "R", "G", "C"] {
+        if cost.get(color).and_then(Value::as_u64).unwrap_or(0) != 0 {
+            return Err(err(
+                "dynamic counter_unless_pay does not support colored mana pips",
+            ));
+        }
+    }
+    let generic = cost
+        .get("GENERIC")
+        .and_then(Value::as_object)
+        .ok_or_else(|| err("dynamic counter_unless_pay requires object `cost.GENERIC`"))?;
+    let shape = match generic.get("kind").and_then(Value::as_str) {
+        Some("public_query_effect_amount") => {
+            if generic.get("schema_version").and_then(Value::as_u64) != Some(1) {
+                return Err(err(
+                    "counter_unless_pay public_query_effect_amount requires schema_version 1",
+                ));
+            }
+            DynamicCounterUnlessGeneric::PublicQueryEffectAmount
+        }
+        Some("scalar_effect_amount") => {
+            if generic.get("origin").and_then(Value::as_str)
+                != Some("public_characteristic_aggregate")
+            {
+                return Err(err(
+                    "unsupported counter_unless_pay scalar_effect_amount origin",
+                ));
+            }
+            DynamicCounterUnlessGeneric::ScalarPublicCharacteristicAggregate
+        }
+        Some("counter_payment_target_mana_value") => {
+            if generic.get("schema_version").and_then(Value::as_u64) != Some(1) {
+                return Err(err(
+                    "counter_payment_target_mana_value requires schema_version 1",
+                ));
+            }
+            DynamicCounterUnlessGeneric::TargetManaValue
+        }
+        Some("counter_payment_one_plus_party") => {
+            if generic.get("schema_version").and_then(Value::as_u64) != Some(1) {
+                return Err(err(
+                    "counter_payment_one_plus_party requires schema_version 1",
+                ));
+            }
+            DynamicCounterUnlessGeneric::OnePlusParty
+        }
+        other => {
+            return Err(err(format!(
+                "unsupported dynamic counter_unless_pay GENERIC kind {other:?}"
+            )));
+        }
+    };
+    Err(err(format!(
+        "dynamic counter_unless_pay requires runtime {}",
+        shape.missing_runtime_note()
+    )))
+}
 
 const COUNTER_KEYS_BASE: &[&str] = &["op", "stack"];
 const COUNTER_KEYS_WITH_DEST: &[&str] = &["op", "stack", "counter_destination"];
@@ -984,6 +1102,104 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("unexpected fields")
+        );
+    }
+
+    #[test]
+    fn test_dynamic_counter_unless_pay_classifies_all_four_shapes_and_rejects_bad_envelopes() {
+        let base_cases = [
+            (
+                json!({
+                    "kind": "public_query_effect_amount",
+                    "schema_version": 1,
+                    "coefficient": 1,
+                    "quantity": {}
+                }),
+                "AmountExpr::PublicQuery",
+            ),
+            (
+                json!({
+                    "kind": "scalar_effect_amount",
+                    "origin": "public_characteristic_aggregate",
+                    "schema_version": 3
+                }),
+                "public_characteristic_aggregate",
+            ),
+            (
+                json!({
+                    "kind": "counter_payment_target_mana_value",
+                    "schema_version": 1
+                }),
+                "target spell mana value",
+            ),
+            (
+                json!({
+                    "kind": "counter_payment_one_plus_party",
+                    "schema_version": 1
+                }),
+                "1 + party count",
+            ),
+        ];
+        for (generic, expected) in base_cases {
+            let op = json!({
+                "op": "counter_unless_pay",
+                "schema_version": 3,
+                "player": "$target.current_controller.0",
+                "stack": "$target.0",
+                "cost": {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0, "GENERIC": generic}
+            });
+            let msg = validate_counter_unless_pay_dynamic_cost(op.as_object().unwrap())
+                .unwrap_err()
+                .to_string();
+            assert!(
+                msg.contains("Operation::CounterUnlessPaidAmount") && msg.contains(expected),
+                "unexpected error: {msg}"
+            );
+        }
+
+        // Wrong payer rejected before shape classification
+        let wrong_payer = json!({
+            "op": "counter_unless_pay",
+            "schema_version": 3,
+            "player": "$controller",
+            "stack": "$target.0",
+            "cost": {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0, "GENERIC": {"kind": "counter_payment_target_mana_value", "schema_version": 1}}
+        });
+        assert!(
+            validate_counter_unless_pay_dynamic_cost(wrong_payer.as_object().unwrap())
+                .unwrap_err()
+                .to_string()
+                .contains("targeted spell's controller")
+        );
+
+        // Colored pips rejected
+        let colored = json!({
+            "op": "counter_unless_pay",
+            "schema_version": 3,
+            "player": "$target.current_controller.0",
+            "stack": "$target.0",
+            "cost": {"W": 0, "U": 1, "B": 0, "R": 0, "G": 0, "C": 0, "GENERIC": {"kind": "counter_payment_target_mana_value", "schema_version": 1}}
+        });
+        assert!(
+            validate_counter_unless_pay_dynamic_cost(colored.as_object().unwrap())
+                .unwrap_err()
+                .to_string()
+                .contains("colored mana pips")
+        );
+
+        // Unknown GENERIC kind rejected
+        let bogus = json!({
+            "op": "counter_unless_pay",
+            "schema_version": 3,
+            "player": "$target.current_controller.0",
+            "stack": "$target.0",
+            "cost": {"W": 0, "U": 0, "B": 0, "R": 0, "G": 0, "C": 0, "GENERIC": {"kind": "unknown_kind", "schema_version": 1}}
+        });
+        assert!(
+            validate_counter_unless_pay_dynamic_cost(bogus.as_object().unwrap())
+                .unwrap_err()
+                .to_string()
+                .contains("unsupported dynamic counter_unless_pay GENERIC kind")
         );
     }
 }

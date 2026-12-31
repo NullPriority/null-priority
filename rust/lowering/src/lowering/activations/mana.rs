@@ -82,14 +82,23 @@ fn parse_single_mana_spend_clause(raw: &str, clause: &str) -> LoweringResult<Man
         )?));
     }
     if let Some(subtypes_csv) = clause.strip_prefix("spell.subtypes_any=") {
-        return parse_spell_subtypes_any(raw, subtypes_csv);
+        return Ok(ManaSpendRestriction::SpellSubtypesAny(parse_subtypes_csv(
+            raw,
+            subtypes_csv,
+        )?));
+    }
+    if let Some(subtypes_csv) = clause.strip_prefix("ability.subtypes_any=") {
+        return Ok(ManaSpendRestriction::AbilitySubtypesAny(parse_subtypes_csv(
+            raw,
+            subtypes_csv,
+        )?));
     }
     Err(LoweringError::native(format!(
         "mana spend restriction `{raw}` is not supported"
     )))
 }
 
-fn parse_spell_subtypes_any(raw: &str, subtypes_csv: &str) -> LoweringResult<ManaSpendRestriction> {
+fn parse_subtypes_csv(raw: &str, subtypes_csv: &str) -> LoweringResult<Vec<String>> {
     if subtypes_csv.is_empty() || subtypes_csv.contains('|') {
         return Err(LoweringError::native(format!(
             "mana spend restriction `{raw}` contains unsupported or composite clauses"
@@ -112,7 +121,7 @@ fn parse_spell_subtypes_any(raw: &str, subtypes_csv: &str) -> LoweringResult<Man
             "mana spend restriction `{raw}` is not supported"
         )));
     }
-    Ok(ManaSpendRestriction::SpellSubtypesAny(subtypes))
+    Ok(subtypes)
 }
 
 pub(super) fn parse_mana_spend_restriction(
@@ -142,6 +151,10 @@ pub(super) fn parse_mana_spend_restriction(
         "kicked_spell_only" => Ok(ManaSpendRestriction::KickedSpellOnly),
         "artifact_spell_only" => Ok(ManaSpendRestriction::SpellTypesAny(vec![
             CardType::Artifact,
+        ])),
+        "artifact_spell_or_ability" => Ok(ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact]),
+            ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact]),
         ])),
         _ => {
             if let Some(clause) = raw.strip_prefix("mana-restriction-v1|") {
@@ -1583,7 +1596,15 @@ mod selected_cost_v3_tests {
                 "modes": [{"bundle": {"B": 0, "C": 2, "G": 0, "R": 0, "U": 0, "W": 0}}],
             }
         });
-        assert!(parse_selected_cost_mana_v3(6, &ability, &grand_architect, &meta).is_err());
+        // Grand Architect's "artifact_spell_or_ability" union is now supported via SpendUnion.
+        assert!(parse_selected_cost_mana_v3(6, &ability, &grand_architect, &meta).is_ok());
+
+        let mut unsupported_restriction = grand_architect.clone();
+        unsupported_restriction["ability"]["spend_restriction"] =
+            json!("unsupported_bogus_restriction");
+        assert!(
+            parse_selected_cost_mana_v3(6, &ability, &unsupported_restriction, &meta).is_err()
+        );
 
         let mut with_extra = grand_architect;
         with_extra["ability"]["extra_field"] = json!(true);
@@ -2556,5 +2577,52 @@ mod selected_cost_v3_tests {
                 "scope {scope} must fail closed"
             );
         }
+    }
+
+    #[test]
+    fn parse_mana_spend_restriction_lowers_artifact_spell_or_ability() {
+        let parsed = parse_mana_spend_restriction(
+            6,
+            &json!("artifact_spell_or_ability"),
+            true,
+            true,
+        )
+        .expect("artifact_spell_or_ability should lower");
+        assert_eq!(
+            parsed,
+            ManaSpendRestriction::AnyOf(vec![
+                ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact]),
+                ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact]),
+            ])
+        );
+        assert!(parsed.validate().is_ok());
+
+        // Pre-v6 schema must still reject.
+        assert!(
+            parse_mana_spend_restriction(5, &json!("artifact_spell_or_ability"), true, true)
+                .is_err()
+        );
+
+        let subtype_union = parse_mana_spend_restriction(
+            6,
+            &json!("mana-restriction-v1|ability.subtypes_any=alien,time_lord|spell.subtypes_any=alien,time_lord"),
+            true,
+            true,
+        )
+        .expect("subtype union should lower");
+        assert_eq!(
+            subtype_union,
+            ManaSpendRestriction::AnyOf(vec![
+                ManaSpendRestriction::AbilitySubtypesAny(vec![
+                    "alien".to_string(),
+                    "time_lord".to_string(),
+                ]),
+                ManaSpendRestriction::SpellSubtypesAny(vec![
+                    "alien".to_string(),
+                    "time_lord".to_string(),
+                ]),
+            ])
+        );
+        assert!(subtype_union.validate().is_ok());
     }
 }

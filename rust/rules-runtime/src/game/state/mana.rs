@@ -294,14 +294,14 @@ impl State {
                 &mut player.mana_lots,
                 &mut portions,
                 snow_unrestricted,
-                None,
+                false,
                 true,
             );
             trim_lots(
                 &mut player.mana_lots,
                 &mut portions,
                 snow_creature_only,
-                Some(ManaSpendRestriction::CreatureSpellOnly),
+                true,
                 true,
             );
         }
@@ -309,14 +309,14 @@ impl State {
             &mut player.mana_lots,
             &mut portions,
             std::array::from_fn(|color| ordinary[color] - snow_unrestricted[color]),
-            None,
+            false,
             false,
         );
         trim_lots(
             &mut player.mana_lots,
             &mut portions,
             std::array::from_fn(|color| creature_only[color] - snow_creature_only[color]),
-            Some(ManaSpendRestriction::CreatureSpellOnly),
+            true,
             false,
         );
         let receipt = player
@@ -713,11 +713,12 @@ fn trim_lots(
     lots: &mut [ManaSourceLot],
     portions: &mut [ManaPool],
     mut spent: ManaPool,
-    restriction: Option<ManaSpendRestriction>,
+    restricted: bool,
     snow: bool,
 ) {
     for (index, lot) in lots.iter_mut().enumerate().filter(|(_, lot)| {
-        lot.restriction == restriction && (!snow || (lot.snow && lot.production_event.is_some()))
+        lot.restriction.is_some() == restricted
+            && (!snow || (lot.snow && lot.production_event.is_some()))
     }) {
         let mut taken = ManaPool::default();
         for ((amount, remaining), units) in lot.bundle.iter_mut().zip(&mut spent).zip(&mut taken) {
@@ -750,6 +751,7 @@ fn restricted_tiers(player: &Player) -> Result<RestrictedManaTiers, StateError> 
                 | ManaSpendRestriction::AbilityTypesAny(_)
                 | ManaSpendRestriction::KickedSpellOnly
                 | ManaSpendRestriction::SpellSubtypesAny(_)
+                | ManaSpendRestriction::AbilitySubtypesAny(_)
                 | ManaSpendRestriction::AnyOf(_),
             ) => &mut tiers.any_of,
             None => continue,
@@ -950,5 +952,31 @@ mod tests {
             .expect("cleanup clears all remaining mana");
         assert_eq!(mana, ManaPool::default());
         assert!(lots.is_empty());
+    }
+
+    #[test]
+    fn trim_lots_debits_any_of_restricted_lot_without_orphan_attribution() {
+        use crate::game::artifacts::CardType;
+        let union = ManaSpendRestriction::AnyOf(vec![
+            ManaSpendRestriction::SpellTypesAny(vec![CardType::Artifact]),
+            ManaSpendRestriction::AbilityTypesAny(vec![CardType::Artifact]),
+        ]);
+        let mut lots = vec![ManaSourceLot {
+            source: ObjectRef {
+                id: super::super::ObjectId(7),
+                incarnation: 0,
+            },
+            bundle: [0, 0, 0, 0, 0, 2],
+            snow: false,
+            production_event: None,
+            restriction: Some(union),
+            reversible: None,
+            retain_until: None,
+        }];
+        let mut portions = vec![ManaPool::default()];
+        trim_lots(&mut lots, &mut portions, [0, 0, 0, 0, 0, 2], true, false);
+        assert_eq!(lots[0].bundle, ManaPool::default());
+        assert_eq!(portions[0], [0, 0, 0, 0, 0, 2]);
+        assert!(check_total(ManaPool::default(), &lots).is_ok());
     }
 }

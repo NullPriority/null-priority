@@ -1,7 +1,9 @@
 #![allow(dead_code)]
 
 use _np_rules_native::game::artifacts::AbilityKind;
-use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
+use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+#[cfg(test)]
+use _np_rules_native::game::artifacts::trigger::TriggerEvent;
 use _np_rules_native::game::events::{SourceRoster, Timing, UsageLimit};
 use serde_json::Value;
 

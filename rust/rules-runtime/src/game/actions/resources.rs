@@ -195,19 +195,24 @@ impl SpendContext {
         matches!(self.purpose, SpendPurpose::Spell) && self.is_kicked
     }
 
-    pub(super) fn allows_spell_subtypes_any(self, subtypes: &[String]) -> bool {
-        if !matches!(self.purpose, SpendPurpose::Spell)
-            || self.subtype_count == 0
-            || subtypes.is_empty()
-        {
+    fn matches_any_subtype(self, subtypes: &[String]) -> bool {
+        if self.subtype_count == 0 || subtypes.is_empty() {
             return false;
         }
         let count = usize::from(self.subtype_count).min(MAX_SPELL_SUBTYPES);
-        let spell_hashes = &self.subtype_hashes[..count];
+        let hashes = &self.subtype_hashes[..count];
         subtypes.iter().any(|required| {
-            !required.trim().is_empty()
-                && spell_hashes.contains(&normalized_subtype_hash(required))
+            !required.trim().is_empty() && hashes.contains(&normalized_subtype_hash(required))
         })
+    }
+
+    pub(super) fn allows_spell_subtypes_any(self, subtypes: &[String]) -> bool {
+        matches!(self.purpose, SpendPurpose::Spell) && self.matches_any_subtype(subtypes)
+    }
+
+    pub(super) fn allows_ability_subtypes_any(self, subtypes: &[String]) -> bool {
+        matches!(self.purpose, SpendPurpose::ActivatedAbility)
+            && self.matches_any_subtype(subtypes)
     }
 
     pub(super) fn permits_restriction(&self, restriction: &ManaSpendRestriction) -> bool {
@@ -239,6 +244,9 @@ impl SpendContext {
             ManaSpendRestriction::KickedSpellOnly => self.allows_kicked_only(),
             ManaSpendRestriction::SpellSubtypesAny(subtypes) => {
                 self.allows_spell_subtypes_any(subtypes)
+            }
+            ManaSpendRestriction::AbilitySubtypesAny(subtypes) => {
+                self.allows_ability_subtypes_any(subtypes)
             }
             ManaSpendRestriction::AnyOf(restrictions) => {
                 restrictions.iter().any(|item| self.permits_restriction(item))
@@ -304,6 +312,9 @@ impl TryFrom<&ManaSpendRestriction> for ManaSpendRule {
             ),
             ManaSpendRestriction::SpellSubtypesAny(_) => Err(
                 "SpellSubtypesAny mana restriction is not representable in Copy ManaSpendRule",
+            ),
+            ManaSpendRestriction::AbilitySubtypesAny(_) => Err(
+                "AbilitySubtypesAny mana restriction is not representable in Copy ManaSpendRule",
             ),
             ManaSpendRestriction::AnyOf(_) => {
                 Err("AnyOf mana restriction is not representable in Copy ManaSpendRule")
@@ -1033,5 +1044,35 @@ mod tests {
 
         assert!(ManaSpendRule::try_from(ability_artifact).is_err());
         assert!(ManaSpendRule::try_from(cargo_ship).is_err());
+    }
+
+    #[test]
+    fn ability_subtypes_any_and_subtype_union_evaluate_strictly() {
+        let ability_dragon = ManaSpendRestriction::AbilitySubtypesAny(vec!["dragon".to_string()]);
+        let union = ManaSpendRestriction::AnyOf(vec![
+            ability_dragon.clone(),
+            ManaSpendRestriction::SpellSubtypesAny(vec!["dragon".to_string()]),
+        ]);
+
+        let dragon_spell = SpendContext::spell([CardType::Creature], [], Zone::Hand, false)
+            .with_subtypes(["Dragon"]);
+        let elf_spell = SpendContext::spell([CardType::Creature], [], Zone::Hand, false)
+            .with_subtypes(["Elf"]);
+        let dragon_ability =
+            SpendContext::activated_ability([CardType::Creature]).with_subtypes(["Dragon"]);
+        let elf_ability =
+            SpendContext::activated_ability([CardType::Creature]).with_subtypes(["Elf"]);
+
+        assert!(dragon_ability.permits_restriction(&ability_dragon));
+        assert!(!elf_ability.permits_restriction(&ability_dragon));
+        assert!(!dragon_spell.permits_restriction(&ability_dragon));
+
+        assert!(dragon_spell.permits_restriction(&union));
+        assert!(dragon_ability.permits_restriction(&union));
+        assert!(!elf_spell.permits_restriction(&union));
+        assert!(!elf_ability.permits_restriction(&union));
+        assert!(!SpendContext::OTHER.permits_restriction(&union));
+        assert!(ManaSpendRule::try_from(ability_dragon).is_err());
+        assert!(ManaSpendRule::try_from(union).is_err());
     }
 }

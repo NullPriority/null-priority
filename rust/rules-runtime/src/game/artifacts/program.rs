@@ -13,7 +13,7 @@ use super::damage_rules::DamageRule;
 use super::entry::EntryRule;
 use super::instruction::Operation;
 use super::mana_rider::ImmediateManaRider;
-use super::CardType;
+use super::{CardType, Keyword, ManaColor};
 use super::object_predicate::{ControllerRelation, ObjectPredicate};
 use super::quantity::DefinedStat;
 use super::trigger::TriggerEvent;
@@ -480,6 +480,225 @@ impl LegendRuleExemptionScope {
     }
 }
 
+/// Controller filter scope for a static token-creation replacement rule (CR 614).
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenReplacementController {
+    SourceController,
+    Any,
+}
+
+/// Filter selecting which proposed tokens in a creation event match a replacement rule.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenReplacementFilter {
+    pub controller: TokenReplacementController,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub types_all: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtypes_all: Vec<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub effect_generated: bool,
+}
+
+impl TokenReplacementFilter {
+    pub fn validate(&self) -> Result<(), Error> {
+        for (idx, card_type) in self.types_all.iter().enumerate() {
+            if self.types_all[..idx].contains(card_type) {
+                return Err(invalid_static_rule(
+                    "token replacement filter repeats a card type",
+                ));
+            }
+        }
+        for (idx, subtype) in self.subtypes_all.iter().enumerate() {
+            validate_lowercase_token(subtype, "token replacement filter subtype")?;
+            if self.subtypes_all[..idx].contains(subtype) {
+                return Err(invalid_static_rule(
+                    "token replacement filter repeats a subtype",
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Typed descriptor for tokens introduced or substituted by a token replacement rule.
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenReplacementSpec {
+    pub name: String,
+    pub card_types: Vec<CardType>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub subtypes: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub colors: Vec<ManaColor>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub keywords: Vec<Keyword>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub power: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toughness: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ability_profile: Option<String>,
+}
+
+impl TokenReplacementSpec {
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.name.is_empty() || self.name != self.name.trim() {
+            return Err(invalid_static_rule(
+                "token replacement name must be non-empty and trimmed",
+            ));
+        }
+        if self.card_types.is_empty() {
+            return Err(invalid_static_rule(
+                "token replacement spec must declare at least one card type",
+            ));
+        }
+        for (idx, card_type) in self.card_types.iter().enumerate() {
+            if self.card_types[..idx].contains(card_type) {
+                return Err(invalid_static_rule(
+                    "token replacement spec repeats a card type",
+                ));
+            }
+        }
+        for (idx, subtype) in self.subtypes.iter().enumerate() {
+            validate_lowercase_token(subtype, "token replacement subtype")?;
+            if self.subtypes[..idx].contains(subtype) {
+                return Err(invalid_static_rule(
+                    "token replacement spec repeats a subtype",
+                ));
+            }
+        }
+        for (idx, color) in self.colors.iter().enumerate() {
+            if *color == ManaColor::Colorless {
+                return Err(invalid_static_rule(
+                    "token replacement spec cannot include colorless in colors",
+                ));
+            }
+            if self.colors[..idx].contains(color) {
+                return Err(invalid_static_rule(
+                    "token replacement spec repeats a color",
+                ));
+            }
+        }
+        for (idx, keyword) in self.keywords.iter().enumerate() {
+            if self.keywords[..idx].contains(keyword) {
+                return Err(invalid_static_rule(
+                    "token replacement spec repeats a keyword",
+                ));
+            }
+        }
+        if let Some(profile) = &self.ability_profile {
+            let spec = super::token::predefined_token_by_profile(profile).ok_or_else(|| {
+                invalid_static_rule(format!(
+                    "token replacement references unknown predefined profile {profile:?}"
+                ))
+            })?;
+            if self.card_types.as_slice() != spec.card_types {
+                return Err(invalid_static_rule(
+                    "predefined token replacement card types do not match profile",
+                ));
+            }
+            if self.subtypes.as_slice() != [spec.subtype] {
+                return Err(invalid_static_rule(
+                    "predefined token replacement subtype does not match profile",
+                ));
+            }
+            if !self.colors.is_empty()
+                || !self.keywords.is_empty()
+                || self.power.is_some()
+                || self.toughness.is_some()
+            {
+                return Err(invalid_static_rule(
+                    "predefined ability token replacement cannot specify colors, keywords, or stats",
+                ));
+            }
+        } else if !self.card_types.contains(&CardType::Creature)
+            || self.power.is_none()
+            || self.toughness.is_none()
+        {
+            return Err(invalid_static_rule(
+                "non-predefined token replacement must be a creature with power and toughness",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Quantity for additional tokens added by a token-creation replacement rule.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", content = "value", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TokenReplacementQuantity {
+    Fixed(u32),
+    MatchPendingCreation,
+}
+
+/// Typed effect performed by a static token-creation replacement rule (CR 614).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum TokenReplacementEffect {
+    MultiplyQuantity {
+        multiplier: u32,
+    },
+    AddTokens {
+        quantity: TokenReplacementQuantity,
+        token: TokenReplacementSpec,
+    },
+    ReplaceDefinition {
+        definition: TokenReplacementSpec,
+    },
+    ChooseCreatureDefinition,
+    ReplacePredefinedArtifactSet,
+}
+
+/// Typed static rule for `token.create` replacement abilities (CR 614).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct TokenCreationReplacementRule {
+    pub filter: TokenReplacementFilter,
+    pub effect: TokenReplacementEffect,
+}
+
+impl TokenCreationReplacementRule {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        self.filter.validate()?;
+        match &self.effect {
+            TokenReplacementEffect::MultiplyQuantity { multiplier } => {
+                if *multiplier < 2 {
+                    return Err(invalid_static_rule(
+                        "token replacement multiplier must be at least 2",
+                    ));
+                }
+            }
+            TokenReplacementEffect::AddTokens { quantity, token } => {
+                if let TokenReplacementQuantity::Fixed(n) = quantity
+                    && *n == 0
+                {
+                    return Err(invalid_static_rule(
+                        "additional token replacement quantity must be positive",
+                    ));
+                }
+                token.validate()?;
+            }
+            TokenReplacementEffect::ReplaceDefinition { definition } => {
+                definition.validate()?;
+                if !definition.card_types.contains(&CardType::Creature) {
+                    return Err(invalid_static_rule(
+                        "token definition replacement must specify a creature token",
+                    ));
+                }
+            }
+            TokenReplacementEffect::ChooseCreatureDefinition
+            | TokenReplacementEffect::ReplacePredefinedArtifactSet => {}
+        }
+        Ok(())
+    }
+}
+
 /// Scope of `ability.static.toughness-assignment.v1` (CR 510.1a).
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -634,6 +853,8 @@ pub enum AbilityKind {
         quality: BandQuality,
     },
     UmbraArmor,
+    /// CR 702.131a: "Ascend" static keyword ability (grants city's blessing at 10+ permanents).
+    Ascend,
     /// CR 702.179: "Start your engines!" static keyword ability.
     StartYourEngines,
     /// CR 702.145: Daybound static keyword ability on a double-faced card face.
@@ -674,6 +895,14 @@ pub enum AbilityKind {
     ToughnessAssignment {
         rule: ToughnessAssignmentRule,
     },
+    /// CR 702.47: Static splice cost ability functioning from its owner's hand.
+    Splice {
+        spec: super::cost::SpliceCostSpec,
+    },
+    /// CR 614: Static replacement rule modifying token creation events.
+    TokenCreationReplacement {
+        rule: TokenCreationReplacementRule,
+    },
 }
 
 impl AbilityKind {
@@ -703,6 +932,7 @@ impl AbilityKind {
             Self::CommanderPermission { .. } => "commander_permission",
             Self::BandsWithOther { .. } => "bands_with_other",
             Self::UmbraArmor => "umbra_armor",
+            Self::Ascend => "ascend",
             Self::StartYourEngines => "start_your_engines",
             Self::Daybound => "daybound",
             Self::Nightbound => "nightbound",
@@ -715,6 +945,8 @@ impl AbilityKind {
             Self::LegendRuleExemption { .. } => "legend_rule_exemption",
             Self::CounterProhibition { .. } => "counter_prohibition",
             Self::ToughnessAssignment { .. } => "toughness_assignment",
+            Self::Splice { .. } => "splice",
+            Self::TokenCreationReplacement { .. } => "token_creation_replacement",
         }
     }
 
@@ -727,6 +959,7 @@ impl AbilityKind {
                 | Self::CommanderPermission { .. }
                 | Self::BandsWithOther { .. }
                 | Self::UmbraArmor
+                | Self::Ascend
                 | Self::StartYourEngines
                 | Self::Daybound
                 | Self::Nightbound
@@ -741,6 +974,8 @@ impl AbilityKind {
                 | Self::LegendRuleExemption { .. }
                 | Self::CounterProhibition { .. }
                 | Self::ToughnessAssignment { .. }
+                | Self::Splice { .. }
+                | Self::TokenCreationReplacement { .. }
                 | Self::ActivationCost { .. }
         )
     }
@@ -1170,6 +1405,11 @@ mod tests {
     #[test]
     fn start_your_engines_daybound_nightbound_require_v6_and_roundtrip() {
         for (variant, expected_name, expected_json) in [
+            (
+                AbilityKind::Ascend,
+                "ascend",
+                r#"{"kind":"ascend"}"#,
+            ),
             (
                 AbilityKind::StartYourEngines,
                 "start_your_engines",

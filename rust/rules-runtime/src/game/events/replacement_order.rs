@@ -3,7 +3,11 @@
 //! reducers are not repeated here.
 
 use super::{EventError, EventId, ModifierId};
-use crate::game::artifacts::AbilityId;
+use crate::game::artifacts::{
+    AbilityId, CardType, Keyword, ManaColor, TokenCreationReplacementRule,
+    TokenReplacementController, TokenReplacementEffect, TokenReplacementFilter,
+    TokenReplacementQuantity, TokenReplacementSpec,
+};
 use crate::game::state::{ObjectRef, SeatId};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
@@ -311,13 +315,14 @@ pub enum ReplacementResumeKind {
     SpecialDiscard,
     StateBasedDestruction,
     StateBasedZoneChange,
+    TokenCreation,
     TurnBoundarySkip,
     TurnCounterAction,
     TurnStartSkip,
 }
 
 impl ReplacementResumeKind {
-    pub const ALL: [Self; 23] = [
+    pub const ALL: [Self; 24] = [
         Self::CombatDamage,
         Self::CombatTokenAftermath,
         Self::ConditionalReturn,
@@ -338,6 +343,7 @@ impl ReplacementResumeKind {
         Self::SpecialDiscard,
         Self::StateBasedDestruction,
         Self::StateBasedZoneChange,
+        Self::TokenCreation,
         Self::TurnBoundarySkip,
         Self::TurnCounterAction,
         Self::TurnStartSkip,
@@ -365,6 +371,7 @@ impl ReplacementResumeKind {
             Self::SpecialDiscard => "special_discard",
             Self::StateBasedDestruction => "state_based_destruction",
             Self::StateBasedZoneChange => "state_based_zone_change",
+            Self::TokenCreation => "token_creation",
             Self::TurnBoundarySkip => "turn_boundary_skip",
             Self::TurnCounterAction => "turn_counter_action",
             Self::TurnStartSkip => "turn_start_skip",
@@ -621,6 +628,353 @@ pub fn next_offer_for_resume(
     next_offer(collected, apnap, applied)
 }
 
+/// Identifies whether a token-batch entry still carries an original caller
+/// descriptor or a descriptor introduced/replaced by a CR 614 token replacement.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TokenDescriptor {
+    Original(usize),
+    Replaced(TokenReplacementSpec),
+}
+
+/// One proposed group of identical tokens sharing a recipient controller inside
+/// a single CR 614 token-creation event.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TokenBatchEntry {
+    pub controller: SeatId,
+    pub descriptor: TokenDescriptor,
+    pub count: u32,
+    pub card_types: Vec<CardType>,
+    pub subtypes: Vec<String>,
+}
+
+/// Active battlefield static token-creation replacement rule with source provenance.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct TokenReplacementRuleRef {
+    pub provider: ObjectRef,
+    pub provider_controller: SeatId,
+    pub ability: AbilityId,
+    pub rule: TokenCreationReplacementRule,
+}
+
+/// Player selection for `TokenReplacementEffect::ChooseCreatureDefinition`.
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TokenCreatureChoice {
+    Cat,
+    Dog,
+}
+
+/// Outcome of applying CR 614 / 616 token-creation replacements to a batch.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum TokenBatchOutcome {
+    Applied {
+        entries: Vec<TokenBatchEntry>,
+        applied: BTreeSet<Application>,
+    },
+    NeedsCreatureChoice {
+        offer: ReplacementOffer,
+        entries: Vec<TokenBatchEntry>,
+        applied: BTreeSet<Application>,
+    },
+}
+
+fn predefined_artifact_token_spec(subtype: &str) -> Result<TokenReplacementSpec, EventError> {
+    let spec = crate::game::artifacts::token::predefined_ability_token_by_subtype(subtype)
+        .ok_or(EventError::Invalid(
+            "unknown predefined artifact token subtype",
+        ))?;
+    let mut chars = spec.subtype.chars();
+    let name = match chars.next() {
+        Some(first) => format!("{}{} Token", first.to_ascii_uppercase(), chars.as_str()),
+        None => {
+            return Err(EventError::Invalid(
+                "predefined artifact token subtype is empty",
+            ));
+        }
+    };
+    Ok(TokenReplacementSpec {
+        name,
+        card_types: spec.card_types.to_vec(),
+        subtypes: vec![spec.subtype.to_string()],
+        colors: Vec::new(),
+        keywords: Vec::new(),
+        power: None,
+        toughness: None,
+        ability_profile: Some(spec.profile.to_string()),
+    })
+}
+
+pub fn creature_choice_token_spec(choice: TokenCreatureChoice) -> TokenReplacementSpec {
+    match choice {
+        TokenCreatureChoice::Cat => TokenReplacementSpec {
+            name: "Cat Token".to_string(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["cat".to_string()],
+            colors: vec![ManaColor::Green],
+            keywords: vec![Keyword::Haste],
+            power: Some(2),
+            toughness: Some(2),
+            ability_profile: None,
+        },
+        TokenCreatureChoice::Dog => TokenReplacementSpec {
+            name: "Dog Token".to_string(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["dog".to_string()],
+            colors: vec![ManaColor::Green],
+            keywords: vec![Keyword::Vigilance],
+            power: Some(3),
+            toughness: Some(1),
+            ability_profile: None,
+        },
+    }
+}
+
+fn entry_matches_token_filter(entry: &TokenBatchEntry, filter: &TokenReplacementFilter) -> bool {
+    filter
+        .types_all
+        .iter()
+        .all(|required| entry.card_types.contains(required))
+        && filter.subtypes_all.iter().all(|required| {
+            entry
+                .subtypes
+                .iter()
+                .any(|sub| sub.eq_ignore_ascii_case(required))
+        })
+}
+
+fn is_predefined_clue_food_treasure(entry: &TokenBatchEntry) -> bool {
+    entry.card_types.contains(&CardType::Artifact)
+        && entry.subtypes.iter().any(|sub| {
+            sub.eq_ignore_ascii_case("clue")
+                || sub.eq_ignore_ascii_case("food")
+                || sub.eq_ignore_ascii_case("treasure")
+        })
+}
+
+fn rule_applies_to_seat(
+    rule_ref: &TokenReplacementRuleRef,
+    is_effect: bool,
+    seat: SeatId,
+    entries: &[TokenBatchEntry],
+) -> bool {
+    if rule_ref.rule.filter.effect_generated && !is_effect {
+        return false;
+    }
+    if rule_ref.rule.filter.controller == TokenReplacementController::SourceController
+        && rule_ref.provider_controller != seat
+    {
+        return false;
+    }
+    let require_cft = matches!(
+        rule_ref.rule.effect,
+        TokenReplacementEffect::ReplacePredefinedArtifactSet
+    );
+    entries.iter().any(|entry| {
+        entry.count > 0
+            && entry.controller == seat
+            && entry_matches_token_filter(entry, &rule_ref.rule.filter)
+            && (!require_cft || is_predefined_clue_food_treasure(entry))
+    })
+}
+
+/// Apply active token-creation replacement effects to a proposed batch in CR
+/// 614 / 616.1 order. Each `(event_path, provider, ability)` occurrence is
+/// recorded in `applied` so a replacement never reapplies to its own output.
+pub fn apply_token_creation_replacements(
+    root_event: EventId,
+    is_effect: bool,
+    initial_entries: Vec<TokenBatchEntry>,
+    rules: &[TokenReplacementRuleRef],
+    apnap: &[SeatId],
+    prior_applied: &BTreeSet<Application>,
+    creature_choices: &BTreeMap<Application, Option<TokenCreatureChoice>>,
+) -> Result<TokenBatchOutcome, EventError> {
+    require_nonzero_event(
+        root_event,
+        "token creation replacement requires a real root event",
+    )?;
+    let ranks = apnap_ranks(apnap, "replacement APNAP order repeats a seat")?;
+    let mut entries: Vec<TokenBatchEntry> = initial_entries
+        .into_iter()
+        .filter(|entry| entry.count > 0)
+        .collect();
+    let mut applied = prior_applied.clone();
+    if entries.is_empty() || rules.is_empty() {
+        return Ok(TokenBatchOutcome::Applied { entries, applied });
+    }
+    for entry in &entries {
+        if !ranks.contains_key(&entry.controller) {
+            return Err(EventError::Invalid(
+                "token creation entry controller is not in APNAP order",
+            ));
+        }
+    }
+
+    loop {
+        let mut candidates = Vec::new();
+        let mut lookup = BTreeMap::<Application, &TokenReplacementRuleRef>::new();
+        for &seat in apnap {
+            let path = EventPath {
+                root: root_event,
+                members: vec![seat.0],
+            };
+            for rule_ref in rules {
+                if !rule_applies_to_seat(rule_ref, is_effect, seat, &entries) {
+                    continue;
+                }
+                let application = Application {
+                    event: path.clone(),
+                    rule: RuleOccurrence::Artifact {
+                        provider: rule_ref.provider,
+                        ability: rule_ref.ability.clone(),
+                    },
+                };
+                if applied.contains(&application) {
+                    continue;
+                }
+                if lookup.insert(application.clone(), rule_ref).is_some() {
+                    return Err(EventError::Invalid(
+                        "replacement repeats an applicable rule occurrence",
+                    ));
+                }
+                candidates.push(Candidate {
+                    application,
+                    affected: seat,
+                    class: ReplacementClass::Other,
+                    optional: matches!(
+                        rule_ref.rule.effect,
+                        TokenReplacementEffect::ChooseCreatureDefinition
+                    ),
+                    shared_use: None,
+                });
+            }
+        }
+
+        let Some(offer) = next_offer_for_resume(
+            ReplacementResumeKind::TokenCreation,
+            root_event,
+            candidates,
+            apnap,
+            &applied,
+        )?
+        else {
+            return Ok(TokenBatchOutcome::Applied { entries, applied });
+        };
+
+        let first = offer.choices[0].clone();
+        let Some(rule_ref) = lookup.get(&first.application).copied() else {
+            return Err(EventError::Invalid(
+                "token replacement offer references an unknown rule",
+            ));
+        };
+        let actor = offer.actor;
+
+        match &rule_ref.rule.effect {
+            TokenReplacementEffect::ChooseCreatureDefinition => {
+                let Some(decision) = creature_choices.get(&first.application) else {
+                    return Ok(TokenBatchOutcome::NeedsCreatureChoice {
+                        offer,
+                        entries,
+                        applied,
+                    });
+                };
+                applied.insert(first.application);
+                if let Some(choice) = decision {
+                    let spec = creature_choice_token_spec(*choice);
+                    for entry in &mut entries {
+                        if entry.controller == actor
+                            && entry_matches_token_filter(entry, &rule_ref.rule.filter)
+                        {
+                            entry.descriptor = TokenDescriptor::Replaced(spec.clone());
+                            entry.card_types = spec.card_types.clone();
+                            entry.subtypes = spec.subtypes.clone();
+                        }
+                    }
+                }
+            }
+            TokenReplacementEffect::MultiplyQuantity { multiplier } => {
+                applied.insert(first.application);
+                for entry in &mut entries {
+                    if entry.controller == actor
+                        && entry_matches_token_filter(entry, &rule_ref.rule.filter)
+                    {
+                        entry.count = entry
+                            .count
+                            .checked_mul(*multiplier)
+                            .ok_or(EventError::Invalid("token creation quantity overflow"))?;
+                    }
+                }
+            }
+            TokenReplacementEffect::AddTokens { quantity, token } => {
+                applied.insert(first.application);
+                let add_count = match quantity {
+                    TokenReplacementQuantity::Fixed(n) => *n,
+                    TokenReplacementQuantity::MatchPendingCreation => {
+                        let mut sum = 0u32;
+                        for entry in &entries {
+                            if entry.controller == actor
+                                && entry_matches_token_filter(entry, &rule_ref.rule.filter)
+                            {
+                                sum = sum
+                                    .checked_add(entry.count)
+                                    .ok_or(EventError::Invalid("token creation quantity overflow"))?;
+                            }
+                        }
+                        sum
+                    }
+                };
+                if add_count > 0 {
+                    entries.push(TokenBatchEntry {
+                        controller: actor,
+                        descriptor: TokenDescriptor::Replaced(token.clone()),
+                        count: add_count,
+                        card_types: token.card_types.clone(),
+                        subtypes: token.subtypes.clone(),
+                    });
+                }
+            }
+            TokenReplacementEffect::ReplaceDefinition { definition } => {
+                applied.insert(first.application);
+                for entry in &mut entries {
+                    if entry.controller == actor
+                        && entry_matches_token_filter(entry, &rule_ref.rule.filter)
+                    {
+                        entry.descriptor = TokenDescriptor::Replaced(definition.clone());
+                        entry.card_types = definition.card_types.clone();
+                        entry.subtypes = definition.subtypes.clone();
+                    }
+                }
+            }
+            TokenReplacementEffect::ReplacePredefinedArtifactSet => {
+                applied.insert(first.application);
+                let clue = predefined_artifact_token_spec("clue")?;
+                let food = predefined_artifact_token_spec("food")?;
+                let treasure = predefined_artifact_token_spec("treasure")?;
+                let mut next_entries = Vec::with_capacity(entries.len() + 2);
+                for entry in entries {
+                    if entry.controller == actor
+                        && entry_matches_token_filter(&entry, &rule_ref.rule.filter)
+                        && is_predefined_clue_food_treasure(&entry)
+                    {
+                        for spec in [&clue, &food, &treasure] {
+                            next_entries.push(TokenBatchEntry {
+                                controller: actor,
+                                descriptor: TokenDescriptor::Replaced(spec.clone()),
+                                count: entry.count,
+                                card_types: spec.card_types.clone(),
+                                subtypes: spec.subtypes.clone(),
+                            });
+                        }
+                    } else {
+                        next_entries.push(entry);
+                    }
+                }
+                entries = next_entries;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -834,6 +1188,365 @@ mod tests {
             earlier.forced().unwrap().application,
             self_replacement.application
         );
+    }
+
+    fn token_rule(
+        id: u64,
+        controller: SeatId,
+        filter: TokenReplacementFilter,
+        effect: TokenReplacementEffect,
+    ) -> TokenReplacementRuleRef {
+        TokenReplacementRuleRef {
+            provider: ObjectRef {
+                id: crate::game::state::ObjectId(id),
+                incarnation: 0,
+            },
+            provider_controller: controller,
+            ability: AbilityId::from(format!("static:front:n{id}")),
+            rule: TokenCreationReplacementRule { filter, effect },
+        }
+    }
+
+    #[test]
+    fn token_creation_doublers_stack_scope_and_do_not_reapply() {
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let adrix = token_rule(
+            1,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::SourceController,
+                types_all: Vec::new(),
+                subtypes_all: Vec::new(),
+                effect_generated: false,
+            },
+            TokenReplacementEffect::MultiplyQuantity { multiplier: 2 },
+        );
+        let doubling_season = token_rule(
+            2,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::SourceController,
+                types_all: Vec::new(),
+                subtypes_all: Vec::new(),
+                effect_generated: true,
+            },
+            TokenReplacementEffect::MultiplyQuantity { multiplier: 2 },
+        );
+        let ojer_taq = token_rule(
+            3,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::SourceController,
+                types_all: vec![CardType::Creature],
+                subtypes_all: Vec::new(),
+                effect_generated: false,
+            },
+            TokenReplacementEffect::MultiplyQuantity { multiplier: 3 },
+        );
+        let primal_vigor = token_rule(
+            4,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::Any,
+                types_all: Vec::new(),
+                subtypes_all: Vec::new(),
+                effect_generated: false,
+            },
+            TokenReplacementEffect::MultiplyQuantity { multiplier: 2 },
+        );
+
+        let batch = vec![
+            TokenBatchEntry {
+                controller: a,
+                descriptor: TokenDescriptor::Original(0),
+                count: 2,
+                card_types: vec![CardType::Creature],
+                subtypes: vec!["soldier".to_string()],
+            },
+            TokenBatchEntry {
+                controller: b,
+                descriptor: TokenDescriptor::Original(1),
+                count: 2,
+                card_types: vec![CardType::Creature],
+                subtypes: vec!["goblin".to_string()],
+            },
+        ];
+        let rules = vec![adrix, doubling_season, ojer_taq, primal_vigor];
+        let TokenBatchOutcome::Applied { entries, .. } = apply_token_creation_replacements(
+            EventId(10),
+            true,
+            batch.clone(),
+            &rules,
+            &[a, b],
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap() else {
+            panic!("expected applied");
+        };
+        // Seat A: 2 * 2 (adrix) * 2 (doubling season) * 3 (ojer taq) * 2 (primal vigor) = 48.
+        assert_eq!(entries[0].count, 48);
+        // Seat B: only primal vigor applies -> 2 * 2 = 4.
+        assert_eq!(entries[1].count, 4);
+
+        // Non-effect creation skips Doubling Season (effect_generated: true).
+        let TokenBatchOutcome::Applied { entries, .. } = apply_token_creation_replacements(
+            EventId(11),
+            false,
+            batch,
+            &rules,
+            &[a, b],
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap() else {
+            panic!("expected applied");
+        };
+        assert_eq!(entries[0].count, 24);
+        assert_eq!(entries[1].count, 4);
+    }
+
+    #[test]
+    fn token_creation_additional_definition_manufactor_and_choice() {
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let treasure = predefined_artifact_token_spec("treasure").unwrap();
+        let xorn = token_rule(
+            1,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::SourceController,
+                types_all: Vec::new(),
+                subtypes_all: vec!["treasure".to_string()],
+                effect_generated: false,
+            },
+            TokenReplacementEffect::AddTokens {
+                quantity: TokenReplacementQuantity::Fixed(1),
+                token: treasure.clone(),
+            },
+        );
+        let TokenBatchOutcome::Applied { entries, .. } = apply_token_creation_replacements(
+            EventId(20),
+            true,
+            vec![TokenBatchEntry {
+                controller: a,
+                descriptor: TokenDescriptor::Original(0),
+                count: 2,
+                card_types: vec![CardType::Artifact],
+                subtypes: vec!["treasure".to_string()],
+            }],
+            &[xorn],
+            &[a, b],
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap() else {
+            panic!("expected applied");
+        };
+        // Xorn adds exactly 1 Treasure and does not reapply to its own output.
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].count, 2);
+        assert_eq!(entries[1].count, 1);
+        assert_eq!(entries[1].descriptor, TokenDescriptor::Replaced(treasure));
+
+        // Academy Manufactor expands 2 Treasures into 2 Clues + 2 Foods + 2 Treasures.
+        let manufactor = token_rule(
+            2,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::SourceController,
+                types_all: Vec::new(),
+                subtypes_all: Vec::new(),
+                effect_generated: false,
+            },
+            TokenReplacementEffect::ReplacePredefinedArtifactSet,
+        );
+        let TokenBatchOutcome::Applied { entries, .. } = apply_token_creation_replacements(
+            EventId(21),
+            true,
+            vec![TokenBatchEntry {
+                controller: a,
+                descriptor: TokenDescriptor::Original(0),
+                count: 2,
+                card_types: vec![CardType::Artifact],
+                subtypes: vec!["treasure".to_string()],
+            }],
+            &[manufactor],
+            &[a, b],
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap() else {
+            panic!("expected applied");
+        };
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].subtypes, vec!["clue"]);
+        assert_eq!(entries[1].subtypes, vec!["food"]);
+        assert_eq!(entries[2].subtypes, vec!["treasure"]);
+        assert!(entries.iter().all(|entry| entry.count == 2));
+
+        // Jinnie Fay pauses with NeedsCreatureChoice, applies Dog, or declines cleanly.
+        let jinnie = token_rule(
+            3,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::SourceController,
+                types_all: Vec::new(),
+                subtypes_all: Vec::new(),
+                effect_generated: false,
+            },
+            TokenReplacementEffect::ChooseCreatureDefinition,
+        );
+        let pending = apply_token_creation_replacements(
+            EventId(22),
+            true,
+            vec![TokenBatchEntry {
+                controller: a,
+                descriptor: TokenDescriptor::Original(0),
+                count: 3,
+                card_types: vec![CardType::Artifact],
+                subtypes: vec!["treasure".to_string()],
+            }],
+            std::slice::from_ref(&jinnie),
+            &[a, b],
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap();
+        let TokenBatchOutcome::NeedsCreatureChoice { offer, .. } = pending else {
+            panic!("expected NeedsCreatureChoice");
+        };
+        let app = offer.choices[0].application.clone();
+        let TokenBatchOutcome::Applied { entries, .. } = apply_token_creation_replacements(
+            EventId(22),
+            true,
+            vec![TokenBatchEntry {
+                controller: a,
+                descriptor: TokenDescriptor::Original(0),
+                count: 3,
+                card_types: vec![CardType::Artifact],
+                subtypes: vec!["treasure".to_string()],
+            }],
+            std::slice::from_ref(&jinnie),
+            &[a, b],
+            &BTreeSet::new(),
+            &BTreeMap::from([(app.clone(), Some(TokenCreatureChoice::Dog))]),
+        )
+        .unwrap() else {
+            panic!("expected applied");
+        };
+        assert_eq!(entries[0].count, 3);
+        assert_eq!(entries[0].card_types, vec![CardType::Creature]);
+        assert_eq!(entries[0].subtypes, vec!["dog"]);
+
+        let TokenBatchOutcome::Applied { entries, .. } = apply_token_creation_replacements(
+            EventId(22),
+            true,
+            vec![TokenBatchEntry {
+                controller: a,
+                descriptor: TokenDescriptor::Original(0),
+                count: 3,
+                card_types: vec![CardType::Artifact],
+                subtypes: vec!["treasure".to_string()],
+            }],
+            &[jinnie],
+            &[a, b],
+            &BTreeSet::new(),
+            &BTreeMap::from([(app, None)]),
+        )
+        .unwrap() else {
+            panic!("expected declined");
+        };
+        assert_eq!(entries[0].descriptor, TokenDescriptor::Original(0));
+    }
+
+    #[test]
+    fn token_creation_doubler_and_chatterfang_preserve_order_and_divine_visitation() {
+        let [a, b] = [SeatId(0), SeatId(1)];
+        let squirrel = TokenReplacementSpec {
+            name: "Squirrel Token".to_string(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["squirrel".to_string()],
+            colors: vec![ManaColor::Green],
+            keywords: Vec::new(),
+            power: Some(1),
+            toughness: Some(1),
+            ability_profile: None,
+        };
+        let angel = TokenReplacementSpec {
+            name: "Angel Token".to_string(),
+            card_types: vec![CardType::Creature],
+            subtypes: vec!["angel".to_string()],
+            colors: vec![ManaColor::White],
+            keywords: vec![Keyword::Flying, Keyword::Vigilance],
+            power: Some(4),
+            toughness: Some(4),
+            ability_profile: None,
+        };
+        let doubler = token_rule(
+            1,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::SourceController,
+                types_all: Vec::new(),
+                subtypes_all: Vec::new(),
+                effect_generated: false,
+            },
+            TokenReplacementEffect::MultiplyQuantity { multiplier: 2 },
+        );
+        let chatterfang = token_rule(
+            2,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::SourceController,
+                types_all: Vec::new(),
+                subtypes_all: Vec::new(),
+                effect_generated: false,
+            },
+            TokenReplacementEffect::AddTokens {
+                quantity: TokenReplacementQuantity::MatchPendingCreation,
+                token: squirrel,
+            },
+        );
+        let visitation = token_rule(
+            3,
+            a,
+            TokenReplacementFilter {
+                controller: TokenReplacementController::SourceController,
+                types_all: vec![CardType::Creature],
+                subtypes_all: Vec::new(),
+                effect_generated: false,
+            },
+            TokenReplacementEffect::ReplaceDefinition {
+                definition: angel.clone(),
+            },
+        );
+
+        let TokenBatchOutcome::Applied { entries, .. } = apply_token_creation_replacements(
+            EventId(30),
+            true,
+            vec![TokenBatchEntry {
+                controller: a,
+                descriptor: TokenDescriptor::Original(0),
+                count: 1,
+                card_types: vec![CardType::Artifact],
+                subtypes: vec!["food".to_string()],
+            }],
+            &[doubler, chatterfang, visitation],
+            &[a, b],
+            &BTreeSet::new(),
+            &BTreeMap::new(),
+        )
+        .unwrap() else {
+            panic!("expected applied");
+        };
+        // Rule 1 doubles 1 Food -> 2 Foods.
+        // Rule 2 adds 2 Squirrels (matching pending count 2).
+        // Rule 3 turns the 2 Squirrel creature tokens into 2 4/4 Angel tokens; Food unchanged.
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[0].count, 2);
+        assert_eq!(entries[0].subtypes, vec!["food"]);
+        assert_eq!(entries[1].count, 2);
+        assert_eq!(entries[1].descriptor, TokenDescriptor::Replaced(angel));
     }
 
     #[test]

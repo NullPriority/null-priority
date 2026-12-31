@@ -1159,6 +1159,24 @@ fn signed_value_at_depth(
             i32::try_from(mv)
                 .map_err(|_| invalid_state("committed_cast_mana_value exceeds signed i32 range"))
         }
+        AmountExpr::Captured(BoundAmountRef::CounterTargetManaValue) => {
+            let snapshot = entry.counter_target_snapshot.as_ref().ok_or_else(|| {
+                invalid_state("counter_target_mana_value lacks a counter target snapshot")
+            })?;
+            i32::try_from(snapshot.mana_value).map_err(|_| {
+                invalid_state("counter target mana value exceeds signed i32 range")
+            })
+        }
+        AmountExpr::Captured(BoundAmountRef::CounterTargetPaidMana) => {
+            let snapshot = entry.counter_target_snapshot.as_ref().ok_or_else(|| {
+                invalid_state("counter_target_paid_mana lacks a counter target snapshot")
+            })?;
+            let paid = snapshot.paid_mana.ok_or_else(|| {
+                invalid_state("counter target snapshot lacks paid_mana receipt")
+            })?;
+            i32::try_from(paid)
+                .map_err(|_| invalid_state("counter target paid mana exceeds signed i32 range"))
+        }
         AmountExpr::Captured(BoundAmountRef::SourceEntryX) => {
             return Err(unsupported("source_entry_x requires an entry-X receipt"));
         }

@@ -2486,6 +2486,45 @@ pub fn add_card_types_until_end_of_turn(
     let applied_turn = state.turn_sequence();
     state.continuous_effects.push(TimedModifier {
         added_card_types: types,
+        retain_types: true,
+        ..TimedModifier::empty_at(target, applied_turn)
+    });
+    Ok(true)
+}
+
+/// CR 701.66a: Install a persistent `Duration::ZoneObject` animation turning a
+/// live battlefield land into a 0/0 creature with haste while retaining its land
+/// identity and types. Expires automatically when the incarnation leaves play.
+pub fn add_land_creature_animation_persistent(
+    state: &mut State,
+    catalog: &Catalog,
+    target: ObjectRef,
+) -> Result<bool, Error> {
+    if catalog.schema_version() < 6 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "earthbend persistent animation requires schema version 6+",
+        ));
+    }
+    let recipient = temporary_recipient(state, target)?;
+    early_facts(state, catalog, recipient)?;
+    let applied_turn = state.turn_sequence();
+    let keyword_timestamp = Some(state.next_timestamp()?);
+    state.continuous_effects.push(TimedModifier {
+        duration: Duration::ZoneObject,
+        modifier: Modifier {
+            power: 0,
+            toughness: 0,
+            keywords: vec![Keyword::Haste],
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+            granted_abilities: Vec::new(),
+        },
+        keyword_timestamp,
+        added_card_types: vec![CardType::Creature],
+        base_power: Some(0),
+        base_toughness: Some(0),
+        retain_types: true,
         ..TimedModifier::empty_at(target, applied_turn)
     });
     Ok(true)
@@ -3106,10 +3145,21 @@ pub fn validate_journal(state: &State, catalog: &Catalog) -> Result<(), Error> {
             }
             None if !effect.added_card_types.is_empty() => {
                 catalog.schema_version() >= 6
+                    && matches!(
+                        effect.duration,
+                        Duration::UntilEndOfTurn
+                            | Duration::ZoneObject
+                            | Duration::UntilSourceLeaves
+                            | Duration::UntilSourceBattlefieldExit
+                            | Duration::UntilRecipientControllerUntap
+                    )
                     && effect.added_subtypes.is_empty()
-                    && effect.base_power.is_none()
-                    && effect.base_toughness.is_none()
-                    && effect.modifier.is_empty()
+                    && ((effect.base_power.is_none() && effect.base_toughness.is_none())
+                        || (effect.duration == Duration::ZoneObject
+                            && effect.base_power.is_some()
+                            && effect.base_toughness.is_some()
+                            && effect.retain_types))
+                    && (effect.modifier.is_empty() || effect.modifier.is_valid())
                     && valid_added_card_types(&effect.added_card_types)
             }
             None if effect.replaced_creature_type.is_some() => {
@@ -4956,5 +5006,78 @@ mod tests {
         let values = current_values(&state, card, &early, &sources).unwrap();
         assert_eq!((values.power, values.toughness), (Some(2), Some(2)));
         assert!(!values.keywords.contains(&Keyword::Flying));
+    }
+
+    #[test]
+    fn added_card_types_with_optional_modifier_validates_and_expires() {
+        use crate::game::artifacts::fixture_catalog_v6;
+        use crate::game::state::{GameConfig, SeatId};
+
+        let def = test_card_def(
+            "91000000-0000-0000-0000-000000000102",
+            "Artifact Target Creature",
+            CardType::Creature,
+        );
+        let catalog = fixture_catalog_v6(vec![def.clone()]).unwrap();
+        let mut state = State::empty(
+            "added-card-types-modifier-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [(String::from("A"), 40), (String::from("B"), 40)],
+        )
+        .unwrap();
+        let obj = insert_bf(&mut state, &def.id, SeatId(0));
+
+        // Additive card type until end of turn (e.g. Liquimetal Coating / Argent Mutation).
+        assert!(
+            set_source_characteristics_until_end_of_turn(
+                &mut state,
+                &catalog,
+                obj,
+                None,
+                None,
+                Some(vec![CardType::Artifact]),
+                None,
+                None,
+                Vec::new(),
+                true,
+                false,
+                false,
+            )
+            .unwrap()
+        );
+        validate_journal(&state, &catalog).unwrap();
+        assert!(state.continuous_effects[0].retain_types);
+
+        // Combined +1/+0 modifier with additive Artifact type (e.g. Thran Forge).
+        let turn = state.turn_sequence();
+        state.continuous_effects.push(TimedModifier {
+            duration: Duration::UntilEndOfTurn,
+            added_card_types: vec![CardType::Artifact],
+            retain_types: true,
+            modifier: Modifier {
+                power: 1,
+                toughness: 0,
+                keywords: Vec::new(),
+                remove_keywords: Vec::new(),
+                protection: Vec::new(),
+                granted_abilities: Vec::new(),
+            },
+            ..TimedModifier::empty_at(obj, turn)
+        });
+        validate_journal(&state, &catalog).unwrap();
+
+        // Invalid modifier alongside added_card_types must still be rejected.
+        state.continuous_effects[1]
+            .modifier
+            .keywords
+            .extend([Keyword::Flying, Keyword::Flying]);
+        assert!(validate_journal(&state, &catalog).is_err());
+        state.continuous_effects[1].modifier.keywords.clear();
+
+        // Cleanup expires Duration::UntilEndOfTurn effects cleanly.
+        expire_end_of_turn(&mut state);
+        assert!(state.continuous_effects.is_empty());
     }
 }

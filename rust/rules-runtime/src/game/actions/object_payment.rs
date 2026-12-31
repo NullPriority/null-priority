@@ -9,12 +9,13 @@ use crate::game::artifacts::cost::{
 use crate::game::artifacts::quantity::EffectiveStat;
 use crate::game::artifacts::selected_cost::{PayerAccess, SelectedOperation, SourceRelation};
 use crate::game::artifacts::{
-    AbilityDefinition, AbilityKind, CardType, Catalog, ManaColor, ObjectPredicate,
+    AbilityDefinition, AbilityKind, CardType, Catalog, CounterKind, ManaColor, ObjectPredicate,
 };
 use crate::game::events::{
-    DepartureCause, DepartureDemand, EventId, PaidDepartureKind, QuantityDemand, ZoneProposal,
-    can_pay_life, move_zones_for_cost, pay_activation_life, pay_life_with_event, pay_selected_tap,
-    publish_effect_discard,
+    DepartureCause, DepartureDemand, EventId, PaidCounterRemoval, PaidDepartureKind,
+    QuantityDemand, ZoneProposal, can_pay_life, commit_counters_with_catalog,
+    move_zones_for_cost, pay_activation_life, pay_life_with_event, pay_selected_tap,
+    prepare_counter_payment, publish_effect_discard,
 };
 use crate::game::layers::predicates::matches_with_state;
 use crate::game::layers::{CharacteristicRead, MatchContext};
@@ -54,8 +55,165 @@ fn origin(cost: &ObjectCost) -> Zone {
         ObjectCost::Selected { term } => term.access.zone(),
         ObjectCost::LifePayment { .. }
         | ObjectCost::AnnouncedXLife
-        | ObjectCost::Alternative { .. } => Zone::Battlefield,
+        | ObjectCost::Alternative { .. }
+        | ObjectCost::RemoveCounter { .. } => Zone::Battlefield,
     }
+}
+
+fn matching_removable_counter_kinds(
+    card: &Card,
+    counter: Option<CounterKind>,
+    min_amount: u32,
+    allowed_counters: &[String],
+) -> Vec<CounterKind> {
+    if let Some(kind) = counter {
+        let have = card.counters.get(kind.name()).copied().unwrap_or(0);
+        return if have >= min_amount {
+            vec![kind]
+        } else {
+            Vec::new()
+        };
+    }
+    let mut kinds = Vec::new();
+    for (name, &count) in &card.counters {
+        if count < min_amount {
+            continue;
+        }
+        if !allowed_counters.is_empty() && !allowed_counters.iter().any(|allowed| allowed == name) {
+            continue;
+        }
+        if let Some(kind) = CounterKind::for_name(name) {
+            kinds.push(kind);
+        }
+    }
+    kinds
+}
+
+fn remove_counter_eligible(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    counter: Option<CounterKind>,
+    min_amount: u32,
+    allowed_counters: &[String],
+    include_suspended_exile: bool,
+    source_relation: SourceRelation,
+    predicate: Option<&ObjectPredicate>,
+    chosen: ObjectRef,
+) -> Result<bool, Error> {
+    let Ok(card) = frame.state().object(chosen) else {
+        return Ok(false);
+    };
+    if !card.known_to.contains(&actor) || card.face_down {
+        return Ok(false);
+    }
+    if source_relation == SourceRelation::Another && !is_other_object(chosen, source) {
+        return Ok(false);
+    }
+    if card.zone == Zone::Battlefield {
+        if !payer_access_ok(card, actor, PayerAccess::ControlledBattlefield) {
+            return Ok(false);
+        }
+        if let Some(pred) = predicate {
+            if !matches_object_predicate(frame, actor, source, chosen, pred)? {
+                return Ok(false);
+            }
+        }
+    } else if include_suspended_exile && card.zone == Zone::Exile {
+        if card.owner != actor || !frame.state().has_live_suspended(actor, chosen) {
+            return Ok(false);
+        }
+    } else {
+        return Ok(false);
+    }
+    Ok(!matching_removable_counter_kinds(card, counter, min_amount, allowed_counters).is_empty())
+}
+
+fn validate_remove_counter_selection(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    counter: Option<CounterKind>,
+    amount: u32,
+    distributed: bool,
+    allowed_counters: &[String],
+    include_suspended_exile: bool,
+    source_relation: SourceRelation,
+    predicate: Option<&ObjectPredicate>,
+    chosen_objects: &[ObjectRef],
+) -> Result<Vec<(ObjectRef, CounterKind, u32)>, Error> {
+    if amount == 0 {
+        return Err(Error::new(
+            ErrorCode::InvalidArtifact,
+            "RemoveCounter cost requires a positive amount",
+        ));
+    }
+    if distributed {
+        if amount != 2 || counter != Some(CounterKind::PlusOnePlusOne) {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "Distributed RemoveCounter cost requires exactly two +1/+1 counters",
+            ));
+        }
+        if !matches!(chosen_objects.len(), 1 | 2) {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Distributed counter payment requires one or two distinct permanents",
+            ));
+        }
+    } else if chosen_objects.len() != 1 {
+        return Err(Error::new(
+            ErrorCode::InvalidSelection,
+            "RemoveCounter cost requires exactly one chosen object",
+        ));
+    }
+    let mut seen = BTreeSet::new();
+    let per_object = if distributed && chosen_objects.len() == 2 {
+        1
+    } else {
+        amount
+    };
+    let mut plan = Vec::with_capacity(chosen_objects.len());
+    for &chosen in chosen_objects {
+        if !seen.insert(chosen.id) {
+            return Err(Error::new(
+                ErrorCode::InvalidSelection,
+                "Counter removal payment cannot allocate the same permanent twice",
+            ));
+        }
+        if !remove_counter_eligible(
+            frame,
+            actor,
+            source,
+            counter,
+            per_object,
+            allowed_counters,
+            include_suspended_exile,
+            source_relation,
+            predicate,
+            chosen,
+        )? {
+            return Err(reject("The selected object cannot pay the required counter removal cost"));
+        }
+        let card = frame.state().object(chosen)?;
+        let kinds = matching_removable_counter_kinds(card, counter, per_object, allowed_counters);
+        let chosen_kind = match kinds.as_slice() {
+            [only] => *only,
+            [] => {
+                return Err(reject(
+                    "The selected object lacks the required removable counters",
+                ));
+            }
+            _ => {
+                return Err(Error::new(
+                    ErrorCode::UnsupportedCapability,
+                    "Ambiguous multi-counter removal requires an explicit counter kind choice",
+                ));
+            }
+        };
+        plan.push((chosen, chosen_kind, per_object));
+    }
+    Ok(plan)
 }
 
 fn payer_access_ok(card: &Card, actor: SeatId, access: PayerAccess) -> bool {
@@ -142,6 +300,29 @@ fn available(
                 }
                 None => Ok(true),
             }
+        }
+        ObjectCost::RemoveCounter {
+            counter,
+            amount,
+            distributed,
+            allowed_counters,
+            include_suspended_exile,
+            source_relation,
+            predicate,
+        } => {
+            let min_amount = if *distributed { 1 } else { *amount };
+            remove_counter_eligible(
+                frame,
+                actor,
+                source,
+                *counter,
+                min_amount,
+                allowed_counters,
+                *include_suspended_exile,
+                *source_relation,
+                predicate.as_ref(),
+                chosen,
+            )
         }
         ObjectCost::LifePayment { .. }
         | ObjectCost::AnnouncedXLife
@@ -397,6 +578,85 @@ pub(super) fn offer_slots(
                 continue;
             }
             ObjectCost::AnnouncedXLife => continue,
+            ObjectCost::RemoveCounter {
+                counter,
+                amount,
+                distributed,
+                allowed_counters,
+                include_suspended_exile,
+                source_relation,
+                predicate,
+            } => {
+                let id = index(position)?;
+                let min_amount = if *distributed { 1 } else { *amount };
+                let mut options = Vec::new();
+                let mut has_single_double = false;
+                let zones: &[Zone] = if *include_suspended_exile {
+                    &[Zone::Battlefield, Zone::Exile]
+                } else {
+                    &[Zone::Battlefield]
+                };
+                for &zone in zones {
+                    for &object in frame.state().objects_in(actor, zone) {
+                        let card = frame.state().card(object).ok_or_else(|| {
+                            Error::new(
+                                ErrorCode::InvalidState,
+                                "Cost candidate is missing from its zone",
+                            )
+                        })?;
+                        let candidate = card.reference();
+                        if remove_counter_eligible(
+                            frame,
+                            actor,
+                            source,
+                            *counter,
+                            min_amount,
+                            allowed_counters,
+                            *include_suspended_exile,
+                            *source_relation,
+                            predicate.as_ref(),
+                            candidate,
+                        )? {
+                            if *distributed
+                                && !matching_removable_counter_kinds(
+                                    card,
+                                    *counter,
+                                    *amount,
+                                    allowed_counters,
+                                )
+                                .is_empty()
+                            {
+                                has_single_double = true;
+                            }
+                            options.push(ChoiceValue::CostObject { object: candidate });
+                        }
+                    }
+                }
+                if *distributed {
+                    if !has_single_double && options.len() < 2 {
+                        return Ok(None);
+                    }
+                    let min = if has_single_double { 1 } else { 2 };
+                    let max = if options.len() >= 2 { 2 } else { 1 };
+                    slots.push(ChoiceSlot {
+                        id: slot_name(id),
+                        min,
+                        max,
+                        options,
+                    });
+                } else {
+                    if options.is_empty() {
+                        return Ok(None);
+                    }
+                    slots.push(ChoiceSlot {
+                        id: slot_name(id),
+                        min: 1,
+                        max: 1,
+                        options,
+                    });
+                }
+                continue;
+            }
             ObjectCost::Alternative { .. } => {
                 return Err(Error::new(
                     ErrorCode::UnsupportedCapability,
@@ -599,6 +859,50 @@ pub(super) fn declare(
                             ErrorCode::InvalidSelection,
                             "Cost life payment total exceeds i32 range",
                         ));
+                    }
+                    continue;
+                }
+                ObjectCost::RemoveCounter {
+                    counter,
+                    amount,
+                    distributed,
+                    allowed_counters,
+                    include_suspended_exile,
+                    source_relation,
+                    predicate,
+                } => {
+                    let mut chosen = Vec::with_capacity(values.len());
+                    for value in values {
+                        let ChoiceValue::CostObject { object } = value else {
+                            return Err(reject("Expected an issued counter-bearer cost object"));
+                        };
+                        chosen.push(*object);
+                    }
+                    let _ = validate_remove_counter_selection(
+                        frame,
+                        actor,
+                        source,
+                        *counter,
+                        *amount,
+                        *distributed,
+                        allowed_counters,
+                        *include_suspended_exile,
+                        *source_relation,
+                        predicate.as_ref(),
+                        &chosen,
+                    )?;
+                    for (occurrence, object) in chosen.into_iter().enumerate() {
+                        let occ = u16::try_from(occurrence).map_err(|_| {
+                            Error::new(
+                                ErrorCode::InvalidSelection,
+                                "Counter removal occurrence overflow",
+                            )
+                        })?;
+                        declaration.objects.push(ObjectCostChoice {
+                            slot,
+                            occurrence: occ,
+                            object,
+                        });
                     }
                     continue;
                 }
@@ -937,6 +1241,7 @@ pub(super) fn commit(
     let mut proposals = Vec::new();
     let mut moved = Vec::new();
     let mut moved_is_discard = Vec::new();
+    let mut handled_counter_slots = BTreeSet::new();
     for selected in &declaration.objects {
         let cost = spec
             .object(selected.slot)
@@ -984,6 +1289,76 @@ pub(super) fn commit(
             }
             other => other,
         };
+        if let ObjectCost::RemoveCounter {
+            counter,
+            amount,
+            distributed,
+            allowed_counters,
+            include_suspended_exile,
+            source_relation,
+            predicate,
+        } = cost
+        {
+            if !handled_counter_slots.insert(selected.slot) {
+                continue;
+            }
+            let slot_entries: Vec<&ObjectCostChoice> = declaration
+                .objects
+                .iter()
+                .filter(|entry| entry.slot == selected.slot)
+                .collect();
+            let chosen_objects: Vec<ObjectRef> =
+                slot_entries.iter().map(|entry| entry.object).collect();
+            let plan = {
+                let frame = CharacteristicRead::new(state, catalog);
+                validate_remove_counter_selection(
+                    &frame,
+                    actor,
+                    source,
+                    *counter,
+                    *amount,
+                    *distributed,
+                    allowed_counters,
+                    *include_suspended_exile,
+                    *source_relation,
+                    predicate.as_ref(),
+                    &chosen_objects,
+                )?
+            };
+            for (entry, (subject, counter_kind, remove_amount)) in
+                slot_entries.into_iter().zip(plan)
+            {
+                if state.object(subject)?.zone == Zone::Exile {
+                    return Err(Error::new(
+                        ErrorCode::UnsupportedCapability,
+                        "Exiled suspended card counter payment requires events/counters.rs exile support",
+                    ));
+                }
+                let paid_counter = PaidCounterRemoval {
+                    payer: actor,
+                    ability: ability.id.clone(),
+                    slot: entry.slot,
+                    subject,
+                    counter: counter_kind,
+                    amount: remove_amount,
+                };
+                let prepared = prepare_counter_payment(state, &paid_counter)?;
+                let receipts = commit_counters_with_catalog(state, catalog, prepared)?;
+                let [receipt] = receipts.as_slice() else {
+                    return Err(reject(
+                        "Paid counter removal did not commit an exact single receipt",
+                    ));
+                };
+                objects.push(PaidObjectCost {
+                    slot: entry.slot,
+                    occurrence: entry.occurrence,
+                    object: entry.object,
+                    departure_event: receipt.event,
+                    tap_paid: false,
+                });
+            }
+            continue;
+        }
         verify_chosen_object(
             &CharacteristicRead::new(state, catalog),
             actor,
@@ -1042,7 +1417,9 @@ pub(super) fn commit(
                     }
                 }
             }
-            ObjectCost::LifePayment { .. } | ObjectCost::AnnouncedXLife => {
+            ObjectCost::LifePayment { .. }
+            | ObjectCost::AnnouncedXLife
+            | ObjectCost::RemoveCounter { .. } => {
                 return Err(reject(
                     "Life payment additional costs are not executed here",
                 ));
@@ -2310,5 +2687,319 @@ mod tests {
             assert_eq!(card.zone, Zone::Graveyard);
         }
         assert_eq!(state.object(cre_ref).unwrap().zone, Zone::Battlefield);
+    }
+
+    #[test]
+    fn remove_counter_single_and_distributed_payment_checks_atomicity() {
+        let pin = "2".repeat(64);
+        let card_id = "00000000-0000-0000-0000-000000000201";
+        let single_spec = CostSpec {
+            objects: vec![ObjectCost::RemoveCounter {
+                counter: Some(CounterKind::PlusOnePlusOne),
+                amount: 1,
+                distributed: false,
+                allowed_counters: Vec::new(),
+                include_suspended_exile: false,
+                source_relation: SourceRelation::Eligible,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: crate::game::artifacts::ControllerRelation::Any,
+                    types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                }),
+            }],
+            ..CostSpec::default()
+        };
+        let dist_spec = CostSpec {
+            objects: vec![ObjectCost::RemoveCounter {
+                counter: Some(CounterKind::PlusOnePlusOne),
+                amount: 2,
+                distributed: true,
+                allowed_counters: Vec::new(),
+                include_suspended_exile: false,
+                source_relation: SourceRelation::Eligible,
+                predicate: Some(ObjectPredicate {
+                    zones: vec![Zone::Battlefield],
+                    controller: crate::game::artifacts::ControllerRelation::Any,
+                    types_any: vec![CardType::Creature],
+                    ..ObjectPredicate::default()
+                }),
+            }],
+            ..CostSpec::default()
+        };
+        let creature_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: card_id.into(),
+            name: "Counter Bearer Fixture".into(),
+            card_types: vec![CardType::Creature],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            colors: vec![ManaColor::Blue],
+            color_identity: vec![ManaColor::Blue],
+            mana_cost: None,
+            aura_enchant: None,
+            abilities: vec![
+                crate::game::artifacts::fixture_ability(
+                    &format!("{card_id}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                AbilityDefinition {
+                    id: format!("{card_id}:act"),
+                    kind: AbilityKind::Activated {
+                        activation: crate::game::artifacts::ActivationSpec {
+                            access: crate::game::artifacts::ActivationAccess::BattlefieldController,
+                            timing: crate::game::artifacts::ActivationTiming::Priority,
+                            cost: crate::game::artifacts::ActivationCost {
+                                mana: ManaCost {
+                                    generic: 0,
+                                    colored: [0; 6],
+                                },
+                                tap_source: false,
+                                sacrifice_source: false,
+                                exile_source: false,
+                                discard_source: false,
+                                life_payment: 0,
+                                energy_payment: 0,
+                                loyalty_delta: None,
+                                crew_power: None,
+                                selected_cost: None,
+                                station: None,
+                            },
+                            result: crate::game::artifacts::ActivationResult::Stack,
+                            spend_restriction: None,
+                            requirements: Default::default(),
+                        },
+                    },
+                    targets: Vec::new(),
+                    instructions: vec![crate::game::artifacts::instruction::Operation::Draw {
+                        amount: 1,
+                    }],
+                    costs: Some(single_spec.clone()),
+                    modes: Vec::new(),
+                    mode_count: None,
+                    min_modes: None,
+                    max_modes: None,
+                    allow_repeat_modes: false,
+                    target_groups: Vec::new(),
+                },
+            ],
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = fixture_catalog_v6(vec![creature_def]).expect("v6 catalog");
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "remove-counter-cost-test".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: card_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: card_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: card_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .expect("fixture state");
+        let p0_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|&id| state.card(id).unwrap().reference())
+            .collect();
+        let c0 = p0_bf[0];
+        let c1 = p0_bf[1];
+        let opp = state
+            .card(state.objects_in(SeatId(1), Zone::Battlefield)[0])
+            .unwrap()
+            .reference();
+        let ability = catalog.card(card_id).unwrap().abilities[1].clone();
+
+        // No counters -> unpayable.
+        assert!(
+            offer_slots(
+                &CharacteristicRead::new(&state, &catalog),
+                SeatId(0),
+                c0,
+                &single_spec,
+            )
+            .unwrap()
+            .is_none()
+        );
+
+        // Give c0 two +1/+1 counters, c1 one -1/-1 counter, opp two +1/+1 counters.
+        state.object_mut(c0).unwrap().counters.insert("+1/+1".into(), 2);
+        state.object_mut(c1).unwrap().counters.insert("-1/-1".into(), 1);
+        state.object_mut(opp).unwrap().counters.insert("+1/+1".into(), 2);
+
+        // Negative: opponent creature and wrong-kind creature rejected atomically.
+        let cursor = tail(&state);
+        for bad in [c1, opp] {
+            let bad_decl = CostDeclaration {
+                objects: vec![ObjectCostChoice {
+                    slot: CostSlotId(0),
+                    occurrence: 0,
+                    object: bad,
+                }],
+                ..CostDeclaration::default()
+            };
+            assert!(
+                commit(
+                    &mut state,
+                    &catalog,
+                    SeatId(0),
+                    c0,
+                    &ability,
+                    &bad_decl,
+                    DepartureDemand::default(),
+                )
+                .is_err()
+            );
+        }
+        assert!(events_after(&state, cursor).is_empty());
+
+        // Positive single payment: removes 1 +1/+1 counter and emits CounterRemoved.
+        let single_decl = CostDeclaration {
+            objects: vec![ObjectCostChoice {
+                slot: CostSlotId(0),
+                occurrence: 0,
+                object: c0,
+            }],
+            ..CostDeclaration::default()
+        };
+        let paid = commit(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            c0,
+            &ability,
+            &single_decl,
+            DepartureDemand::default(),
+        )
+        .unwrap();
+        assert_eq!(paid.len(), 1);
+        assert!(!paid[0].tap_paid);
+        assert_eq!(
+            state.object(c0).unwrap().counters.get("+1/+1").copied().unwrap_or(0),
+            1
+        );
+        assert!(matches!(
+            event_at(&state, paid[0].departure_event).map(|row| &row.kind),
+            Some(EventKind::CounterRemoved { amount: 1, counter, .. }) if counter == "+1/+1"
+        ));
+
+        // Distributed payment: reject double allocation on c0 and short payment on single c0.
+        let mut dist_ability = ability.clone();
+        dist_ability.costs = Some(dist_spec.clone());
+        state.object_mut(c1).unwrap().counters.clear();
+        state.object_mut(c1).unwrap().counters.insert("+1/+1".into(), 1);
+        let double_decl = CostDeclaration {
+            objects: vec![
+                ObjectCostChoice {
+                    slot: CostSlotId(0),
+                    occurrence: 0,
+                    object: c0,
+                },
+                ObjectCostChoice {
+                    slot: CostSlotId(0),
+                    occurrence: 1,
+                    object: c0,
+                },
+            ],
+            ..CostDeclaration::default()
+        };
+        assert!(
+            commit(
+                &mut state,
+                &catalog,
+                SeatId(0),
+                c0,
+                &dist_ability,
+                &double_decl,
+                DepartureDemand::default(),
+            )
+            .is_err()
+        );
+        // Distributed two-bearer payment: 1 from c0 + 1 from c1.
+        let split_decl = CostDeclaration {
+            objects: vec![
+                ObjectCostChoice {
+                    slot: CostSlotId(0),
+                    occurrence: 0,
+                    object: c0,
+                },
+                ObjectCostChoice {
+                    slot: CostSlotId(0),
+                    occurrence: 1,
+                    object: c1,
+                },
+            ],
+            ..CostDeclaration::default()
+        };
+        let split_paid = commit(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            c0,
+            &dist_ability,
+            &split_decl,
+            DepartureDemand::default(),
+        )
+        .unwrap();
+        assert_eq!(split_paid.len(), 2);
+        assert_eq!(
+            state.object(c0).unwrap().counters.get("+1/+1").copied().unwrap_or(0),
+            0
+        );
+        assert_eq!(
+            state.object(c1).unwrap().counters.get("+1/+1").copied().unwrap_or(0),
+            0
+        );
     }
 }

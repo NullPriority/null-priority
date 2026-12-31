@@ -12,7 +12,15 @@ use crate::lowering::costs::additional::{
     expect_exact_keys, expect_obj, expect_string_vec, parse_exact_mana_map,
     validate_cast_cost_envelope, validate_raw_predicate_shape,
 };
+use crate::lowering::predicates::lower_object_predicate;
 use _np_rules_native::game::artifacts::ManaCost;
+use _np_rules_native::game::artifacts::cost::{
+    SpliceCostSpec as RuntimeSpliceCostSpec, SpliceQuality as RuntimeSpliceQuality,
+    SpliceTapCostSpec as RuntimeSpliceTapCostSpec, SpliceZoneChangeOp as RuntimeSpliceZoneChangeOp,
+    SpliceZoneChangeSpec as RuntimeSpliceZoneChangeSpec,
+};
+use _np_rules_native::game::artifacts::object_predicate::ControllerRelation;
+use _np_rules_native::game::state::Zone;
 
 pub(crate) const SPLICE_HANDLER_ID: &str = "casting.cost.splice.v1";
 
@@ -228,6 +236,65 @@ pub(crate) fn parse_splice_handler(
     Ok(spec)
 }
 
+/// Parse and lower a `casting.cost.splice.v1` handler into the runtime typed `SpliceCostSpec`.
+pub(crate) fn lower_splice_spec(
+    schema_version: u16,
+    map: &Map<String, Value>,
+) -> LoweringResult<RuntimeSpliceCostSpec> {
+    let parsed = parse_splice_handler(schema_version, map)?;
+    let quality = match parsed.quality {
+        SpliceQuality::Arcane => RuntimeSpliceQuality::Arcane,
+        SpliceQuality::InstantOrSorcery => RuntimeSpliceQuality::InstantOrSorcery,
+    };
+    let zone_change = match parsed.zone_change {
+        None => None,
+        Some(zc) => {
+            let (operation, zones) = match zc.operation {
+                SpliceZoneChangeOp::ExileOneFromGraveyard => (
+                    RuntimeSpliceZoneChangeOp::ExileOneFromGraveyard,
+                    &[Zone::Graveyard][..],
+                ),
+                SpliceZoneChangeOp::ReturnOneToOwnerHand => (
+                    RuntimeSpliceZoneChangeOp::ReturnOneToOwnerHand,
+                    &[Zone::Battlefield][..],
+                ),
+                SpliceZoneChangeOp::SacrificeOne => (
+                    RuntimeSpliceZoneChangeOp::SacrificeOne,
+                    &[Zone::Battlefield][..],
+                ),
+            };
+            let predicate = lower_object_predicate(
+                &zc.predicate_json,
+                zones,
+                ControllerRelation::ContextController,
+                true,
+                schema_version,
+                true,
+                false,
+            )?;
+            Some(RuntimeSpliceZoneChangeSpec {
+                choice_field: zc.choice_field,
+                count: zc.count,
+                operation,
+                predicate,
+            })
+        }
+    };
+    let tap = parsed.tap.map(|t| RuntimeSpliceTapCostSpec {
+        colors_all: t.colors_all,
+        count: t.count,
+        permanent_types: t.permanent_types,
+    });
+    let runtime_spec = RuntimeSpliceCostSpec {
+        quality,
+        mana: parsed.mana,
+        zone_change,
+        tap,
+    };
+    runtime_spec.validate().map_err(|e| err(e.to_string()))?;
+    Ok(runtime_spec)
+}
+
 
 #[cfg(test)]
 mod tests {
@@ -299,6 +366,69 @@ mod tests {
             }
         }));
         assert!(parse_splice_handler(6, &empty_splice).is_err());
+    }
+
+    #[test]
+    fn splice_instant_or_sorcery_and_zone_change_variants() {
+        let ios_splice = as_map(json!({
+            "event": "cast.cost",
+            "handler_id": "casting.cost.splice.v1",
+            "requires_complete_card_program": true,
+            "schema_version": 1,
+            "splice": {
+                "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": 2, "R": 0, "U": 1, "W": 0},
+                "quality": "instant_or_sorcery",
+                "schema_version": 1,
+                "zone_change": null
+            }
+        }));
+        let lowered = lower_splice_spec(6, &ios_splice).expect("valid instant_or_sorcery splice");
+        assert_eq!(lowered.quality, RuntimeSpliceQuality::InstantOrSorcery);
+        assert!(lowered.mana.is_some());
+        assert!(lowered.zone_change.is_none());
+        assert!(lowered.tap.is_none());
+
+        let bad_tap_schema = as_map(json!({
+            "event": "cast.cost",
+            "handler_id": "casting.cost.splice.v1",
+            "requires_complete_card_program": true,
+            "schema_version": 1,
+            "splice": {
+                "mana": null,
+                "quality": "arcane",
+                "schema_version": 2,
+                "tap": {
+                    "colors_all": ["W"],
+                    "count": 1,
+                    "kind": "fixed_tap",
+                    "permanent_types": ["creature"],
+                    "schema_version": 2
+                },
+                "zone_change": null
+            }
+        }));
+        assert!(parse_splice_handler(6, &bad_tap_schema).is_err());
+
+        let zero_tap_count = as_map(json!({
+            "event": "cast.cost",
+            "handler_id": "casting.cost.splice.v1",
+            "requires_complete_card_program": true,
+            "schema_version": 1,
+            "splice": {
+                "mana": null,
+                "quality": "arcane",
+                "schema_version": 2,
+                "tap": {
+                    "colors_all": ["W"],
+                    "count": 0,
+                    "kind": "fixed_tap",
+                    "permanent_types": ["creature"],
+                    "schema_version": 3
+                },
+                "zone_change": null
+            }
+        }));
+        assert!(parse_splice_handler(6, &zero_tap_count).is_err());
     }
 
 }

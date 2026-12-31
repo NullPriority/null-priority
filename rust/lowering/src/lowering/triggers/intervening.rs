@@ -3,16 +3,22 @@
 use _np_rules_native::game::artifacts::CardType;
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate, PowerBound};
 use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PlayerMaximumMetric, PreviousTurnSpellMode, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope, is_valid_player_maximum_subtype};
-use _np_rules_native::game::artifacts::trigger::PlayerRelation;
+use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};
+use _np_rules_native::game::artifacts::AbilityKind;
 use _np_rules_native::game::events::{Cardinality, InterveningCondition, SourceRoster, StepPlayer, SubjectRelation, Subscription, Timing, ZoneTiming};
 use _np_rules_native::game::scheduler::Step;
 use _np_rules_native::game::state::Zone;
 use serde_json::{Map, Value};
 use super::super::context::{LoweringResult, card_type_from_name, exact_keys as has_exact_keys};
+use super::super::input::AbilityIR;
 use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::lower_public_query;
 
-use super::common::{battlefield_predicate, exact_i32_value, exact_nonneg_i32_value, parse_normalized_counter_name};
+use super::common::{
+    battlefield_predicate, condition_opt, conjuncts, eligible_shell, exact_i32_value,
+    exact_nonneg_i32_value, has_modal_body, non_null_opt, parse_live_limit,
+    parse_normalized_counter_name,
+};
 
 pub(super) const QUERY_CONDITION_KEYS: &[&str] = &[
     "kind",
@@ -231,6 +237,101 @@ pub(super) fn lower_fixed_public_intervening(schema_version: u16, node: &Value) 
     };
     sub.validate().ok()?;
     Some(ic)
+}
+
+const STATE_TRIGGER_ENVELOPE_KEYS: &[&str] = &["field", "op", "value", "state_trigger"];
+const STATE_TRIGGER_BODY_KEYS: &[&str] = &["schema_version", "condition"];
+
+/// Lowers CR 603.8 `state.condition` triggers on the battlefield whose
+/// `fixed_public_state_trigger` payload lowers cleanly to a `PublicCondition`
+/// (and optional `fixed_public_state_condition` intervening-if guard).
+/// Fails closed (`Ok(None)`) on any unrecognized envelope or unrepresented
+/// `PublicCondition` shape.
+pub(super) fn lower_state_condition_subscription(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if schema_version < 6 || ability.event != "state.condition" {
+        return Ok(None);
+    }
+    let allow_modal = has_modal_body(ability, schema_version);
+    if !eligible_shell(
+        ability,
+        &["battlefield"],
+        !allow_modal,
+        true,
+        true,
+        true,
+        true,
+        false,
+    ) {
+        return Ok(None);
+    }
+    let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit)) else {
+        return Ok(None);
+    };
+    let clauses = conjuncts(condition_opt(ability));
+    if clauses.is_empty() || clauses.len() > 2 {
+        return Ok(None);
+    }
+
+    let mut state_condition: Option<PublicCondition> = None;
+    let mut intervening: Option<InterveningCondition> = None;
+    for clause in clauses {
+        let Some(map) = clause.as_object() else {
+            return Ok(None);
+        };
+        if has_exact_keys(map, STATE_TRIGGER_ENVELOPE_KEYS)
+            && map.get("field").and_then(Value::as_str) == Some("fixed_public_state_trigger")
+            && map.get("op").and_then(Value::as_str) == Some("truthy")
+            && map.get("value").and_then(Value::as_bool) == Some(true)
+        {
+            if state_condition.is_some() {
+                return Ok(None);
+            }
+            let Some(body) = map.get("state_trigger").and_then(Value::as_object) else {
+                return Ok(None);
+            };
+            if !has_exact_keys(body, STATE_TRIGGER_BODY_KEYS)
+                || exact_nonneg_i32_value(&body["schema_version"]).is_none_or(|sv| sv <= 0)
+            {
+                return Ok(None);
+            }
+            let Ok(cond) =
+                super::super::quantities::lower_public_condition(&body["condition"], schema_version)
+            else {
+                return Ok(None);
+            };
+            state_condition = Some(cond);
+        } else if map.get("field").and_then(Value::as_str) == Some("fixed_public_state_condition") {
+            if intervening.is_some() {
+                return Ok(None);
+            }
+            let Some(guard) = lower_fixed_public_intervening(schema_version, clause) else {
+                return Ok(None);
+            };
+            intervening = Some(guard);
+        } else {
+            return Ok(None);
+        }
+    }
+
+    let Some(condition) = state_condition else {
+        return Ok(None);
+    };
+    let sub = Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::StateCondition { condition },
+        cardinality: Cardinality::EachMember,
+        limit,
+        intervening,
+    };
+    if sub.validate().is_err() {
+        return Ok(None);
+    }
+    Ok(Some(AbilityKind::Triggered {
+        event: TriggerEvent::Subscription(sub),
+    }))
 }
 
 pub(super) fn lower_previous_turn_spell_intervening(
@@ -1030,6 +1131,216 @@ mod tests {
         );
         assert_eq!(
             lower_unique_player_maximum_intervening(6, &make_node("subtype:", 1, 4)),
+            None
+        );
+    }
+
+    fn make_state_ability(event_condition: Option<Value>) -> AbilityIR {
+        AbilityIR {
+            key: "test:state".into(),
+            ability_id: "test:state".into(),
+            face_id: Some("front".into()),
+            event: "state.condition".into(),
+            active_zone: "battlefield".into(),
+            destination: None,
+            trust_level: "trusted".into(),
+            requires_arbiter: false,
+            coverage: vec!["fixed-public-state-trigger".into()],
+            capability_dependencies: vec![],
+            effects: vec![json!({"op": "sacrifice_source"})],
+            modes: vec![],
+            handlers: vec![],
+            target_schema: None,
+            cost_schema: None,
+            event_condition,
+            trigger_limit: None,
+            provenance: json!({}),
+        }
+    }
+
+    #[test]
+    fn lowers_state_condition_query_life_and_counter_triggers() {
+        let no_swamps = json!({
+            "field": "fixed_public_state_trigger",
+            "op": "truthy",
+            "value": true,
+            "state_trigger": {
+                "schema_version": 1,
+                "condition": {
+                    "amount": 0,
+                    "counter_name": null,
+                    "kind": "query_count_at_most",
+                    "predicate": null,
+                    "quantity": {
+                        "counter_name": null,
+                        "exclude_attached_object": false,
+                        "exclude_source": false,
+                        "query": {
+                            "colors_all": [],
+                            "colors_any": [],
+                            "controller": null,
+                            "exclude_ref": null,
+                            "excluded_types": [],
+                            "include_phased_out": false,
+                            "keywords_all": [],
+                            "known_to_actor": null,
+                            "owner": null,
+                            "subtypes_all": ["swamp"],
+                            "supertypes_all": [],
+                            "tapped": null,
+                            "token": null,
+                            "types_all": ["land"],
+                            "types_any": [],
+                            "zones": ["battlefield"],
+                        },
+                        "schema_version": 1,
+                        "scope": "controller_zone",
+                    },
+                    "schema_version": 2,
+                },
+            },
+        });
+        let ab = make_state_ability(Some(no_swamps));
+        assert!(matches!(
+            lower_state_condition_subscription(6, &ab).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::StateCondition {
+                        condition: PublicCondition::QuantityAtMost { maximum: 0, .. },
+                    },
+                    intervening: None,
+                    ..
+                }),
+            })
+        ));
+        assert_eq!(lower_state_condition_subscription(5, &ab).unwrap(), None);
+
+        let opal = json!({
+            "all": [
+                {
+                    "field": "fixed_public_state_trigger",
+                    "op": "truthy",
+                    "value": true,
+                    "state_trigger": {
+                        "schema_version": 11,
+                        "condition": {
+                            "amount": 10,
+                            "counter_name": null,
+                            "kind": "controller_life_at_most",
+                            "schema_version": 1,
+                        },
+                    },
+                },
+                {
+                    "field": "fixed_public_state_condition",
+                    "op": "truthy",
+                    "value": true,
+                    "condition": {
+                        "amount": null,
+                        "counter_name": null,
+                        "kind": "source_matches_query",
+                        "predicate": {
+                            "colors_all": [],
+                            "colors_any": [],
+                            "controller": null,
+                            "exclude_ref": null,
+                            "excluded_types": [],
+                            "include_phased_out": false,
+                            "keywords_all": [],
+                            "known_to_actor": null,
+                            "owner": null,
+                            "subtypes_all": [],
+                            "supertypes_all": [],
+                            "tapped": null,
+                            "token": null,
+                            "types_all": ["enchantment"],
+                            "types_any": [],
+                            "zones": ["battlefield"],
+                        },
+                        "quantity": null,
+                        "schema_version": 2,
+                    },
+                },
+            ],
+        });
+        assert!(matches!(
+            lower_state_condition_subscription(6, &make_state_ability(Some(opal))).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::StateCondition {
+                        condition: PublicCondition::ControllerLifeAtMost { maximum: 10 },
+                    },
+                    intervening: Some(InterveningCondition::Public {
+                        condition: PublicCondition::ObjectMatches {
+                            subject: ConditionSubject::Source,
+                            ..
+                        },
+                    }),
+                    ..
+                }),
+            })
+        ));
+
+        let reactor = json!({
+            "field": "fixed_public_state_trigger",
+            "op": "truthy",
+            "value": true,
+            "state_trigger": {
+                "schema_version": 5,
+                "condition": {
+                    "amount": 20,
+                    "counter_name": "charge",
+                    "kind": "source_counter_at_least",
+                    "schema_version": 1,
+                },
+            },
+        });
+        assert!(matches!(
+            lower_state_condition_subscription(6, &make_state_ability(Some(reactor))).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::StateCondition {
+                        condition: PublicCondition::SourceCounterAtLeast { minimum: 20, .. },
+                    },
+                    ..
+                }),
+            })
+        ));
+    }
+
+    #[test]
+    fn rejects_unrepresented_state_condition_shapes() {
+        let hand_empty = json!({
+            "field": "fixed_public_state_trigger",
+            "op": "truthy",
+            "value": true,
+            "state_trigger": {
+                "schema_version": 9,
+                "condition": {
+                    "amount": 0,
+                    "counter_name": null,
+                    "kind": "any_player_hand_count_at_most",
+                    "schema_version": 1,
+                },
+            },
+        });
+        assert_eq!(
+            lower_state_condition_subscription(6, &make_state_ability(Some(hand_empty))).unwrap(),
+            None
+        );
+
+        let opp_power = json!({
+            "field": "fixed_public_state_trigger",
+            "op": "truthy",
+            "value": true,
+            "state_trigger": {
+                "schema_version": 8,
+                "opponent_power_at_least": 4,
+            },
+        });
+        assert_eq!(
+            lower_state_condition_subscription(6, &make_state_ability(Some(opp_power))).unwrap(),
             None
         );
     }

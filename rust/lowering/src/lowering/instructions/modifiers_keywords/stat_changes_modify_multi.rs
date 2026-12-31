@@ -1470,6 +1470,7 @@ mod tests {
             distinct_controllers: false,
             globally_distinct: false,
             different_from_groups: Vec::new(),
+            same_player_group: None,
         };
 
         let mod2 = as_map(json!({

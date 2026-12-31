@@ -346,6 +346,7 @@ pub(crate) fn lower_dies_observer_condition(
     let mut saw_owner = false;
     let mut saw_non_token = false;
     let mut saw_subtypes = false;
+    let mut saw_keywords = false;
     let mut saw_toughness = false;
     let mut saw_counter = false;
     let mut saw_creature_type = false;
@@ -423,6 +424,16 @@ pub(crate) fn lower_dies_observer_condition(
                 saw_subtypes = true;
                 filter.subtypes_any = subtypes;
             }
+            ("keywords", "contains_any") => {
+                if saw_keywords {
+                    return Ok(None);
+                }
+                let Some(keywords) = parse_nonempty_string_list(value) else {
+                    return Ok(None);
+                };
+                saw_keywords = true;
+                filter.keywords_any = keywords;
+            }
             ("controller", "eq") => {
                 if saw_controller || value.as_str() != Some("$source.controller") {
                     return Ok(None);
@@ -451,11 +462,17 @@ pub(crate) fn lower_dies_observer_condition(
                 saw_owner = true;
             }
             ("owner", "ne") => {
-                if saw_owner || value.as_str() != Some("$source.controller") {
+                if saw_owner {
                     return Ok(None);
                 }
+                match value.as_str() {
+                    Some("$source.owner") => filter.owner = DiesOwnerRelation::NotSourceOwner,
+                    Some("$source.controller") => {
+                        filter.owner = DiesOwnerRelation::NotSourceController
+                    }
+                    _ => return Ok(None),
+                }
                 saw_owner = true;
-                filter.owner = DiesOwnerRelation::NotSourceController;
             }
             ("token", "eq") => {
                 if saw_non_token || value.as_bool() != Some(false) {
@@ -523,6 +540,7 @@ pub(crate) fn lower_dies_observer_condition(
         || filter.owner != DiesOwnerRelation::Any
         || filter.non_token_only
         || !filter.subtypes_any.is_empty()
+        || !filter.keywords_any.is_empty()
         || filter.toughness.is_some()
         || filter.required_counter.is_some()
         || filter.source_dealt_damage_this_turn;
@@ -2657,5 +2675,81 @@ mod tests {
             .to_dies_observer()
             .expect("should convert cleanly to DiesObserverFilter");
         assert!(!dies.filter.source_dealt_damage_this_turn);
+    }
+
+    #[test]
+    fn trophy_hunter_keywords_and_not_source_owner_lower_to_dies_observer() {
+        let trophy_hunter = dies_ability(
+            "battlefield",
+            json!({
+                "all": [
+                    {
+                        "field": "source_dealt_damage_to_dead_incarnation_this_turn",
+                        "op": "eq",
+                        "value": true
+                    },
+                    {
+                        "field": "keywords",
+                        "op": "contains_any",
+                        "value": ["flying"]
+                    }
+                ]
+            }),
+        );
+        let lowered = lower_dies_observer(&trophy_hunter)
+            .expect("should not error")
+            .expect("should lower Trophy Hunter");
+        assert_eq!(lowered.source, SourceRoster::Battlefield);
+        assert_eq!(
+            lowered.filter,
+            DiesObserverFilter {
+                keywords_any: vec!["flying".to_string()],
+                source_dealt_damage_this_turn: true,
+                ..DiesObserverFilter::default()
+            }
+        );
+        assert_eq!(lowered.filter.validate(), Ok(()));
+
+        // owner != $source.owner lowers cleanly into DiesOwnerRelation::NotSourceOwner.
+        let not_owner = dies_ability(
+            "graveyard",
+            json!({"field": "owner", "op": "ne", "value": "$source.owner"}),
+        );
+        let lowered_owner = lower_dies_observer(&not_owner)
+            .expect("should not error")
+            .expect("should lower owner != $source.owner");
+        assert_eq!(lowered_owner.source, SourceRoster::Graveyard);
+        assert_eq!(
+            lowered_owner.filter,
+            DiesObserverFilter {
+                owner: DiesOwnerRelation::NotSourceOwner,
+                ..DiesObserverFilter::default()
+            }
+        );
+        assert_eq!(lowered_owner.filter.validate(), Ok(()));
+
+        // Adjacent fail-closed rejects: duplicate keywords, empty keywords, wrong op.
+        let dup_keywords = dies_ability(
+            "battlefield",
+            json!({
+                "all": [
+                    {"field": "keywords", "op": "contains_any", "value": ["flying"]},
+                    {"field": "keywords", "op": "contains_any", "value": ["reach"]}
+                ]
+            }),
+        );
+        assert_eq!(lower_dies_observer(&dup_keywords).unwrap(), None);
+
+        let empty_keywords = dies_ability(
+            "battlefield",
+            json!({"field": "keywords", "op": "contains_any", "value": []}),
+        );
+        assert_eq!(lower_dies_observer(&empty_keywords).unwrap(), None);
+
+        let wrong_op = dies_ability(
+            "battlefield",
+            json!({"field": "keywords", "op": "eq", "value": ["flying"]}),
+        );
+        assert_eq!(lower_dies_observer(&wrong_op).unwrap(), None);
     }
 }

@@ -213,6 +213,16 @@ pub enum DeclarationRestriction {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         maximum: Option<u32>,
     },
+    CantBlockMatching {
+        predicate: ObjectPredicate,
+    },
+    CantBlockPowerGreater,
+    CantBeBlockedWhileDefendingPlayerControls {
+        predicates_any: Vec<ObjectPredicate>,
+        minimum: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blocker_filter: Option<ObjectPredicate>,
+    },
 }
 
 impl DeclarationRestriction {
@@ -261,7 +271,10 @@ impl DeclarationRestriction {
             | Self::MustBeBlockedByAllIfAble
             | Self::CantAttackSourceController
             | Self::CantAttackOrBlockUnless { .. }
-            | Self::CantAttackUnlessDefendingPlayerControls { .. } => true,
+            | Self::CantAttackUnlessDefendingPlayerControls { .. }
+            | Self::CantBlockMatching { .. }
+            | Self::CantBlockPowerGreater
+            | Self::CantBeBlockedWhileDefendingPlayerControls { .. } => true,
         }
     }
 
@@ -357,6 +370,56 @@ impl DeclarationRestriction {
                     return Err(invalid_rule(
                         "Additional block capacity requires schema version 6 and a positive count",
                     ));
+                }
+                Ok(())
+            }
+            Self::CantBlockPowerGreater => {
+                if schema_version < 6 {
+                    return Err(invalid_rule(
+                        "Source-relative block prohibition requires schema version 6",
+                    ));
+                }
+                Ok(())
+            }
+            Self::CantBlockMatching { predicate } => {
+                predicate.validate()?;
+                if schema_version < 6
+                    || predicate.zones != [Zone::Battlefield]
+                    || !predicate.types_all.contains(&CardType::Creature)
+                {
+                    return Err(invalid_rule(
+                        "Filtered block prohibition requires schema version 6 and a battlefield creature predicate",
+                    ));
+                }
+                Ok(())
+            }
+            Self::CantBeBlockedWhileDefendingPlayerControls {
+                predicates_any,
+                minimum,
+                blocker_filter,
+            } => {
+                if schema_version < 6 || predicates_any.is_empty() || *minimum == 0 {
+                    return Err(invalid_rule(
+                        "Defending-player conditional block evasion requires schema version 6, a non-empty predicate list, and positive minimum",
+                    ));
+                }
+                for predicate in predicates_any {
+                    predicate.validate()?;
+                    if predicate.zones != [Zone::Battlefield] {
+                        return Err(invalid_rule(
+                            "Defending-player conditional block evasion predicates must target battlefield",
+                        ));
+                    }
+                }
+                if let Some(filter) = blocker_filter {
+                    filter.validate()?;
+                    if filter.zones != [Zone::Battlefield]
+                        || !filter.types_all.contains(&CardType::Creature)
+                    {
+                        return Err(invalid_rule(
+                            "Defending-player conditional blocker filter must target battlefield creatures",
+                        ));
+                    }
                 }
                 Ok(())
             }
@@ -771,6 +834,28 @@ pub fn block_evasion_rejection(
         return Some(BlockRejection::CantBlock);
     }
     for rule in &blocker.declaration_rules {
+        match rule {
+            DeclarationRestriction::CantBlockMatching { predicate }
+                if matches(
+                    attacker,
+                    predicate,
+                    MatchContext {
+                        controller: blocker.controller,
+                        source: Some(blocker.reference),
+                    },
+                ) =>
+            {
+                return Some(BlockRejection::CantBlock);
+            }
+            DeclarationRestriction::CantBlockPowerGreater => {
+                if let (Some(attacker_power), Some(blocker_power)) = (attacker.power, blocker.power)
+                    && attacker_power > blocker_power
+                {
+                    return Some(BlockRejection::CantBlock);
+                }
+            }
+            _ => {}
+        }
         if let DeclarationRestriction::BlockOnly { allow } = rule
             && !matches(
                 attacker,
@@ -824,6 +909,9 @@ pub fn block_evasion_rejection(
             | DeclarationRestriction::BlockOnly { .. }
             | DeclarationRestriction::CantAttackOrBlockUnless { .. }
             | DeclarationRestriction::CantAttackUnlessDefendingPlayerControls { .. }
+            | DeclarationRestriction::CantBlockMatching { .. }
+            | DeclarationRestriction::CantBlockPowerGreater
+            | DeclarationRestriction::CantBeBlockedWhileDefendingPlayerControls { .. }
             | DeclarationRestriction::Flying
             | DeclarationRestriction::Shadow
             | DeclarationRestriction::Horsemanship

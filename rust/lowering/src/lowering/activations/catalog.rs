@@ -54,6 +54,12 @@ pub(super) const SELECTED_ZONE_CHANGE_CAPABILITY: &str = "activation.selected_zo
 
 pub(super) const SELECTED_TAP_CAPABILITY: &str = "activation.selected_tap.fixed";
 
+pub(super) const SELECTED_COUNTER_COST_CAPABILITY: &str = "activation.selected_counter_removal.fixed";
+
+pub(super) const SELECTED_PERMANENT_COUNTER_COST_CAPABILITY: &str = "activation.selected_counter_removal.any_kind";
+
+pub(super) const DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY: &str = "activation.selected_counter_removal.distributed_two";
+
 pub(super) const SOURCE_COUNTER_CAPABILITY: &str = "activation.source_counter_removal.fixed";
 
 pub(super) const SOURCE_COUNTER_ANY_KIND_CAPABILITY: &str = "activation.source_counter_removal.any_kind";
@@ -749,4 +755,435 @@ pub(super) fn describe_unported_catalog_field(raw: &Map<String, Value>) -> Optio
         return Some("complex_symbols (missing from ActivationCost)");
     }
     None
+}
+
+pub(super) const ACTIVATION_PERMISSION_EVENT: &str = "activation.permission";
+
+pub(super) const HANDLER_ACTIVATION_FIXED_PUBLIC: &str = "restriction.activation.fixed-public.v1";
+
+pub(super) const HANDLER_ACTIVATION_CHOSEN_NAME_NONMANA: &str =
+    "restriction.activation.chosen-name-nonmana.v1";
+
+pub(super) const CAP_ACTIVATION_FIXED_PUBLIC: &str = "activation.restriction.fixed_public_query";
+
+pub(super) const CAP_ACTIVATION_CHOSEN_NAME_NONMANA: &str =
+    "activation.restriction.chosen_name_nonmana";
+
+pub(super) const CAP_ACTIONS_STATIC_PLAYER: &str = "actions.restriction.static_player";
+
+pub(super) const CAP_UNTAP_STEP_STATIC: &str = "untap.step.static_participation";
+
+const FIXED_PUBLIC_BAN_KEYS: &[&str] = &[
+    "ability_scope",
+    "controller_relation",
+    "event",
+    "handler_id",
+    "predicate",
+    "prevents_untap",
+    "schema_version",
+    "subject_relation",
+];
+
+const FIXED_PUBLIC_BAN_KEYS_WITH_PLAYER: &[&str] = &[
+    "ability_scope",
+    "controller_relation",
+    "event",
+    "handler_id",
+    "player_restriction",
+    "predicate",
+    "prevents_untap",
+    "schema_version",
+    "subject_relation",
+];
+
+const CHOSEN_NAME_NONMANA_KEYS: &[&str] = &[
+    "ability_scope",
+    "event",
+    "handler_id",
+    "schema_version",
+    "source_name_relation",
+];
+
+const PLAYER_RESTRICTION_KEYS: &[&str] = &["kind", "schema_version"];
+
+const PREDICATE_KEYS: &[&str] = &[
+    "colors_all",
+    "colors_any",
+    "controller",
+    "exclude_ref",
+    "excluded_types",
+    "include_phased_out",
+    "keywords_all",
+    "known_to_actor",
+    "owner",
+    "subtypes_all",
+    "supertypes_all",
+    "tapped",
+    "token",
+    "types_all",
+    "types_any",
+    "zones",
+];
+
+const VALID_CARD_TYPES: &[&str] = &[
+    "artifact",
+    "battle",
+    "creature",
+    "enchantment",
+    "instant",
+    "kindred",
+    "land",
+    "planeswalker",
+    "sorcery",
+];
+
+/// Closed scope of activated abilities prohibited by an `activation.permission` rule.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ActivationBanScope {
+    All,
+    Nonmana,
+    NonmanaNonloyalty,
+    Loyalty,
+    Cycling,
+}
+
+impl ActivationBanScope {
+    fn parse(raw: &str) -> LoweringResult<Self> {
+        match raw {
+            "all" => Ok(Self::All),
+            "nonmana" => Ok(Self::Nonmana),
+            "nonmana_nonloyalty" => Ok(Self::NonmanaNonloyalty),
+            "loyalty" => Ok(Self::Loyalty),
+            "cycling" => Ok(Self::Cycling),
+            other => Err(LoweringError::native(format!(
+                "unsupported activation.permission ability_scope {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Controller relation checked between the affected source and the ban source.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ActivationBanControllerRelation {
+    Any,
+    SourceOpponents,
+}
+
+impl ActivationBanControllerRelation {
+    fn parse(raw: &str) -> LoweringResult<Self> {
+        match raw {
+            "any" => Ok(Self::Any),
+            "source_opponents" => Ok(Self::SourceOpponents),
+            other => Err(LoweringError::native(format!(
+                "unsupported activation.permission controller_relation {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Subject relation selecting which activated ability source or actor is restricted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ActivationBanSubjectRelation {
+    Query,
+    EnchantedObject,
+    EnchantedPlayer,
+    Actor,
+    ChosenName,
+}
+
+impl ActivationBanSubjectRelation {
+    fn parse(raw: &str) -> LoweringResult<Self> {
+        match raw {
+            "query" => Ok(Self::Query),
+            "enchanted_object" => Ok(Self::EnchantedObject),
+            "enchanted_player" => Ok(Self::EnchantedPlayer),
+            "actor" => Ok(Self::Actor),
+            "chosen_name" => Ok(Self::ChosenName),
+            other => Err(LoweringError::native(format!(
+                "unsupported activation.permission subject_relation {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Closed player-turn restriction attached to `restriction.activation.fixed-public.v1`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ActivationBanPlayerRestriction {
+    SourceTurnOpponents,
+    ActorOtherTurn,
+}
+
+impl ActivationBanPlayerRestriction {
+    fn parse(value: &Value) -> LoweringResult<Self> {
+        let map = value.as_object().ok_or_else(|| {
+            LoweringError::native("activation.permission player_restriction must be an object")
+        })?;
+        check_exact_keys(map, PLAYER_RESTRICTION_KEYS, "player_restriction")?;
+        if !is_version_one(map.get("schema_version").unwrap_or(&Value::Null)) {
+            return Err(LoweringError::native(
+                "activation.permission player_restriction requires schema_version == 1",
+            ));
+        }
+        match exact_str(
+            map.get("kind").unwrap_or(&Value::Null),
+            "player_restriction.kind",
+        )? {
+            "source_turn_opponents" => Ok(Self::SourceTurnOpponents),
+            "actor_other_turn" => Ok(Self::ActorOtherTurn),
+            other => Err(LoweringError::native(format!(
+                "unsupported activation.permission player_restriction.kind {other:?}"
+            ))),
+        }
+    }
+}
+
+/// Typed static activation prohibition lowered from `event == "activation.permission"`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ActivationBanSpec {
+    pub scope: ActivationBanScope,
+    pub controller_relation: ActivationBanControllerRelation,
+    pub subject_relation: ActivationBanSubjectRelation,
+    pub predicate_types_any: Vec<String>,
+    pub predicate_zones: Vec<String>,
+    pub prevents_untap: bool,
+    pub player_restriction: Option<ActivationBanPlayerRestriction>,
+}
+
+fn check_exact_keys(map: &Map<String, Value>, expected: &[&str], label: &str) -> LoweringResult<()> {
+    if map.len() != expected.len() || !expected.iter().all(|key| map.contains_key(*key)) {
+        return Err(LoweringError::native(format!(
+            "activation.permission {label} has unexpected keys"
+        )));
+    }
+    Ok(())
+}
+
+fn require_capability(ability: &AbilityIR, capability: &str, handler: &str) -> LoweringResult<()> {
+    if !ability
+        .capability_dependencies
+        .iter()
+        .any(|dep| dep == capability)
+    {
+        return Err(LoweringError::native(format!(
+            "{handler} requires capability {capability:?}"
+        )));
+    }
+    Ok(())
+}
+
+fn require_empty_array(map: &Map<String, Value>, key: &str) -> LoweringResult<()> {
+    match map.get(key) {
+        Some(Value::Array(items)) if items.is_empty() => Ok(()),
+        _ => Err(LoweringError::native(format!(
+            "activation.permission predicate.{key} must be an empty array"
+        ))),
+    }
+}
+
+fn require_null_field(map: &Map<String, Value>, key: &str) -> LoweringResult<()> {
+    match map.get(key) {
+        Some(Value::Null) => Ok(()),
+        _ => Err(LoweringError::native(format!(
+            "activation.permission predicate.{key} must be null"
+        ))),
+    }
+}
+
+fn parse_public_predicate(value: &Value) -> LoweringResult<(Vec<String>, Vec<String>)> {
+    let map = value.as_object().ok_or_else(|| {
+        LoweringError::native("activation.permission predicate must be an object")
+    })?;
+    check_exact_keys(map, PREDICATE_KEYS, "predicate")?;
+    for key in [
+        "colors_all",
+        "colors_any",
+        "excluded_types",
+        "keywords_all",
+        "subtypes_all",
+        "supertypes_all",
+        "types_all",
+    ] {
+        require_empty_array(map, key)?;
+    }
+    for key in [
+        "controller",
+        "exclude_ref",
+        "known_to_actor",
+        "owner",
+        "tapped",
+        "token",
+    ] {
+        require_null_field(map, key)?;
+    }
+    if map.get("include_phased_out") != Some(&Value::Bool(false)) {
+        return Err(LoweringError::native(
+            "activation.permission predicate.include_phased_out must be false",
+        ));
+    }
+    let types_any = map
+        .get("types_any")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            LoweringError::native("activation.permission predicate.types_any must be an array")
+        })?
+        .iter()
+        .map(|entry| {
+            let ty = exact_str(entry, "predicate.types_any[]")?;
+            if !VALID_CARD_TYPES.contains(&ty) {
+                return Err(LoweringError::native(format!(
+                    "unsupported activation.permission card type {ty:?}"
+                )));
+            }
+            Ok(ty.to_string())
+        })
+        .collect::<LoweringResult<Vec<_>>>()?;
+    let zones = map
+        .get("zones")
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            LoweringError::native("activation.permission predicate.zones must be an array")
+        })?
+        .iter()
+        .map(|entry| {
+            let zone = exact_str(entry, "predicate.zones[]")?;
+            if zone != "battlefield" {
+                return Err(LoweringError::native(format!(
+                    "unsupported activation.permission zone {zone:?}"
+                )));
+            }
+            Ok(zone.to_string())
+        })
+        .collect::<LoweringResult<Vec<_>>>()?;
+    Ok((types_any, zones))
+}
+
+/// Lower a schema-v6 `activation.permission` static prohibition handler envelope.
+///
+/// Returns `Ok(None)` when `ability.event` is not `"activation.permission"`.
+pub fn parse_activation_permission_rule(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<ActivationBanSpec>> {
+    if ability.event != ACTIVATION_PERMISSION_EVENT {
+        return Ok(None);
+    }
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "activation.permission requires schema-v6",
+        ));
+    }
+    if ability.active_zone != "battlefield" {
+        return Err(LoweringError::native(
+            "activation.permission requires a battlefield static ability",
+        ));
+    }
+    if ability.handlers.len() != 1 {
+        return Err(LoweringError::native(
+            "activation.permission requires exactly one handler",
+        ));
+    }
+    let map = ability.handlers[0].as_object().ok_or_else(|| {
+        LoweringError::native("activation.permission handler must be an object")
+    })?;
+    if exact_str(map.get("event").unwrap_or(&Value::Null), "event")? != ACTIVATION_PERMISSION_EVENT
+    {
+        return Err(LoweringError::native(
+            "activation.permission handler event mismatch",
+        ));
+    }
+    if !is_version_one(map.get("schema_version").unwrap_or(&Value::Null)) {
+        return Err(LoweringError::native(
+            "activation.permission handler requires schema_version == 1",
+        ));
+    }
+    let hid = exact_str(map.get("handler_id").unwrap_or(&Value::Null), "handler_id")?;
+    match hid {
+        HANDLER_ACTIVATION_FIXED_PUBLIC => {
+            require_capability(ability, CAP_ACTIVATION_FIXED_PUBLIC, hid)?;
+            let has_player = map.contains_key("player_restriction");
+            let expected_keys = if has_player {
+                FIXED_PUBLIC_BAN_KEYS_WITH_PLAYER
+            } else {
+                FIXED_PUBLIC_BAN_KEYS
+            };
+            check_exact_keys(map, expected_keys, hid)?;
+            let scope = ActivationBanScope::parse(exact_str(
+                map.get("ability_scope").unwrap_or(&Value::Null),
+                "ability_scope",
+            )?)?;
+            let controller_relation = ActivationBanControllerRelation::parse(exact_str(
+                map.get("controller_relation").unwrap_or(&Value::Null),
+                "controller_relation",
+            )?)?;
+            let subject_relation = ActivationBanSubjectRelation::parse(exact_str(
+                map.get("subject_relation").unwrap_or(&Value::Null),
+                "subject_relation",
+            )?)?;
+            let prevents_untap = exact_bool(
+                map.get("prevents_untap").unwrap_or(&Value::Null),
+                "prevents_untap",
+            )?;
+            if prevents_untap {
+                require_capability(ability, CAP_UNTAP_STEP_STATIC, hid)?;
+            }
+            let player_restriction = if let Some(raw) = map.get("player_restriction") {
+                require_capability(ability, CAP_ACTIONS_STATIC_PLAYER, hid)?;
+                Some(ActivationBanPlayerRestriction::parse(raw)?)
+            } else {
+                None
+            };
+            let (predicate_types_any, predicate_zones) =
+                parse_public_predicate(map.get("predicate").unwrap_or(&Value::Null))?;
+            if subject_relation == ActivationBanSubjectRelation::Query
+                && (predicate_types_any.is_empty() || predicate_zones.is_empty())
+            {
+                return Err(LoweringError::native(
+                    "activation.permission query subject requires non-empty types_any and zones",
+                ));
+            }
+            Ok(Some(ActivationBanSpec {
+                scope,
+                controller_relation,
+                subject_relation,
+                predicate_types_any,
+                predicate_zones,
+                prevents_untap,
+                player_restriction,
+            }))
+        }
+        HANDLER_ACTIVATION_CHOSEN_NAME_NONMANA => {
+            require_capability(ability, CAP_ACTIVATION_CHOSEN_NAME_NONMANA, hid)?;
+            check_exact_keys(map, CHOSEN_NAME_NONMANA_KEYS, hid)?;
+            let scope = ActivationBanScope::parse(exact_str(
+                map.get("ability_scope").unwrap_or(&Value::Null),
+                "ability_scope",
+            )?)?;
+            if scope != ActivationBanScope::Nonmana {
+                return Err(LoweringError::native(
+                    "restriction.activation.chosen-name-nonmana.v1 requires ability_scope == \"nonmana\"",
+                ));
+            }
+            if exact_str(
+                map.get("source_name_relation").unwrap_or(&Value::Null),
+                "source_name_relation",
+            )? != "chosen_name"
+            {
+                return Err(LoweringError::native(
+                    "restriction.activation.chosen-name-nonmana.v1 requires source_name_relation == \"chosen_name\"",
+                ));
+            }
+            Ok(Some(ActivationBanSpec {
+                scope: ActivationBanScope::Nonmana,
+                controller_relation: ActivationBanControllerRelation::Any,
+                subject_relation: ActivationBanSubjectRelation::ChosenName,
+                predicate_types_any: Vec::new(),
+                predicate_zones: Vec::new(),
+                prevents_untap: false,
+                player_restriction: None,
+            }))
+        }
+        other => Err(LoweringError::native(format!(
+            "unsupported activation.permission handler_id {other:?}"
+        ))),
+    }
 }

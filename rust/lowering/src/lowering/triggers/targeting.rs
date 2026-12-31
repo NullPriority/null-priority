@@ -1,7 +1,8 @@
-//! `object.became_target` lowering (67 findings / 66 distinct cards).
+//! `object.became_target` (67 findings / 66 distinct cards) and
+//! `player.committed_crime` / `crime.committed` (17 IDs) lowering.
 //!
-//! Emits typed [`BecameTargetSpec`] and lowers `object.became_target` to
-//! `Timing::BecameTarget`.
+//! Emits typed [`BecameTargetSpec`] -> `Timing::BecameTarget` and typed
+//! [`CommittedCrimeSpec`] -> `Timing::CommittedCrime`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -36,6 +37,30 @@ pub(crate) fn lower_became_target_hook(
         return Ok(None);
     }
     let spec = parse_became_target_spec(schema_version, ability)?;
+    let sub = spec.to_runtime_subscription()?;
+    let event = TriggerEvent::Subscription(sub);
+    if !event.is_closed() {
+        return Ok(None);
+    }
+    Ok(Some(
+        _np_rules_native::game::artifacts::AbilityKind::Triggered { event },
+    ))
+}
+
+/// Hook for `player.committed_crime` / `crime.committed` inside `lowering/triggers/mod.rs`.
+///
+/// Parses the typed [`CommittedCrimeSpec`] and lowers it to `Timing::CommittedCrime`.
+pub(crate) fn lower_committed_crime_hook(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKindPlaceholder>> {
+    if !matches!(
+        ability.event.as_str(),
+        "player.committed_crime" | "crime.committed"
+    ) {
+        return Ok(None);
+    }
+    let spec = parse_committed_crime_spec(schema_version, ability)?;
     let sub = spec.to_runtime_subscription()?;
     let event = TriggerEvent::Subscription(sub);
     if !event.is_closed() {
@@ -394,6 +419,138 @@ fn parse_stack_kind_list(value: &Value) -> LoweringResult<Vec<StackKindFilter>> 
 }
 
 // ---------------------------------------------------------------------------
+// 2. `player.committed_crime` / `crime.committed` typed spec (17 IDs)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub(crate) struct CommittedCrimeSpec {
+    pub(crate) source_zone: SourceRoster,
+    #[serde(default)]
+    pub(crate) actor: PlayerRelation,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) during_controller_turn: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) limit: Option<UsageLimit>,
+}
+
+impl CommittedCrimeSpec {
+    pub(crate) fn to_runtime_timing(&self) -> Timing {
+        Timing::CommittedCrime {
+            actor: self.actor,
+            during_controller_turn: self.during_controller_turn,
+        }
+    }
+
+    pub(crate) fn to_runtime_subscription(&self) -> LoweringResult<Subscription> {
+        build_sub(self.source_zone, self.to_runtime_timing(), false, self.limit)
+    }
+}
+
+/// Parse a `player.committed_crime` or `crime.committed` ability into a
+/// lossless [`CommittedCrimeSpec`].
+pub(crate) fn parse_committed_crime_spec(
+    schema_version: u16,
+    ability: &AbilityIR,
+) -> LoweringResult<CommittedCrimeSpec> {
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "player.committed_crime lowering requires schema-v6",
+        ));
+    }
+    let is_legacy_alias = match ability.event.as_str() {
+        "player.committed_crime" => false,
+        "crime.committed" => true,
+        other => {
+            return Err(LoweringError::native(format!(
+                "expected event `player.committed_crime` or `crime.committed`, got `{other}`"
+            )));
+        }
+    };
+    let source_zone = match ability.active_zone.as_str() {
+        "battlefield" => SourceRoster::Battlefield,
+        "graveyard" if !is_legacy_alias => SourceRoster::Graveyard,
+        other => {
+            return Err(LoweringError::native(format!(
+                "{} does not support active_zone `{other}`",
+                ability.event
+            )));
+        }
+    };
+    if ability.has_coverage(COVERAGE_BATCH) || ability.has_coverage(COVERAGE_INTERVENING) {
+        return Err(LoweringError::native(format!(
+            "{} does not accept batch or intervening coverage flags",
+            ability.event
+        )));
+    }
+    let limit = parse_usage_limit(non_null_opt(&ability.trigger_limit))?;
+
+    if is_legacy_alias {
+        if condition_opt(ability).is_some() {
+            return Err(LoweringError::native(
+                "crime.committed does not accept an event_condition",
+            ));
+        }
+        return Ok(CommittedCrimeSpec {
+            source_zone,
+            actor: PlayerRelation::Controller,
+            during_controller_turn: false,
+            limit,
+        });
+    }
+
+    let mut actor: Option<PlayerRelation> = None;
+    let mut during_controller_turn = false;
+    if let Some(condition) = condition_opt(ability) {
+        let clauses = flatten_all(condition).ok_or_else(|| {
+            LoweringError::native(
+                "player.committed_crime event_condition must be a flat conjunction",
+            )
+        })?;
+        for clause in clauses {
+            if let Some(val) = is_atom(clause, "player", "eq") {
+                let valid_ref = match source_zone {
+                    SourceRoster::Graveyard => {
+                        val.as_str() == Some("$source.owner") || is_source_controller(val)
+                    }
+                    _ => is_source_controller(val),
+                };
+                if !valid_ref || actor.is_some() {
+                    return Err(LoweringError::native(
+                        "unsupported or duplicate player eq clause on player.committed_crime",
+                    ));
+                }
+                actor = Some(PlayerRelation::Controller);
+            } else if let Some(val) = is_atom(clause, "player", "ne") {
+                if !is_source_controller(val) || actor.is_some() {
+                    return Err(LoweringError::native(
+                        "unsupported or duplicate player ne clause on player.committed_crime",
+                    ));
+                }
+                actor = Some(PlayerRelation::Opponent);
+            } else if let Some(val) = is_atom(clause, "active_player", "eq") {
+                if !is_source_controller(val) || during_controller_turn {
+                    return Err(LoweringError::native(
+                        "unsupported or duplicate active_player eq clause on player.committed_crime",
+                    ));
+                }
+                during_controller_turn = true;
+            } else {
+                return Err(LoweringError::native(format!(
+                    "unsupported player.committed_crime event_condition clause: {clause}"
+                )));
+            }
+        }
+    }
+
+    Ok(CommittedCrimeSpec {
+        source_zone,
+        actor: actor.unwrap_or(PlayerRelation::Any),
+        during_controller_turn,
+        limit,
+    })
+}
+
+// ---------------------------------------------------------------------------
 // Focused unit tests
 // ---------------------------------------------------------------------------
 
@@ -613,5 +770,134 @@ mod tests {
             resolve_became_target_frequency(true, Some(UsageLimit::OncePerTurnEventIncarnation))
                 .is_err()
         );
+    }
+
+    #[test]
+    fn committed_crime_variants_lower_cleanly() {
+        // Controller once-per-turn (Bandit's Haul / Vadmir shape)
+        let mut own_opt = make_ability(
+            "player.committed_crime",
+            "battlefield",
+            json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+        );
+        own_opt.trigger_limit = Some(json!({"kind": "once_per_turn", "schema_version": 1}));
+        let kind = lower_committed_crime_hook(6, &own_opt)
+            .expect("ok")
+            .expect("lowered");
+        match kind {
+            _np_rules_native::game::artifacts::AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(sub),
+            } => {
+                assert_eq!(sub.source, SourceRoster::Battlefield);
+                assert_eq!(
+                    sub.timing,
+                    Timing::CommittedCrime {
+                        actor: PlayerRelation::Controller,
+                        during_controller_turn: false,
+                    }
+                );
+                assert_eq!(sub.limit, Some(UsageLimit::OncePerTurnLiveIncarnation));
+            }
+            other => panic!("expected TriggerEvent::Subscription, got {other:?}"),
+        }
+
+        // Opponent commits a crime (Patrolling Peacemaker shape)
+        let opp = make_ability(
+            "player.committed_crime",
+            "battlefield",
+            json!({"field": "player", "op": "ne", "value": "$source.controller"}),
+        );
+        let spec = parse_committed_crime_spec(6, &opp).expect("opponent crime spec");
+        assert_eq!(spec.source_zone, SourceRoster::Battlefield);
+        assert_eq!(spec.actor, PlayerRelation::Opponent);
+        assert!(!spec.during_controller_turn);
+
+        // During controller's turn (Overzealous Muscle shape)
+        let during = make_ability(
+            "player.committed_crime",
+            "battlefield",
+            json!({"all": [
+                {"field": "player", "op": "eq", "value": "$source.controller"},
+                {"field": "active_player", "op": "eq", "value": "$source.controller"}
+            ]}),
+        );
+        let dspec = parse_committed_crime_spec(6, &during).expect("during-turn crime spec");
+        assert_eq!(dspec.actor, PlayerRelation::Controller);
+        assert!(dspec.during_controller_turn);
+
+        // Any player commits a crime (no event_condition)
+        let any_ab = AbilityIR {
+            event: "player.committed_crime".to_string(),
+            active_zone: "battlefield".to_string(),
+            event_condition: None,
+            ..AbilityIR::default()
+        };
+        let aspec = parse_committed_crime_spec(6, &any_ab).expect("any-player crime spec");
+        assert_eq!(aspec.actor, PlayerRelation::Any);
+        assert!(!aspec.during_controller_turn);
+
+        // Graveyard owner (Forsaken Miner shape)
+        let gy = make_ability(
+            "player.committed_crime",
+            "graveyard",
+            json!({"field": "player", "op": "eq", "value": "$source.owner"}),
+        );
+        let gspec = parse_committed_crime_spec(6, &gy).expect("graveyard crime spec");
+        assert_eq!(gspec.source_zone, SourceRoster::Graveyard);
+        assert_eq!(gspec.actor, PlayerRelation::Controller);
+
+        // Legacy alias `crime.committed` (Kaervek, the Punisher shape)
+        let alias = AbilityIR {
+            event: "crime.committed".to_string(),
+            active_zone: "battlefield".to_string(),
+            event_condition: None,
+            ..AbilityIR::default()
+        };
+        let kspec = parse_committed_crime_spec(6, &alias).expect("crime.committed alias spec");
+        assert_eq!(kspec.source_zone, SourceRoster::Battlefield);
+        assert_eq!(kspec.actor, PlayerRelation::Controller);
+        assert!(!kspec.during_controller_turn);
+    }
+
+    #[test]
+    fn committed_crime_rejects_invalid_envelopes() {
+        let dup_player = make_ability(
+            "player.committed_crime",
+            "battlefield",
+            json!({"all": [
+                {"field": "player", "op": "eq", "value": "$source.controller"},
+                {"field": "player", "op": "ne", "value": "$source.controller"}
+            ]}),
+        );
+        assert!(parse_committed_crime_spec(6, &dup_player).is_err());
+
+        let bad_clause = make_ability(
+            "player.committed_crime",
+            "battlefield",
+            json!({"field": "unknown", "op": "eq", "value": "$source.controller"}),
+        );
+        assert!(parse_committed_crime_spec(6, &bad_clause).is_err());
+
+        let bad_zone = make_ability(
+            "player.committed_crime",
+            "hand",
+            json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+        );
+        assert!(parse_committed_crime_spec(6, &bad_zone).is_err());
+
+        let bad_alias_zone = AbilityIR {
+            event: "crime.committed".to_string(),
+            active_zone: "graveyard".to_string(),
+            event_condition: None,
+            ..AbilityIR::default()
+        };
+        assert!(parse_committed_crime_spec(6, &bad_alias_zone).is_err());
+
+        let bad_schema = make_ability(
+            "player.committed_crime",
+            "battlefield",
+            json!({"field": "player", "op": "eq", "value": "$source.controller"}),
+        );
+        assert!(parse_committed_crime_spec(5, &bad_schema).is_err());
     }
 }

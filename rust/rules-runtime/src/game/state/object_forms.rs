@@ -480,22 +480,22 @@ impl FaceDownForm {
 /// Fail-closed metadata describing a face-down permanent's form and turn-face-up eligibility.
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct FaceDownMetadata {
-    pub form: FaceDownForm,
+pub(crate) struct FaceDownMetadata {
+    pub(super) form: FaceDownForm,
     /// Explicit turn-face-up cost for Morph / Disguise / Megamorph (must be `None` for Manifest / Cloak).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub turn_face_up_cost: Option<ManaCost>,
+    pub(super) turn_face_up_cost: Option<ManaCost>,
     /// Whether this face-down permanent currently qualifies for a turn-face-up special action.
-    pub can_turn_face_up: bool,
+    pub(super) can_turn_face_up: bool,
     /// Whether the underlying card is a permanent card (Manifest / Cloak eligibility).
-    pub card_is_permanent: bool,
+    pub(super) card_is_permanent: bool,
     /// Whether the underlying card is a creature card (Manifest / Cloak printed-cost eligibility).
-    pub card_is_creature: bool,
+    pub(super) card_is_creature: bool,
 }
 
 impl FaceDownMetadata {
     /// Construct validated face-down metadata from a card's printed definition.
-    pub fn from_definition(
+    pub(super) fn from_definition(
         form: FaceDownForm,
         definition: &CardDefinition,
         turn_face_up_cost: Option<ManaCost>,
@@ -532,7 +532,7 @@ impl FaceDownMetadata {
     }
 
     /// Fail-closed invariant check for face-down metadata.
-    pub fn validate(&self) -> Result<(), StateError> {
+    pub(super) fn validate(&self) -> Result<(), StateError> {
         if self.card_is_creature && !self.card_is_permanent {
             return Err(StateError::InvalidSnapshot(
                 "creature card must be classified as a permanent card",
@@ -563,7 +563,7 @@ impl FaceDownMetadata {
     }
 }
 
-pub fn is_permanent_definition(definition: &CardDefinition) -> bool {
+pub(super) fn is_permanent_definition(definition: &CardDefinition) -> bool {
     definition.card_types.iter().any(|kind| {
         matches!(
             kind,

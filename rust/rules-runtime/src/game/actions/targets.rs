@@ -9,7 +9,7 @@ use crate::game::artifacts::protection::{
     ProtectionQuality, ProtectionSubject, eval_protection, matches_hexproof_quality,
 };
 use crate::game::artifacts::action_targets::StackAbilityKind;
-use crate::game::artifacts::object_predicate::DamageHistoryFilter;
+use crate::game::artifacts::object_predicate::{ControllerSeatBinding, DamageHistoryFilter};
 use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, CardType, Catalog, Keyword, ManaColor, ManaCost,
     ObjectPredicate, SeatRelation, TargetRequirement,
@@ -55,6 +55,7 @@ impl TargetContext {
 struct TargetQuery {
     context: TargetContext,
     trigger: Option<TriggerContext>,
+    target_player: Option<SeatId>,
 }
 
 impl TargetQuery {
@@ -62,6 +63,7 @@ impl TargetQuery {
         Self {
             context,
             trigger: None,
+            target_player: None,
         }
     }
 
@@ -73,7 +75,13 @@ impl TargetQuery {
                 source_stack: None,
             },
             trigger: Some(trigger.context),
+            target_player: None,
         }
+    }
+
+    fn with_target_player(mut self, target_player: Option<SeatId>) -> Self {
+        self.target_player = target_player;
+        self
     }
 
     fn triggered(self, state: &State) -> Option<TriggerContext> {
@@ -231,6 +239,7 @@ fn blocked_by_battlefield_abilities(
 fn predicate_needs_live_fields(predicate: &ObjectPredicate) -> bool {
     predicate.counter_absence.is_some()
         || predicate.commander.is_some()
+        || predicate.controller_seat.is_some()
         || predicate
             .owner
             .is_some_and(|relation| relation != SeatRelation::Any)
@@ -345,6 +354,7 @@ fn matches_object_predicate(
     facts: &CharacteristicFacts,
     predicate: &ObjectPredicate,
     context: MatchContext,
+    target_player: Option<SeatId>,
 ) -> bool {
     if !predicate_needs_live_fields(predicate) {
         return matches(facts, predicate, context);
@@ -359,13 +369,25 @@ fn matches_object_predicate(
     {
         return false;
     }
+    if let Some(binding) = predicate.controller_seat {
+        match binding {
+            ControllerSeatBinding::TargetPlayer => {
+                if target_player != Some(card.controller) {
+                    return false;
+                }
+            }
+            ControllerSeatBinding::DefendingPlayer | ControllerSeatBinding::ContextPlayer => {
+                return false;
+            }
+        }
+    }
     if let Some(relation) = predicate.owner
         && relation != SeatRelation::Any
     {
         let source_owner = context
             .source
             .and_then(|source| state.object(source).ok().map(|src| src.owner));
-        if !relation.matches(context.controller, source_owner, None, card.owner) {
+        if !relation.matches(context.controller, source_owner, target_player, card.owner) {
             return false;
         }
     }
@@ -476,13 +498,16 @@ fn matches_object_predicate(
         && !predicate
             .any_of
             .iter()
-            .any(|branch| matches_object_predicate(state, catalog, card, facts, branch, context))
+            .any(|branch| {
+                matches_object_predicate(state, catalog, card, facts, branch, context, target_player)
+            })
     {
         return false;
     }
     let mut normalized = predicate.clone();
     normalized.counter_absence = None;
     normalized.commander = None;
+    normalized.controller_seat = None;
     normalized.owner = None;
     normalized.exclude_attached_object = false;
     normalized.token = None;
@@ -638,6 +663,7 @@ fn target_is_legal_in(
                     &facts,
                     predicate,
                     match_context,
+                    query.target_player,
                 ),
                 TargetRequirement::ObjectAlternatives { predicates } => {
                     predicates.iter().any(|predicate| {
@@ -648,6 +674,7 @@ fn target_is_legal_in(
                             &facts,
                             predicate,
                             match_context,
+                            query.target_player,
                         )
                     })
                 }
@@ -1161,6 +1188,7 @@ pub(crate) fn stack_ability_entry_matches(
                 &pred_facts,
                 predicate,
                 context.match_context(),
+                None,
             )
         } else {
             matches_lki_stack_source_predicate(
@@ -1540,7 +1568,19 @@ pub(super) fn group_candidates(
     trigger: Option<&Trigger>,
     requirement: &TargetRequirement,
 ) -> Result<Vec<Target>, Error> {
-    let query = trigger.map_or_else(|| TargetQuery::current(context), TargetQuery::for_trigger);
+    group_candidates_for_seat(frame, context, trigger, requirement, None)
+}
+
+pub(super) fn group_candidates_for_seat(
+    frame: &CharacteristicRead<'_>,
+    context: TargetContext,
+    trigger: Option<&Trigger>,
+    requirement: &TargetRequirement,
+    target_player: Option<SeatId>,
+) -> Result<Vec<Target>, Error> {
+    let query = trigger
+        .map_or_else(|| TargetQuery::current(context), TargetQuery::for_trigger)
+        .with_target_player(target_player);
     legal_candidates(frame, query, requirement).collect()
 }
 

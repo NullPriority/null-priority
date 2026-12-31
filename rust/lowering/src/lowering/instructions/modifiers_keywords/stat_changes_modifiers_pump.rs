@@ -1865,6 +1865,11 @@ pub(crate) fn lower_source_or_target_modifier_w7(
     // overrides on `$source` / `$source.zone_object`, or
     // Operation::ModifyTargetCharacteristics on `$target.0`.
     if let Some(char_val) = map.get("characteristics") {
+        if let Some(op) = super::type_grants::try_lower_single_type_characteristics_v6(
+            ctx, map, char_val, targets, card,
+        )? {
+            return Ok(op);
+        }
         let parsed = parse_source_characteristic_override(char_val, ctx.schema_version)?;
         if parsed.is_keywords_only() {
             let modifier = build_modifier_with_protection_and_grants(
@@ -3787,5 +3792,157 @@ mod tests {
             .unwrap()
             .is_none()
         );
+    }
+
+    #[test]
+    fn single_type_and_basic_land_type_characteristics_validation() {
+        use crate::lowering::input::{CardProgram, CardRecord};
+        let record = CardRecord::default();
+        let program = CardProgram::default();
+        let ctx = LoweringContext::new(&record, &program, 6);
+        let perm_target = vec![TargetRequirement::Object {
+            predicate: ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                ..ObjectPredicate::default()
+            },
+        }];
+
+        // Argent Mutation / Liquimetal Coating shape lowers cleanly to additive ModifyTargetCharacteristics.
+        let artifact_node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$target.0",
+            "schema_version": 20,
+            "characteristics": {
+                "card_type": "Artifact",
+                "duration": "until_end_of_turn",
+                "power": 0,
+                "toughness": 0
+            }
+        });
+        let op = super::super::type_grants::try_lower_single_type_characteristics_v6(
+            &ctx,
+            artifact_node.as_object().unwrap(),
+            &artifact_node["characteristics"],
+            &perm_target,
+            "$target.0",
+        )
+        .unwrap()
+        .expect("additive until-EOT card_type should lower");
+        assert!(matches!(
+            op,
+            Operation::ModifyTargetCharacteristics {
+                target: 0,
+                card_types: Some(ref types),
+                retain_types: true,
+                remove_all_abilities: false,
+                ..
+            } if types == &[CardType::Artifact]
+        ));
+
+        // Thran Forge shape (nonzero +1/+0) fails closed with stat+type diagnostic.
+        let thran_node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$target.0",
+            "schema_version": 20,
+            "characteristics": {
+                "card_type": "Artifact",
+                "duration": "until_end_of_turn",
+                "power": 1,
+                "toughness": 0
+            }
+        });
+        let thran_err = super::super::type_grants::try_lower_single_type_characteristics_v6(
+            &ctx,
+            thran_node.as_object().unwrap(),
+            &thran_node["characteristics"],
+            &perm_target,
+            "$target.0",
+        )
+        .unwrap_err();
+        assert!(thran_err.message.contains("power/toughness"));
+
+        // Memnarch / Ashnod's Transmogrant shape (`zone_object`) fails closed with duration diagnostic.
+        let memnarch_node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$target.0",
+            "schema_version": 20,
+            "characteristics": {
+                "card_type": "Artifact",
+                "duration": "zone_object",
+                "power": 0,
+                "toughness": 0
+            }
+        });
+        let memnarch_err = super::super::type_grants::try_lower_single_type_characteristics_v6(
+            &ctx,
+            memnarch_node.as_object().unwrap(),
+            &memnarch_node["characteristics"],
+            &perm_target,
+            "$target.0",
+        )
+        .unwrap_err();
+        assert!(memnarch_err.message.contains("zone_object"));
+
+        // Opal Acrolith shape (`$source.zone_object`, Enchantment replacement).
+        let opal_node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$source.zone_object",
+            "schema_version": 18,
+            "characteristics": {
+                "card_type": "Enchantment"
+            }
+        });
+        let opal_err = super::super::type_grants::try_lower_single_type_characteristics_v6(
+            &ctx,
+            opal_node.as_object().unwrap(),
+            &opal_node["characteristics"],
+            &[],
+            "$source.zone_object",
+        )
+        .unwrap_err();
+        assert!(opal_err.message.contains("replacement"));
+
+        // Slimy Kavu / Streambed Aquitects shape fails closed with explicit CR 305.7 diagnostic.
+        let kavu_node = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$target.0",
+            "schema_version": 24,
+            "characteristics": {
+                "basic_type": "swamp",
+                "controller_relation": "any",
+                "duration": "until_end_of_turn",
+                "retain_other_land_types": false
+            }
+        });
+        let kavu_err = super::super::type_grants::try_lower_single_type_characteristics_v6(
+            &ctx,
+            kavu_node.as_object().unwrap(),
+            &kavu_node["characteristics"],
+            &perm_target,
+            "$target.0",
+        )
+        .unwrap_err();
+        assert!(kavu_err.message.contains("CR 305.7"));
+
+        // Invalid basic_type is rejected at validation.
+        let bad_basic = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$target.0",
+            "schema_version": 24,
+            "characteristics": {
+                "basic_type": "waste",
+                "duration": "until_end_of_turn",
+                "retain_other_land_types": false
+            }
+        });
+        let bad_err = super::super::type_grants::try_lower_single_type_characteristics_v6(
+            &ctx,
+            bad_basic.as_object().unwrap(),
+            &bad_basic["characteristics"],
+            &perm_target,
+            "$target.0",
+        )
+        .unwrap_err();
+        assert!(bad_err.message.contains("plains, island, swamp, mountain, forest"));
     }
 }

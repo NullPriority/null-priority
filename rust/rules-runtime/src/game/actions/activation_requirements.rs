@@ -259,6 +259,135 @@ pub(super) fn pay_source_counter(
     }))
 }
 
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ActivationBanScope {
+    All,
+    Nonmana,
+    NonmanaNonloyalty,
+    Loyalty,
+    Cycling,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ActivationBanControllerRelation {
+    Any,
+    SourceOpponents,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ActivationBanSubjectRelation {
+    Query,
+    EnchantedObject,
+    EnchantedPlayer,
+    Actor,
+    ChosenName,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum ActivationBanPlayerRestriction {
+    SourceTurnOpponents,
+    ActorOtherTurn,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct ActivationBanRule {
+    pub(super) scope: ActivationBanScope,
+    pub(super) controller_relation: ActivationBanControllerRelation,
+    pub(super) subject_relation: ActivationBanSubjectRelation,
+    pub(super) predicate_types_any: Vec<CardType>,
+    pub(super) player_restriction: Option<ActivationBanPlayerRestriction>,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) struct ActivationBanCandidate<'a> {
+    pub(super) actor: SeatId,
+    pub(super) active_player: SeatId,
+    pub(super) source: ObjectRef,
+    pub(super) source_controller: SeatId,
+    pub(super) source_name: Option<&'a str>,
+    pub(super) is_mana_ability: bool,
+    pub(super) is_loyalty_ability: bool,
+    pub(super) is_cycling_ability: bool,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) fn activation_ban_blocks(
+    state: &State,
+    catalog: &Catalog,
+    ban_source: &Card,
+    chosen_name: Option<&str>,
+    rule: &ActivationBanRule,
+    candidate: &ActivationBanCandidate<'_>,
+) -> Result<bool, Error> {
+    if ban_source.zone != Zone::Battlefield || ban_source.phased_out || ban_source.face_down {
+        return Ok(false);
+    }
+    let scope_matches = match rule.scope {
+        ActivationBanScope::All => true,
+        ActivationBanScope::Nonmana => !candidate.is_mana_ability,
+        ActivationBanScope::NonmanaNonloyalty => {
+            !candidate.is_mana_ability && !candidate.is_loyalty_ability
+        }
+        ActivationBanScope::Loyalty => candidate.is_loyalty_ability,
+        ActivationBanScope::Cycling => candidate.is_cycling_ability,
+    };
+    if !scope_matches {
+        return Ok(false);
+    }
+    let player_matches = match rule.player_restriction {
+        None => true,
+        Some(ActivationBanPlayerRestriction::SourceTurnOpponents) => {
+            candidate.active_player == ban_source.controller
+                && candidate.actor != ban_source.controller
+        }
+        Some(ActivationBanPlayerRestriction::ActorOtherTurn) => {
+            candidate.active_player != candidate.actor
+        }
+    };
+    if !player_matches {
+        return Ok(false);
+    }
+    let controller_matches = match rule.controller_relation {
+        ActivationBanControllerRelation::Any => true,
+        ActivationBanControllerRelation::SourceOpponents => {
+            candidate.source_controller != ban_source.controller
+        }
+    };
+    if !controller_matches {
+        return Ok(false);
+    }
+    let subject_matches = match rule.subject_relation {
+        ActivationBanSubjectRelation::Query => {
+            let read = CharacteristicRead::new(state, catalog);
+            let Some(facts) = read.current(candidate.source)? else {
+                return Ok(false);
+            };
+            facts.zone == Zone::Battlefield
+                && rule
+                    .predicate_types_any
+                    .iter()
+                    .any(|ty| facts.has_type(*ty))
+        }
+        ActivationBanSubjectRelation::EnchantedObject => {
+            current_object_attachment(state, ban_source.reference())?
+                .is_some_and(|link| link.recipient == candidate.source)
+        }
+        ActivationBanSubjectRelation::EnchantedPlayer => false,
+        ActivationBanSubjectRelation::Actor => true,
+        ActivationBanSubjectRelation::ChosenName => chosen_name.is_some_and(|chosen| {
+            candidate
+                .source_name
+                .is_some_and(|name| name.eq_ignore_ascii_case(chosen))
+        }),
+    };
+    Ok(subject_matches)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -607,6 +736,186 @@ mod tests {
         assert!(
             limits_permit(&state, boaster_card, &ability_id, &boast_reqs, Some(combat_ctx))
                 .expect("limit reset next turn")
+        );
+    }
+
+    #[test]
+    fn activation_ban_blocks_checks_scope_actor_controller_query_and_chosen_name() {
+        let mut state = State::empty(
+            "activation-ban-blocks".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 20), ("p1".into(), 20)],
+        )
+        .expect("empty state");
+        let artifact_id = "00000000-0000-0000-0000-000000000011";
+        let creature_id = "00000000-0000-0000-0000-000000000012";
+        let ban_id = "00000000-0000-0000-0000-000000000013";
+        let artifact = state
+            .insert_card(
+                FixtureCard {
+                    definition: artifact_id.into(),
+                    owner: SeatId(1),
+                    controller: SeatId(1),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert artifact");
+        let creature = state
+            .insert_card(
+                FixtureCard {
+                    definition: creature_id.into(),
+                    owner: SeatId(1),
+                    controller: SeatId(1),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert creature");
+        let ban_source = state
+            .insert_card(
+                FixtureCard {
+                    definition: ban_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert ban source");
+
+        let make_def = |id: &str, name: &str, card_types: Vec<CardType>| {
+            let is_creature = card_types.contains(&CardType::Creature);
+            crate::game::artifacts::CardDefinition {
+                layout: Default::default(),
+                secondary_face: None,
+                id: id.into(),
+                name: name.into(),
+                card_types,
+                world: false,
+                legendary: false,
+                snow: false,
+                basic: false,
+                token: false,
+                subtypes: Vec::new(),
+                power: is_creature.then_some(1),
+                toughness: is_creature.then_some(1),
+                keywords: Vec::new(),
+                color_identity: Vec::new(),
+                colors: Vec::new(),
+                mana_cost: Some(crate::game::artifacts::ManaCost {
+                    generic: 1,
+                    colored: [0; 6],
+                }),
+                aura_enchant: None,
+                abilities: vec![crate::game::artifacts::fixture_ability(
+                    &format!("{id}:fixture:spell"),
+                    crate::game::artifacts::AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                )],
+                source: crate::game::artifacts::fixture_card_provenance(),
+                saga_final_chapter: None,
+            }
+        };
+        let catalog = crate::game::artifacts::fixture_catalog(vec![
+            make_def(artifact_id, "Fixture Artifact", vec![CardType::Artifact]),
+            make_def(creature_id, "Fixture Creature", vec![CardType::Creature]),
+            make_def(ban_id, "Fixture Ban", vec![CardType::Enchantment]),
+        ])
+        .expect("fixture catalog");
+
+        let ban_card = state.object(ban_source).expect("ban card");
+        let rule = ActivationBanRule {
+            scope: ActivationBanScope::All,
+            controller_relation: ActivationBanControllerRelation::SourceOpponents,
+            subject_relation: ActivationBanSubjectRelation::Query,
+            predicate_types_any: vec![CardType::Artifact],
+            player_restriction: Some(ActivationBanPlayerRestriction::SourceTurnOpponents),
+        };
+        let artifact_candidate = ActivationBanCandidate {
+            actor: SeatId(1),
+            active_player: SeatId(0),
+            source: artifact,
+            source_controller: SeatId(1),
+            source_name: Some("Sol Ring"),
+            is_mana_ability: true,
+            is_loyalty_ability: false,
+            is_cycling_ability: false,
+        };
+        let creature_candidate = ActivationBanCandidate {
+            source: creature,
+            ..artifact_candidate
+        };
+        let own_turn_candidate = ActivationBanCandidate {
+            active_player: SeatId(1),
+            ..artifact_candidate
+        };
+        assert!(
+            activation_ban_blocks(&state, &catalog, ban_card, None, &rule, &artifact_candidate)
+                .expect("blocks opponent artifact on source controller turn")
+        );
+        assert!(
+            !activation_ban_blocks(&state, &catalog, ban_card, None, &rule, &creature_candidate)
+                .expect("does not block creature")
+        );
+        assert!(
+            !activation_ban_blocks(&state, &catalog, ban_card, None, &rule, &own_turn_candidate)
+                .expect("does not block on opponent turn")
+        );
+
+        let nonmana_name_rule = ActivationBanRule {
+            scope: ActivationBanScope::Nonmana,
+            controller_relation: ActivationBanControllerRelation::Any,
+            subject_relation: ActivationBanSubjectRelation::ChosenName,
+            predicate_types_any: Vec::new(),
+            player_restriction: None,
+        };
+        let nonmana_match = ActivationBanCandidate {
+            is_mana_ability: false,
+            source_name: Some("sol ring"),
+            ..artifact_candidate
+        };
+        assert!(
+            !activation_ban_blocks(
+                &state,
+                &catalog,
+                ban_card,
+                Some("Sol Ring"),
+                &nonmana_name_rule,
+                &artifact_candidate,
+            )
+            .expect("mana ability exempt")
+        );
+        assert!(
+            activation_ban_blocks(
+                &state,
+                &catalog,
+                ban_card,
+                Some("Sol Ring"),
+                &nonmana_name_rule,
+                &nonmana_match,
+            )
+            .expect("nonmana matching chosen name blocked")
+        );
+        assert!(
+            !activation_ban_blocks(
+                &state,
+                &catalog,
+                ban_card,
+                Some("Mana Crypt"),
+                &nonmana_name_rule,
+                &nonmana_match,
+            )
+            .expect("different chosen name allowed")
         );
     }
 }

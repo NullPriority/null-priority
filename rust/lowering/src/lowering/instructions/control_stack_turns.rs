@@ -837,27 +837,41 @@ pub(super) fn lower_counter_unless_pay(
     if !spell_source {
         require_resolving_source(ctx, true, true)?;
     }
-    let target_ok = if spell_source {
-        matches!(
-            targets,
-            [TargetRequirement::StackSpell {
-                exclude_self: true,
-                ..
-            }]
-        )
+    let first_target_ok = match targets.first() {
+        Some(TargetRequirement::StackSpell { exclude_self, .. }) => {
+            !spell_source || *exclude_self
+        }
+        _ => false,
+    };
+    let is_group_clause_0 = str_field(map, "stack")
+        == Some(counterspell::TARGET_GROUP_CLAUSE_0_BINDING)
+        && str_field(map, "player")
+            == Some(counterspell::TARGET_GROUP_CLAUSE_0_CONTROLLER_BINDING);
+    let target_ok = if is_group_clause_0 {
+        !targets.is_empty() && first_target_ok
     } else {
-        matches!(targets, [TargetRequirement::StackSpell { .. }])
+        targets.len() == 1 && first_target_ok
     };
     if !target_ok {
         return Err(err(
             "counter_unless_pay requires a V6 resolving spell or ability targeting a spell",
         ));
     }
-    require_exact_keys(map, &["op", "cost", "player", "schema_version", "stack"])?;
-    if as_u16(&map["schema_version"]) != Some(2)
-        || str_field(map, "player") != Some("$target.current_controller.0")
-        || str_field(map, "stack") != Some("$target.0")
+    if map
+        .get("cost")
+        .and_then(|c| c.get("GENERIC"))
+        .is_some_and(Value::is_object)
     {
+        counterspell::validate_counter_unless_pay_dynamic_cost(map)?;
+        return Err(err(
+            "dynamic counter_unless_pay requires Operation::CounterUnlessPaidAmount lowering",
+        ));
+    }
+    require_exact_keys(map, &["op", "cost", "player", "schema_version", "stack"])?;
+    let binding_ok = (str_field(map, "stack") == Some(counterspell::TARGET_ZERO_BINDING)
+        && str_field(map, "player") == Some(counterspell::TARGET_ZERO_CONTROLLER_BINDING))
+        || is_group_clause_0;
+    if as_u16(&map["schema_version"]) != Some(2) || !binding_ok {
         return Err(err(
             "counter_unless_pay must quote targeted spell's controller",
         ));

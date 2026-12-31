@@ -23,6 +23,7 @@ pub enum SourceRoster {
     Battlefield,
     Graveyard,
     Command,
+    Exile,
 }
 
 impl SourceRoster {
@@ -31,6 +32,7 @@ impl SourceRoster {
             Self::Battlefield => Zone::Battlefield,
             Self::Graveyard => Zone::Graveyard,
             Self::Command => Zone::Command,
+            Self::Exile => Zone::Exile,
         }
     }
 }
@@ -219,6 +221,18 @@ pub enum Timing {
         no_colored_mana_spent: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         paid_with_treasure_mana: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        own_turn: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        off_turn: bool,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        phases: Vec<super::EventTimePhase>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        matches_source_chosen_creature_type: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        has_adventure: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min_mana_spent: Option<u32>,
     },
     SpellCastOrCopy {
         subject: SubjectRelation,
@@ -279,6 +293,13 @@ pub enum Timing {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         first_time_each_turn: bool,
     },
+    /// CR 700.13: triggered when a qualifying player commits a crime.
+    CommittedCrime {
+        #[serde(default)]
+        actor: PlayerRelation,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        during_controller_turn: bool,
+    },
     Life {
         recipient: PlayerRelation,
         direction: LifeDirection,
@@ -288,6 +309,12 @@ pub enum Timing {
         predicate: ObjectPredicate,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         counter: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        per_counter: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        threshold: Option<u32>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        actor_controller: bool,
     },
     CounterRemoved {
         subject: SubjectRelation,
@@ -296,6 +323,8 @@ pub enum Timing {
         counter: Option<String>,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         last_only: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        exile_source: bool,
     },
     AttachmentChanged {
         subject: SubjectRelation,
@@ -850,6 +879,7 @@ impl Subscription {
                 | Timing::Cycled
                 | Timing::RoomFullyUnlocked { .. }
                 | Timing::BecameTarget { .. }
+                | Timing::CommittedCrime { .. }
                 | Timing::Life { .. }
                 | Timing::CounterPlaced { .. }
                 | Timing::CounterRemoved { .. }
@@ -975,6 +1005,7 @@ impl Subscription {
             | Timing::Cycled
             | Timing::RoomFullyUnlocked { .. }
             | Timing::BecameTarget { .. }
+            | Timing::CommittedCrime { .. }
             | Timing::Life { .. }
             | Timing::CounterPlaced { .. }
             | Timing::CounterRemoved { .. }
@@ -1124,6 +1155,7 @@ impl Subscription {
                         | Timing::SpellCast { .. }
                         | Timing::TurnedFaceUp { .. }
                         | Timing::Sacrificed { .. }
+                        | Timing::StateCondition { .. }
                         | Timing::Zone {
                             transition: ZoneTiming::Enter,
                             subject: SubjectRelation::Source,
@@ -1340,6 +1372,10 @@ impl Subscription {
                 subject,
                 predicate,
                 qualified_spell_cast_number,
+                own_turn,
+                off_turn,
+                phases,
+                min_mana_spent,
                 ..
             } => {
                 if !matches!(
@@ -1351,6 +1387,13 @@ impl Subscription {
                     || predicate.zones.as_slice() != [Zone::Stack]
                     || *subject == SubjectRelation::OwnedCommander
                     || *qualified_spell_cast_number == Some(0)
+                    || (*own_turn && *off_turn)
+                    || *min_mana_spent == Some(0)
+                    || phases.iter().any(|p| *p == super::EventTimePhase::Setup)
+                    || phases
+                        .iter()
+                        .enumerate()
+                        .any(|(idx, p)| phases[idx + 1..].contains(p))
                 {
                     return Err(EventError::Unsupported(
                         "unrepresented spell-cast subscription",
@@ -1464,16 +1507,30 @@ impl Subscription {
                 }
                 subject.validate()?;
             }
+            Timing::CommittedCrime { .. } => {
+                if !matches!(self.source, SourceRoster::Battlefield | SourceRoster::Graveyard)
+                    || !valid_live_limit(self.limit)
+                    || self.cardinality != Cardinality::EachMember
+                {
+                    return Err(EventError::Unsupported(
+                        "unrepresented committed-crime subscription",
+                    ));
+                }
+            }
             Timing::CounterPlaced {
                 subject,
                 predicate,
                 counter,
+                per_counter: _,
+                threshold,
+                actor_controller: _,
             } => {
                 if self.source != SourceRoster::Battlefield
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
                     || predicate.zones.as_slice() != [Zone::Battlefield]
                     || *subject == SubjectRelation::OwnedCommander
+                    || *threshold == Some(0)
                     || counter
                         .as_deref()
                         .is_some_and(|name| !is_valid_counter_name(name))
@@ -1489,11 +1546,19 @@ impl Subscription {
                 predicate,
                 counter,
                 last_only: _,
+                exile_source,
             } => {
-                if self.source != SourceRoster::Battlefield
+                let valid_zone = if *exile_source {
+                    self.source == SourceRoster::Exile
+                        && *subject == SubjectRelation::Source
+                        && predicate.zones.as_slice() == [Zone::Exile]
+                } else {
+                    self.source == SourceRoster::Battlefield
+                        && predicate.zones.as_slice() == [Zone::Battlefield]
+                };
+                if !valid_zone
                     || !valid_live_limit(self.limit)
                     || self.cardinality != Cardinality::EachMember
-                    || predicate.zones.as_slice() != [Zone::Battlefield]
                     || *subject == SubjectRelation::OwnedCommander
                     || counter
                         .as_deref()
@@ -1734,6 +1799,7 @@ impl Subscription {
             | Timing::Cycled
             | Timing::RoomFullyUnlocked { .. }
             | Timing::BecameTarget { .. }
+            | Timing::CommittedCrime { .. }
             | Timing::Life { .. }
             | Timing::CounterPlaced { .. }
             | Timing::CounterRemoved { .. }
@@ -2462,6 +2528,12 @@ pub fn matches_spell_cast_facts(
         zero_mana_spent,
         no_colored_mana_spent,
         paid_with_treasure_mana,
+        own_turn,
+        off_turn,
+        phases,
+        matches_source_chosen_creature_type,
+        has_adventure,
+        min_mana_spent,
         ..
     } = timing
     else {
@@ -2478,6 +2550,12 @@ pub fn matches_spell_cast_facts(
         || *zero_mana_spent
         || *no_colored_mana_spent
         || *paid_with_treasure_mana
+        || *own_turn
+        || *off_turn
+        || !phases.is_empty()
+        || *matches_source_chosen_creature_type
+        || *has_adventure
+        || min_mana_spent.is_some()
     {
         return false;
     }
@@ -2523,6 +2601,9 @@ pub fn matches_counter_placed(
         subject,
         predicate,
         counter: required,
+        per_counter: _,
+        threshold: _,
+        actor_controller: _,
     } = timing
     else {
         return false;
@@ -2553,6 +2634,7 @@ pub fn matches_counter_removed(
         predicate,
         counter: required,
         last_only,
+        exile_source: _,
     } = timing
     else {
         return false;
@@ -2972,6 +3054,12 @@ mod tests {
                 zero_mana_spent: false,
                 no_colored_mana_spent: false,
                 paid_with_treasure_mana: false,
+                own_turn: false,
+                off_turn: false,
+                phases: Vec::new(),
+                matches_source_chosen_creature_type: false,
+                has_adventure: false,
+                min_mana_spent: None,
             },
             cardinality: Cardinality::EachMember,
             limit: Some(UsageLimit::OncePerTurnLiveIncarnation),
@@ -3017,6 +3105,12 @@ mod tests {
                 zero_mana_spent: false,
                 no_colored_mana_spent: false,
                 paid_with_treasure_mana: false,
+                own_turn: false,
+                off_turn: false,
+                phases: Vec::new(),
+                matches_source_chosen_creature_type: false,
+                has_adventure: false,
+                min_mana_spent: None,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -3145,6 +3239,9 @@ mod tests {
                     ..Default::default()
                 },
                 counter: Some("lore".into()),
+                per_counter: false,
+                threshold: None,
+                actor_controller: false,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -3206,6 +3303,9 @@ mod tests {
                 ..Default::default()
             },
             counter: Some("+1/+1".into()),
+            per_counter: false,
+            threshold: None,
+            actor_controller: false,
         };
         let counter_sub = Subscription {
             source: SourceRoster::Battlefield,
@@ -3987,6 +4087,7 @@ mod tests {
             },
             counter: Some("time".into()),
             last_only: true,
+            exile_source: false,
         };
         let vanishing = Subscription {
             source: SourceRoster::Battlefield,
@@ -4366,6 +4467,12 @@ mod tests {
                 zero_mana_spent: false,
                 no_colored_mana_spent: false,
                 paid_with_treasure_mana: false,
+                own_turn: false,
+                off_turn: false,
+                phases: Vec::new(),
+                matches_source_chosen_creature_type: false,
+                has_adventure: false,
+                min_mana_spent: None,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -4519,6 +4626,12 @@ mod tests {
                 zero_mana_spent: false,
                 no_colored_mana_spent: false,
                 paid_with_treasure_mana: false,
+                own_turn: false,
+                off_turn: false,
+                phases: Vec::new(),
+                matches_source_chosen_creature_type: false,
+                has_adventure: false,
+                min_mana_spent: None,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -4914,6 +5027,12 @@ mod tests {
             zero_mana_spent: false,
             no_colored_mana_spent: false,
             paid_with_treasure_mana: false,
+            own_turn: false,
+            off_turn: false,
+            phases: Vec::new(),
+            matches_source_chosen_creature_type: false,
+            has_adventure: false,
+            min_mana_spent: None,
         };
         assert!(!matches_spell_cast_base(
             &timing,

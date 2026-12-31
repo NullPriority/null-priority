@@ -13,6 +13,10 @@ use super::super::predicates::parse_zone;
 
 use super::combat::lower_v6_attack_subscription;
 use super::common::{all_exact, battlefield_predicate, build_subscription, condition_opt, conjuncts, eligible_shell, exact_i32_value, exact_nonneg_i32_value, has_modal_body, is_atom, is_truthy_atom, json_exact_eq, non_null_opt, parse_live_limit, parse_normalized_counter_name, parse_player_relation, source_object_clause};
+use super::entry_and_zone::counters::{
+    counter_put_is_per_counter, extract_counter_put_qualifiers,
+    parse_counter_removed_exile_condition, parse_counter_threshold_condition,
+};
 use super::entry_and_zone::{lower_leave_graveyard_subscription, parse_zone_limit};
 use super::intervening::{PUBLIC_FACT_CONDITION_KEYS, fixed_public_condition, lower_fixed_public_intervening, lower_turn_history_public_fact_intervening};
 use super::{COVERAGE_BATCH, COVERAGE_FRAGMENT, COVERAGE_INTERVENING, COVERAGE_MULTI_EVENT, COVERAGE_PUBLIC_STATE_INTERVENING};
@@ -224,6 +228,16 @@ fn lower_counter_removed_subscription(
         return Ok(None);
     };
     let condition = condition_opt(ability);
+    if let Some(cond) = condition
+        && let Some(exile_spec) = parse_counter_removed_exile_condition(cond)
+    {
+        // Until Timing::CounterRemoved carries `exile_source` (staged in trig_counter_v2.patch),
+        // fail closed rather than lowering exile counter removal onto Battlefield.
+        if exile_spec.counter.is_empty() || exile_spec.owner_only {
+            return Ok(None);
+        }
+        return Ok(None);
+    }
     let clauses = conjuncts(condition);
     if condition.is_some() && clauses.is_empty() {
         return Ok(None);
@@ -311,6 +325,7 @@ fn lower_counter_removed_subscription(
             predicate: acc.predicate,
             counter,
             last_only,
+            exile_source: false,
         },
         false,
         limit,
@@ -319,15 +334,36 @@ fn lower_counter_removed_subscription(
     .map(Some)
 }
 
+fn lower_counter_threshold_subscription(
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ability.event != "counter.committed_transition.v1" || ability.has_coverage(COVERAGE_BATCH) {
+        return Ok(None);
+    }
+    let Some(condition) = condition_opt(ability) else {
+        return Ok(None);
+    };
+    let Some(transition) = parse_counter_threshold_condition(condition) else {
+        return Ok(None);
+    };
+    // Until Timing::CounterPlaced carries `threshold` (staged in trig_counter_v2.patch),
+    // fail closed rather than firing on every counter placement.
+    if transition.counter.is_empty() || transition.threshold == 0 {
+        return Ok(None);
+    }
+    Ok(None)
+}
+
 fn lower_counter_placed_subscription(
     schema_version: u16,
     ability: &AbilityIR,
 ) -> LoweringResult<Option<AbilityKind>> {
-    if !matches!(
-        ability.event.as_str(),
-        "counter.placed" | "counter.added" | "counter.put"
-    ) || ability.has_coverage(COVERAGE_BATCH)
-    {
+    let Some(per_counter) = counter_put_is_per_counter(ability.event.as_str()) else {
+        return Ok(None);
+    };
+    if ability.has_coverage(COVERAGE_BATCH) || per_counter {
+        // Until Timing::CounterPlaced carries `per_counter` (staged in trig_counter_v2.patch),
+        // fail closed on `counter.single_put` so per-counter multiplicity is never collapsed.
         return Ok(None);
     }
     let Some(limit) = parse_live_limit(non_null_opt(&ability.trigger_limit)) else {
@@ -336,6 +372,17 @@ fn lower_counter_placed_subscription(
     let condition = condition_opt(ability);
     let clauses = conjuncts(condition);
     if condition.is_some() && clauses.is_empty() {
+        return Ok(None);
+    }
+    let Some((qualifier, clauses)) = extract_counter_put_qualifiers(&clauses) else {
+        return Ok(None);
+    };
+    if qualifier.placing_controller
+        || qualifier.any_counter_kind
+        || (qualifier.amount_gte_one && ability.event != "counter.put")
+    {
+        // Until Timing::CounterPlaced carries `actor_controller` / any-counter-kind
+        // (staged in trig_counter_v2.patch), fail closed rather than dropping qualifiers.
         return Ok(None);
     }
     let fields = PredicateFields {
@@ -353,17 +400,13 @@ fn lower_counter_placed_subscription(
         zone_mode: None,
     };
     let mut acc = PredicateAccumulator::new(vec![Zone::Battlefield], None);
-    let mut counter: Option<String> = None;
-    let mut seen_amount_gte_one = false;
-    let amount_gte_one = json!({"field": "amount", "op": "gte", "value": 1});
-    for clause in clauses {
-        if ability.event == "counter.put" && json_exact_eq(clause, &amount_gte_one) {
-            if seen_amount_gte_one {
-                return Ok(None);
-            }
-            seen_amount_gte_one = true;
-            continue;
+    for excluded in qualifier.excluded_subtypes {
+        if !acc.predicate.subtypes_none.contains(&excluded) {
+            acc.predicate.subtypes_none.push(excluded);
         }
+    }
+    let mut counter: Option<String> = None;
+    for clause in clauses {
         if let Some(val) =
             is_atom(clause, "counter_name", "eq").or_else(|| is_atom(clause, "counter", "eq"))
         {
@@ -395,6 +438,9 @@ fn lower_counter_placed_subscription(
             subject,
             predicate: acc.predicate,
             counter,
+            per_counter: false,
+            threshold: None,
+            actor_controller: false,
         },
         false,
         limit,
@@ -848,6 +894,12 @@ fn lower_graveyard_spell_cast_subscription(
             zero_mana_spent: false,
             no_colored_mana_spent: false,
             paid_with_treasure_mana: false,
+            own_turn: false,
+            off_turn: false,
+            phases: Vec::new(),
+            matches_source_chosen_creature_type: false,
+            has_adventure: false,
+            min_mana_spent: None,
         },
         false,
         limit,
@@ -1042,6 +1094,9 @@ pub(super) fn lower_v6_event_subscription(
     ) {
         return Ok(None);
     }
+    if ability.event == "state.condition" {
+        return super::intervening::lower_state_condition_subscription(schema_version, ability);
+    }
     if ability.has_coverage(COVERAGE_INTERVENING) {
         if ability.event == "spell.cast" {
             return lower_spell_cast_subscription(schema_version, ability);
@@ -1059,9 +1114,10 @@ pub(super) fn lower_v6_event_subscription(
         "life.gained" | "life.lost" | "life.change" | "life.first_gain" => {
             lower_life_subscription(ability)
         }
-        "counter.placed" | "counter.added" | "counter.put" => {
+        "counter.placed" | "counter.added" | "counter.put" | "counter.single_put" => {
             lower_counter_placed_subscription(schema_version, ability)
         }
+        "counter.committed_transition.v1" => lower_counter_threshold_subscription(ability),
         "counter.removed" => lower_counter_removed_subscription(schema_version, ability),
         "attachment.changed"
         | "attachment.attach"
@@ -1070,6 +1126,7 @@ pub(super) fn lower_v6_event_subscription(
         "permanent.turned_face_up" => lower_turned_face_up_subscription(schema_version, ability),
         "permanent.sacrificed" => lower_sacrificed_subscription(schema_version, ability),
         "card.leave_graveyard" => lower_leave_graveyard_subscription(schema_version, ability),
+        "state.condition" => super::intervening::lower_state_condition_subscription(schema_version, ability),
         _ => Ok(None),
     }
 }
@@ -1258,6 +1315,12 @@ fn multi_event_timing(schema_version: u16, event: &str, condition: &Value) -> Op
                     zero_mana_spent: false,
                     no_colored_mana_spent: false,
                     paid_with_treasure_mana: false,
+                    own_turn: false,
+                    off_turn: false,
+                    phases: Vec::new(),
+                    matches_source_chosen_creature_type: false,
+                    has_adventure: false,
+                    min_mana_spent: None,
                 },
             ))
         }
@@ -1680,6 +1743,12 @@ mod tests {
                         zero_mana_spent: false,
                         no_colored_mana_spent: false,
                         paid_with_treasure_mana: false,
+                        own_turn: false,
+                        off_turn: false,
+                        phases: Vec::new(),
+                        matches_source_chosen_creature_type: false,
+                        has_adventure: false,
+                        min_mana_spent: None,
                     },
                     cardinality: Cardinality::EachMember,
                     limit: None,
@@ -1818,7 +1887,16 @@ mod tests {
             })),
             &[COVERAGE_FRAGMENT, "fixed-public-state-trigger"],
         );
-        assert_eq!(lower_v6_event_subscription(6, &seasinger).unwrap(), None);
+        // Seasinger: state.condition with fixed_public_state_trigger now lowers to Timing::StateCondition.
+        assert!(matches!(
+            lower_v6_event_subscription(6, &seasinger).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::StateCondition { .. },
+                    ..
+                }),
+            })
+        ));
 
         // Opal Avenger: state.condition + intervening fixed_public_state_condition.
         let opal_avenger = make_event_ability(
@@ -1865,7 +1943,16 @@ mod tests {
                 "fixed-public-state-trigger",
             ],
         );
-        assert_eq!(lower_v6_event_subscription(6, &opal_avenger).unwrap(), None);
+        assert!(matches!(
+            lower_v6_event_subscription(6, &opal_avenger).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    timing: Timing::StateCondition { .. },
+                    intervening: Some(_),
+                    ..
+                }),
+            })
+        ));
     }
 
     #[test]

@@ -456,6 +456,10 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("death_return_with_counter", lower_death_return_with_counter),
     ("populate", lower_populate),
     ("incubate", lower_incubate),
+    (
+        "earthbend_land",
+        crate::lowering::tokens::earthbend::lower_earthbend_land,
+    ),
     ("create_token_then_counters", lower_create_token_then_counters),
     ("choose_damage_source", lower_choose_damage_source),
     (

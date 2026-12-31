@@ -885,7 +885,9 @@ pub(super) fn lower_create_token(
     }
 
     // Target-controller token result (e.g. following destroy or V6 exile_permanent on $target.0).
-    let recipient = if let Some(ctrl_obj) = map.get("controller").and_then(Value::as_object) {
+    let (recipient, strip_target_key) = if let Some(ctrl_obj) =
+        map.get("controller").and_then(Value::as_object)
+    {
         if ctx.schema_version < 3
             || !is_target_info_ref(ctrl_obj, "target_controller_information")
             || !is_permanent_target_list(targets)
@@ -917,7 +919,7 @@ pub(super) fn lower_create_token(
         if after_destroy {
             let _ = parse_regeneration(prefix)?;
         }
-        Some(RecipientRef::TargetController { slot: 0 })
+        (Some(RecipientRef::TargetController { slot: 0 }), false)
     } else if ctx.schema_version >= 6
         && str_field(map, "controller") == Some("$target.current_controller.0")
     {
@@ -969,9 +971,19 @@ pub(super) fn lower_create_token(
                 }
             }
         }
-        Some(RecipientRef::TargetController { slot: 0 })
-    } else if let Some(slot) = (ctx.schema_version >= 6)
-        .then(|| str_field(map, "controller").and_then(parse_target_slot_ref))
+        (Some(RecipientRef::TargetController { slot: 0 }), false)
+    } else if let Some((slot, from_target_key)) = (ctx.schema_version >= 6)
+        .then(|| {
+            if let Some(slot) = str_field(map, "controller").and_then(parse_target_slot_ref) {
+                Some((slot, false))
+            } else if !map.contains_key("controller") {
+                str_field(map, "target")
+                    .and_then(parse_target_slot_ref)
+                    .map(|slot| (slot, true))
+            } else {
+                None
+            }
+        })
         .flatten()
     {
         if !matches!(
@@ -982,25 +994,30 @@ pub(super) fn lower_create_token(
                 "targeted create_token requires a declared player or opponent target",
             ));
         }
-        Some(RecipientRef::AnnouncedTarget { slot })
+        (Some(RecipientRef::AnnouncedTarget { slot }), from_target_key)
     } else {
         if !targets.is_empty() {
             let multi_independent = ctx.schema_version >= 6
                 && str_field(map, "controller") == Some("$controller")
-                && ctx
+                && (ctx
                     .current_ability
                     .is_some_and(|ab| ab.effects.len() > 1 || ctx.instruction_child_depth > 0)
+                    || (ctx.current_mode.is_some()
+                        && ctx.current_instruction_index.is_some_and(|idx| idx > 0)))
                 && !json_mentions_target(map);
             if !multi_independent {
                 return Err(err("controller create_token does not accept targets"));
             }
         }
-        None
+        (None, false)
     };
 
     // Normalize controller to "$controller" when deriving the token definition.
     let mut normalized = map.clone();
     if recipient.is_some() {
+        if strip_target_key {
+            normalized.remove("target");
+        }
         normalized.insert(
             "controller".to_owned(),
             Value::String("$controller".to_owned()),

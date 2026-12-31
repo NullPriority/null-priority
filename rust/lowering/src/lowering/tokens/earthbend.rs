@@ -31,14 +31,29 @@ use crate::lowering::tokens::creation::{
 /// indefinite 0/0 haste land-creature animation layer (preserving land types),
 /// `+1/+1` counters, and a delayed return-to-battlefield-tapped zone-change
 /// trigger on die or exile.
+/// Maps the closed `earthbend_land` target binding to its positional target slot.
+pub(crate) const fn earthbend_target_slot(target: EarthbendTargetRef) -> u8 {
+    match target {
+        EarthbendTargetRef::Target0 | EarthbendTargetRef::TargetGroup0 => 0,
+        EarthbendTargetRef::TargetGroup1 => 1,
+    }
+}
+
 pub(crate) fn lower_earthbend_land(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    _targets: &[TargetRequirement],
+    targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     let raw = Value::Object(map.clone());
     let spec = parse_earthbend_land(&raw, ctx.schema_version)?;
+    let slot = earthbend_target_slot(spec.target);
+    if !targets.is_empty() && usize::from(slot) >= targets.len() {
+        return Err(err(format!(
+            "earthbend_land target slot {slot} is out of range for {} target requirement(s)",
+            targets.len()
+        )));
+    }
     let target = match spec.target {
         EarthbendTargetRef::Target0 => "$target.0",
         EarthbendTargetRef::TargetGroup0 => "$target_group.target_0.0",
@@ -207,5 +222,37 @@ mod tests {
                 err.message
             );
         }
+    }
+
+    #[test]
+    fn maps_target_slots_and_rejects_out_of_range_target_requirements() {
+        assert_eq!(earthbend_target_slot(EarthbendTargetRef::Target0), 0);
+        assert_eq!(earthbend_target_slot(EarthbendTargetRef::TargetGroup0), 0);
+        assert_eq!(earthbend_target_slot(EarthbendTargetRef::TargetGroup1), 1);
+
+        let (record, program) = make_record_and_program();
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base
+            .for_ability(&program.abilities[0])
+            .expect("ability context")
+            .for_instruction(0);
+        let payload = json!({
+            "op": "earthbend_land",
+            "target": "$target_group.target_1.0",
+            "amount": 2
+        });
+        let single_target = vec![TargetRequirement::AnyTarget];
+        let err = lower_earthbend_land(
+            &ctx,
+            payload.as_object().expect("object payload"),
+            &single_target,
+            &mut Vec::new(),
+        )
+        .unwrap_err();
+        assert!(
+            err.message.contains("out of range"),
+            "expected out-of-range error, got: {}",
+            err.message
+        );
     }
 }

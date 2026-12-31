@@ -368,6 +368,7 @@ impl OptionalControlled {
                         | [Operation::DrawAmount { .. }]
                         | [Operation::CounterStackTarget { target: 0, .. }]
                         | [Operation::CounterUnlessPaid { target: 0, .. }]
+                        | [Operation::CounterUnlessPaidAmount { target: 0, .. }]
                         | [Operation::CopyStackItem {
                             source: StackCopySource::EventSpellCopySource
                                 | StackCopySource::Target { slot: 0 },

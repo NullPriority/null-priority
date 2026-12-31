@@ -617,10 +617,112 @@ pub(crate) fn sync_daybound_nightbound(
     Ok(outcomes)
 }
 
+/// CR 702.131a: Minimum phased-in permanents controlled to gain the city's blessing from ascend.
+#[allow(dead_code)]
+pub(crate) const ASCEND_PERMANENT_THRESHOLD: usize = 10;
+
+/// CR 702.131a / CR 702.26b: Count phased-in battlefield permanents currently controlled by `seat`.
+#[allow(dead_code)]
+pub(crate) fn controlled_permanent_count(state: &State, seat: SeatId) -> usize {
+    state
+        .battlefield()
+        .filter(|card| !card.phased_out && card.controller == seat)
+        .count()
+}
+
+/// CR 702.131a/b/c: Return whether `seat` should newly receive the city's blessing
+/// given whether it currently has an active ascend source. Never revokes an existing blessing.
+#[allow(dead_code)]
+pub(crate) fn should_grant_citys_blessing(
+    state: &State,
+    seat: SeatId,
+    has_active_ascend: bool,
+) -> bool {
+    has_active_ascend
+        && state.player(seat).is_ok_and(|player| player.in_game)
+        && !state.has_citys_blessing(seat)
+        && controlled_permanent_count(state, seat) >= ASCEND_PERMANENT_THRESHOLD
+}
+
+/// CR 702.131a/b/c: Grant the city's blessing to `seat` via `State::grant_citys_blessing`
+/// when `seat` is in the game, not yet blessed, has an active ascend source, and controls
+/// at least `ASCEND_PERMANENT_THRESHOLD` phased-in permanents.
+/// Returns `Ok(true)` only when newly granted; `Ok(false)` is sticky and idempotent.
+#[allow(dead_code)]
+pub(crate) fn try_grant_citys_blessing(
+    state: &mut State,
+    seat: SeatId,
+    has_active_ascend: bool,
+) -> Result<bool, StateError> {
+    if !should_grant_citys_blessing(state, seat, has_active_ascend) {
+        return Ok(false);
+    }
+    state.grant_citys_blessing(seat)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::state::ObjectId;
+    use crate::game::state::{FixtureCard, GameConfig, ObjectId};
+
+    #[test]
+    fn citys_blessing_threshold_is_sticky_and_counts_only_controlled_permanents() {
+        let mut state = State::empty(
+            "ascend-citys-blessing-test".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 40), ("p1".into(), 40)],
+        )
+        .expect("empty state");
+
+        let insert_perm = |state: &mut State, seat: SeatId| {
+            state
+                .insert_card(
+                    FixtureCard {
+                        definition: "fixture-definition".into(),
+                        owner: seat,
+                        controller: seat,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    ObjectKind::Card,
+                )
+                .expect("insert permanent")
+        };
+
+        // 9 permanents controlled by p0 + opponent permanent + phased-out permanent.
+        for _ in 0..9 {
+            let _ = insert_perm(&mut state, SeatId(0));
+        }
+        let _opp_perm = insert_perm(&mut state, SeatId(1));
+        let phased_perm = insert_perm(&mut state, SeatId(0));
+        state.object_mut(phased_perm).expect("phased card").phased_out = true;
+
+        assert_eq!(controlled_permanent_count(&state, SeatId(0)), 9);
+        assert_eq!(controlled_permanent_count(&state, SeatId(1)), 1);
+        assert!(!try_grant_citys_blessing(&mut state, SeatId(0), true).expect("below 10"));
+        assert!(!state.has_citys_blessing(SeatId(0)));
+
+        // Phasing back in reaches 10 permanents, but without active ascend it must NOT grant.
+        state.object_mut(phased_perm).expect("phased card").phased_out = false;
+        assert_eq!(controlled_permanent_count(&state, SeatId(0)), 10);
+        assert!(!try_grant_citys_blessing(&mut state, SeatId(0), false).expect("no ascend"));
+        assert!(!state.has_citys_blessing(SeatId(0)));
+
+        // With active ascend and 10 controlled permanents, grants only to p0.
+        assert!(try_grant_citys_blessing(&mut state, SeatId(0), true).expect("grant p0"));
+        assert!(state.has_citys_blessing(SeatId(0)));
+        assert!(!state.has_citys_blessing(SeatId(1)));
+
+        // Sticky & idempotent: losing ascend or dropping below 10 never revokes or re-grants.
+        state.object_mut(phased_perm).expect("phased card").phased_out = true;
+        assert_eq!(controlled_permanent_count(&state, SeatId(0)), 9);
+        assert!(!try_grant_citys_blessing(&mut state, SeatId(0), true).expect("idempotent"));
+        assert!(!try_grant_citys_blessing(&mut state, SeatId(0), false).expect("no revoke"));
+        assert!(state.has_citys_blessing(SeatId(0)));
+    }
 
     #[test]
     fn designation_state_serde_and_day_night_transitions() {

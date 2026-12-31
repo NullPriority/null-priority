@@ -9,10 +9,14 @@ use crate::lowering::input::AbilityIR;
 use crate::lowering::predicates::lower_object_predicate_ext;
 use _np_rules_native::game::artifacts::cost::{CostSpec, ObjectCost};
 use _np_rules_native::game::artifacts::selected_cost::{PayerAccess, SelectedCost, SelectedOperation, SourceRelation};
-use _np_rules_native::game::artifacts::{ControllerRelation, ObjectPredicate};
+use _np_rules_native::game::artifacts::{CardType, ControllerRelation, CounterKind, ObjectPredicate};
 use _np_rules_native::game::state::Zone;
 
-use super::catalog::{BASE_CHOICE_KEYS, SELECTED_TAP_CAPABILITY, SELECTED_ZONE_CHANGE_CAPABILITY};
+use super::catalog::{
+    BASE_CHOICE_KEYS, DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY, SELECTED_COUNTER_COST_CAPABILITY,
+    SELECTED_PERMANENT_COUNTER_COST_CAPABILITY, SELECTED_TAP_CAPABILITY,
+    SELECTED_ZONE_CHANGE_CAPABILITY,
+};
 
 struct SelectedCostRow {
     ir_kind: &'static str,
@@ -346,6 +350,234 @@ fn parse_zone_name(zone: &str) -> Option<Zone> {
     }
 }
 
+const SELECTED_PLUS_COUNTER_KIND: &str = "remove_one_plus_one_counter";
+const SELECTED_MINUS_COUNTER_KIND: &str = "remove_one_minus_one_counter";
+const SELECTED_PERMANENT_COUNTER_KIND: &str = "remove_one_counter_from_permanent";
+const DISTRIBUTED_PLUS_COUNTER_KIND: &str = "remove_two_distributed_plus_one_counters";
+const TIME_COUNTER_COST_KIND: &str =
+    "remove_one_time_counter_from_controlled_permanent_or_owned_suspended_card";
+
+fn is_selected_counter_cost_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        SELECTED_PLUS_COUNTER_KIND
+            | SELECTED_MINUS_COUNTER_KIND
+            | SELECTED_PERMANENT_COUNTER_KIND
+            | DISTRIBUTED_PLUS_COUNTER_KIND
+            | TIME_COUNTER_COST_KIND
+    )
+}
+
+fn lower_selected_counter_choice(
+    ability: &AbilityIR,
+    choice: &Map<String, Value>,
+    kind: &str,
+    schema_version: u16,
+) -> LoweringResult<(Value, ObjectCost)> {
+    if choice.len() != BASE_CHOICE_KEYS.len()
+        || !BASE_CHOICE_KEYS.iter().all(|key| choice.contains_key(*key))
+    {
+        return Err(LoweringError::native(
+            "selected counter removal cost retains an unported choice field",
+        ));
+    }
+    if schema_version < 6 {
+        return Err(LoweringError::native(
+            "selected counter removal activation costs require schema-v6",
+        ));
+    }
+    let count = exact_u16(&choice["count"], "selected counter cost count")?;
+    let another = exact_bool(&choice["another"], "selected counter cost another")?;
+    if count != 1 || another || choice["zone"].as_str() != Some("battlefield") {
+        return Err(LoweringError::native(
+            "selected counter removal cost requires count=1, another=false, zone=battlefield",
+        ));
+    }
+    let card_type = exact_str(&choice["card_type"], "selected counter cost card_type")?;
+    let required_capability = match kind {
+        SELECTED_PLUS_COUNTER_KIND | SELECTED_MINUS_COUNTER_KIND | TIME_COUNTER_COST_KIND => {
+            SELECTED_COUNTER_COST_CAPABILITY
+        }
+        SELECTED_PERMANENT_COUNTER_KIND => SELECTED_PERMANENT_COUNTER_COST_CAPABILITY,
+        DISTRIBUTED_PLUS_COUNTER_KIND => DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY,
+        _ => unreachable!("guarded by is_selected_counter_cost_kind"),
+    };
+    if !ability.has_capability(required_capability) {
+        return Err(LoweringError::native(format!(
+            "selected counter removal cost kind {kind:?} lacks required capability {required_capability:?}"
+        )));
+    }
+
+    let (compact, object_cost) = match kind {
+        SELECTED_PLUS_COUNTER_KIND | SELECTED_MINUS_COUNTER_KIND => {
+            if card_type != "creature" {
+                return Err(LoweringError::native(format!(
+                    "selected counter removal cost kind {kind:?} requires card_type \"creature\""
+                )));
+            }
+            let counter = if kind == SELECTED_PLUS_COUNTER_KIND {
+                CounterKind::PlusOnePlusOne
+            } else {
+                CounterKind::MinusOneMinusOne
+            };
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::Any,
+                types_any: vec![CardType::Creature],
+                ..ObjectPredicate::default()
+            };
+            (
+                expected_compact_choice(choice),
+                ObjectCost::RemoveCounter {
+                    counter: Some(counter),
+                    amount: 1,
+                    distributed: false,
+                    allowed_counters: Vec::new(),
+                    include_suspended_exile: false,
+                    source_relation: SourceRelation::Eligible,
+                    predicate: Some(predicate),
+                },
+            )
+        }
+        DISTRIBUTED_PLUS_COUNTER_KIND => {
+            let required_type = match card_type {
+                "creature" => CardType::Creature,
+                "artifact" => CardType::Artifact,
+                _ => {
+                    return Err(LoweringError::native(
+                        "distributed +1/+1 counter removal cost requires card_type \"creature\" or \"artifact\"",
+                    ));
+                }
+            };
+            let predicate = ObjectPredicate {
+                zones: vec![Zone::Battlefield],
+                controller: ControllerRelation::Any,
+                types_any: vec![required_type],
+                ..ObjectPredicate::default()
+            };
+            (
+                expected_compact_choice(choice),
+                ObjectCost::RemoveCounter {
+                    counter: Some(CounterKind::PlusOnePlusOne),
+                    amount: 2,
+                    distributed: true,
+                    allowed_counters: Vec::new(),
+                    include_suspended_exile: false,
+                    source_relation: SourceRelation::Eligible,
+                    predicate: Some(predicate),
+                },
+            )
+        }
+        SELECTED_PERMANENT_COUNTER_KIND => {
+            let (base_type, allowed_counters) = match card_type.split_once(':') {
+                Some((base, filter)) => {
+                    let allowed: Vec<String> = filter
+                        .split('|')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(str::to_owned)
+                        .collect();
+                    if allowed.is_empty() {
+                        return Err(LoweringError::native(
+                            "selected permanent counter removal cost has empty counter filter",
+                        ));
+                    }
+                    (base, allowed)
+                }
+                None => (card_type, Vec::new()),
+            };
+            let allowed_card_types = matches!(
+                card_type,
+                "permanent"
+                    | "nonland permanent"
+                    | "creature"
+                    | "other creature"
+                    | "permanent:+1/+1|charge"
+                    | "permanent:quest"
+            );
+            if !allowed_card_types {
+                return Err(LoweringError::native(format!(
+                    "selected permanent counter removal cost card_type {card_type:?} is unsupported"
+                )));
+            }
+            let (source_relation, predicate) = match base_type {
+                "permanent" => (SourceRelation::Eligible, None),
+                "nonland permanent" => (
+                    SourceRelation::Eligible,
+                    Some(ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::Any,
+                        types_none: vec![CardType::Land],
+                        ..ObjectPredicate::default()
+                    }),
+                ),
+                "creature" => (
+                    SourceRelation::Eligible,
+                    Some(ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::Any,
+                        types_any: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    }),
+                ),
+                "other creature" => (
+                    SourceRelation::Another,
+                    Some(ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        controller: ControllerRelation::Any,
+                        types_any: vec![CardType::Creature],
+                        ..ObjectPredicate::default()
+                    }),
+                ),
+                _ => {
+                    return Err(LoweringError::native(format!(
+                        "selected permanent counter removal cost card_type {card_type:?} is unsupported"
+                    )));
+                }
+            };
+            (
+                expected_compact_choice(choice),
+                ObjectCost::RemoveCounter {
+                    counter: None,
+                    amount: 1,
+                    distributed: false,
+                    allowed_counters,
+                    include_suspended_exile: false,
+                    source_relation,
+                    predicate,
+                },
+            )
+        }
+        TIME_COUNTER_COST_KIND => {
+            if card_type != "permanent" {
+                return Err(LoweringError::native(
+                    "time counter removal cost requires card_type \"permanent\"",
+                ));
+            }
+            let compact = json!({
+                "k": TIME_COUNTER_COST_KIND,
+                "n": 1,
+                "z": ["battlefield", "exile"],
+                "counter_name": "time",
+            });
+            (
+                compact,
+                ObjectCost::RemoveCounter {
+                    counter: Some(CounterKind::Time),
+                    amount: 1,
+                    distributed: false,
+                    allowed_counters: Vec::new(),
+                    include_suspended_exile: true,
+                    source_relation: SourceRelation::Eligible,
+                    predicate: None,
+                },
+            )
+        }
+        _ => unreachable!("guarded by is_selected_counter_cost_kind"),
+    };
+    Ok((compact, object_cost))
+}
+
 pub(super) fn lower_single_selected_choice(
     ability: &AbilityIR,
     choice: &Map<String, Value>,
@@ -367,6 +599,9 @@ pub(super) fn lower_single_selected_choice(
         ));
     }
     let kind = exact_str(&choice["kind"], "choice kind")?;
+    if is_selected_counter_cost_kind(kind) {
+        return lower_selected_counter_choice(ability, choice, kind, schema_version);
+    }
     let row = SELECTED_COST_TABLE
         .iter()
         .find(|entry| entry.ir_kind == kind)
@@ -571,4 +806,161 @@ pub(super) fn is_mana_tap_or_sacrifice_supplemental(cost: &CostSpec) -> bool {
                         }
                 )
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_ability(capabilities: &[&str]) -> AbilityIR {
+        AbilityIR {
+            capability_dependencies: capabilities.iter().map(|s| (*s).to_owned()).collect(),
+            ..AbilityIR::default()
+        }
+    }
+
+    fn choice_map(kind: &str, card_type: &str) -> Map<String, Value> {
+        json!({
+            "kind": kind,
+            "count": 1,
+            "zone": "battlefield",
+            "card_type": card_type,
+            "another": false,
+        })
+        .as_object()
+        .expect("choice object")
+        .clone()
+    }
+
+    #[test]
+    fn lowers_fixed_plus_and_minus_counter_removal_costs() {
+        let ability = test_ability(&[SELECTED_COUNTER_COST_CAPABILITY]);
+        let (compact, cost) =
+            lower_single_selected_choice(&ability, &choice_map(SELECTED_PLUS_COUNTER_KIND, "creature"), 6)
+                .expect("plus one counter cost lowers");
+        assert_eq!(compact["k"], json!(SELECTED_PLUS_COUNTER_KIND));
+        assert!(matches!(
+            cost,
+            ObjectCost::RemoveCounter {
+                counter: Some(CounterKind::PlusOnePlusOne),
+                amount: 1,
+                distributed: false,
+                include_suspended_exile: false,
+                ..
+            }
+        ));
+
+        let (_, minus_cost) =
+            lower_single_selected_choice(&ability, &choice_map(SELECTED_MINUS_COUNTER_KIND, "creature"), 6)
+                .expect("minus one counter cost lowers");
+        assert!(matches!(
+            minus_cost,
+            ObjectCost::RemoveCounter {
+                counter: Some(CounterKind::MinusOneMinusOne),
+                amount: 1,
+                distributed: false,
+                ..
+            }
+        ));
+
+        assert!(
+            lower_single_selected_choice(&ability, &choice_map(SELECTED_PLUS_COUNTER_KIND, "artifact"), 6)
+                .is_err()
+        );
+        assert!(
+            lower_single_selected_choice(&test_ability(&[]), &choice_map(SELECTED_PLUS_COUNTER_KIND, "creature"), 6)
+                .is_err()
+        );
+        assert!(
+            lower_single_selected_choice(&ability, &choice_map(SELECTED_PLUS_COUNTER_KIND, "creature"), 5)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn lowers_distributed_and_any_kind_and_time_counter_removal_costs() {
+        let dist_ability = test_ability(&[DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY]);
+        let (_, dist_cost) = lower_single_selected_choice(
+            &dist_ability,
+            &choice_map(DISTRIBUTED_PLUS_COUNTER_KIND, "creature"),
+            6,
+        )
+        .expect("distributed creature cost lowers");
+        assert!(matches!(
+            dist_cost,
+            ObjectCost::RemoveCounter {
+                counter: Some(CounterKind::PlusOnePlusOne),
+                amount: 2,
+                distributed: true,
+                ..
+            }
+        ));
+        assert!(lower_single_selected_choice(
+            &dist_ability,
+            &choice_map(DISTRIBUTED_PLUS_COUNTER_KIND, "artifact"),
+            6,
+        )
+        .is_ok());
+        assert!(lower_single_selected_choice(
+            &dist_ability,
+            &choice_map(DISTRIBUTED_PLUS_COUNTER_KIND, "permanent"),
+            6,
+        )
+        .is_err());
+
+        let any_ability = test_ability(&[SELECTED_PERMANENT_COUNTER_COST_CAPABILITY]);
+        let (_, filtered) = lower_single_selected_choice(
+            &any_ability,
+            &choice_map(SELECTED_PERMANENT_COUNTER_KIND, "permanent:+1/+1|charge"),
+            6,
+        )
+        .expect("filtered permanent counter cost lowers");
+        assert!(matches!(
+            filtered,
+            ObjectCost::RemoveCounter {
+                counter: None,
+                amount: 1,
+                distributed: false,
+                allowed_counters,
+                source_relation: SourceRelation::Eligible,
+                predicate: None,
+                ..
+            } if allowed_counters == vec!["+1/+1", "charge"]
+        ));
+
+        let (_, other_cre) = lower_single_selected_choice(
+            &any_ability,
+            &choice_map(SELECTED_PERMANENT_COUNTER_KIND, "other creature"),
+            6,
+        )
+        .expect("other creature counter cost lowers");
+        assert!(matches!(
+            other_cre,
+            ObjectCost::RemoveCounter {
+                counter: None,
+                source_relation: SourceRelation::Another,
+                predicate: Some(_),
+                ..
+            }
+        ));
+
+        let time_ability = test_ability(&[SELECTED_COUNTER_COST_CAPABILITY]);
+        let (time_compact, time_cost) = lower_single_selected_choice(
+            &time_ability,
+            &choice_map(TIME_COUNTER_COST_KIND, "permanent"),
+            6,
+        )
+        .expect("time counter cost lowers");
+        assert_eq!(time_compact["z"], json!(["battlefield", "exile"]));
+        assert_eq!(time_compact["counter_name"], json!("time"));
+        assert!(matches!(
+            time_cost,
+            ObjectCost::RemoveCounter {
+                counter: Some(CounterKind::Time),
+                amount: 1,
+                include_suspended_exile: true,
+                ..
+            }
+        ));
+    }
 }

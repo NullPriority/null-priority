@@ -454,6 +454,7 @@ impl State {
             phasing_record: None,
             source_continuity: None,
             battle_protector: None,
+            unlocked_doors: None,
             known_to,
             revealed_to,
             attached_to: None,
@@ -963,6 +964,7 @@ impl State {
         card.phasing_record = None;
         card.source_continuity = None;
         card.battle_protector = None;
+        card.unlocked_doors = None;
         card.known_to = known_to;
         card.revealed_to = revealed_to;
         card.commander_zone_pending =
@@ -1736,6 +1738,14 @@ impl State {
             }
             self.validate_face_down_form(catalog, card)?;
             self.validate_face_state(catalog, card)?;
+            if let Some(doors) = card.unlocked_doors.as_ref() {
+                if card.zone != Zone::Battlefield {
+                    return Err(StateError::InvalidSnapshot(
+                        "shared-type Room door state is only valid on the battlefield",
+                    ));
+                }
+                doors.validate()?;
+            }
             self.validate_saga_state(catalog, card, definition)?;
             let enchant = definition.aura_enchant.as_ref();
             self.validate_object_links(

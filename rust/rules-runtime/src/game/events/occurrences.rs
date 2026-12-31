@@ -717,10 +717,18 @@ impl Occurrence<'_> {
                     subject,
                     counter,
                     amount,
-                    ..
+                    counter_range,
                 },
-                timing @ Timing::CounterPlaced { .. },
-            ) => matches_counter_placed(timing, source, controller, subject, counter, amount),
+                timing @ Timing::CounterPlaced { threshold, .. },
+            ) => {
+                let threshold_ok = threshold.is_none_or(|k| {
+                    k > 0
+                        && counter_range
+                            .is_some_and(|(before, after)| before < k && after >= k)
+                });
+                threshold_ok
+                    && matches_counter_placed(timing, source, controller, subject, counter, amount)
+            }
             (
                 Self::CounterRemoved {
                     subject,
@@ -764,7 +772,8 @@ impl Occurrence<'_> {
                 | Timing::SpellCastOrCopy { .. }
                 | Timing::Cycled
                 | Timing::RoomFullyUnlocked { .. }
-                | Timing::BecameTarget { .. },
+                | Timing::BecameTarget { .. }
+                | Timing::CommittedCrime { .. },
             ) => false,
             _ => false,
         }
@@ -941,6 +950,9 @@ fn matches_spell_cast_event_base(
         zero_mana_spent,
         no_colored_mana_spent,
         paid_with_treasure_mana,
+        matches_source_chosen_creature_type,
+        has_adventure,
+        min_mana_spent,
         ..
     } = timing
     else {
@@ -1013,6 +1025,31 @@ fn matches_spell_cast_event_base(
             .is_some_and(|c| facts.colors.contains(&c))
     {
         return Ok(false);
+    }
+    if *matches_source_chosen_creature_type
+        && !state.chosen_creature_type(trigger_source).is_some_and(|chosen| {
+            facts
+                .subtypes
+                .iter()
+                .any(|subtype| subtype.eq_ignore_ascii_case(chosen))
+                || facts.all_creature_types
+        })
+    {
+        return Ok(false);
+    }
+    if *has_adventure
+        && !state
+            .card(facts.reference.id)
+            .and_then(|card| read.catalog().card(&card.definition))
+            .is_some_and(|def| def.layout == crate::game::artifacts::CardLayout::Adventure)
+    {
+        return Ok(false);
+    }
+    if let Some(min) = min_mana_spent {
+        let total = spent.iter().fold(0u32, |acc, &n| acc.saturating_add(n));
+        if total < *min {
+            return Ok(false);
+        }
     }
     if *zero_mana_spent && !spent.iter().all(|&n| n == 0) {
         return Ok(false);
@@ -1103,6 +1140,9 @@ fn matches_spell_cast_in_state(
 ) -> Result<bool, EventError> {
     let super::Timing::SpellCast {
         qualified_spell_cast_number,
+        own_turn,
+        off_turn,
+        phases,
         ..
     } = timing
     else {
@@ -1135,6 +1175,25 @@ fn matches_spell_cast_in_state(
         trigger_controller,
     )? {
         return Ok(false);
+    }
+    if *own_turn || *off_turn || !phases.is_empty() {
+        let Some(target_time) = super::event_time(state, event) else {
+            return Ok(false);
+        };
+        if *own_turn || *off_turn {
+            let active = target_time
+                .active_player
+                .unwrap_or_else(|| active_player(state));
+            if *own_turn && active != trigger_controller {
+                return Ok(false);
+            }
+            if *off_turn && active == trigger_controller {
+                return Ok(false);
+            }
+        }
+        if !phases.is_empty() && !phases.contains(&target_time.phase) {
+            return Ok(false);
+        }
     }
     if let Some(expected) = qualified_spell_cast_number {
         if *expected == 0 {
@@ -3806,6 +3865,7 @@ fn bound_timing_subscription(
             | super::Timing::Cycled
             | super::Timing::RoomFullyUnlocked { .. }
             | super::Timing::BecameTarget { .. }
+            | super::Timing::CommittedCrime { .. }
     ) {
         return Ok(false);
     }
@@ -6658,7 +6718,9 @@ pub fn validate_trigger_receipt(
         super::triggers::valid_delayed_binding(state, trigger, event)
     } else if trigger.context.is_none() {
         if trigger.discovery.is_none() {
-            event == &TriggerEvent::SelfEnteredBattlefield && event_kind(state, cause).is_some()
+            (event == &TriggerEvent::SelfEnteredBattlefield
+                || event.subscriptions().iter().any(|sub| matches!(sub.timing, super::Timing::StateCondition { .. })))
+                && event_kind(state, cause).is_some()
         } else if !trigger.discovery.is_some_and(|id| {
             matches!(
                 super::event_at(state, id),
@@ -7588,6 +7650,12 @@ mod tests {
             zero_mana_spent: false,
             no_colored_mana_spent: false,
             paid_with_treasure_mana: false,
+            own_turn: false,
+            off_turn: false,
+            phases: Vec::new(),
+            matches_source_chosen_creature_type: false,
+            has_adventure: false,
+            min_mana_spent: None,
         });
         let cast_occ = Occurrence::Cast(&spell);
         assert!(cast_occ.matches_subscription(&opp_noncreature, obj(1, 1), controller));
@@ -7757,6 +7825,9 @@ mod tests {
             subject: super::super::SubjectRelation::Any,
             predicate: kindred_pred.clone(),
             counter: Some("lore".into()),
+            per_counter: false,
+            threshold: None,
+            actor_controller: false,
         });
         assert!(
             Occurrence::CounterPlaced {
@@ -8561,6 +8632,12 @@ mod tests {
                 zero_mana_spent: false,
                 no_colored_mana_spent: false,
                 paid_with_treasure_mana: false,
+                own_turn: false,
+                off_turn: false,
+                phases: Vec::new(),
+                matches_source_chosen_creature_type: false,
+                has_adventure: false,
+                min_mana_spent: None,
             },
             cardinality: Cardinality::EachMember,
             limit: None,
@@ -8591,6 +8668,7 @@ mod tests {
             },
             counter: Some("time".into()),
             last_only: true,
+            exile_source: false,
         };
 
         // Direct matches_counter_removed checks: only after == 0 fires for last_only.
@@ -10286,6 +10364,12 @@ mod tests {
                         zero_mana_spent: false,
                         no_colored_mana_spent: false,
                         paid_with_treasure_mana: false,
+                        own_turn: false,
+                        off_turn: false,
+                        phases: Vec::new(),
+                        matches_source_chosen_creature_type: false,
+                        has_adventure: false,
+                        min_mana_spent: None,
                     },
                     cardinality: super::super::Cardinality::EachMember,
                     limit: None,
@@ -10671,6 +10755,12 @@ mod tests {
             zero_mana_spent: false,
             no_colored_mana_spent: false,
             paid_with_treasure_mana: false,
+            own_turn: false,
+            off_turn: false,
+            phases: Vec::new(),
+            matches_source_chosen_creature_type: false,
+            has_adventure: false,
+            min_mana_spent: None,
         };
 
         let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);
@@ -10897,6 +10987,12 @@ mod tests {
             zero_mana_spent: false,
             no_colored_mana_spent: false,
             paid_with_treasure_mana: false,
+            own_turn: false,
+            off_turn: false,
+            phases: Vec::new(),
+            matches_source_chosen_creature_type: false,
+            has_adventure: false,
+            min_mana_spent: None,
         };
 
         let read = crate::game::layers::CharacteristicRead::new(&state, &catalog);

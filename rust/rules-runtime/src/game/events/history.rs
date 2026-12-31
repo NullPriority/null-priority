@@ -298,6 +298,72 @@ pub(crate) fn has_committed_crime_in_turn(
     !crime_events_in_turn(state, turn_sequence, Some(actor)).is_empty()
 }
 
+/// Return the number of distinct committed crime occurrences during
+/// `turn_sequence`, optionally filtered to one acting seat.
+pub(crate) fn crime_count_in_turn(
+    state: &State,
+    turn_sequence: u64,
+    actor: Option<SeatId>,
+) -> usize {
+    crime_events_in_turn(state, turn_sequence, actor).len()
+}
+
+/// Resolve the committed crime record for a single stack action, if its
+/// retained `TargetsAnnounced` event targeted at least one CR 700.13 crime target.
+pub(crate) fn crime_record_for_stack(state: &State, stack: StackId) -> Option<CrimeRecord> {
+    let rows = journal(state);
+    let row = rows.iter().find(|event| {
+        matches!(
+            &event.kind,
+            EventKind::TargetsAnnounced { stack: existing, .. } if *existing == stack
+        )
+    })?;
+    let EventKind::TargetsAnnounced {
+        actor,
+        targets,
+        permanents,
+        ..
+    } = &row.kind
+    else {
+        return None;
+    };
+    let time = event_time(state, row.id)?;
+    let summary = classify_crime_targets(
+        *actor,
+        targets,
+        permanents,
+        |object| {
+            state
+                .object(object)
+                .ok()
+                .filter(|card| card.zone == Zone::Graveyard)
+                .map(|card| card.owner)
+        },
+        |target_stack| stack_controller_from_rows(rows, target_stack),
+    )?;
+    Some(CrimeRecord {
+        event: row.id,
+        stack,
+        actor: *actor,
+        turn_sequence: time.turn_sequence,
+        summary,
+    })
+}
+
+/// Check whether `actor` matches a crime trigger's `PlayerRelation` relative to
+/// the observing ability's controller (or owner when observing from a graveyard).
+pub(crate) fn crime_matches_actor(
+    actor: SeatId,
+    relative_to: SeatId,
+    relation: crate::game::artifacts::trigger::PlayerRelation,
+) -> bool {
+    match relation {
+        crate::game::artifacts::trigger::PlayerRelation::Any => true,
+        crate::game::artifacts::trigger::PlayerRelation::Controller => actor == relative_to,
+        crate::game::artifacts::trigger::PlayerRelation::Opponent => actor != relative_to,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -427,5 +493,16 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn crime_matches_actor_respects_player_relation() {
+        use crate::game::artifacts::trigger::PlayerRelation;
+        assert!(crime_matches_actor(SeatId(0), SeatId(0), PlayerRelation::Controller));
+        assert!(!crime_matches_actor(SeatId(1), SeatId(0), PlayerRelation::Controller));
+        assert!(crime_matches_actor(SeatId(1), SeatId(0), PlayerRelation::Opponent));
+        assert!(!crime_matches_actor(SeatId(0), SeatId(0), PlayerRelation::Opponent));
+        assert!(crime_matches_actor(SeatId(0), SeatId(0), PlayerRelation::Any));
+        assert!(crime_matches_actor(SeatId(1), SeatId(0), PlayerRelation::Any));
     }
 }

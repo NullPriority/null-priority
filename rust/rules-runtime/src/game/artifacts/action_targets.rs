@@ -600,6 +600,8 @@ pub struct TargetGroup {
     pub globally_distinct: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub different_from_groups: Vec<TargetGroupId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub same_player_group: Option<TargetGroupId>,
 }
 
 impl TargetGroup {
@@ -613,6 +615,7 @@ impl TargetGroup {
             distinct_controllers: false,
             globally_distinct: false,
             different_from_groups: Vec::new(),
+            same_player_group: None,
         }
     }
 
@@ -640,6 +643,9 @@ impl TargetGroup {
         validate_unique_group_ids(&self.different_from_groups)?;
         if self.different_from_groups.contains(&self.id) {
             return Err("a target group cannot require distinctness from itself");
+        }
+        if self.same_player_group == Some(self.id) {
+            return Err("a target group cannot bind same_player_group to itself");
         }
         Ok(())
     }

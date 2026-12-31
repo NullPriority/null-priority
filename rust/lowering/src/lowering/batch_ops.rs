@@ -621,7 +621,7 @@ pub fn lower_cumulative_upkeep(
 ///
 /// Schema versions `2 | 3 | 5 | 6 | 7 | 8` validate their exact producer
 /// contract shapes and fail closed with the specific missing runtime primitive
-/// until the shared `stack_followup_shared.patch` runtime changes land.
+/// until `stack_followup_v2.patch` and the version-specific executor hooks land.
 pub fn lower_counter_stack_followup(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -786,7 +786,7 @@ fn validate_counter_followup_v2_and_fail(
         );
     }
     err(format!(
-        "resolve_stack_counter_followup schema_version 2 (subject `{subject}`) requires CounterTargetSnapshot characteristic capture and conditional gate in rules-runtime (see stack_followup_shared.patch)"
+        "resolve_stack_counter_followup schema_version 2 (subject `{subject}`) requires CounterTargetSnapshot characteristic capture and conditional gate in rules-runtime (see stack_followup_v2.patch)"
     ))
 }
 
@@ -836,7 +836,7 @@ fn validate_counter_followup_v3_and_fail(
         _ => "BoundAmountRef::CounterTargetManaValue",
     };
     err(format!(
-        "resolve_stack_counter_followup schema_version 3 (result `{result}`) requires {missing_primitive} in rules-runtime (see stack_followup_shared.patch)"
+        "resolve_stack_counter_followup schema_version 3 (result `{result}`) requires {missing_primitive} in rules-runtime (see stack_followup_v2.patch)"
     ))
 }
 
@@ -850,7 +850,7 @@ fn validate_counter_followup_v5_and_fail(
         return e;
     }
     err(
-        "resolve_stack_counter_followup schema_version 5 requires CounterTargetSnapshot card-type capture and shared-type hand-cast followup in rules-runtime (see stack_followup_shared.patch)",
+        "resolve_stack_counter_followup schema_version 5 requires CounterTargetSnapshot card-type capture and shared-type hand-cast followup in rules-runtime (see stack_followup_v2.patch)",
     )
 }
 
@@ -864,7 +864,7 @@ fn validate_counter_followup_v6_and_fail(
         return e;
     }
     err(
-        "resolve_stack_counter_followup schema_version 6 requires library top/bottom counter-destination choice in rules-runtime (see stack_followup_shared.patch)",
+        "resolve_stack_counter_followup schema_version 6 requires library top/bottom counter-destination choice in rules-runtime (see stack_followup_v2.patch)",
     )
 }
 
@@ -878,7 +878,7 @@ fn validate_counter_followup_v7_and_fail(
         return e;
     }
     err(
-        "resolve_stack_counter_followup schema_version 7 requires delayed TargetController optional up-to-2 draw trigger in rules-runtime (see stack_followup_shared.patch)",
+        "resolve_stack_counter_followup schema_version 7 requires delayed TargetController optional up-to-2 draw trigger in rules-runtime (see stack_followup_v2.patch)",
     )
 }
 
@@ -892,7 +892,7 @@ fn validate_counter_followup_v8_and_fail(
         return e;
     }
     err(
-        "resolve_stack_counter_followup schema_version 8 requires CounterTargetSnapshot paid_mana capture, BoundAmountRef::CounterTargetPaidMana, and Wizard-gated delayed mana trigger in rules-runtime (see stack_followup_shared.patch)",
+        "resolve_stack_counter_followup schema_version 8 requires CounterTargetSnapshot paid_mana capture, BoundAmountRef::CounterTargetPaidMana, and Wizard-gated delayed mana trigger in rules-runtime (see stack_followup_v2.patch)",
     )
 }
 

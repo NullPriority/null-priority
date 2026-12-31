@@ -154,21 +154,94 @@ pub fn lower_card_record(
     let mut secondary_out = LoweredFaceOutputs::default();
 
     let mut granted_token_ids: BTreeSet<(Option<&str>, &str)> = BTreeSet::new();
+    let mut granted_activated_token_ids: BTreeSet<(Option<&str>, &str)> = BTreeSet::new();
+    let mut spell_granted_activated_ids: BTreeSet<(Option<&str>, &str)> = BTreeSet::new();
+    let mut granted_activated_seen: BTreeSet<(Option<&str>, &str)> = BTreeSet::new();
+    fn collect_token_fragment_ids<'a>(
+        granted_token_ids: &mut BTreeSet<(Option<&'a str>, &'a str)>,
+        granted_activated_token_ids: &mut BTreeSet<(Option<&'a str>, &'a str)>,
+        spell_granted_activated_ids: &mut BTreeSet<(Option<&'a str>, &'a str)>,
+        face_id: Option<&'a str>,
+        is_spell: bool,
+        effect: &'a Value,
+    ) {
+        if let Some(frags) = effect
+            .get("characteristics")
+            .and_then(|c| c.get("ability_fragments"))
+            .and_then(Value::as_array)
+        {
+            for frag in frags {
+                let Some(id) = frag
+                    .get("value")
+                    .and_then(|v| v.get("ability_id"))
+                    .and_then(Value::as_str)
+                    .filter(|id| !id.trim().is_empty())
+                else {
+                    continue;
+                };
+                match frag.get("kind").and_then(Value::as_str) {
+                    Some("granted_triggered") => {
+                        granted_token_ids.insert((face_id, id));
+                    }
+                    Some("granted_activated") => {
+                        granted_activated_token_ids.insert((face_id, id));
+                        if is_spell {
+                            spell_granted_activated_ids.insert((face_id, id));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
     for ability in &program.abilities {
+        let ab_face = ability.resolved_face_id();
+        let is_spell = ability.event == "spell";
         for effect in &ability.effects {
-            if let Some(frags) = effect
-                .get("characteristics")
-                .and_then(|c| c.get("ability_fragments"))
+            collect_token_fragment_ids(
+                &mut granted_token_ids,
+                &mut granted_activated_token_ids,
+                &mut spell_granted_activated_ids,
+                ab_face,
+                is_spell,
+                effect,
+            );
+        }
+        for mode in &ability.modes {
+            if let Some(effects) = mode
+                .get("definition")
+                .and_then(|d| d.get("effects"))
                 .and_then(Value::as_array)
             {
-                for frag in frags {
-                    if frag.get("kind").and_then(Value::as_str) == Some("granted_triggered")
-                        && let Some(id) = frag
-                            .get("value")
-                            .and_then(|v| v.get("ability_id"))
-                            .and_then(Value::as_str)
-                    {
-                        granted_token_ids.insert((ability.resolved_face_id(), id));
+                for effect in effects {
+                    collect_token_fragment_ids(
+                        &mut granted_token_ids,
+                        &mut granted_activated_token_ids,
+                        &mut spell_granted_activated_ids,
+                        ab_face,
+                        is_spell,
+                        effect,
+                    );
+                }
+            }
+        }
+        if let Some(modes_map) = ability
+            .target_schema
+            .as_ref()
+            .and_then(|s| s.get("modes"))
+            .and_then(Value::as_object)
+        {
+            for mode in modes_map.values() {
+                if let Some(effects) = mode.get("effects").and_then(Value::as_array) {
+                    for effect in effects {
+                        collect_token_fragment_ids(
+                            &mut granted_token_ids,
+                            &mut granted_activated_token_ids,
+                            &mut spell_granted_activated_ids,
+                            ab_face,
+                            is_spell,
+                            effect,
+                        );
                     }
                 }
             }
@@ -223,6 +296,26 @@ pub fn lower_card_record(
 
         let ability_upstream =
             program_upstream || ability.requires_arbiter || ability.trust_level != "trusted";
+
+        if face_header.is_spell_form
+            && !ability_upstream
+            && base_ctx.schema_version >= 6
+            && ability.event == "activate"
+            && ability.active_zone == "battlefield"
+            && ability
+                .provenance
+                .get("granted_only")
+                .and_then(Value::as_bool)
+                == Some(true)
+            && granted_activated_token_ids
+                .contains(&(ability.resolved_face_id(), ability.ability_id.as_str()))
+        {
+            granted_activated_seen.insert((ability.resolved_face_id(), ability.ability_id.as_str()));
+            finding.status = CardStatus::Lowered;
+            finding.native_kind = Some("token_granted_activated".to_string());
+            findings.push(finding);
+            continue;
+        }
 
         let lowered = lower_single_ability(
             &base_ctx,
@@ -347,6 +440,33 @@ pub fn lower_card_record(
             .and_then(|f| f.reason.clone())
             .unwrap_or_else(|| "one or more abilities blocked in native lowering".to_string());
         return blocked(CardStatus::BlockedNative, reason, findings);
+    }
+
+    for &(face_id, ability_id) in &spell_granted_activated_ids {
+        if !granted_activated_seen.contains(&(face_id, ability_id)) {
+            return blocked(
+                CardStatus::BlockedNative,
+                format!(
+                    "spell create_token references missing or unadmitted granted_activated child {ability_id:?}"
+                ),
+                findings,
+            );
+        }
+    }
+    if !spell_granted_activated_ids.is_empty()
+        && !derivatives.iter().any(|token| {
+            token
+                .abilities
+                .iter()
+                .any(|ta| matches!(ta.kind, AbilityKind::Activated { .. }))
+        })
+    {
+        return blocked(
+            CardStatus::BlockedNative,
+            "spell create_token granted_activated child did not lower onto any token derivative"
+                .to_string(),
+            findings,
+        );
     }
 
     let card = match finalize_card_definition_with_secondary(
@@ -1688,9 +1808,22 @@ fn lower_single_ability<'a>(
                     "unsupported ability envelope for event \"activation.mana_cost.modify\"",
                 )
             })?
+    } else if ability.event == "activation.permission" {
+        let spec = activations::parse_activation_permission_rule(&ctx, ability)?.ok_or_else(|| {
+            LoweringError::native(
+                "unsupported ability envelope for event \"activation.permission\"",
+            )
+        })?;
+        return Err(LoweringError::native(format!(
+            "activation.permission rule parsed ({spec:?}); pending AbilityKind::ActivationPermission wiring"
+        )));
     } else if ability.event == "characteristics.evaluate" {
         continuous::lower_continuous(&ctx, ability)?.ok_or_else(|| {
             LoweringError::native("unsupported continuous characteristics envelope")
+        })?
+    } else if ability.event == "token.create" {
+        continuous::lower_continuous(&ctx, ability)?.ok_or_else(|| {
+            LoweringError::native("unsupported ability envelope for event \"token.create\"")
         })?
     } else if ability.event == "damage" || (v4 && ability.event == "damage.permission") {
         damage_rules::lower_damage_rule(&ctx, ability)?
@@ -2954,6 +3087,16 @@ fn finalize_card_definition_with_secondary(
             sec_abilities_slice,
             &mut actual_keywords,
         );
+        reconcile_wave5a_keywords(
+            record,
+            program,
+            &header.primary_face_id,
+            &expected_keywords,
+            &abilities,
+            sec_abilities_slice,
+            derivatives,
+            &mut actual_keywords,
+        );
     }
     reconcile_printed_heading_keywords(
         record,
@@ -3513,6 +3656,7 @@ fn is_static_descriptor_kind(kind: &AbilityKind) -> bool {
             | AbilityKind::TriggerMultiplier { .. }
             | AbilityKind::TriggerMultiplierV2 { .. }
             | AbilityKind::TriggerProhibition { .. }
+            | AbilityKind::TokenCreationReplacement { .. }
             | AbilityKind::UmbraArmor
     )
 }
@@ -3527,6 +3671,9 @@ const TARGET_COUNT_RANGE_NON_TARGET_FOLLOWUP_OPS: &[&str] = &[
     "life",
     "draw",
     "search_named_library_or_graveyard",
+    "scry",
+    "tempt_with_the_ring",
+    "create_token",
 ];
 
 fn effect_contains_target_ref(value: &Value) -> bool {
@@ -6871,7 +7018,7 @@ fn reconcile_wave4b_keywords(
             let Some(face_id) = unique_key_and_face(src) else {
                 return false;
             };
-            if src.event != "zone.change"
+            if src.event != "draw"
                 || src.template_id() != Some("dredge-keyword-replacement-v1")
                 || !src.has_capability("zone.draw.library_to_hand")
             {
@@ -7230,7 +7377,9 @@ fn reconcile_wave4b_keywords(
             if src.event != "land.enter" {
                 return false;
             }
-            let Some(face_text) = composite_face_oracle_text(record, &face_id) else {
+            let Some(face_text) = composite_face_oracle_text(record, &face_id).or_else(|| {
+                heading_face_oracle_text(record, &face_id, primary_face_id).map(str::to_owned)
+            }) else {
                 return false;
             };
             if !printed_heading_line_matches(&face_text, line, "landfall", false) {
@@ -7256,6 +7405,541 @@ fn reconcile_wave4b_keywords(
         });
         if has_composite_landfall {
             actual_keywords.insert("landfall".to_string());
+        }
+    }
+}
+
+/// Strict double-locked keyword closure reconciliation for Wave 5A keyword packets:
+/// - Prepared (28 cards): `preparation-enters-prepared-v1` + `replacement.zone.prepared-entry.v1` + `EntryRule::EntersPrepared`
+/// - Daybound / Nightbound / Transform (21 cards): distinct faces carrying `daybound-static-v1` / `nightbound-static-v1` + `AbilityKind::Daybound` / `AbilityKind::Nightbound`
+/// - Incubate (+ paired Transform, 18 cards): `token.creation.incubate` + `permanent.transform.face_change` + `op: "incubate"` + `Operation::Incubate`
+/// - Spree (8 cards): `casting.additional_cost.spree_fixed_modes` + `CostSpec.mode_mana_prices` with `max_modes == modes.len()`
+/// - Tiered (+ bullet labels, 3 cards): `casting.additional_cost.tiered_fixed_modes` + contiguous `mode_labels` + anchored bullet lines + `CostSpec.mode_mana_prices` with `max_modes == 1`
+/// - Escalate (1 card): `casting.escalate.fixed_mana` + `CostSpec.escalate` matching `modes.len()`
+/// - Qualified hexproof (`hexproof` / `hexproof from`, 1 card): `target.protection.hexproof_qualified` + `QualifiedContinuousModifier.hexproof_from{,_qualities}`
+/// - Synapse creature (1 card): `continuous-fixed-keyword-event-grant-v1` + anchored heading line + `QualifiedContinuousModifier.granted_abilities`
+/// - Kal-if-fee (1 card): `entry-optional-fight-watched-death-draw-v1` + anchored heading line + `Triggered` + `Operation::OptionalControlled`
+/// - Granted/token/choice keywords (5 cards): `first strike` (`Continuous`), `indestructible` (`ModifySelectionCharacteristics`), `lifelink` (`CreateToken` derivative), `vigilance` (`ChooseOption`)
+/// - Library keyword search filter (`hexproof` / `reach`, 1 card): `library.search.creature_keyword_top` + `LibrarySelection::SearchLibrary { filter.keywords_any }`
+///
+/// Explicitly holds out upstream/uncompiled items (`no-host`, `random-modes`, `blitz`, `no-mode`,
+/// `escape`, `mill`, `toxic`), `siege` (11 cards awaiting defeat-transform trigger), and `paradigm`
+/// (3 cards awaiting recurring-copy artifact).
+/// Caller MUST gate on `schema_version >= 6`.
+fn reconcile_wave5a_keywords(
+    record: &CardRecord,
+    program: &CardProgram,
+    primary_face_id: &str,
+    expected_keywords: &BTreeSet<String>,
+    primary_abilities: &[AbilityDefinition],
+    secondary_abilities: &[AbilityDefinition],
+    derivatives: &[TokenDefinition],
+    actual_keywords: &mut BTreeSet<String>,
+) {
+    use _np_rules_native::game::artifacts::entry::EntryRule;
+    use _np_rules_native::game::artifacts::instruction_path::visit_instruction_paths;
+    use _np_rules_native::game::artifacts::LibrarySelection;
+
+    let unique_key_and_face = |src: &AbilityIR| -> Option<String> {
+        if src.key.is_empty() || src.ability_id.is_empty() {
+            return None;
+        }
+        if src.key != format!("{}:{}", record.oracle_id, src.ability_id) {
+            return None;
+        }
+        let mut matches = program
+            .abilities
+            .iter()
+            .filter(|cand| cand.key == src.key);
+        let first = matches.next()?;
+        if matches.next().is_some() || !std::ptr::eq(first, src) {
+            return None;
+        }
+        resolved_heading_face_id(record, program, src).map(str::to_owned)
+    };
+
+    let unique_lowered_host = |face_id: &str, key: &str| -> Option<&AbilityDefinition> {
+        let face_abilities = if face_id == primary_face_id {
+            primary_abilities
+        } else {
+            secondary_abilities
+        };
+        let mut matched = face_abilities.iter().filter(|ab| ab.id == key);
+        let host = matched.next()?;
+        matched.next().is_none().then_some(host)
+    };
+
+    let has_op = |ability: &AbilityDefinition, pred: &dyn Fn(&Operation) -> bool| -> bool {
+        let mut found = false;
+        for body in ability.all_instruction_bodies() {
+            let _ = visit_instruction_paths(body, |_, op| {
+                if pred(op) {
+                    found = true;
+                }
+            });
+            if found {
+                return true;
+            }
+        }
+        false
+    };
+
+    // 1. Prepared (28 cards): `preparation-enters-prepared-v1` + `EntryRule::EntersPrepared`.
+    if expected_keywords.contains("prepared") {
+        let has_prepared = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            let has_handler = src.handlers.iter().any(|h| {
+                h.get("handler_id").and_then(Value::as_str)
+                    == Some("replacement.zone.prepared-entry.v1")
+            });
+            if src.template_id() != Some("preparation-enters-prepared-v1")
+                || !src.has_capability("card.preparation.fixed_entry_spell")
+                || src.active_zone != "all"
+                || !has_handler
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                host.kind,
+                AbilityKind::Entry {
+                    rule: EntryRule::EntersPrepared,
+                }
+            )
+        });
+        if has_prepared {
+            actual_keywords.insert("prepared".to_string());
+        }
+    }
+
+    // 2. Daybound / Nightbound / Transform (21 cards): CR 702.145.
+    if expected_keywords.contains("daybound") || expected_keywords.contains("nightbound") {
+        let daybound_face = program.abilities.iter().find_map(|src| {
+            let face_id = unique_key_and_face(src)?;
+            if src.event != "continuous"
+                || src.active_zone != "battlefield"
+                || src.template_id() != Some("daybound-static-v1")
+                || !src.has_capability("card_form.day_night")
+            {
+                return None;
+            }
+            let host = unique_lowered_host(&face_id, &src.key)?;
+            matches!(host.kind, AbilityKind::Daybound).then_some(face_id)
+        });
+        let nightbound_face = program.abilities.iter().find_map(|src| {
+            let face_id = unique_key_and_face(src)?;
+            if src.event != "continuous"
+                || src.active_zone != "battlefield"
+                || src.template_id() != Some("nightbound-static-v1")
+                || !src.has_capability("card_form.day_night")
+            {
+                return None;
+            }
+            let host = unique_lowered_host(&face_id, &src.key)?;
+            matches!(host.kind, AbilityKind::Nightbound).then_some(face_id)
+        });
+        if daybound_face.is_some() && expected_keywords.contains("daybound") {
+            actual_keywords.insert("daybound".to_string());
+        }
+        if nightbound_face.is_some() && expected_keywords.contains("nightbound") {
+            actual_keywords.insert("nightbound".to_string());
+        }
+        if let (Some(day_f), Some(night_f)) = (daybound_face, nightbound_face) {
+            if day_f != night_f
+                && !secondary_abilities.is_empty()
+                && expected_keywords.contains("transform")
+            {
+                actual_keywords.insert("transform".to_string());
+            }
+        }
+    }
+
+    // 3. Incubate (+ paired transform, 18 cards): CR 701.51a.
+    if expected_keywords.contains("incubate") {
+        let has_incubate = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("token.creation.incubate")
+                || !src.has_capability("permanent.transform.face_change")
+                || !src
+                    .effects
+                    .iter()
+                    .any(|fx| fx.get("op").and_then(Value::as_str) == Some("incubate"))
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            has_op(host, &|op| matches!(op, Operation::Incubate { .. }))
+        });
+        if has_incubate {
+            actual_keywords.insert("incubate".to_string());
+            if expected_keywords.contains("transform") {
+                actual_keywords.insert("transform".to_string());
+            }
+        }
+    }
+
+    // 4. Spree (8 cards): CR 702.172.
+    if expected_keywords.contains("spree") {
+        let has_spree = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("casting.additional_cost.spree_fixed_modes")
+                || !src.has_capability("choice.modal.fixed_nonrepeating")
+                || src
+                    .cost_schema
+                    .as_ref()
+                    .and_then(|c| c.get("spree"))
+                    .is_none()
+                || src
+                    .target_schema
+                    .as_ref()
+                    .and_then(|t| t.get("modes"))
+                    .is_none()
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(host.kind, AbilityKind::Spell)
+                && host.modes.len() >= 2
+                && host
+                    .costs
+                    .as_ref()
+                    .and_then(|c| c.mode_mana_prices.as_ref())
+                    .is_some_and(|m| {
+                        m.mode_costs.len() == host.modes.len()
+                            && usize::from(m.max_modes) == host.modes.len()
+                    })
+        });
+        if has_spree {
+            actual_keywords.insert("spree".to_string());
+        }
+    }
+
+    // 5. Tiered (+ bullet labels, 3 cards): CR 702.181.
+    if expected_keywords.contains("tiered") {
+        for src in &program.abilities {
+            let Some(face_id) = unique_key_and_face(src) else {
+                continue;
+            };
+            let Some(header_line) = src.source_line() else {
+                continue;
+            };
+            if !src.has_capability("casting.additional_cost.tiered_fixed_modes")
+                || !src.has_capability("choice.modal.fixed_nonrepeating")
+            {
+                continue;
+            }
+            let Some(labels_map) = src
+                .cost_schema
+                .as_ref()
+                .and_then(|c| c.get("tiered"))
+                .and_then(|t| t.get("mode_labels"))
+                .and_then(Value::as_object)
+            else {
+                continue;
+            };
+            if labels_map.len() < 2 {
+                continue;
+            }
+            let Some(face_text) = heading_face_oracle_text(record, &face_id, primary_face_id)
+            else {
+                continue;
+            };
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                continue;
+            };
+            if !matches!(host.kind, AbilityKind::Spell)
+                || host.modes.len() != labels_map.len()
+                || !host
+                    .costs
+                    .as_ref()
+                    .and_then(|c| c.mode_mana_prices.as_ref())
+                    .is_some_and(|m| m.mode_costs.len() == host.modes.len() && m.max_modes == 1)
+            {
+                continue;
+            }
+            let mut verified_labels = Vec::with_capacity(labels_map.len());
+            let mut all_ok = true;
+            for idx in 1..=labels_map.len() {
+                let Some(label) = labels_map
+                    .get(&format!("mode_{idx}"))
+                    .and_then(Value::as_str)
+                else {
+                    all_ok = false;
+                    break;
+                };
+                if !modal_bullet_line_matches(face_text, header_line.saturating_add(idx as u32), label)
+                {
+                    all_ok = false;
+                    break;
+                }
+                verified_labels.push(label.to_ascii_lowercase());
+            }
+            if all_ok {
+                actual_keywords.insert("tiered".to_string());
+                for label in verified_labels {
+                    if expected_keywords.contains(&label) {
+                        actual_keywords.insert(label);
+                    }
+                }
+                break;
+            }
+        }
+    }
+
+    // 6. Escalate (1 card): CR 702.120a.
+    if expected_keywords.contains("escalate") {
+        let has_escalate = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            let has_cost_carrier = src.cost_schema.as_ref().and_then(Value::as_object).is_some_and(
+                |c| {
+                    c.contains_key("escalate_mana")
+                        || c.contains_key("escalate_tap")
+                        || c.contains_key("escalate_discard")
+                },
+            );
+            if !src.has_capability("casting.escalate.fixed_mana")
+                || !src.has_capability("choice.modal.fixed_nonrepeating")
+                || !has_cost_carrier
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(host.kind, AbilityKind::Spell)
+                && host.modes.len() >= 2
+                && host
+                    .costs
+                    .as_ref()
+                    .and_then(|c| c.escalate.as_ref())
+                    .is_some_and(|e| usize::from(e.mode_count) == host.modes.len())
+        });
+        if has_escalate {
+            actual_keywords.insert("escalate".to_string());
+        }
+    }
+
+    // 7. Qualified hexproof (`hexproof` / `hexproof from`, CR 702.11d).
+    if expected_keywords.contains("hexproof") || expected_keywords.contains("hexproof from") {
+        let has_qualified_hexproof = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if src.event != "continuous"
+                || src.template_id() != Some("printed-keyword-list-v1")
+                || !src.has_capability("target.protection.hexproof_qualified")
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                &host.kind,
+                AbilityKind::QualifiedContinuous { modifier }
+                    if !modifier.hexproof_from.is_empty()
+                        || !modifier.hexproof_from_qualities.is_empty()
+            )
+        });
+        if has_qualified_hexproof {
+            if expected_keywords.contains("hexproof") {
+                actual_keywords.insert("hexproof".to_string());
+            }
+            if expected_keywords.contains("hexproof from") {
+                actual_keywords.insert("hexproof from".to_string());
+            }
+        }
+    }
+
+    // 8. Synapse creature (keyword-event grant heading, e.g. Tyranid Prime).
+    if expected_keywords.contains("synapse creature") {
+        let has_synapse = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            let Some(line) = src.source_line() else {
+                return false;
+            };
+            if src.event != "characteristics.evaluate"
+                || src.template_id() != Some("continuous-fixed-keyword-event-grant-v1")
+                || !src.has_capability("continuous.ability.fixed_keyword_event_grant")
+                || !src.has_capability("counter.producer.evolve")
+            {
+                return false;
+            }
+            let Some(face_text) = heading_face_oracle_text(record, &face_id, primary_face_id)
+            else {
+                return false;
+            };
+            if !printed_heading_line_matches(face_text, line, "synapse creature", false) {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                &host.kind,
+                AbilityKind::QualifiedContinuous { modifier }
+                    if !modifier.granted_abilities.is_empty()
+            )
+        });
+        if has_synapse {
+            actual_keywords.insert("synapse creature".to_string());
+        }
+    }
+
+    // 9. Kal-if-fee (T'Pring, Never Parted): held fail-closed until admission/header.rs
+    // and runtime delayed death-draw represent both optional fight and watched-death draw.
+    let _ = expected_keywords.contains("kal-if-fee");
+
+    // 10. Granted / token / choice keywords (5 cards): exact lowered keyword witness.
+    if expected_keywords.contains("first strike") {
+        let has_first_strike_grant = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("combat.damage.participation.strike_steps")
+                || !src.has_capability("continuous.attached.fixed_characteristics")
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            matches!(
+                &host.kind,
+                AbilityKind::Continuous { modifier }
+                    if modifier.modifier.keywords.contains(&Keyword::FirstStrike)
+            )
+        });
+        if has_first_strike_grant {
+            actual_keywords.insert("first strike".to_string());
+        }
+    }
+    if expected_keywords.contains("indestructible") {
+        let has_indestructible_grant = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("permanent.indestructible.ordinary") {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            has_op(host, &|op| {
+                matches!(
+                    op,
+                    Operation::ModifySelectionCharacteristics { keywords, .. }
+                        if keywords.contains(&Keyword::Indestructible)
+                )
+            })
+        });
+        if has_indestructible_grant {
+            actual_keywords.insert("indestructible".to_string());
+        }
+    }
+    if expected_keywords.contains("lifelink") {
+        let has_lifelink_token = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("damage.result.lifelink")
+                || !src.has_capability("token.creation.fixed_definition")
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            has_op(host, &|op| {
+                matches!(
+                    op,
+                    Operation::CreateToken { token, .. }
+                        if derivatives
+                            .iter()
+                            .any(|tok| tok.id == *token && tok.keywords.contains(&Keyword::Lifelink))
+                )
+            })
+        });
+        if has_lifelink_token {
+            actual_keywords.insert("lifelink".to_string());
+        }
+    }
+    if expected_keywords.contains("vigilance") {
+        let has_vigilance_choice = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("combat.attack.vigilance") {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            has_op(host, &|op| {
+                matches!(
+                    op,
+                    Operation::ChooseOption { options, .. }
+                        if options.iter().flatten().any(|inner| match inner {
+                            Operation::ModifySelection { modifier, .. }
+                            | Operation::ModifyTarget { modifier, .. } => {
+                                modifier.keywords.contains(&Keyword::Vigilance)
+                            }
+                            _ => false,
+                        })
+                )
+            })
+        });
+        if has_vigilance_choice {
+            actual_keywords.insert("vigilance".to_string());
+        }
+    }
+
+    // 11. Qualified creature keyword library search filter (e.g. Mwonvuli Beast Tracker).
+    for kw in ["hexproof", "reach"] {
+        if !expected_keywords.contains(kw) || actual_keywords.contains(kw) {
+            continue;
+        }
+        let has_search_filter = program.abilities.iter().any(|src| {
+            let Some(face_id) = unique_key_and_face(src) else {
+                return false;
+            };
+            if !src.has_capability("library.search.creature_keyword_top")
+                || !src.has_capability("library.search.qualified_card")
+            {
+                return false;
+            }
+            let Some(host) = unique_lowered_host(&face_id, &src.key) else {
+                return false;
+            };
+            has_op(host, &|op| {
+                matches!(
+                    op,
+                    Operation::Library {
+                        instruction: LibraryInstruction::Selection {
+                            selection: LibrarySelection::SearchLibrary { filter, .. },
+                        },
+                    } if filter.keywords_any.iter().any(|k| k.eq_ignore_ascii_case(kw))
+                )
+            })
+        });
+        if has_search_filter {
+            actual_keywords.insert(kw.to_string());
         }
     }
 }
@@ -9837,7 +10521,8 @@ mod tests {
             &bounce_fx
         ));
 
-        // Wave 4B Group A: safe non-target follow-ups (life, draw, search_named_library_or_graveyard).
+        // Wave 4B Group A + Wave 5A: safe non-target follow-ups
+        // (life, draw, search_named_library_or_graveyard, scry, tempt_with_the_ring, create_token).
         let counters_up_to_two = vec![json!({
             "op": "place_counters_on_targets",
             "source": "$source",
@@ -9854,6 +10539,9 @@ mod tests {
                 "player": "$controller",
                 "search": { "name": "Basri, Devoted Paladin", "optional": true, "schema_version": 1 }
             }),
+            json!({ "op": "scry", "count": 1, "player": "$controller" }),
+            json!({ "op": "tempt_with_the_ring", "player": "$controller" }),
+            json!({ "op": "create_token", "controller": "$controller", "name": "Food Token", "quantity": 1 }),
         ] {
             let mut mixed = counters_up_to_two.clone();
             mixed.push(followup);
@@ -9864,6 +10552,16 @@ mod tests {
                 &mixed
             ));
         }
+
+        // Baral's Expertise `choose_objects` (bounded_hand_cast) remains excluded.
+        let mut choose_mixed = counters_up_to_two.clone();
+        choose_mixed.push(json!({ "op": "choose_objects", "player": "$controller" }));
+        assert!(!should_lower_target_groups_for_ability(
+            true,
+            &spell,
+            &up_to_two,
+            &choose_mixed
+        ));
 
         // Court of Garenbrig's conditional followup remains excluded (SplitTwo unsupported at runtime).
         let mut cond_mixed = counters_up_to_two.clone();
@@ -10923,6 +11621,7 @@ mod tests {
                         predicate: ObjectPredicate::default(),
                         counter: Some("time".to_string()),
                         last_only: true,
+                        exile_source: false,
                     },
                     cardinality: Cardinality::OneOrMore,
                     limit: None,
@@ -12409,13 +13108,13 @@ mod tests {
             items.iter().map(|s| (*s).to_string()).collect()
         };
 
-        // Dredge + mill
+        // Dredge + mill (corpus event is `"draw"`, NOT `"zone.change"`).
         let d_src = mk_src(
             ORACLE_ID,
             "static:front:n2",
             "front",
             2,
-            "zone.change",
+            "draw",
             "dredge-keyword-replacement-v1",
             &["zone.draw.library_to_hand"],
             vec![],
@@ -12436,11 +13135,34 @@ mod tests {
             &mk_prog(ORACLE_ID, vec!["front"], vec![d_src.clone()]),
             "front",
             &set(&["dredge", "mill"]),
-            &[d_host],
+            &[d_host.clone()],
             &[],
             &mut act,
         );
         assert_eq!(act, set(&["dredge", "mill"]));
+
+        // Dredge fails closed on wrong event `"zone.change"`.
+        let wrong_ev_src = mk_src(
+            ORACLE_ID,
+            "static:front:n2",
+            "front",
+            2,
+            "zone.change",
+            "dredge-keyword-replacement-v1",
+            &["zone.draw.library_to_hand"],
+            vec![],
+        );
+        let mut act_wrong_ev = BTreeSet::new();
+        reconcile_wave4b_keywords(
+            &mk_rec(ORACLE_ID, "Test"),
+            &mk_prog(ORACLE_ID, vec!["front"], vec![wrong_ev_src]),
+            "front",
+            &set(&["dredge", "mill"]),
+            &[d_host],
+            &[],
+            &mut act_wrong_ev,
+        );
+        assert!(act_wrong_ev.is_empty());
 
         // Dredge fails closed on MultiplyDraws
         let bad_d_host = make_ab(
@@ -12682,5 +13404,340 @@ mod tests {
             &mut act_lf,
         );
         assert_eq!(act_lf, set(&["landfall"]));
+    }
+
+    #[test]
+    fn reconcile_wave5a_keywords_positive_and_fail_closed() {
+        use _np_rules_native::game::artifacts::cost::{
+            CostSpec, EscalateCostSpec, EscalateKind, ModeManaPriceSpec,
+        };
+        use _np_rules_native::game::artifacts::entry::EntryRule;
+        use _np_rules_native::game::artifacts::quantity::AmountExpr;
+        use _np_rules_native::game::artifacts::{
+            LibraryCardFilter, LibrarySearchDestination, LibrarySelection,
+        };
+
+        let set = |items: &[&str]| -> BTreeSet<String> {
+            items.iter().map(|s| (*s).to_string()).collect()
+        };
+        let make_ab = |id: &str,
+                       kind: AbilityKind,
+                       instructions: Vec<Operation>,
+                       costs: Option<CostSpec>,
+                       modes: Vec<ModeDefinition>| AbilityDefinition {
+            id: id.to_string(),
+            kind,
+            targets: Vec::new(),
+            instructions,
+            costs,
+            modes,
+            mode_count: None,
+            min_modes: None,
+            max_modes: None,
+            allow_repeat_modes: false,
+            target_groups: Vec::new(),
+        };
+        let mk_modes = |n: usize| -> Vec<ModeDefinition> {
+            (0..n)
+                .map(|i| ModeDefinition {
+                    id: ModeId(i as u16),
+                    targets: Vec::new(),
+                    instructions: vec![Operation::SacrificeSource],
+                    target_groups: Vec::new(),
+                })
+                .collect()
+        };
+        let mk_rec = |text: &str| {
+            let mut r = base_record("Test", "Creature", Some("{1}"));
+            r.oracle_text = text.to_string();
+            r
+        };
+        let mk_prog = |faces: Vec<&str>, abilities: Vec<AbilityIR>| {
+            let mut p = base_program();
+            p.faces = faces
+                .into_iter()
+                .map(|fid| FaceIR {
+                    face_id: fid.to_string(),
+                    name: fid.to_string(),
+                    type_line: "Creature".to_string(),
+                    ..FaceIR::default()
+                })
+                .collect();
+            p.abilities = abilities;
+            p
+        };
+
+        // Prepared positive + fail-closed (missing handler).
+        let prep_src = AbilityIR {
+            key: format!("{ORACLE_ID}:static:front:n1"),
+            ability_id: "static:front:n1".to_string(),
+            event: "zone.change".to_string(),
+            active_zone: "all".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec!["card.preparation.fixed_entry_spell".to_string()],
+            handlers: vec![json!({ "handler_id": "replacement.zone.prepared-entry.v1" })],
+            provenance: json!({
+                "face_id": "front",
+                "template_id": "preparation-enters-prepared-v1",
+                "source_span": { "line": 1 }
+            }),
+            face_id: Some("front".to_string()),
+            ..AbilityIR::default()
+        };
+        let prep_host = make_ab(
+            &prep_src.key,
+            AbilityKind::Entry {
+                rule: EntryRule::EntersPrepared,
+            },
+            vec![],
+            None,
+            vec![],
+        );
+        let mut act = BTreeSet::new();
+        reconcile_wave5a_keywords(
+            &mk_rec("This creature enters prepared."),
+            &mk_prog(vec!["front"], vec![prep_src.clone()]),
+            "front",
+            &set(&["prepared"]),
+            &[prep_host.clone()],
+            &[],
+            &[],
+            &mut act,
+        );
+        assert_eq!(act, set(&["prepared"]));
+        let mut prep_no_handler = prep_src;
+        prep_no_handler.handlers.clear();
+        let mut act_bad = BTreeSet::new();
+        reconcile_wave5a_keywords(
+            &mk_rec("This creature enters prepared."),
+            &mk_prog(vec!["front"], vec![prep_no_handler]),
+            "front",
+            &set(&["prepared"]),
+            &[prep_host],
+            &[],
+            &[],
+            &mut act_bad,
+        );
+        assert!(act_bad.is_empty());
+
+        // Daybound / Nightbound / Transform positive across distinct faces.
+        let day_src = AbilityIR {
+            key: format!("{ORACLE_ID}:static:day:n1"),
+            ability_id: "static:day:n1".to_string(),
+            event: "continuous".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec!["card_form.day_night".to_string()],
+            provenance: json!({ "face_id": "day", "template_id": "daybound-static-v1" }),
+            face_id: Some("day".to_string()),
+            ..AbilityIR::default()
+        };
+        let night_src = AbilityIR {
+            key: format!("{ORACLE_ID}:static:night:n1"),
+            ability_id: "static:night:n1".to_string(),
+            event: "continuous".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec!["card_form.day_night".to_string()],
+            provenance: json!({ "face_id": "night", "template_id": "nightbound-static-v1" }),
+            face_id: Some("night".to_string()),
+            ..AbilityIR::default()
+        };
+        let day_host = make_ab(&day_src.key, AbilityKind::Daybound, vec![], None, vec![]);
+        let night_host = make_ab(&night_src.key, AbilityKind::Nightbound, vec![], None, vec![]);
+        let mut act_dn = BTreeSet::new();
+        reconcile_wave5a_keywords(
+            &mk_rec("Daybound\n//\nNightbound"),
+            &mk_prog(vec!["day", "night"], vec![day_src, night_src]),
+            "day",
+            &set(&["daybound", "nightbound", "transform"]),
+            &[day_host],
+            &[night_host],
+            &[],
+            &mut act_dn,
+        );
+        assert_eq!(act_dn, set(&["daybound", "nightbound", "transform"]));
+
+        // Incubate + Transform positive.
+        let inc_src = AbilityIR {
+            key: format!("{ORACLE_ID}:spell:front"),
+            ability_id: "spell:front".to_string(),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![
+                "token.creation.incubate".to_string(),
+                "permanent.transform.face_change".to_string(),
+            ],
+            effects: vec![json!({ "op": "incubate", "amount": 2 })],
+            provenance: json!({ "face_id": "front", "template_id": "incubate-v1" }),
+            face_id: Some("front".to_string()),
+            ..AbilityIR::default()
+        };
+        let inc_host = make_ab(
+            &inc_src.key,
+            AbilityKind::Spell,
+            vec![Operation::Incubate {
+                amount: AmountExpr::Fixed(2),
+                repetitions: 1,
+            }],
+            None,
+            vec![],
+        );
+        let mut act_inc = BTreeSet::new();
+        reconcile_wave5a_keywords(
+            &mk_rec("Incubate 2."),
+            &mk_prog(vec!["front"], vec![inc_src]),
+            "front",
+            &set(&["incubate", "transform"]),
+            &[inc_host],
+            &[],
+            &[],
+            &mut act_inc,
+        );
+        assert_eq!(act_inc, set(&["incubate", "transform"]));
+
+        // Spree + Tiered + Escalate positive.
+        let zero_mana = ManaCost {
+            generic: 0,
+            colored: [0; 6],
+        };
+        let tiered_src = AbilityIR {
+            key: format!("{ORACLE_ID}:spell:front"),
+            ability_id: "spell:front".to_string(),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![
+                "casting.additional_cost.tiered_fixed_modes".to_string(),
+                "choice.modal.fixed_nonrepeating".to_string(),
+            ],
+            cost_schema: Some(json!({
+                "tiered": {
+                    "mode_labels": { "mode_1": "Fire", "mode_2": "Fira" }
+                }
+            })),
+            provenance: json!({ "face_id": "front", "source_span": { "line": 1 } }),
+            face_id: Some("front".to_string()),
+            ..AbilityIR::default()
+        };
+        let tiered_host = make_ab(
+            &tiered_src.key,
+            AbilityKind::Spell,
+            vec![],
+            Some(CostSpec {
+                mode_mana_prices: Some(ModeManaPriceSpec {
+                    mode_costs: vec![zero_mana, zero_mana],
+                    max_modes: 1,
+                }),
+                ..CostSpec::default()
+            }),
+            mk_modes(2),
+        );
+        let mut act_tiered = BTreeSet::new();
+        reconcile_wave5a_keywords(
+            &mk_rec("Tiered\n\u{2022} Fire \u{2014} {0} \u{2014} Deal 1.\n\u{2022} Fira \u{2014} {2} \u{2014} Deal 2."),
+            &mk_prog(vec!["front"], vec![tiered_src]),
+            "front",
+            &set(&["tiered", "fire", "fira"]),
+            &[tiered_host],
+            &[],
+            &[],
+            &mut act_tiered,
+        );
+        assert_eq!(act_tiered, set(&["tiered", "fire", "fira"]));
+
+        let esc_src = AbilityIR {
+            key: format!("{ORACLE_ID}:spell:front"),
+            ability_id: "spell:front".to_string(),
+            event: "resolve".to_string(),
+            active_zone: "stack".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![
+                "casting.escalate.fixed_mana".to_string(),
+                "choice.modal.fixed_nonrepeating".to_string(),
+            ],
+            cost_schema: Some(json!({ "escalate_mana": { "mode_ids": ["mode_1", "mode_2"] } })),
+            provenance: json!({ "face_id": "front" }),
+            face_id: Some("front".to_string()),
+            ..AbilityIR::default()
+        };
+        let esc_host = make_ab(
+            &esc_src.key,
+            AbilityKind::Spell,
+            vec![],
+            Some(CostSpec {
+                escalate: Some(EscalateCostSpec {
+                    kind: EscalateKind::Mana(ManaCost {
+                        generic: 1,
+                        colored: [0; 6],
+                    }),
+                    mode_count: 2,
+                }),
+                ..CostSpec::default()
+            }),
+            mk_modes(2),
+        );
+        let mut act_esc = BTreeSet::new();
+        reconcile_wave5a_keywords(
+            &mk_rec("Escalate {1}"),
+            &mk_prog(vec!["front"], vec![esc_src]),
+            "front",
+            &set(&["escalate"]),
+            &[esc_host],
+            &[],
+            &[],
+            &mut act_esc,
+        );
+        assert_eq!(act_esc, set(&["escalate"]));
+
+        // Search filter (hexproof / reach) positive + fail-closed when missing keyword.
+        let search_src = AbilityIR {
+            key: format!("{ORACLE_ID}:trigger:front:n1"),
+            ability_id: "trigger:front:n1".to_string(),
+            event: "permanent.enter.self".to_string(),
+            active_zone: "battlefield".to_string(),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: vec![
+                "library.search.creature_keyword_top".to_string(),
+                "library.search.qualified_card".to_string(),
+            ],
+            provenance: json!({ "face_id": "front" }),
+            face_id: Some("front".to_string()),
+            ..AbilityIR::default()
+        };
+        let search_host = make_ab(
+            &search_src.key,
+            AbilityKind::Triggered {
+                event: TriggerEvent::SelfEnteredBattlefield,
+            },
+            vec![Operation::Library {
+                instruction: LibraryInstruction::Selection {
+                    selection: LibrarySelection::SearchLibrary {
+                        filter: LibraryCardFilter {
+                            keywords_any: vec!["hexproof".to_string()],
+                            ..LibraryCardFilter::default()
+                        },
+                        max_count: 1,
+                        destination: LibrarySearchDestination::LibraryTop,
+                        reveal: true,
+                    },
+                },
+            }],
+            None,
+            vec![],
+        );
+        let mut act_sf = BTreeSet::new();
+        reconcile_wave5a_keywords(
+            &mk_rec("Search for hexproof or reach."),
+            &mk_prog(vec!["front"], vec![search_src]),
+            "front",
+            &set(&["hexproof", "reach"]),
+            &[search_host],
+            &[],
+            &[],
+            &mut act_sf,
+        );
+        assert_eq!(act_sf, set(&["hexproof"]));
     }
 }

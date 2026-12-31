@@ -329,6 +329,7 @@ impl TriggerEvent {
                             Timing::Sacrificed { .. } => (6, 0),
                             Timing::RoomFullyUnlocked { .. } => (7, 0),
                             Timing::BecameTarget { .. } => (8, 0),
+                            Timing::CommittedCrime { .. } => (8, 1),
                             Timing::SpellCast { .. } => (9, 0),
                             Timing::Life { .. } => (10, 0),
                             Timing::Step { .. } => (11, 0),
