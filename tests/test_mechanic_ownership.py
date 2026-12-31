@@ -110,6 +110,46 @@ class TestMechanicOwnershipValidator(unittest.TestCase):
             errors, _ = validator.validate_repo(root)
             self.assertTrue(any("missing symbol" in e for e in errors), errors)
 
+    def test_empty_source_file_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mod = _sample_module(current_symbols=["lower_sample"])
+            _write_minimal_repo(
+                root,
+                _base_index([mod]),
+                {"rust/lowering/src/lowering/sample/home.rs": ""},
+            )
+            errors, _ = validator.validate_repo(root)
+            self.assertTrue(
+                any("missing symbol" in e and "lower_sample" in e for e in errors),
+                errors,
+            )
+
+    def test_symbol_assigned_to_wrong_primary_owner_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            mod = _sample_module(
+                actual_homes=[
+                    "rust/lowering/src/lowering/sample/home.rs",
+                    "rust/lowering/src/lowering/sample/other.rs",
+                ],
+                current_path="rust/lowering/src/lowering/sample/home.rs",
+                current_symbols=["only_in_other"],
+            )
+            _write_minimal_repo(
+                root,
+                _base_index([mod]),
+                {
+                    "rust/lowering/src/lowering/sample/home.rs": "pub fn lower_sample() {}\n",
+                    "rust/lowering/src/lowering/sample/other.rs": "pub fn only_in_other() {}\n",
+                },
+            )
+            errors, _ = validator.validate_repo(root)
+            self.assertTrue(
+                any("not defined in primary owner" in e and "only_in_other" in e for e in errors),
+                errors,
+            )
+
     def test_duplicate_owner_fails(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

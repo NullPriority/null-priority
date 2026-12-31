@@ -189,7 +189,7 @@
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::impulse_exile_phase",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::exile_exile_phase::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -226,7 +226,7 @@
         "admission": null,
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::attachments::source",
+      "test_selector": "cargo test -p np-lowering --lib lowering::attachments::source::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -258,7 +258,7 @@
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::graveyard",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::graveyard_return::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -288,7 +288,7 @@
         "admission": null,
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::life_payment",
+      "test_selector": "cargo test -p np-lowering --lib lowering::batch_ops::tests::offer_optional_payment",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -320,7 +320,7 @@
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::activations::mana::conditions",
+      "test_selector": "cargo test -p np-lowering --lib lowering::activations::mana::conditions::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -384,7 +384,7 @@
         "admission": null,
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::apnap",
+      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::apnap::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -413,7 +413,7 @@
         "admission": "rust/rules-runtime/src/game/artifacts.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::restrictions",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::modifiers_keywords::stat_changes_modifiers_pump::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -657,7 +657,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::placement",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::placement::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -1837,7 +1837,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::destruction",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::destruction::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2026,7 +2026,7 @@
         "admission": null,
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::combat::damage",
+      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::combat::damage::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2058,7 +2058,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::damage_life::targeted_damage",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::damage_life::targeted_damage::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2087,7 +2087,7 @@
         "admission": null,
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::entry_and_zone::death",
+      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::entry_and_zone::death::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2119,7 +2119,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::control_stack_turns::copy",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::control_stack_turns::copy::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2147,7 +2147,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::recycle_gy_exact_ops",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::graveyard_return_gy_exact_ops::tests::fail_closed_exact_gap_handlers",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2207,7 +2207,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::land_filter",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::search::tests::lowers_library_top_library_third_and_excluded_filters",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2238,7 +2238,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::damage_life::life_changes",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::damage_life::life_changes::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2302,7 +2302,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::exile_reanimate_gy",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::graveyard_return_reanimate_gy::tests::return_from_graveyard_and_exile_helpers_lower_closed_shapes",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2333,7 +2333,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::top_order",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::top_order::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2426,7 +2426,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": null
       },
-      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::token_batch",
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::token_batch::tests",
       "permitted_dependencies": [
         "np-lowering",
         "np-rules-native"
@@ -2681,7 +2681,7 @@
         "admission": "rust/rules-runtime/src/game/effects/admission.rs",
         "execution": "rust/rules-runtime/src/game/effects/connive.rs"
       },
-      "test_selector": "cargo test -p np-rules-native --lib game::effects::connive",
+      "test_selector": "cargo test -p np-rules-native --lib game::artifacts::instruction::tests::connive_serde_v6_targets_and_validation",
       "permitted_dependencies": [
         "np-rules-native"
       ],

@@ -247,12 +247,22 @@ def validate_repo(repo: Path) -> tuple[list[str], dict[str, int]]:
         elif not current_symbols and not is_test_module(entry):
             errors.append(f"{retired}: library module must have non-empty current_symbols")
 
+        primary_symbols: set[str] = set()
+        if isinstance(current_path, str) and current_path:
+            cp = repo / current_path
+            if cp.is_file() and not is_test_module(entry):
+                primary_symbols = extract_rust_symbols(cp.read_text(encoding="utf-8"))
+
         for sym in current_symbols:
             if not isinstance(sym, str) or not sym.strip():
                 errors.append(f"{retired}: invalid symbol in current_symbols: {sym!r}")
                 continue
-            if home_symbols and sym not in home_symbols:
+            if sym not in home_symbols:
                 errors.append(f"{retired}: missing symbol '{sym}' not found in actual_homes {homes}")
+            elif current_path and not is_test_module(entry) and sym not in primary_symbols:
+                errors.append(
+                    f"{retired}: symbol '{sym}' is not defined in primary owner '{current_path}'"
+                )
             else:
                 stats["verified_symbols"] += 1
 

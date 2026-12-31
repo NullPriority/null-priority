@@ -5824,6 +5824,7 @@
       "test_land_difference_search",
       "test_local_merge_gate",
       "test_main_recovery",
+      "test_mechanic_ownership",
       "test_monarch_duration",
       "test_opponent_graveyard_cast_set",
       "test_opponents_attacked",
