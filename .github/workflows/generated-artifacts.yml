@@ -1053,3 +1053,13 @@ jobs:
           cargo test -p null-priority-game-api
           --locked --features native-game
           --no-fail-fast --lib --tests
+      - name: Run lowering native-game tests
+        run: >-
+          cargo test -p np-lowering
+          --locked --no-default-features --features native-game
+          --no-fail-fast --lib --bins --tests
+      - name: Run lowering native-game doctests
+        run: >-
+          cargo test -p np-lowering
+          --locked --no-default-features --features native-game
+          --doc

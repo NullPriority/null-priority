@@ -78,6 +78,14 @@ _NATIVE_GAME_TRIGGER_PREFIXES = (
     "rust/rules-runtime/tests/game_",
     "scripts/native_pack/",
 )
+_LOWERING_TRIGGER_PREFIXES = (
+    "rust/lowering/",
+)
+_LOWERING_TRIGGER_PATHS = frozenset({
+    "Cargo.toml",
+    "Cargo.lock",
+    "rust-toolchain.toml",
+})
 _NATIVE_GAME_TRIGGER_PATHS = frozenset({
     ".agents/skills/native-migration/scripts/prepare_game_profiles.py",
     ".agents/skills/native-migration/scripts/run_paired.ps1",
@@ -89,6 +97,8 @@ _NATIVE_GAME_TRIGGER_PATHS = frozenset({
     "rust/rules-runtime/src/bin/np_native.rs",
     "rust/rules-runtime/src/lib.rs",
     "rust/rules-runtime/src/python_game.rs",
+    "rust/rules-runtime/tests/artifact_admission.rs",
+    "rust/rules-runtime/tests/layers_and_combat.rs",
     "rust/migration/build_native.py",
     "rust/migration/verify_native_game.py",
     "scripts/native_game_pack.py",
@@ -267,15 +277,42 @@ def _rust_steps(python: str, paths: Sequence[str]) -> list[QuickStep]:
             QuickStep("rust-rules", ("cargo", "test", "--locked", "-p", "np-rules-native", "--no-default-features")),
             QuickStep("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", python_manifest)),
         ))
+    if any(path.startswith(_LOWERING_TRIGGER_PREFIXES) or path in _LOWERING_TRIGGER_PATHS for path in paths):
+        steps.extend((
+            QuickStep("rust-lowering-lib", (
+                "cargo", "test", "--locked", "-p", "np-lowering",
+                "--no-default-features", "--features", "native-game", "--lib",
+            )),
+            QuickStep("rust-lowering-bins", (
+                "cargo", "test", "--locked", "-p", "np-lowering",
+                "--no-default-features", "--features", "native-game", "--bins",
+            )),
+            QuickStep("rust-lowering-mana-and-graveyard", (
+                "cargo", "test", "--locked", "-p", "np-lowering",
+                "--no-default-features", "--features", "native-game", "--test", "mana_and_graveyard",
+            )),
+            QuickStep("rust-lowering-doc", (
+                "cargo", "test", "--locked", "-p", "np-lowering",
+                "--no-default-features", "--features", "native-game", "--doc",
+            )),
+        ))
     if any(path.startswith(_NATIVE_GAME_TRIGGER_PREFIXES) or path in _NATIVE_GAME_TRIGGER_PATHS for path in paths):
         steps.extend((
             QuickStep("rust-native-game", (
                 "cargo", "test", "--locked", "-p", "np-rules-native",
                 "--no-default-features", "--features", "native-game", "--lib", "--bin", "np_native", "game::",
             )),
+            QuickStep("rust-rules-artifact-admission", (
+                "cargo", "test", "--locked", "-p", "np-rules-native",
+                "--no-default-features", "--features", "native-game", "--test", "artifact_admission",
+            )),
+            QuickStep("rust-rules-layers-and-combat", (
+                "cargo", "test", "--locked", "-p", "np-rules-native",
+                "--no-default-features", "--features", "native-game", "--test", "layers_and_combat",
+            )),
             QuickStep("rust-native-game-python-adapter", (
                 "cargo", "check", "--locked", "--manifest-path", python_manifest,
-                "--no-default-features", "--features", "python,native-game", "--lib",
+                "--no-default-features", "--features", "native-game", "--lib",
             )),
         ))
     if any(

@@ -442,7 +442,7 @@ pub(super) fn lower_place_counters_on_set(
 fn lower_place_counters_on_set_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    targets: &[TargetRequirement],
+    _targets: &[TargetRequirement],
     _derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {
@@ -1295,7 +1295,7 @@ pub(super) fn lower_incubate(
 pub(super) fn lower_create_token_then_counters(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
-    targets: &[TargetRequirement],
+    _targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version < 6 {

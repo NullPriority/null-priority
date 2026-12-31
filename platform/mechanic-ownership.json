@@ -1,8 +1,8 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "kind": "mechanic_ownership_index",
   "base_commit": "06e77beaed88b8b6496af16bbb7a4a1a0233da24",
-  "note": "Contributor ownership index mapping the 93 retired numbered modules to domain homes. Not a runtime registry.",
+  "authoritative_source_note": "Contributor ownership metadata only. Maps retired numbered modules to their current domain homes, primary symbols, layer owners, and test selectors. Must never be used as runtime dispatch or a card registry.",
   "retired_count": 93,
   "modules": [
     {
@@ -13,7 +13,28 @@
         "rust/lowering/src/lowering/combat_restrictions/blocker_choice.rs",
         "rust/lowering/src/lowering/instructions/control_stack_turns/reselect_attackers.rs",
         "rust/lowering/src/lowering/instructions/permanent_state/tap.rs"
-      ]
+      ],
+      "subdomain": "lowering.combat_restrictions",
+      "mechanism": "inst combat tap (attack payments)",
+      "current_path": "rust/lowering/src/lowering/combat_restrictions/attack_payments.rs",
+      "current_symbols": [
+        "as_map",
+        "lower_temporary_protected_attack_payment",
+        "make_ctx_data",
+        "temporary_protected_attack_payment_reports_missing_variant"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/combat_restrictions/attack_payments.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::combat_restrictions::attack_payments",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_control_attach.rs",
@@ -24,7 +45,29 @@
         "rust/lowering/src/lowering/instructions/control_stack_turns/land_plays.rs",
         "rust/lowering/src/lowering/instructions/control_stack_turns/skip.rs",
         "rust/lowering/src/lowering/instructions/control_stack_turns/turn_control.rs"
-      ]
+      ],
+      "subdomain": "lowering.continuous.attachment",
+      "mechanism": "inst control attach (type changes)",
+      "current_path": "rust/lowering/src/lowering/continuous/attachment/type_changes.rs",
+      "current_symbols": [
+        "CONTROL_ATTACH_GAP_REPORT",
+        "ControlAttachGap",
+        "as_map",
+        "attached_type_operation_accepts_existing_variants_and_rejects_missing",
+        "audit_earlier_stage_creature_predicate_v6"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/continuous/attachment/type_changes.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::continuous::attachment::type_changes",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_counters.rs",
@@ -32,7 +75,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/counters_tokens/placement_counters.rs",
         "rust/lowering/src/lowering/instructions/counters_tokens/transfer_counters.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.counters_tokens",
+      "mechanism": "inst counters (placement counters)",
+      "current_path": "rust/lowering/src/lowering/instructions/counters_tokens/placement_counters.rs",
+      "current_symbols": [
+        "W8_EXTRA_SOURCE_COUNTER_EVENTS",
+        "W8_TARGET_COUNTER_EVENTS",
+        "as_map",
+        "as_positive_u32",
+        "chishiro_query"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/placement_counters.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::placement_counters",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_damage_combat.rs",
@@ -41,7 +106,29 @@
         "rust/lowering/src/lowering/costs/sacrifice.rs",
         "rust/lowering/src/lowering/instructions/damage_life/allocated_damage_damage_combat.rs",
         "rust/lowering/src/lowering/instructions/damage_life/targeted_damage_damage_combat.rs"
-      ]
+      ],
+      "subdomain": "lowering.costs",
+      "mechanism": "inst damage combat (sacrifice)",
+      "current_path": "rust/lowering/src/lowering/costs/sacrifice.rs",
+      "current_symbols": [
+        "as_positive_u32",
+        "base_record",
+        "is_single_str_array",
+        "lower_paid_damage_w7",
+        "make_ctx"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/costs/sacrifice.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::costs::sacrifice",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_draw_hand.rs",
@@ -51,7 +138,29 @@
         "rust/lowering/src/lowering/instructions/library_hand/discard_draw_hand.rs",
         "rust/lowering/src/lowering/instructions/library_hand/inspection_draw_hand.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/from_hand.rs"
-      ]
+      ],
+      "subdomain": "lowering.choose_option",
+      "mechanism": "inst draw hand (apnap draw hand)",
+      "current_path": "rust/lowering/src/lowering/choose_option/apnap_draw_hand.rs",
+      "current_symbols": [
+        "as_positive_u16",
+        "choose_cards_apnap_target_info_accepts_owner_and_controller_and_rejects_adjacent",
+        "is_battlefield_only",
+        "is_permanent_target",
+        "is_stack_target"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/choose_option/apnap_draw_hand.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::apnap_draw_hand",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_exile_phase.rs",
@@ -63,7 +172,29 @@
         "rust/lowering/src/lowering/instructions/zone_moves/exile_exile_phase.rs",
         "rust/lowering/src/lowering/linked_exile/assimilation.rs",
         "rust/lowering/src/lowering/linked_exile/hideaway.rs"
-      ]
+      ],
+      "subdomain": "lowering.cast_permissions",
+      "mechanism": "inst exile phase (impulse exile phase)",
+      "current_path": "rust/lowering/src/lowering/cast_permissions/impulse_exile_phase.rs",
+      "current_symbols": [
+        "fail_missing",
+        "lower_exile_until_instant_or_sorcery",
+        "lower_exile_until_nonland_then_cast",
+        "require_allowed_keys",
+        "u64_field"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/cast_permissions/impulse_exile_phase.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::impulse_exile_phase",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_flow_special.rs",
@@ -78,7 +209,29 @@
         "rust/lowering/src/lowering/instructions/control_stack_turns/outcome.rs",
         "rust/lowering/src/lowering/instructions/counters_tokens/time_travel.rs",
         "rust/lowering/src/lowering/instructions/library_hand/search_flow_special.rs"
-      ]
+      ],
+      "subdomain": "lowering.attachments",
+      "mechanism": "inst flow special (source)",
+      "current_path": "rust/lowering/src/lowering/attachments/source.rs",
+      "current_symbols": [
+        "AttachmentRelation",
+        "AttachmentRequiredCardType",
+        "SourceAttachmentRef",
+        "lower_source_attachment_card_gap_w8",
+        "make_ability"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/attachments/source.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::attachments::source",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_graveyard_mill.rs",
@@ -89,7 +242,28 @@
         "rust/lowering/src/lowering/instructions/zone_moves/graveyard_return.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/reanimation.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/unearth.rs"
-      ]
+      ],
+      "subdomain": "lowering.cast_permissions",
+      "mechanism": "inst graveyard mill (graveyard)",
+      "current_path": "rust/lowering/src/lowering/cast_permissions/graveyard.rs",
+      "current_symbols": [
+        "GRANTED_ESCAPE_HANDLER_ID",
+        "lower_cast_targeted_graveyard_spell",
+        "lower_grant_owned_graveyard_turn_play",
+        "validate_source_granted_escape_gap"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/cast_permissions/graveyard.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::graveyard",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_life.rs",
@@ -99,7 +273,27 @@
         "rust/lowering/src/lowering/gain_control/transfer_life.rs",
         "rust/lowering/src/lowering/instructions/control_stack_turns/outcome_life.rs",
         "rust/lowering/src/lowering/instructions/damage_life/life_changes_life.rs"
-      ]
+      ],
+      "subdomain": "lowering.choose_option",
+      "mechanism": "inst life (life payment)",
+      "current_path": "rust/lowering/src/lowering/choose_option/life_payment.rs",
+      "current_symbols": [
+        "lower_offer_optional_life_payment_w7",
+        "req_field",
+        "req_str"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/choose_option/life_payment.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::life_payment",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_mana.rs",
@@ -109,7 +303,29 @@
         "rust/lowering/src/lowering/activations/mana/non_tap.rs",
         "rust/lowering/src/lowering/choose_option/mana_payment.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/sacrifice_mana.rs"
-      ]
+      ],
+      "subdomain": "lowering.activations.mana",
+      "mechanism": "inst mana (conditions)",
+      "current_path": "rust/lowering/src/lowering/activations/mana/conditions.rs",
+      "current_symbols": [
+        "W8_ALLOWED_RAW_KEYS",
+        "W8_FIXED_OUTPUT_ENTRY_KEYS",
+        "W8_MANA_BUNDLE_KEYS",
+        "W8_MANA_COST_KEYS",
+        "any_color_outputs_json"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/activations/mana/conditions.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::activations::mana::conditions",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_misc_tail.rs",
@@ -118,7 +334,29 @@
         "rust/lowering/src/lowering/cast_permissions/cipher.rs",
         "rust/lowering/src/lowering/instructions/counters_tokens/fabricate.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/conditional.rs"
-      ]
+      ],
+      "subdomain": "lowering.cast_permissions",
+      "mechanism": "inst misc tail (cipher)",
+      "current_path": "rust/lowering/src/lowering/cast_permissions/cipher.rs",
+      "current_symbols": [
+        "W7MiscTailGap",
+        "W7_MISC_TAIL_GAP_REPORT",
+        "as_map",
+        "encode_cipher_validates_v6_exact_keys_and_fails_closed",
+        "fail_closed_reports_known_missing_opcodes"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/cast_permissions/cipher.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::cipher",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_modal_choice.rs",
@@ -129,7 +367,29 @@
         "rust/lowering/src/lowering/choose_option/payments.rs",
         "rust/lowering/src/lowering/predicates/public_state_choice.rs",
         "rust/lowering/src/lowering/triggers/reflexive.rs"
-      ]
+      ],
+      "subdomain": "lowering.choose_option",
+      "mechanism": "inst modal choice (apnap)",
+      "current_path": "rust/lowering/src/lowering/choose_option/apnap.rs",
+      "current_symbols": [
+        "APNAP_ALLOWED_KEYS",
+        "as_map",
+        "as_positive_u16",
+        "is_source_ref",
+        "lower_choose_cards_apnap_w7"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/choose_option/apnap.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::apnap",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_modifiers_pump.rs",
@@ -140,7 +400,25 @@
         "rust/lowering/src/lowering/continuous/grants/activated.rs",
         "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_modifiers_pump.rs",
         "rust/lowering/src/lowering/instructions/modifiers_keywords/type_grants_modifiers_pump.rs"
-      ]
+      ],
+      "subdomain": "lowering.cast_permissions",
+      "mechanism": "inst modifiers pump (restrictions)",
+      "current_path": "rust/lowering/src/lowering/cast_permissions/restrictions.rs",
+      "current_symbols": [
+        "lower_prohibit_casting_until_end_of_turn_fail_closed"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/cast_permissions/restrictions.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::restrictions",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_removal_sac.rs",
@@ -148,7 +426,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/zone_moves/destruction_removal_sac.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/sacrifice_removal_sac.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.zone_moves",
+      "mechanism": "inst removal sac (destruction removal sac)",
+      "current_path": "rust/lowering/src/lowering/instructions/zone_moves/destruction_removal_sac.rs",
+      "current_symbols": [
+        "CAP_COUNTER_ABSENCE",
+        "CAP_DESTROY_FIXED_SET",
+        "CAP_MANA_VALUE_FILTER",
+        "all_fail_closed_guards_return_err",
+        "as_map"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/zone_moves/destruction_removal_sac.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::destruction_removal_sac",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w7_inst_tokens_transform.rs",
@@ -159,21 +459,87 @@
         "rust/lowering/src/lowering/linked_exile/death_copy.rs",
         "rust/lowering/src/lowering/tokens/copy_source.rs",
         "rust/lowering/src/lowering/transform_layouts/meld.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.control_stack_turns",
+      "mechanism": "inst tokens transform (copy tokens transform)",
+      "current_path": "rust/lowering/src/lowering/instructions/control_stack_turns/copy_tokens_transform.rs",
+      "current_symbols": [
+        "Handler",
+        "choose_objects_copy_source_validates_all_4_families_and_fails_closed",
+        "copy_stack_item_plain_accepts_and_rejects_adjacent",
+        "lower_choose_objects_copy_source",
+        "lower_copy_stack_item_plain"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/control_stack_turns/copy_tokens_transform.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::control_stack_turns::copy_tokens_transform",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_battle_ext.rs",
       "disposition": "reachability review",
       "actual_homes": [
         "rust/lowering/src/lowering/battles_vehicles/siege.rs"
-      ]
+      ],
+      "subdomain": "lowering.battles_vehicles",
+      "mechanism": "battle ext (siege)",
+      "current_path": "rust/lowering/src/lowering/battles_vehicles/siege.rs",
+      "current_symbols": [
+        "BATTLE_CONTROL_POINT_NON_CL",
+        "BATTLE_SIEGE_BLOCKED_TOTAL",
+        "BATTLE_SIEGE_CL_BLOCKED",
+        "BATTLE_SIEGE_NON_CL_BLOCKED",
+        "BATTLE_TOTAL"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/battles_vehicles/siege.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::battles_vehicles::siege",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_bounce_multi.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/zone_moves/bounce_bounce_multi.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.zone_moves",
+      "mechanism": "bounce multi (bounce bounce multi)",
+      "current_path": "rust/lowering/src/lowering/instructions/zone_moves/bounce_bounce_multi.rs",
+      "current_symbols": [
+        "ANNOUNCED_KEYS",
+        "BASE_KEYS",
+        "BounceMaxTargets",
+        "BounceTargetsSource",
+        "CAST_X_EFFECT_AMOUNT_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/zone_moves/bounce_bounce_multi.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::bounce_bounce_multi",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_cost_addons.rs",
@@ -183,14 +549,58 @@
         "rust/lowering/src/lowering/costs/alternative.rs",
         "rust/lowering/src/lowering/costs/splice.rs",
         "rust/lowering/src/lowering/entry/paid_copy.rs"
-      ]
+      ],
+      "subdomain": "lowering.costs",
+      "mechanism": "cost addons (additional)",
+      "current_path": "rust/lowering/src/lowering/costs/additional.rs",
+      "current_symbols": [
+        "BARGAIN_HANDLER_ID",
+        "CAST_COST_EVENT",
+        "CAST_COST_MODIFY_EVENT",
+        "CASUALTY_HANDLER_ID",
+        "CONSPIRE_HANDLER_ID"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/costs/additional.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::costs::additional",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_counter_event_obj.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/counters_tokens/event_binding.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.counters_tokens",
+      "mechanism": "counter event obj (event binding)",
+      "current_path": "rust/lowering/src/lowering/instructions/counters_tokens/event_binding.rs",
+      "current_symbols": [
+        "CounterEventFrame",
+        "CounterObjectBinding",
+        "CounterPlacementLoweringOutcome",
+        "CounterPlacementSource",
+        "CounterPlacementSpec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/event_binding.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::event_binding",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_counter_spell_ext.rs",
@@ -201,28 +611,116 @@
         "rust/lowering/src/lowering/triggers/combat/damage_counter_spell_ext.rs",
         "rust/lowering/src/lowering/triggers/cycling.rs",
         "rust/lowering/src/lowering/triggers/entry_and_zone/counters.rs"
-      ]
+      ],
+      "subdomain": "lowering.continuous.grants",
+      "mechanism": "counter spell ext (protection)",
+      "current_path": "rust/lowering/src/lowering/continuous/grants/protection.rs",
+      "current_symbols": [
+        "ABILITY_FRAGMENT_KEYS",
+        "GRANT_PROTECTION_KEYS",
+        "GrantProtectionUntilEotSpec",
+        "PROTECTION_VALUE_KEYS",
+        "ProtectionAbilityFragmentSpec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/continuous/grants/protection.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::continuous::grants::protection",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_counters_multi_ext.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/counters_tokens/placement.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.counters_tokens",
+      "mechanism": "counters multi ext (placement)",
+      "current_path": "rust/lowering/src/lowering/instructions/counters_tokens/placement.rs",
+      "current_symbols": [
+        "DYNAMIC_AMOUNT_OBJECT_KEYS",
+        "DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID",
+        "FIXED_IF_AT_LEAST_AMOUNT_KEYS",
+        "FIXED_IF_AT_LEAST_HANDLER_KEYS",
+        "FIXED_SELF_COUNTER_KEYWORD_ACTION_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/placement.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::placement",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_dynamic_counters.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/quantities/counter_amount.rs"
-      ]
+      ],
+      "subdomain": "lowering.quantities",
+      "mechanism": "dynamic counters (counter amount)",
+      "current_path": "rust/lowering/src/lowering/quantities/counter_amount.rs",
+      "current_symbols": [
+        "ATTACHMENT_SPEC_KEYS",
+        "CONTROLLER_LIFE_KEYS",
+        "DynamicCounterAmount",
+        "DynamicCounterLowering",
+        "DynamicCounterOpPlan"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/quantities/counter_amount.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::quantities::counter_amount",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_energy_payment.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/costs/energy.rs"
-      ]
+      ],
+      "subdomain": "lowering.costs",
+      "mechanism": "energy payment (energy)",
+      "current_path": "rust/lowering/src/lowering/costs/energy.rs",
+      "current_symbols": [
+        "ACTIVATION_COST_ALLOWED_KEYS",
+        "ACTIVATION_COST_REQUIRED_KEYS",
+        "ActivationEnergyCostSpec",
+        "EXPECTED_OPTIONAL_ENERGY_NODE_SCHEMA_VERSION",
+        "EnergyPaymentDisposition"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/costs/energy.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::costs::energy",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_ext_x_costs.rs",
@@ -231,7 +729,29 @@
         "rust/lowering/src/lowering/costs/announced_x.rs",
         "rust/lowering/src/lowering/costs/multikicker.rs",
         "rust/lowering/src/lowering/instructions/damage_life/allocated_damage.rs"
-      ]
+      ],
+      "subdomain": "lowering.costs",
+      "mechanism": "ext x costs (announced x)",
+      "current_path": "rust/lowering/src/lowering/costs/announced_x.rs",
+      "current_symbols": [
+        "AMVL_KEYS_NO_SCOPE",
+        "AMVL_KEYS_WITH_SCOPE",
+        "ANNOUNCED_X_COST_BASE_KEYS",
+        "ANNOUNCED_X_COST_OPTIONAL_KEYS",
+        "AnnouncedManaValueLimitSpec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/costs/announced_x.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::costs::announced_x",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_graveyard_hand_ext.rs",
@@ -240,7 +760,29 @@
         "rust/lowering/src/lowering/cast_permissions/graveyard_graveyard_hand_ext.rs",
         "rust/lowering/src/lowering/instructions/library_hand/recycle_graveyard_hand_ext.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/graveyard_return_graveyard_hand_ext.rs"
-      ]
+      ],
+      "subdomain": "lowering.cast_permissions",
+      "mechanism": "graveyard hand ext (graveyard graveyard hand ext)",
+      "current_path": "rust/lowering/src/lowering/cast_permissions/graveyard_graveyard_hand_ext.rs",
+      "current_symbols": [
+        "CAST_GY_ALLOWED_MODIFIERS",
+        "CastOwnerRelation",
+        "CastTargetedGraveyardModifier",
+        "CastTargetedGraveyardSpellSpec",
+        "GRANT_TURN_PLAY_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/cast_permissions/graveyard_graveyard_hand_ext.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::graveyard_graveyard_hand_ext",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_hand_inspection.rs",
@@ -248,14 +790,58 @@
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/library_hand/inspection_hand_inspection.rs",
         "rust/lowering/src/lowering/instructions/library_hand/selection_hand_inspection.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.library_hand",
+      "mechanism": "hand inspection (inspection hand inspection)",
+      "current_path": "rust/lowering/src/lowering/instructions/library_hand/inspection_hand_inspection.rs",
+      "current_symbols": [
+        "DEFENDING_OBS_KEYS",
+        "FixedHandCardPredicate",
+        "FixedHandInspectionSpec",
+        "HandInspectionAction",
+        "HandInspectionPlayerRef"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/library_hand/inspection_hand_inspection.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::inspection_hand_inspection",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_copy_event.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/tokens/copy_event.rs"
-      ]
+      ],
+      "subdomain": "lowering.tokens",
+      "mechanism": "inst copy event (copy event)",
+      "current_path": "rust/lowering/src/lowering/tokens/copy_event.rs",
+      "current_symbols": [
+        "ABILITY_FRAGMENT_KEYS",
+        "ATTACHMENT_KIND_VALUE_SOURCE",
+        "ATTACHMENT_REF_KEYS",
+        "ATTACHMENT_REF_SCHEMA_VERSIONS",
+        "COPY_EVENT_EXCEPTION_SCHEMA_VERSIONS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/tokens/copy_event.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::tokens::copy_event",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_damage_ext.rs",
@@ -265,7 +851,29 @@
         "rust/lowering/src/lowering/instructions/damage_life/targeted_damage_damage_ext.rs",
         "rust/lowering/src/lowering/prevention_damage_ext.rs",
         "rust/lowering/src/lowering/triggers/combat/damage_damage_ext.rs"
-      ]
+      ],
+      "subdomain": "lowering.choose_option",
+      "mechanism": "inst damage ext (damage source)",
+      "current_path": "rust/lowering/src/lowering/choose_option/damage_source.rs",
+      "current_symbols": [
+        "CHOOSE_DAMAGE_SOURCE_OP",
+        "ChooseDamageSourceOutcomeSpec",
+        "ChooseDamageSourceSpec",
+        "DamagePreventionShieldSpec",
+        "DamageRedirectionSpec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/choose_option/damage_source.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::damage_source",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_destroy_regen.rs",
@@ -273,7 +881,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/permanent_state/regeneration.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/destruction_destroy_regen.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.permanent_state",
+      "mechanism": "inst destroy regen (regeneration)",
+      "current_path": "rust/lowering/src/lowering/instructions/permanent_state/regeneration.rs",
+      "current_symbols": [
+        "CAP_REGEN_FIXED",
+        "CAP_REGEN_SELF",
+        "REGENERATE_KEYS",
+        "REGENERATE_OP",
+        "RegenerateMode"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/permanent_state/regeneration.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::permanent_state::regeneration",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_emblems_choice.rs",
@@ -282,7 +912,29 @@
         "rust/lowering/src/lowering/choose_option/designations.rs",
         "rust/lowering/src/lowering/choose_option/modes_emblems_choice.rs",
         "rust/lowering/src/lowering/instructions/control_stack_turns/emblems_emblems_choice.rs"
-      ]
+      ],
+      "subdomain": "lowering.choose_option",
+      "mechanism": "inst emblems choice (designations)",
+      "current_path": "rust/lowering/src/lowering/choose_option/designations.rs",
+      "current_symbols": [
+        "CAST_X_EFFECT_AMOUNT_KEYS",
+        "CCT_APNAP_RETURN_KEYS",
+        "CCT_CARD_KEYS",
+        "CCT_DESTRUCTION_INNER_KEYS",
+        "CCT_DESTRUCTION_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/choose_option/designations.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::designations",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_mill_draw_life.rs",
@@ -291,7 +943,29 @@
         "rust/lowering/src/lowering/instructions/damage_life/life_changes_mill_draw_life.rs",
         "rust/lowering/src/lowering/instructions/library_hand/draw_mill_draw_life.rs",
         "rust/lowering/src/lowering/instructions/library_hand/mill_mill_draw_life.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.damage_life",
+      "mechanism": "inst mill draw life (life changes mill draw life)",
+      "current_path": "rust/lowering/src/lowering/instructions/damage_life/life_changes_mill_draw_life.rs",
+      "current_symbols": [
+        "LifeDeltaSpec",
+        "LifeGainSpec",
+        "LifeRecipientSpec",
+        "OP_LIFE",
+        "as_map"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/damage_life/life_changes_mill_draw_life.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::damage_life::life_changes_mill_draw_life",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_modify_multi.rs",
@@ -299,7 +973,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_modify_multi.rs",
         "rust/lowering/src/lowering/targets/multiplicity.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.modifiers_keywords",
+      "mechanism": "inst modify multi (stat changes modify multi)",
+      "current_path": "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_modify_multi.rs",
+      "current_symbols": [
+        "ANIMATE_CHAR_KEYS",
+        "ANIMATE_TAPPED_KEYS",
+        "ANNOUNCED_MULTI_KEYS",
+        "AnimateWhileTappedSpec",
+        "BASE_MULTI_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_modify_multi.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::modifiers_keywords::stat_changes_modify_multi",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_sacrifice_opt.rs",
@@ -307,14 +1003,58 @@
       "actual_homes": [
         "rust/lowering/src/lowering/choose_option/mana_payment_sacrifice_opt.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/sacrifice_sacrifice_opt.rs"
-      ]
+      ],
+      "subdomain": "lowering.choose_option",
+      "mechanism": "inst sacrifice opt (mana payment sacrifice opt)",
+      "current_path": "rust/lowering/src/lowering/choose_option/mana_payment_sacrifice_opt.rs",
+      "current_symbols": [
+        "ALT_MANA_INNER_KEYS",
+        "ALT_MANA_OUTER_KEYS",
+        "AlternativeManaPriceSpec",
+        "CONTROLLER_SENTINEL",
+        "EXPECTED_PREDICATE_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/choose_option/mana_payment_sacrifice_opt.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::mana_payment_sacrifice_opt",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_scoped_damage.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/damage_life/targeted_damage_scoped_damage.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.damage_life",
+      "mechanism": "inst scoped damage (targeted damage scoped damage)",
+      "current_path": "rust/lowering/src/lowering/instructions/damage_life/targeted_damage_scoped_damage.rs",
+      "current_symbols": [
+        "CombatDealerScope",
+        "ControllerDamageRecipient",
+        "DamageGroupRecipient",
+        "EventDamageSourceKind",
+        "EventDamageSourceSpec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/damage_life/targeted_damage_scoped_damage.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::damage_life::targeted_damage_scoped_damage",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_stat_switch.rs",
@@ -322,7 +1062,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_stat_switch.rs",
         "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_switch.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.modifiers_keywords",
+      "mechanism": "inst stat switch (stat changes stat switch)",
+      "current_path": "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_stat_switch.rs",
+      "current_symbols": [
+        "CAST_X_KEYS",
+        "CONTROLLER_EXPERIENCE_KEYS",
+        "CONTROLLER_LIFE_KEYS",
+        "DynamicStatDelta",
+        "PUBLIC_QUERY_V1_V3_V4_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_stat_switch.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::modifiers_keywords::stat_changes_stat_switch",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_inst_tokens_ext.rs",
@@ -330,14 +1092,58 @@
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/counters_tokens/token_batch_tokens_ext.rs",
         "rust/lowering/src/lowering/tokens/creation.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.counters_tokens",
+      "mechanism": "inst tokens ext (token batch tokens ext)",
+      "current_path": "rust/lowering/src/lowering/instructions/counters_tokens/token_batch_tokens_ext.rs",
+      "current_symbols": [
+        "CHOSEN_CREATURE_TYPE_PREDICATE",
+        "COPY_BATCH_INNER_KEYS",
+        "COPY_BATCH_OUTER_KEYS",
+        "COPY_BATCH_PREDICATE_KEYS",
+        "CopyBatchKind"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/token_batch_tokens_ext.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::token_batch_tokens_ext",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_kindred_ext.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/layouts_extra/type_lines.rs"
-      ]
+      ],
+      "subdomain": "lowering.layouts_extra",
+      "mechanism": "kindred ext (type lines)",
+      "current_path": "rust/lowering/src/lowering/layouts_extra/type_lines.rs",
+      "current_symbols": [
+        "AttackingTokenDestinationSpec",
+        "KINDRED_BLOCKED_NATIVE_CORPUS",
+        "KINDRED_BLOCKED_NATIVE_SPECS",
+        "KINDRED_BLOCKED_UPSTREAM_CORPUS",
+        "KINDRED_LOWERED_CORPUS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/layouts_extra/type_lines.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::layouts_extra::type_lines",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_lib_impulsive.rs",
@@ -346,28 +1152,116 @@
         "rust/lowering/src/lowering/cast_permissions/impulse.rs",
         "rust/lowering/src/lowering/instructions/library_hand/discard_lib_impulsive.rs",
         "rust/lowering/src/lowering/instructions/library_hand/selection_lib_impulsive.rs"
-      ]
+      ],
+      "subdomain": "lowering.cast_permissions",
+      "mechanism": "lib impulsive (impulse)",
+      "current_path": "rust/lowering/src/lowering/cast_permissions/impulse.rs",
+      "current_symbols": [
+        "ALLOWED_EXILE_TOPS_SCOPES",
+        "DISCOVER_KEYS",
+        "DiscoverAmountSpec",
+        "DiscoverSpec",
+        "EXILE_TOPS_VARIANTS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/cast_permissions/impulse.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::impulse",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_mana_conditions.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/activations/mana/conditions_mana_conditions.rs"
-      ]
+      ],
+      "subdomain": "lowering.activations.mana",
+      "mechanism": "mana conditions (conditions mana conditions)",
+      "current_path": "rust/lowering/src/lowering/activations/mana/conditions_mana_conditions.rs",
+      "current_symbols": [
+        "BASE_ACTIVATION_CONDITION_KEYS",
+        "CHOICE_KEYS_BASE",
+        "CHOICE_KEYS_TAP_V3",
+        "COST_OPTION_KEYS",
+        "FIXED_MANA_RESULT_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/activations/mana/conditions_mana_conditions.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::activations::mana::conditions_mana_conditions",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_mana_tap_free.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/activations/mana/non_tap_mana_tap_free.rs"
-      ]
+      ],
+      "subdomain": "lowering.activations.mana",
+      "mechanism": "mana tap free (non tap mana tap free)",
+      "current_path": "rust/lowering/src/lowering/activations/mana/non_tap_mana_tap_free.rs",
+      "current_symbols": [
+        "FIXED_OUTPUT_ENTRY_KEYS",
+        "LIMIT_EOT_EFFECT_KEYS",
+        "LIMIT_EOT_SACRIFICE_OP",
+        "LIMIT_EOT_SACRIFICE_VERSION",
+        "MANA_BUNDLE_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/activations/mana/non_tap_mana_tap_free.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::activations::mana::non_tap_mana_tap_free",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_mod_base_stats.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/continuous/attachment/base_stats.rs"
-      ]
+      ],
+      "subdomain": "lowering.continuous.attachment",
+      "mechanism": "mod base stats (base stats)",
+      "current_path": "rust/lowering/src/lowering/continuous/attachment/base_stats.rs",
+      "current_symbols": [
+        "ATTACHED_HANDLER_KEYS",
+        "ATTACHED_MODIFIER_KEYS",
+        "AttachedCharacteristicSpec",
+        "AttachmentSourceForm",
+        "BaseStatOverrideSpec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/continuous/attachment/base_stats.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::continuous::attachment::base_stats",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_power_damage_ext.rs",
@@ -375,14 +1269,58 @@
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/damage_life/creature_power_power_damage_ext.rs",
         "rust/lowering/src/lowering/quantities/public_count.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.damage_life",
+      "mechanism": "power damage ext (creature power power damage ext)",
+      "current_path": "rust/lowering/src/lowering/instructions/damage_life/creature_power_power_damage_ext.rs",
+      "current_symbols": [
+        "AMOUNT_CAST_X_KEYS",
+        "AMOUNT_PUBLIC_QUERY_KEYS",
+        "AMOUNT_SCALAR_AGGREGATE_KEYS",
+        "CREATURE_POWER_BASE_KEYS",
+        "CREATURE_POWER_CONTROLLER_SET_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/damage_life/creature_power_power_damage_ext.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::damage_life::creature_power_power_damage_ext",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_pub_conditions.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/predicates/public_state.rs"
-      ]
+      ],
+      "subdomain": "lowering.predicates",
+      "mechanism": "pub conditions (public state)",
+      "current_path": "rust/lowering/src/lowering/predicates/public_state.rs",
+      "current_symbols": [
+        "AGGREGATE_QUERY_KEYS",
+        "AGGREGATE_SPEC_KEYS",
+        "AggregateControllerRelation",
+        "COMPOUND_CONDITION_KEYS",
+        "ControllerCreatureNumericExistsSpec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/predicates/public_state.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::predicates::public_state",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_reanimate_ext.rs",
@@ -391,7 +1329,29 @@
         "rust/lowering/src/lowering/instructions/zone_moves/context_return_reanimate_ext.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/reanimation_reanimate_ext.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/reattachment.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.zone_moves",
+      "mechanism": "reanimate ext (context return reanimate ext)",
+      "current_path": "rust/lowering/src/lowering/instructions/zone_moves/context_return_reanimate_ext.rs",
+      "current_symbols": [
+        "CTX_CARD_LKI_KEYS",
+        "CTX_CARD_LKI_TRANSFORMED_KEYS",
+        "ContextCardController",
+        "ContextCardLkiSpec",
+        "ContextEntryCounter"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/zone_moves/context_return_reanimate_ext.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::context_return_reanimate_ext",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_reflexive_opt.rs",
@@ -399,7 +1359,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/choose_option/payments_reflexive_opt.rs",
         "rust/lowering/src/lowering/triggers/reflexive_reflexive_opt.rs"
-      ]
+      ],
+      "subdomain": "lowering.choose_option",
+      "mechanism": "reflexive opt (payments reflexive opt)",
+      "current_path": "rust/lowering/src/lowering/choose_option/payments_reflexive_opt.rs",
+      "current_symbols": [
+        "CONTROLLER_SENTINEL",
+        "GRANTING_ATTACHMENT_OBJECT_SENTINEL",
+        "MANA_REQ_KEYS",
+        "MIN_W8_SCHEMA_VERSION",
+        "ManaPaymentRequirements"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/choose_option/payments_reflexive_opt.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::choose_option::payments_reflexive_opt",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_s01_keywords.rs",
@@ -410,7 +1392,29 @@
         "rust/lowering/src/lowering/tokens/myriad_s01_keywords.rs",
         "rust/lowering/src/lowering/triggers/entry_and_zone/death_return.rs",
         "rust/lowering/src/lowering/triggers/spell_cast/extort.rs"
-      ]
+      ],
+      "subdomain": "lowering.continuous.printed_keywords",
+      "mechanism": "s01 keywords (decayed)",
+      "current_path": "rust/lowering/src/lowering/continuous/printed_keywords/decayed.rs",
+      "current_symbols": [
+        "COVERAGE_FRAGMENT",
+        "DECAYED_FRAGMENT_KEYS",
+        "DECAYED_HANDLER_KEYS",
+        "DECAYED_RENEW_KEYS",
+        "DECAYED_VALUE_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/continuous/printed_keywords/decayed.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::continuous::printed_keywords::decayed",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_s01_remaining.rs",
@@ -422,7 +1426,29 @@
         "rust/lowering/src/lowering/tokens/encore.rs",
         "rust/lowering/src/lowering/triggers/spell_cast/extort_s01_remaining.rs",
         "rust/lowering/src/lowering/triggers/steps_and_draw/time_counters.rs"
-      ]
+      ],
+      "subdomain": "lowering.activations.selected_costs",
+      "mechanism": "s01 remaining (saddle)",
+      "current_path": "rust/lowering/src/lowering/activations/selected_costs/saddle.rs",
+      "current_symbols": [
+        "SADDLE_ACTIVATION_KEYS",
+        "SADDLE_MANA_KEYS",
+        "SaddleManaSpec",
+        "SaddleThresholdSpec",
+        "as_map"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/activations/selected_costs/saddle.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::activations::selected_costs::saddle",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_saga_ext.rs",
@@ -433,28 +1459,115 @@
         "rust/lowering/src/lowering/saga/grants.rs",
         "rust/lowering/src/lowering/saga/linked_library.rs",
         "rust/lowering/src/lowering/saga/read_ahead.rs"
-      ]
+      ],
+      "subdomain": "lowering.saga",
+      "mechanism": "saga ext (chapters)",
+      "current_path": "rust/lowering/src/lowering/saga/chapters.rs",
+      "current_symbols": [
+        "CombinedSagaChapterSpec",
+        "MIN_SAGA_EXT_SCHEMA_VERSION",
+        "combined_chapter_event_parses_single_and_combined_and_rejects_invalid",
+        "parse_combined_chapter_spec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/saga/chapters.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::saga::chapters",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_scalar_amounts.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/quantities/scalar.rs"
-      ]
+      ],
+      "subdomain": "lowering.quantities",
+      "mechanism": "scalar amounts (scalar)",
+      "current_path": "rust/lowering/src/lowering/quantities/scalar.rs",
+      "current_symbols": [
+        "MIN_W8_SCALAR_AMOUNT_SCHEMA_VERSION",
+        "SCALAR_KEYS",
+        "W8ScalarAmountOrigin",
+        "W8ScalarAmountSpec",
+        "is_w8_scalar_amount"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/quantities/scalar.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::quantities::scalar",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_search_library_ext.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/library_hand/search_search_library_ext.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.library_hand",
+      "mechanism": "search library ext (search search library ext)",
+      "current_path": "rust/lowering/src/lowering/instructions/library_hand/search_search_library_ext.rs",
+      "current_symbols": [
+        "AllPlayerBasicLandSearchSpec",
+        "MIN_SCHEMA_VERSION",
+        "OP_SEARCH",
+        "PartnerWithEntrySearchSpec",
+        "PublicSearchOpponentSplitSpec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/library_hand/search_search_library_ext.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::search_search_library_ext",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_source_attachment.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/attachments/source_source_attachment.rs"
-      ]
+      ],
+      "subdomain": "lowering.attachments",
+      "mechanism": "source attachment (source source attachment)",
+      "current_path": "rust/lowering/src/lowering/attachments/source_source_attachment.rs",
+      "current_symbols": [
+        "AttachedEffectTarget",
+        "AttachedOperationSpec",
+        "AttachmentRelation",
+        "AttachmentRequiredCardType",
+        "ENTRY_ATTACHMENT_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/attachments/source_source_attachment.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::attachments::source_source_attachment",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_static_ascend_init.rs",
@@ -465,7 +1578,29 @@
         "rust/lowering/src/lowering/continuous/static_effects/combat_assignment.rs",
         "rust/lowering/src/lowering/continuous/static_effects/prohibitions_static_ascend_init.rs",
         "rust/lowering/src/lowering/instructions/control_stack_turns/initiative.rs"
-      ]
+      ],
+      "subdomain": "lowering.continuous.attachment",
+      "mechanism": "static ascend init (activation)",
+      "current_path": "rust/lowering/src/lowering/continuous/attachment/activation.rs",
+      "current_symbols": [
+        "ATTACHED_ACTIVATION_VALUE_KEYS",
+        "AttachedActivationRuleSpec",
+        "AttachedActivationScope",
+        "CAP_ATTACHED_ACTIVATION_RULE",
+        "HANDLER_ATTACHED_ACTIVATION_RULE_V1"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/continuous/attachment/activation.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::continuous::attachment::activation",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_static_rules.rs",
@@ -475,21 +1610,87 @@
         "rust/lowering/src/lowering/continuous/static_effects/legend.rs",
         "rust/lowering/src/lowering/continuous/static_effects/prohibitions.rs",
         "rust/lowering/src/lowering/continuous/static_effects/trigger_participation.rs"
-      ]
+      ],
+      "subdomain": "lowering.continuous.static_effects",
+      "mechanism": "static rules (characteristic definition)",
+      "current_path": "rust/lowering/src/lowering/continuous/static_effects/characteristic_definition.rs",
+      "current_symbols": [
+        "ALL_COLORS_CDA_KEYS",
+        "AllColorsCdaSpec",
+        "CAP_ALL_COLORS_CDA",
+        "CAP_FIXED_CREATURE_SUBTYPES_CDA",
+        "CAP_WARD_MANA_AND_LIFE"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/continuous/static_effects/characteristic_definition.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::continuous::static_effects::characteristic_definition",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_target_predicates.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/targets/predicates.rs"
-      ]
+      ],
+      "subdomain": "lowering.targets",
+      "mechanism": "target predicates (predicates)",
+      "current_path": "rust/lowering/src/lowering/targets/predicates.rs",
+      "current_symbols": [
+        "ANNOUNCED_STACK_ALLOWED_KEYS",
+        "AnnouncedStackTargetKind",
+        "AnnouncedStackTargetSpec",
+        "GRAVEYARD_MV_ALLOWED_KEYS",
+        "GREATEST_POWER_ALLOWED_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/targets/predicates.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::targets::predicates",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_trig_attacks.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/triggers/combat/attack.rs"
-      ]
+      ],
+      "subdomain": "lowering.triggers.combat",
+      "mechanism": "trig attacks (attack)",
+      "current_path": "rust/lowering/src/lowering/triggers/combat/attack.rs",
+      "current_symbols": [
+        "ATTACKER_CHAR_FIELDS",
+        "ATTACK_BATCH_ALLOWED_KEYS",
+        "ATTACK_BATCH_REQUIRED_KEYS",
+        "AttackBatchComparison",
+        "AttackBatchGrouping"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/triggers/combat/attack.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::combat::attack",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_trig_dies_combat.rs",
@@ -497,14 +1698,58 @@
       "actual_homes": [
         "rust/lowering/src/lowering/triggers/combat/damage_dies_combat.rs",
         "rust/lowering/src/lowering/triggers/entry_and_zone/death_dies_combat.rs"
-      ]
+      ],
+      "subdomain": "lowering.triggers.combat",
+      "mechanism": "trig dies combat (damage dies combat)",
+      "current_path": "rust/lowering/src/lowering/triggers/combat/damage_dies_combat.rs",
+      "current_symbols": [
+        "COVERAGE_BATCH_CR_603_2C",
+        "COVERAGE_BATCH_GENERIC",
+        "COVERAGE_INTERVENING",
+        "MAX_ALL_DEPTH",
+        "MissingTriggerSpec"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/triggers/combat/damage_dies_combat.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::combat::damage_dies_combat",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_trig_step_begin.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/triggers/steps_and_draw/step_begin.rs"
-      ]
+      ],
+      "subdomain": "lowering.triggers.steps_and_draw",
+      "mechanism": "trig step begin (step begin)",
+      "current_path": "rust/lowering/src/lowering/triggers/steps_and_draw/step_begin.rs",
+      "current_symbols": [
+        "COVERAGE_BATCH",
+        "FPSC_COMPOUND_KEYS",
+        "FPSC_HISTORY_KEYS",
+        "FPSC_PUBLIC_FACT_KEYS",
+        "FPSC_QUERY_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/triggers/steps_and_draw/step_begin.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::steps_and_draw::step_begin",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w8_trig_zone_target.rs",
@@ -512,7 +1757,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/triggers/targeting.rs",
         "rust/lowering/src/lowering/triggers/entry_and_zone/arrivals.rs"
-      ]
+      ],
+      "subdomain": "lowering.triggers",
+      "mechanism": "trig zone target (targeting)",
+      "current_path": "rust/lowering/src/lowering/triggers/targeting.rs",
+      "current_symbols": [
+        "AbilityKindPlaceholder",
+        "BecameTargetFrequency",
+        "BecameTargetSpec",
+        "BecameTargetSubject",
+        "StackKindFilter"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/triggers/targeting.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::targeting",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_activation_granted.rs",
@@ -520,7 +1787,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/activations/granted/catalogless.rs",
         "rust/lowering/src/lowering/activations/catalog/granted_binding.rs"
-      ]
+      ],
+      "subdomain": "lowering.activations.catalog",
+      "mechanism": "activation granted (granted binding)",
+      "current_path": "rust/lowering/src/lowering/activations/catalog/granted_binding.rs",
+      "current_symbols": [
+        "ALLOWED_CATALOG_ENVELOPE_KEYS",
+        "CATALOG_HANDLER_ID",
+        "REQUIRES_COMPLETE_KEY",
+        "admits_absent_or_true_requires_complete_card_program_and_rejects_others",
+        "binds_granted_catalog_entry_only_on_exact_ab_n_and_key"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/activations/catalog/granted_binding.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::activations::catalog::granted_binding",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_bounce_exile_destroy.rs",
@@ -531,14 +1820,58 @@
         "rust/lowering/src/lowering/instructions/zone_moves/bounce.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/sacrifice.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/tuck.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.zone_moves",
+      "mechanism": "bounce exile destroy (destruction)",
+      "current_path": "rust/lowering/src/lowering/instructions/zone_moves/destruction.rs",
+      "current_symbols": [
+        "CAP_ACTIVATED_SACRIFICE_SOURCE",
+        "CAP_COUNTER_ABSENCE",
+        "CAP_DESTROY_FIXED_SET",
+        "CAP_MANA_VALUE_FILTER",
+        "as_map"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/zone_moves/destruction.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::destruction",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_cast_rules.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/cast_permissions/static_rules.rs"
-      ]
+      ],
+      "subdomain": "lowering.cast_permissions",
+      "mechanism": "cast rules (static rules)",
+      "current_path": "rust/lowering/src/lowering/cast_permissions/static_rules.rs",
+      "current_symbols": [
+        "BASE_HANDLER_KEYS",
+        "BASE_SPELL_QUERY_KEYS",
+        "EXTENDED_SPELL_QUERY_KEYS",
+        "HANDLER_KEYS_WITH_RESTRICTION",
+        "PLAYER_RESTRICTION_V1_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/cast_permissions/static_rules.rs",
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::cast_permissions::static_rules",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_combat_extra.rs",
@@ -554,7 +1887,29 @@
         "rust/lowering/src/lowering/instructions/permanent_state/goad.rs",
         "rust/lowering/src/lowering/instructions/permanent_state/suspect.rs",
         "rust/lowering/src/lowering/instructions/permanent_state/untap.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.control_stack_turns",
+      "mechanism": "combat extra (combat steps)",
+      "current_path": "rust/lowering/src/lowering/instructions/control_stack_turns/combat_steps.rs",
+      "current_symbols": [
+        "Handler",
+        "lower_extra_combat",
+        "lower_remove_from_combat",
+        "lower_untap_and_extra_combat",
+        "make_ctx_data"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/control_stack_turns/combat_steps.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::control_stack_turns::combat_steps",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_copy_clone_phase.rs",
@@ -565,14 +1920,58 @@
         "rust/lowering/src/lowering/instructions/permanent_state/untap_copy_clone_phase.rs",
         "rust/lowering/src/lowering/tokens/copy_source_copy_clone_phase.rs",
         "rust/lowering/src/lowering/transform_layouts/transform_copy_clone_phase.rs"
-      ]
+      ],
+      "subdomain": "lowering.attachments",
+      "mechanism": "copy clone phase (operations)",
+      "current_path": "rust/lowering/src/lowering/attachments/operations.rs",
+      "current_symbols": [
+        "ATTACH_CAPABILITY",
+        "as_map",
+        "attach_and_unattach_enforce_closed_contracts",
+        "lower_attach",
+        "lower_unattach"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/attachments/operations.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::attachments::operations",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_copy_spec_mishra.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/tokens/copy_overrides_copy_spec_mishra.rs"
-      ]
+      ],
+      "subdomain": "lowering.tokens",
+      "mechanism": "copy spec mishra (copy overrides copy spec mishra)",
+      "current_path": "rust/lowering/src/lowering/tokens/copy_overrides_copy_spec_mishra.rs",
+      "current_symbols": [
+        "COPY_EXCEPTION_ALLOWED_KEYS",
+        "COPY_SPEC_TOP_KEYS",
+        "ParsedCopySpec",
+        "SUPPORTED_COPY_EXCEPTION_SCHEMA_VERSIONS",
+        "SUPPORTED_COPY_SPEC_SCHEMA_VERSIONS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/tokens/copy_overrides_copy_spec_mishra.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::tokens::copy_overrides_copy_spec_mishra",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_counters_sets.rs",
@@ -584,14 +1983,55 @@
         "rust/lowering/src/lowering/instructions/counters_tokens/sets.rs",
         "rust/lowering/src/lowering/instructions/counters_tokens/support.rs",
         "rust/lowering/src/lowering/instructions/counters_tokens/transfer.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.counters_tokens",
+      "mechanism": "counters sets (adapt)",
+      "current_path": "rust/lowering/src/lowering/instructions/counters_tokens/adapt.rs",
+      "current_symbols": [
+        "adapt_lowers_faithfully_to_source_counter_conditional_and_rejects_other_actions",
+        "lower_adapt"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/adapt.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::adapt",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_damage_filter.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/triggers/combat/damage.rs"
-      ]
+      ],
+      "subdomain": "lowering.triggers.combat",
+      "mechanism": "damage filter (damage)",
+      "current_path": "rust/lowering/src/lowering/triggers/combat/damage.rs",
+      "current_symbols": [
+        "Atom",
+        "COVERAGE_CR_603_2C_BATCH",
+        "COVERAGE_ONE_OR_MORE_BATCH",
+        "FilterBuilder",
+        "MAX_ALL_FLATTEN_DEPTH"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/triggers/combat/damage.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::combat::damage",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_damage_modifiers.rs",
@@ -601,14 +2041,58 @@
         "rust/lowering/src/lowering/instructions/damage_life/scoped_damage.rs",
         "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes.rs",
         "rust/lowering/src/lowering/instructions/modifiers_keywords/type_grants.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.damage_life",
+      "mechanism": "damage modifiers (targeted damage)",
+      "current_path": "rust/lowering/src/lowering/instructions/damage_life/targeted_damage.rs",
+      "current_symbols": [
+        "ability_with",
+        "admits_v6_battlefield_damage_events_and_rejects_missing_cap_or_unadmitted_event",
+        "as_positive_u32",
+        "has_all_caps",
+        "is_admitted_targeted_damage_source_w9"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/damage_life/targeted_damage.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::damage_life::targeted_damage",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_dies_trigger.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/triggers/entry_and_zone/death.rs"
-      ]
+      ],
+      "subdomain": "lowering.triggers.entry_and_zone",
+      "mechanism": "dies trigger (death)",
+      "current_path": "rust/lowering/src/lowering/triggers/entry_and_zone/death.rs",
+      "current_symbols": [
+        "ColorFilter",
+        "DiesCounterFilter",
+        "GraveyardTriggerEvent",
+        "IntBound",
+        "LoweredDiesObserver"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/triggers/entry_and_zone/death.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::triggers::entry_and_zone::death",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_exact_copy_phase_ops.rs",
@@ -618,7 +2102,29 @@
         "rust/lowering/src/lowering/instructions/permanent_state/phasing.rs",
         "rust/lowering/src/lowering/tokens/copy_overrides_exact_copy_phase_ops.rs",
         "rust/lowering/src/lowering/transform_layouts/transform.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.control_stack_turns",
+      "mechanism": "exact copy phase ops (copy)",
+      "current_path": "rust/lowering/src/lowering/instructions/control_stack_turns/copy.rs",
+      "current_symbols": [
+        "as_map",
+        "assert_missing_variant",
+        "bool_field",
+        "copy_stack_item_permanent_spell_copy_and_thurid_shapes",
+        "copy_stack_item_validates_closed_shapes_and_fails_closed"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/control_stack_turns/copy.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::control_stack_turns::copy",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_gy_exact_ops.rs",
@@ -628,7 +2134,25 @@
         "rust/lowering/src/lowering/instructions/zone_moves/context_return.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/exile_gy_exact_ops.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/graveyard_return_gy_exact_ops.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.library_hand",
+      "mechanism": "gy exact ops (recycle gy exact ops)",
+      "current_path": "rust/lowering/src/lowering/instructions/library_hand/recycle_gy_exact_ops.rs",
+      "current_symbols": [
+        "lower_recycle_graveyards_into_libraries"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/library_hand/recycle_gy_exact_ops.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::recycle_gy_exact_ops",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_hand_inspection.rs",
@@ -636,7 +2160,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/linked_exile/hand.rs",
         "rust/lowering/src/lowering/instructions/library_hand/inspection.rs"
-      ]
+      ],
+      "subdomain": "lowering.linked_exile",
+      "mechanism": "hand inspection (hand)",
+      "current_path": "rust/lowering/src/lowering/linked_exile/hand.rs",
+      "current_symbols": [
+        "ABILITY_PAIR_LINKED_TWO_TRIGGER",
+        "ABILITY_PAIR_SINGLE_DURATION",
+        "HandExileMode",
+        "HandExileQuality",
+        "INNER_EXILE_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/linked_exile/hand.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::linked_exile::hand",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_land_search.rs",
@@ -644,7 +2190,29 @@
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/library_hand/land_filter.rs",
         "rust/lowering/src/lowering/instructions/library_hand/search.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.library_hand",
+      "mechanism": "land search (land filter)",
+      "current_path": "rust/lowering/src/lowering/instructions/library_hand/land_filter.rs",
+      "current_symbols": [
+        "ALLOWED_SELECTOR_KEYS",
+        "ALLOWED_SUPERTYPES",
+        "MAX_LIBRARY_FILTER_DEPTH",
+        "as_u32",
+        "filter_uses_announced_x"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/library_hand/land_filter.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::land_filter",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_life_discard_draw.rs",
@@ -653,7 +2221,29 @@
         "rust/lowering/src/lowering/instructions/damage_life/life_changes.rs",
         "rust/lowering/src/lowering/instructions/library_hand/discard.rs",
         "rust/lowering/src/lowering/instructions/library_hand/draw.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.damage_life",
+      "mechanism": "life discard draw (life changes)",
+      "current_path": "rust/lowering/src/lowering/instructions/damage_life/life_changes.rs",
+      "current_symbols": [
+        "adjusted_announced_x_enforces_printed_x",
+        "as_positive_u32",
+        "committed_event_and_cast_mana_value_and_non_spell_announced_x",
+        "is_single_object_or_stack_target",
+        "is_single_player_target"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/damage_life/life_changes.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::damage_life::life_changes",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_misc_tail.rs",
@@ -665,7 +2255,29 @@
         "rust/lowering/src/lowering/instructions/counters_tokens/endure.rs",
         "rust/lowering/src/lowering/instructions/library_hand/top_order_misc_tail.rs",
         "rust/lowering/src/lowering/instructions/permanent_state/suspect_misc_tail.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.control_stack_turns",
+      "mechanism": "misc tail (extra turn)",
+      "current_path": "rust/lowering/src/lowering/instructions/control_stack_turns/extra_turn.rs",
+      "current_symbols": [
+        "as_map",
+        "extra_turn_tail_lowers_controller_and_target_and_rejects_extensions",
+        "is_sole_player_target",
+        "lower_extra_turn_tail",
+        "make_ctx_data"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/control_stack_turns/extra_turn.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::control_stack_turns::extra_turn",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_reanimate_gy.rs",
@@ -674,7 +2286,28 @@
         "rust/lowering/src/lowering/instructions/zone_moves/exile_reanimate_gy.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/graveyard_return_reanimate_gy.rs",
         "rust/lowering/src/lowering/instructions/zone_moves/reanimation_reanimate_gy.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.zone_moves",
+      "mechanism": "reanimate gy (exile reanimate gy)",
+      "current_path": "rust/lowering/src/lowering/instructions/zone_moves/exile_reanimate_gy.rs",
+      "current_symbols": [
+        "graveyard_all_predicate",
+        "is_player_target",
+        "lower_exile_from_graveyard",
+        "lower_exile_graveyard"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/zone_moves/exile_reanimate_gy.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::zone_moves::exile_reanimate_gy",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_scry_surveil_mill.rs",
@@ -683,21 +2316,87 @@
         "rust/lowering/src/lowering/instructions/library_hand/top_order.rs",
         "rust/lowering/src/lowering/instructions/library_hand/mill.rs",
         "rust/lowering/src/lowering/instructions/library_hand/selection.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.library_hand",
+      "mechanism": "scry surveil mill (top order)",
+      "current_path": "rust/lowering/src/lowering/instructions/library_hand/top_order.rs",
+      "current_symbols": [
+        "LIBRARY_EVENTS",
+        "as_positive_u16",
+        "is_admitted_saga_chapter_event",
+        "lower_choose_owner_library_position",
+        "lower_look_at_top"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/library_hand/top_order.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::top_order",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_search_library_emit.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/instructions/library_hand/search_search_library_emit.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.library_hand",
+      "mechanism": "search library emit (search search library emit)",
+      "current_path": "rust/lowering/src/lowering/instructions/library_hand/search_search_library_emit.rs",
+      "current_symbols": [
+        "ADMITTED_SUPERTYPES",
+        "ALLOWED_OP_KEYS",
+        "ALLOWED_QUALIFICATION_KEYS",
+        "ALLOWED_SELECTOR_KEYS",
+        "MAX_LIBRARY_FILTER_DEPTH"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/library_hand/search_search_library_emit.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::library_hand::search_search_library_emit",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_token_fragments.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/tokens/ability_fragments.rs"
-      ]
+      ],
+      "subdomain": "lowering.tokens",
+      "mechanism": "token fragments (ability fragments)",
+      "current_path": "rust/lowering/src/lowering/tokens/ability_fragments.rs",
+      "current_symbols": [
+        "CREW_BONUS_V1_KEYS",
+        "CREW_BONUS_V2_KEYS",
+        "KEYWORD_TRIGGER_KEYS",
+        "PROTECTION_COLOR_KEYS",
+        "QUERY_MODIFIER_V1_KEYS"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/tokens/ability_fragments.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::tokens::ability_fragments",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_tokens_batch.rs",
@@ -710,63 +2409,253 @@
         "rust/lowering/src/lowering/tokens/incubate.rs",
         "rust/lowering/src/lowering/tokens/populate.rs",
         "rust/lowering/src/lowering/tokens/earthbend.rs"
-      ]
+      ],
+      "subdomain": "lowering.instructions.counters_tokens",
+      "mechanism": "tokens batch (token batch)",
+      "current_path": "rust/lowering/src/lowering/instructions/counters_tokens/token_batch.rs",
+      "current_symbols": [
+        "COPY_BATCH_KINDS",
+        "DISTRIBUTED_SCOPES",
+        "NestedTokenAddress",
+        "canonical_write",
+        "closed_validators_fail_closed_with_exact_gap_diagnostics"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/instructions/counters_tokens/token_batch.rs",
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::instructions::counters_tokens::token_batch",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/src/lowering/w9_untap_rule.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/lowering/src/lowering/continuous/static_effects/untap.rs"
-      ]
+      ],
+      "subdomain": "lowering.continuous.static_effects",
+      "mechanism": "untap rule (untap)",
+      "current_path": "rust/lowering/src/lowering/continuous/static_effects/untap.rs",
+      "current_symbols": [
+        "BASE_HANDLER_KEYS",
+        "CHOOSE_TYPE_HANDLER_KEYS",
+        "CONDITIONAL_HANDLER_KEYS",
+        "CONDITION_KEYS",
+        "HANDLER_CHOOSE_TYPE"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": "rust/lowering/src/lowering/continuous/static_effects/untap.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --lib lowering::continuous::static_effects::untap",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/lowering/tests/w8_mana_gy_smoke.rs",
       "disposition": "test migration",
       "actual_homes": [
         "rust/lowering/tests/mana_and_graveyard.rs"
-      ]
+      ],
+      "subdomain": "lowering.tests",
+      "mechanism": "mana gy smoke (mana and graveyard)",
+      "current_path": "rust/lowering/tests/mana_and_graveyard.rs",
+      "current_symbols": [
+        "any_color_outputs",
+        "choose_color_excluding_serde_roundtrips_and_rejects_colorless",
+        "devour_and_amplify_serde_roundtrip_and_validate_invariants"
+      ],
+      "ownership": {
+        "schema": null,
+        "lowering": "rust/lowering/tests/mana_and_graveyard.rs",
+        "admission": null,
+        "execution": null
+      },
+      "test_selector": "cargo test -p np-lowering --test mana_and_graveyard",
+      "permitted_dependencies": [
+        "np-lowering",
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/effects/w8_attached_ops.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/rules-runtime/src/game/effects/attached_permanent.rs"
-      ]
+      ],
+      "subdomain": "runtime.effects",
+      "mechanism": "attached ops (attached permanent)",
+      "current_path": "rust/rules-runtime/src/game/effects/attached_permanent.rs",
+      "current_symbols": [
+        "ACTOR",
+        "AURA_ID",
+        "CREATURE_ID",
+        "LAND_ID",
+        "OPPONENT"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": "rust/rules-runtime/src/game/effects/attached_permanent.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::effects::attached_permanent",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/effects/w9_battle_siege.rs",
       "disposition": "reachability review",
       "actual_homes": [
         "rust/rules-runtime/src/game/effects/siege_defeat.rs"
-      ]
+      ],
+      "subdomain": "runtime.effects",
+      "mechanism": "battle siege (siege defeat)",
+      "current_path": "rust/rules-runtime/src/game/effects/siege_defeat.rs",
+      "current_symbols": [
+        "ALICE",
+        "BEAR_ID",
+        "BOB",
+        "CAROL",
+        "DefenseCounterTransition"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": "rust/rules-runtime/src/game/effects/siege_defeat.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::effects::siege_defeat",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/effects/w9_cast_rules.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/rules-runtime/src/game/effects/cast_permissions.rs"
-      ]
+      ],
+      "subdomain": "runtime.effects",
+      "mechanism": "cast rules (cast permissions)",
+      "current_path": "rust/rules-runtime/src/game/effects/cast_permissions.rs",
+      "current_symbols": [
+        "ALICE",
+        "BOB",
+        "CastProhibitionReason",
+        "CastRuleError",
+        "CastRuleWorld"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": "rust/rules-runtime/src/game/effects/cast_permissions.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::effects::cast_permissions",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/effects/w9_copy_transform.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/rules-runtime/src/game/effects/copy_transform.rs"
-      ]
+      ],
+      "subdomain": "runtime.effects",
+      "mechanism": "copy transform",
+      "current_path": "rust/rules-runtime/src/game/effects/copy_transform.rs",
+      "current_symbols": [
+        "ARTIFACT_ID",
+        "CopyLayerSnapshot",
+        "CopyTokenResult",
+        "MISHRA_WARFORM_NAME",
+        "MISHRA_WARFORM_SUBTYPE"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": "rust/rules-runtime/src/game/effects/copy_transform.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::effects::copy_transform",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/effects/w9_counters_sets.rs",
       "disposition": "partition by function",
       "actual_homes": [
         "rust/rules-runtime/src/game/effects/counter_placement.rs"
-      ]
+      ],
+      "subdomain": "runtime.effects",
+      "mechanism": "counters sets (counter placement)",
+      "current_path": "rust/rules-runtime/src/game/effects/counter_placement.rs",
+      "current_symbols": [
+        "CASTER",
+        "CREATURE",
+        "OPPONENT",
+        "SPELL",
+        "counter_count"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": "rust/rules-runtime/src/game/effects/counter_placement.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::effects::counter_placement",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/effects/w9_dies_observer.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/rules-runtime/src/game/events/death_observers.rs"
-      ]
+      ],
+      "subdomain": "runtime.events",
+      "mechanism": "dies observer (death observers)",
+      "current_path": "rust/rules-runtime/src/game/events/death_observers.rs",
+      "current_symbols": [
+        "DiesControllerRelation",
+        "DiesObserverFilter",
+        "DiesOwnerRelation",
+        "DiesSubjectFilter",
+        "ToughnessBound"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": "rust/rules-runtime/src/game/events/death_observers.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::events::death_observers",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/effects/w9_goad_connive_manifest.rs",
@@ -775,42 +2664,164 @@
         "rust/rules-runtime/src/game/effects/connive.rs",
         "rust/rules-runtime/src/game/effects/goad.rs",
         "rust/rules-runtime/src/game/effects/manifest.rs"
-      ]
+      ],
+      "subdomain": "runtime.effects",
+      "mechanism": "goad connive manifest (connive)",
+      "current_path": "rust/rules-runtime/src/game/effects/connive.rs",
+      "current_symbols": [
+        "ConniveResult",
+        "discard_one_card",
+        "draw_one_card",
+        "execute_connive",
+        "execute_connive_one"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": "rust/rules-runtime/src/game/effects/connive.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::effects::connive",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/effects/w9_hand_inspection.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/rules-runtime/src/game/effects/private_selection/hand_inspection.rs"
-      ]
+      ],
+      "subdomain": "runtime.effects.private_selection",
+      "mechanism": "hand inspection",
+      "current_path": "rust/rules-runtime/src/game/effects/private_selection/hand_inspection.rs",
+      "current_symbols": [
+        "ALICE",
+        "AuthorizedHandInspectionPrompt",
+        "BOB",
+        "CAROL",
+        "CREATURE_CARD"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": "rust/rules-runtime/src/game/effects/private_selection/hand_inspection.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::effects::private_selection::hand_inspection",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/effects/w9_static_permissions.rs",
       "disposition": "single-duty candidate",
       "actual_homes": [
         "rust/rules-runtime/src/game/effects/static_permissions.rs"
-      ]
+      ],
+      "subdomain": "runtime.effects",
+      "mechanism": "static permissions",
+      "current_path": "rust/rules-runtime/src/game/effects/static_permissions.rs",
+      "current_symbols": [
+        "HANDLER_ADDITIONAL_LAND_PLAY",
+        "HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS",
+        "HANDLER_DOUBLE_TAP_MANA_V1",
+        "HANDLER_EQUIP_INSTANT_V1",
+        "HANDLER_HAND_VISIBILITY_V1"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_wire.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/effects/admission.rs",
+        "execution": "rust/rules-runtime/src/game/effects/static_permissions.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::effects::static_permissions",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/src/game/layers/w9_conditional_groups.rs",
       "disposition": "reachability review",
       "actual_homes": [
         "rust/rules-runtime/src/game/layers/conditional_groups.rs"
-      ]
+      ],
+      "subdomain": "runtime.layers",
+      "mechanism": "conditional groups",
+      "current_path": "rust/rules-runtime/src/game/layers/conditional_groups.rs",
+      "current_symbols": [
+        "ConditionalGroupMember",
+        "ConditionalRecipientRole",
+        "EvaluatedGroupEffects",
+        "GoadPolicy",
+        "GroupRecipientContext"
+      ],
+      "ownership": {
+        "schema": "rust/rules-runtime/src/generated_layer_schema.rs",
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": "rust/rules-runtime/src/game/layers/conditional_groups.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --lib game::layers::conditional_groups",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/tests/w8_layers_combat_smoke.rs",
       "disposition": "test migration",
       "actual_homes": [
         "rust/rules-runtime/tests/layers_and_combat.rs"
-      ]
+      ],
+      "subdomain": "runtime.tests",
+      "mechanism": "layers combat smoke (layers and combat)",
+      "current_path": "rust/rules-runtime/tests/layers_and_combat.rs",
+      "current_symbols": [
+        "battlefield_creature_predicate",
+        "damage_batch_serde_roundtrip_and_closed_groups",
+        "discard_hands_serde_roundtrip_and_validation"
+      ],
+      "ownership": {
+        "schema": null,
+        "lowering": null,
+        "admission": null,
+        "execution": "rust/rules-runtime/tests/layers_and_combat.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --test layers_and_combat",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     },
     {
       "retired_source": "rust/rules-runtime/tests/w8_mechanics_smoke.rs",
       "disposition": "test migration",
       "actual_homes": [
         "rust/rules-runtime/tests/artifact_admission.rs"
-      ]
+      ],
+      "subdomain": "runtime.tests",
+      "mechanism": "mechanics smoke (artifact admission)",
+      "current_path": "rust/rules-runtime/tests/artifact_admission.rs",
+      "current_symbols": [
+        "A",
+        "canonical_json",
+        "entry_color_accepts_thriving_four_color_subset_and_rejects_invalid_lists"
+      ],
+      "ownership": {
+        "schema": null,
+        "lowering": null,
+        "admission": "rust/rules-runtime/src/game/artifacts.rs",
+        "execution": "rust/rules-runtime/tests/artifact_admission.rs"
+      },
+      "test_selector": "cargo test -p np-rules-native --test artifact_admission",
+      "permitted_dependencies": [
+        "np-rules-native"
+      ],
+      "review_status": "migrated_verified_refactor"
     }
   ]
 }

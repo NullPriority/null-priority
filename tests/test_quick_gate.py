@@ -421,6 +421,73 @@ class QuickGatePlanTests(unittest.TestCase):
                         names.index("affected-tests"),
                     )
 
+    def test_rust_lowering_and_rules_runtime_smoke_plans(self):
+        python = str(Path(sys.executable).resolve())
+        base_rust = [
+            ("rust-command-schema", (python, "rust/rules-runtime/generate_command_schema.py", "--check")),
+            ("rust-format", ("cargo", "fmt", "--all", "--", "--check")),
+            ("rust-rules", ("cargo", "test", "--locked", "-p", "np-rules-native", "--no-default-features")),
+            ("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", "rust/python/Cargo.toml")),
+        ]
+        lowering_steps = [
+            ("rust-lowering-lib", (
+                "cargo", "test", "--locked", "-p", "np-lowering",
+                "--no-default-features", "--features", "native-game", "--lib",
+            )),
+            ("rust-lowering-bins", (
+                "cargo", "test", "--locked", "-p", "np-lowering",
+                "--no-default-features", "--features", "native-game", "--bins",
+            )),
+            ("rust-lowering-mana-and-graveyard", (
+                "cargo", "test", "--locked", "-p", "np-lowering",
+                "--no-default-features", "--features", "native-game", "--test", "mana_and_graveyard",
+            )),
+            ("rust-lowering-doc", (
+                "cargo", "test", "--locked", "-p", "np-lowering",
+                "--no-default-features", "--features", "native-game", "--doc",
+            )),
+        ]
+        native_game_steps = [
+            ("rust-native-game", (
+                "cargo", "test", "--locked", "-p", "np-rules-native",
+                "--no-default-features", "--features", "native-game", "--lib", "--bin", "np_native", "game::",
+            )),
+            ("rust-rules-artifact-admission", (
+                "cargo", "test", "--locked", "-p", "np-rules-native",
+                "--no-default-features", "--features", "native-game", "--test", "artifact_admission",
+            )),
+            ("rust-rules-layers-and-combat", (
+                "cargo", "test", "--locked", "-p", "np-rules-native",
+                "--no-default-features", "--features", "native-game", "--test", "layers_and_combat",
+            )),
+            ("rust-native-game-python-adapter", (
+                "cargo", "check", "--locked", "--manifest-path", "rust/python/Cargo.toml",
+                "--no-default-features", "--features", "native-game", "--lib",
+            )),
+        ]
+        expected_by_path = {
+            "rust/lowering/src/lowering/triggers/steps_and_draw.rs": base_rust + lowering_steps,
+            "rust/lowering/tests/mana_and_graveyard.rs": base_rust + lowering_steps,
+            "rust/rules-runtime/src/game/effects/goad.rs": base_rust + native_game_steps,
+            "rust/rules-runtime/tests/artifact_admission.rs": base_rust + native_game_steps,
+            "rust/rules-runtime/tests/layers_and_combat.rs": base_rust + native_game_steps,
+        }
+        for path, expected in expected_by_path.items():
+            with self.subTest(path=path):
+                steps = build_plan((path,))["steps"]
+                rust_steps = [(step.name, step.command) for step in steps if step.name.startswith("rust-")]
+                self.assertEqual(expected, rust_steps)
+                # Plain np-python adapter check is always preserved.
+                self.assertIn(
+                    ("rust-python-extension", ("cargo", "check", "--locked", "--manifest-path", "rust/python/Cargo.toml")),
+                    rust_steps,
+                )
+                # No command may request undefined feature `python` on np-python.
+                for _, command in rust_steps:
+                    if "rust/python/Cargo.toml" in command and "--features" in command:
+                        features = command[command.index("--features") + 1].split(",")
+                        self.assertNotIn("python", features)
+
 
 if __name__ == "__main__":
     unittest.main()

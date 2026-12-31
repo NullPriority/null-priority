@@ -225,7 +225,48 @@ pub fn project_cards_parallel(
     finalize_summary(cards, options)
 }
 
+/// Explicit stack size for projection worker threads so recursive card lowering
+/// never overflows small caller-thread stacks (such as Windows debug builds),
+/// including single-row batches, tails, and `--threads 1` runs.
+const PROJECTION_WORKER_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+fn run_scoped_chunks<T, R, F>(inputs: &[T], requested_threads: usize, map_item: F) -> Vec<R>
+where
+    T: Sync,
+    R: Send,
+    F: Fn(&T) -> R + Copy + Send,
+{
+    if inputs.is_empty() {
+        return Vec::new();
+    }
+    let worker_count = requested_threads.max(1).min(inputs.len());
+    let chunk_size = inputs.len().div_ceil(worker_count);
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = inputs
+            .chunks(chunk_size)
+            .enumerate()
+            .map(|(chunk_index, chunk)| {
+                std::thread::Builder::new()
+                    .name(format!("np-project-{chunk_index}"))
+                    .stack_size(PROJECTION_WORKER_STACK_BYTES)
+                    .spawn_scoped(scope, move || chunk.iter().map(map_item).collect::<Vec<_>>())
+                    .expect("failed to spawn projection worker thread")
+            })
+            .collect();
+        let mut out = Vec::with_capacity(inputs.len());
+        for handle in handles {
+            let part = handle.join().expect("projection worker thread panicked");
+            out.extend(part);
+        }
+        out
+    })
+}
+
 /// Lower a bounded batch of `ProjectionInput` items in parallel using `std::thread::scope`.
+///
+/// Even single-worker batches (including 1-row inputs, tails, and `--threads 1`) execute on
+/// a scoped worker thread with an explicit bounded stack size so lowering never runs on a
+/// small caller-thread stack.
 ///
 /// Designed for streaming 39k-card JSONL runs where callers discard each batch's heavy
 /// `CardProgram` trees immediately after lowering into compact `ProjectedCardRow` values.
@@ -233,76 +274,22 @@ pub fn project_batch_parallel(
     inputs: &[ProjectionInput],
     options: &ProjectionOptions,
 ) -> Vec<ProjectedCardRow> {
-    let worker_count = options.threads.max(1).min(inputs.len().max(1));
-    if inputs.is_empty() {
-        Vec::new()
-    } else if worker_count == 1 {
-        inputs
-            .iter()
-            .map(|input| project_one(input, options))
-            .collect()
-    } else {
-        let chunk_size = inputs.len().div_ceil(worker_count);
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = inputs
-                .chunks(chunk_size)
-                .map(|chunk| {
-                    scope.spawn(move || {
-                        chunk
-                            .iter()
-                            .map(|input| project_one(input, options))
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            let mut out = Vec::with_capacity(inputs.len());
-            for handle in handles {
-                let part = handle.join().expect("projection worker thread panicked");
-                out.extend(part);
-            }
-            out
-        })
-    }
+    run_scoped_chunks(inputs, options.threads, |input| project_one(input, options))
 }
 
 /// Lower a bounded batch of `(ProjectionInput, ProgramMetadata)` items in parallel,
 /// retaining lowered `CardDefinition` and `TokenDefinition` payloads for pack emission.
+///
+/// Even single-worker batches (including 1-row inputs, tails, and `--threads 1`) execute on
+/// a scoped worker thread with an explicit bounded stack size so lowering never runs on a
+/// small caller-thread stack.
 pub fn project_batch_for_pack_parallel(
     inputs: &[(ProjectionInput, ProgramMetadata)],
     options: &ProjectionOptions,
 ) -> Vec<ProjectedPackCard> {
-    let worker_count = options.threads.max(1).min(inputs.len().max(1));
-    if inputs.is_empty() {
-        Vec::new()
-    } else if worker_count == 1 {
-        inputs
-            .iter()
-            .map(|(input, metadata)| project_one_full(input, metadata.clone(), options))
-            .collect()
-    } else {
-        let chunk_size = inputs.len().div_ceil(worker_count);
-        std::thread::scope(|scope| {
-            let handles: Vec<_> = inputs
-                .chunks(chunk_size)
-                .map(|chunk| {
-                    scope.spawn(move || {
-                        chunk
-                            .iter()
-                            .map(|(input, metadata)| {
-                                project_one_full(input, metadata.clone(), options)
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                })
-                .collect();
-            let mut out = Vec::with_capacity(inputs.len());
-            for handle in handles {
-                let part = handle.join().expect("projection worker thread panicked");
-                out.extend(part);
-            }
-            out
-        })
-    }
+    run_scoped_chunks(inputs, options.threads, |(input, metadata)| {
+        project_one_full(input, metadata.clone(), options)
+    })
 }
 
 /// Sort projected rows deterministically by `oracle_id`, compute aggregate counts,
