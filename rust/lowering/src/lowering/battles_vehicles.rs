@@ -25,6 +25,7 @@
 //!   - Crew threshold & ability header verification aligned with `lowering::activations`
 //!     (`ability.activated.crew.v1`, CR 702.122).
 
+pub mod siege;
 use std::collections::BTreeSet;
 
 use serde_json::Value;

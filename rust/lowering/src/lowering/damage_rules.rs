@@ -537,27 +537,27 @@ fn lower_prevent_all_rule(
     for must_be_null in ["source_ref", "target_ref", "excluded_target_ref"] {
         if !matches!(scope.get(must_be_null), None | Some(Value::Null)) {
             if must_be_null == "target_ref"
-                && ctx.schema_version >= super::w8_inst_damage_ext::MIN_W8_SCHEMA_VERSION
+                && ctx.schema_version >= crate::lowering::instructions::damage_life::targeted_damage_damage_ext::MIN_W8_SCHEMA_VERSION
                 && matches!(
                     scope.get("target_ref").and_then(Value::as_str),
                     Some(
-                        super::w8_inst_damage_ext::SOURCE_SELF_TOKEN
-                            | super::w8_inst_damage_ext::TARGET_ATTACHED_TOKEN
+                        crate::lowering::instructions::damage_life::targeted_damage_damage_ext::SOURCE_SELF_TOKEN
+                            | crate::lowering::prevention_damage_ext::TARGET_ATTACHED_TOKEN
                     )
                 )
             {
-                let spec = super::w8_inst_damage_ext::parse_prevent_all_target_ref_v6(
+                let spec = crate::lowering::prevention_damage_ext::parse_prevent_all_target_ref_v6(
                     ctx.schema_version,
                     entry,
                 )?;
                 target_ref_recipient = Some(match spec.target_ref {
-                    super::w8_inst_damage_ext::PreventAllTargetRefKind::Source => {
+                    crate::lowering::prevention_damage_ext::PreventAllTargetRefKind::Source => {
                         DamageRecipientPredicate::SelfSource
                     }
-                    super::w8_inst_damage_ext::PreventAllTargetRefKind::Attached => {
+                    crate::lowering::prevention_damage_ext::PreventAllTargetRefKind::Attached => {
                         DamageRecipientPredicate::SourceAttachedObject
                     }
-                    super::w8_inst_damage_ext::PreventAllTargetRefKind::Target0 => {
+                    crate::lowering::prevention_damage_ext::PreventAllTargetRefKind::Target0 => {
                         return Err(LoweringError::native(
                             "prevent-all scope target_ref $target.0 requires targeted DamageRecipientPredicate",
                         ));

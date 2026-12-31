@@ -1,5 +1,19 @@
 //! Damage, allocated damage, creature-power damage, life/drain, and draw lowering.
 
+pub(crate) mod allocated_damage;
+pub(crate) mod allocated_damage_damage_combat;
+pub(crate) mod creature_power_power_damage_ext;
+pub(crate) mod life_changes_life;
+pub(crate) mod life_changes_mill_draw_life;
+pub(crate) mod targeted_damage_damage_combat;
+pub(crate) mod targeted_damage_damage_ext;
+pub(crate) mod targeted_damage_scoped_damage;
+
+pub(crate) mod creature_power;
+pub(crate) mod life_changes;
+pub(crate) mod scoped_damage;
+pub(crate) mod targeted_damage;
+
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::{TargetGroupId, TargetRequirement};
 use _np_rules_native::game::artifacts::allocated_damage::AllocatedDamage;
@@ -30,10 +44,7 @@ use super::super::predicates::{
 };
 use super::super::quantities::lower_amount_with_bindings;
 use super::super::targets::is_creature_target_list;
-use super::super::w8_inst_damage_ext::{
-    ChooseDamageSourceOutcomeSpec, DamageShieldModeSpec, DamageSourceFilterPredicateSpec,
-    DamageSourcePredicateSpec, parse_choose_damage_source_v6,
-};
+use crate::lowering::choose_option::damage_source::{ChooseDamageSourceOutcomeSpec, DamageShieldModeSpec, DamageSourceFilterPredicateSpec, DamageSourcePredicateSpec, parse_choose_damage_source_v6};
 
 use super::helpers::*;
 
@@ -46,9 +57,9 @@ pub(super) fn lower_damage(
     match lower_damage_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_damage_modifiers::lower_damage_w9(ctx, map, targets, derivatives)
+            targeted_damage::lower_damage_w9(ctx, map, targets, derivatives)
                 .or_else(|_| {
-                    super::super::w7_inst_damage_combat::lower_paid_damage_w7(
+                    crate::lowering::costs::sacrifice::lower_paid_damage_w7(
                         ctx,
                         map,
                         targets,
@@ -56,7 +67,7 @@ pub(super) fn lower_damage(
                     )
                 })
                 .or_else(|_| {
-                    super::super::w7_inst_damage_combat::lower_targeted_damage_w7(
+                    crate::lowering::instructions::damage_life::targeted_damage_damage_combat::lower_targeted_damage_w7(
                         ctx,
                         map,
                         targets,
@@ -252,7 +263,7 @@ pub(super) fn lower_damage_batch(
     match lower_damage_batch_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_damage_modifiers::lower_damage_batch_w9(ctx, map, targets, derivatives)
+            scoped_damage::lower_damage_batch_w9(ctx, map, targets, derivatives)
                 .map_err(|w9_err| {
                     if w9_err.message == existing_err.message {
                         existing_err
@@ -364,7 +375,7 @@ fn lower_allocated_damage(
     match lower_allocated_damage_base(ctx, map) {
         Ok(op) => Ok(op),
         Err(existing_err) if map.contains_key("announced_allocation") => {
-            super::super::w7_inst_damage_combat::lower_allocated_damage_w7(ctx, map)
+            crate::lowering::instructions::damage_life::allocated_damage_damage_combat::lower_allocated_damage_w7(ctx, map)
                 .map_err(|_| existing_err)
         }
         Err(existing_err) => Err(existing_err),
@@ -560,7 +571,7 @@ pub(super) fn lower_creature_power_damage(
             && str_field(map, "source") == Some("$source")
             && str_field(map, "target") == Some("$target.0")
         {
-            return super::super::w9_combat_extra::lower_creature_power_damage_solo(
+            return creature_power::lower_creature_power_damage_solo(
                 ctx,
                 map,
                 targets,
@@ -726,15 +737,15 @@ pub(super) fn lower_life(
     match lower_life_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_life_discard_draw::lower_life_w9(ctx, map, targets, derivatives)
-                .or_else(|_| super::super::w7_inst_life::lower_life_op_w8(ctx, map, targets, derivatives))
+            life_changes::lower_life_w9(ctx, map, targets, derivatives)
+                .or_else(|_| crate::lowering::instructions::damage_life::life_changes_life::lower_life_op_w8(ctx, map, targets, derivatives))
                 .or_else(|_| {
-                    match super::super::w8_inst_mill_draw_life::lower_life_gain_w8(
+                    match crate::lowering::instructions::damage_life::life_changes_mill_draw_life::lower_life_gain_w8(
                         ctx.schema_version,
                         map,
                         targets,
                     ) {
-                        Ok(super::super::w8_inst_mill_draw_life::MillDrawLifeOutcome::Lowered(op)) => {
+                        Ok(crate::lowering::instructions::library_hand::mill_mill_draw_life::MillDrawLifeOutcome::Lowered(op)) => {
                             Ok(op)
                         }
                         _ => Err(err("w8 life gain fallback did not lower")),
@@ -851,7 +862,7 @@ fn lower_life_base(
                 "targeted life gain (`player: \"$target.0\"`) requires one announced player or opponent target",
             ));
         }
-        return super::super::w9_life_discard_draw::lower_life_w9(ctx, map, targets, _derivatives);
+        return life_changes::lower_life_w9(ctx, map, targets, _derivatives);
     }
     let bounded = if ctx.schema_version == 1 {
         targets.is_empty()
@@ -887,9 +898,9 @@ pub(super) fn lower_lose_life(
     match lower_lose_life_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_life_discard_draw::lower_lose_life_w9(ctx, map, targets, derivatives)
+            life_changes::lower_lose_life_w9(ctx, map, targets, derivatives)
                 .or_else(|_| {
-                    super::super::w7_inst_life::lower_lose_life_w7(ctx, map, targets, derivatives)
+                    crate::lowering::instructions::damage_life::life_changes_life::lower_lose_life_w7(ctx, map, targets, derivatives)
                 })
                 .map_err(|_| existing_err)
         }
@@ -972,17 +983,17 @@ pub(super) fn lower_life_batch(
     match lower_life_batch_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) if str_field(map, "op") == Some("drain_each_opponent") => {
-            super::super::w9_life_discard_draw::lower_drain_each_opponent_w9(
+            life_changes::lower_drain_each_opponent_w9(
                 ctx,
                 map,
                 targets,
                 derivatives,
             )
-            .or_else(|_| super::super::w7_inst_life::lower_life_batch_w7(ctx, map, targets, derivatives))
+            .or_else(|_| crate::lowering::instructions::damage_life::life_changes_life::lower_life_batch_w7(ctx, map, targets, derivatives))
             .map_err(|_| existing_err)
         }
         Err(existing_err) => {
-            super::super::w7_inst_life::lower_life_batch_w7(ctx, map, targets, derivatives)
+            crate::lowering::instructions::damage_life::life_changes_life::lower_life_batch_w7(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -1053,7 +1064,7 @@ pub(super) fn lower_drain_opponent(
                 return Err(existing_err);
             }
             require_resolving_source(ctx, true, true)?;
-            super::super::w9_life_discard_draw::lower_drain_opponent_w9(ctx, map, targets, derivatives)
+            life_changes::lower_drain_opponent_w9(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -1103,7 +1114,7 @@ pub(super) fn lower_draw(
     match lower_draw_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_life_discard_draw::lower_draw_w9(ctx, map, targets, derivatives)
+            super::library_hand::draw::lower_draw_w9(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -1234,7 +1245,7 @@ pub(super) fn lower_draw_each_player(
     match lower_draw_each_player_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_life_discard_draw::lower_draw_each_player_w9(ctx, map, targets, derivatives)
+            super::library_hand::draw::lower_draw_each_player_w9(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }

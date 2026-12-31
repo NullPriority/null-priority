@@ -110,13 +110,13 @@ fn try_lower_wave5a_public_condition(
 
     let is_w8_pub_cond = match kind {
         Some(
-            super::super::w8_pub_conditions::KIND_CONTROLLER_CREATURE_NUMERIC_EXISTS
-            | super::super::w8_pub_conditions::KIND_PUBLIC_POWER_AGGREGATE_AT_LEAST
-            | super::super::w8_pub_conditions::KIND_CONTROLLER_MAX_SPEED
-            | super::super::w8_pub_conditions::KIND_CONTROLLER_MORE_LIFE_THAN_OPPONENT,
+            crate::lowering::predicates::public_state::KIND_CONTROLLER_CREATURE_NUMERIC_EXISTS
+            | crate::lowering::predicates::public_state::KIND_PUBLIC_POWER_AGGREGATE_AT_LEAST
+            | crate::lowering::predicates::public_state::KIND_CONTROLLER_MAX_SPEED
+            | crate::lowering::predicates::public_state::KIND_CONTROLLER_MORE_LIFE_THAN_OPPONENT,
         ) => true,
-        Some(super::super::w8_pub_conditions::KIND_PUBLIC_FACT_AT_LEAST) => {
-            fact == Some(super::super::w8_pub_conditions::FACT_PERMANENT_COLOR_IS_MOST_COMMON)
+        Some(crate::lowering::predicates::public_state::KIND_PUBLIC_FACT_AT_LEAST) => {
+            fact == Some(crate::lowering::predicates::public_state::FACT_PERMANENT_COLOR_IS_MOST_COMMON)
         }
         _ => false,
     };
@@ -124,10 +124,7 @@ fn try_lower_wave5a_public_condition(
         return Ok(None);
     }
 
-    use super::super::w8_pub_conditions::{
-        NumericCharacteristicKind as W8Stat, NumericComparison as W8Cmp,
-        PowerAggregateReduction as W8Red, W8PublicConditionSpec, parse_w8_public_condition,
-    };
+    use crate::lowering::predicates::public_state::{NumericCharacteristicKind as W8Stat, NumericComparison as W8Cmp, PowerAggregateReduction as W8Red, W8PublicConditionSpec, parse_w8_public_condition};
 
     let spec = parse_w8_public_condition(schema_version, raw)?;
     let map_stat = |s: W8Stat| match s {

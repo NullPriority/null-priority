@@ -11,6 +11,7 @@ mod counters;
 pub(crate) use combat_observers::publish_damage as publish_combat_damage_observers;
 mod damage;
 pub(crate) mod departures;
+pub mod death_observers;
 mod destruction_regeneration;
 mod draw_progress;
 mod entry;

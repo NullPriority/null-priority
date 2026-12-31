@@ -5,6 +5,16 @@
 //! Ported from `scripts/native_pack/costs.py` and the cost-modifier path in
 //! `scripts/native_pack/cast_permissions.py`.
 
+pub(crate) mod announced_x;
+pub(crate) mod energy;
+pub(crate) mod multikicker;
+pub(crate) mod reductions;
+pub(crate) mod sacrifice;
+
+pub(crate) mod additional;
+pub(crate) mod alternative;
+pub(crate) mod splice;
+
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
@@ -1603,7 +1613,7 @@ fn printed_x_units(
             ));
         }
         let x_units =
-            super::w8_ext_x_costs::parse_printed_x_units_v6(ctx.schema_version, complex_symbols)?;
+            crate::lowering::costs::announced_x::parse_printed_x_units_v6(ctx.schema_version, complex_symbols)?;
         return match ability.destination.as_deref() {
             Some("battlefield") => {
                 let has_count_parameter = ability
@@ -1619,7 +1629,7 @@ fn printed_x_units(
                 Ok(x_units)
             }
             Some(dest @ ("graveyard" | "exile")) => {
-                let spec = super::w8_ext_x_costs::parse_printed_x_spell_cost_spec(
+                let spec = crate::lowering::costs::announced_x::parse_printed_x_spell_cost_spec(
                     ctx.schema_version,
                     complex_symbols,
                     dest,
@@ -1627,7 +1637,7 @@ fn printed_x_units(
                     ability.target_schema.as_ref(),
                 )?;
                 match spec.target_shape {
-                    super::w8_ext_x_costs::PrintedXTargetShape::FixedTargets => {
+                    crate::lowering::costs::announced_x::PrintedXTargetShape::FixedTargets => {
                         if ability.has_capability(DECLARED_AMOUNT_CAPABILITY)
                             || has_bound_announced_x_prevention_shield(ability)
                             || has_closed_printed_x_amount(ability)
@@ -1639,7 +1649,7 @@ fn printed_x_units(
                             ))
                         }
                     }
-                    super::w8_ext_x_costs::PrintedXTargetShape::DamageAllocation(alloc) => {
+                    crate::lowering::costs::announced_x::PrintedXTargetShape::DamageAllocation(alloc) => {
                         if alloc.schema_version == 2
                             && alloc.amount.increment == 0
                             && alloc.amount.double_from.is_none()
@@ -1655,13 +1665,13 @@ fn printed_x_units(
                             )))
                         }
                     }
-                    super::w8_ext_x_costs::PrintedXTargetShape::AnnouncedCountParameter(cp) => {
+                    crate::lowering::costs::announced_x::PrintedXTargetShape::AnnouncedCountParameter(cp) => {
                         Err(LoweringError::native(format!(
                             "Printed X count_parameter (selection={:?}, x_units={}) has no CostSpec::target_shape or runtime TargetCount::AnnouncedX admission support yet",
                             cp.selection, spec.x_units
                         )))
                     }
-                    super::w8_ext_x_costs::PrintedXTargetShape::AnnouncedManaValueLimit(amvl) => {
+                    crate::lowering::costs::announced_x::PrintedXTargetShape::AnnouncedManaValueLimit(amvl) => {
                         Err(LoweringError::native(format!(
                             "Printed X announced_mana_value_limit (comparison={:?}, scope={:?}) has no CostSpec::target_shape or TargetRequirement representation yet",
                             amvl.comparison, amvl.scope
@@ -1723,7 +1733,7 @@ pub fn permanent_printed_x_units(
     if schema_version < 6 || !complex_symbols.iter().any(|s| s == "X") {
         return Ok(0);
     }
-    super::w8_ext_x_costs::parse_printed_x_units_v6(schema_version, complex_symbols)
+    crate::lowering::costs::announced_x::parse_printed_x_units_v6(schema_version, complex_symbols)
 }
 
 fn separate_fixed_resolution(ctx: &LoweringContext<'_>, ability: &AbilityIR) -> bool {
@@ -2207,14 +2217,14 @@ pub fn lower_spell_cost(
         .ok_or_else(|| LoweringError::native("Unsupported additional spell price envelope"))?;
     if ctx.schema_version >= 6 && schema_obj.contains_key("entwine") {
         let spec =
-            super::w8_cost_addons::parse_entwine_cost_carrier(ctx.schema_version, schema_obj)?;
+            additional::parse_entwine_cost_carrier(ctx.schema_version, schema_obj)?;
         return Err(LoweringError::native(format!(
             "Entwine cost carrier (mode_ids={:?}) has no CostSpec::entwine field yet",
             spec.mode_ids
         )));
     }
     if ctx.schema_version >= 6 && schema_obj.contains_key("spree") {
-        let parsed = super::w8_cost_addons::parse_spree_cost_carrier(ctx.schema_version, schema_obj)?;
+        let parsed = additional::parse_spree_cost_carrier(ctx.schema_version, schema_obj)?;
         validate_spell_cost_ability(ability, "Spree cost carrier")?;
         let mut mode_costs = Vec::with_capacity(parsed.mode_costs.len());
         for i in 1..=parsed.mode_costs.len() {
@@ -2321,7 +2331,7 @@ pub fn lower_spell_cost(
     if ctx.schema_version >= 6
         && schema_obj.get("kind").and_then(Value::as_str) == Some("alternative_additional_cost")
     {
-        let payment = super::w8_cost_addons::lower_alternative_additional_cost(
+        let payment = alternative::lower_alternative_additional_cost(
             ctx.schema_version,
             schema_obj,
         )?;
@@ -2446,7 +2456,7 @@ pub fn lower_spell_cost(
                 ));
             }
             Some("alternative_additional_cost") if ctx.schema_version >= 6 => {
-                super::w8_cost_addons::lower_alternative_additional_cost(
+                alternative::lower_alternative_additional_cost(
                     ctx.schema_version,
                     descriptor,
                 )?
@@ -3658,68 +3668,68 @@ fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> Lowerin
             continue;
         };
         match handler_id {
-            super::w8_cost_addons::PAID_ENTRY_COPY_HANDLER_ID => {
+            super::entry::paid_copy::PAID_ENTRY_COPY_HANDLER_ID => {
                 let spec =
-                    super::w8_cost_addons::parse_paid_entry_copy_handler(schema_version, map)?;
+                    super::entry::paid_copy::parse_paid_entry_copy_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
                     "Paid entry copy handler ({}, keyword={:?}) has no CostSpec/AbilityKind variant yet",
-                    super::w8_cost_addons::PAID_ENTRY_COPY_HANDLER_ID,
+                    super::entry::paid_copy::PAID_ENTRY_COPY_HANDLER_ID,
                     spec.keyword
                 )));
             }
-            super::w8_cost_addons::SPLICE_HANDLER_ID => {
-                let spec = super::w8_cost_addons::parse_splice_handler(schema_version, map)?;
+            splice::SPLICE_HANDLER_ID => {
+                let spec = splice::parse_splice_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
                     "Splice cost handler ({}, quality={:?}) has no CostSpec/AbilityKind variant yet",
-                    super::w8_cost_addons::SPLICE_HANDLER_ID,
+                    splice::SPLICE_HANDLER_ID,
                     spec.quality
                 )));
             }
-            super::w8_cost_addons::PER_TARGET_MANA_HANDLER_ID => {
+            additional::PER_TARGET_MANA_HANDLER_ID => {
                 let spec =
-                    super::w8_cost_addons::parse_per_target_mana_handler(schema_version, map)?;
+                    additional::parse_per_target_mana_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
                     "Per-target mana cost handler ({}, free_targets={}) has no CostSpec::per_target_mana variant yet",
-                    super::w8_cost_addons::PER_TARGET_MANA_HANDLER_ID,
+                    additional::PER_TARGET_MANA_HANDLER_ID,
                     spec.free_targets
                 )));
             }
-            super::w8_cost_addons::BARGAIN_HANDLER_ID => {
-                let _spec = super::w8_cost_addons::parse_bargain_handler(schema_version, map)?;
+            additional::BARGAIN_HANDLER_ID => {
+                let _spec = additional::parse_bargain_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
                     "Bargain optional-sacrifice handler ({}) has no CostSpec/ObjectCost::Bargain variant yet",
-                    super::w8_cost_addons::BARGAIN_HANDLER_ID
+                    additional::BARGAIN_HANDLER_ID
                 )));
             }
-            super::w8_cost_addons::PAIRED_KICKER_HANDLER_ID => {
+            additional::PAIRED_KICKER_HANDLER_ID => {
                 let _spec =
-                    super::w8_cost_addons::parse_paired_kicker_handler(schema_version, map)?;
+                    additional::parse_paired_kicker_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
                     "Paired kicker handler ({}) has no CostSpec::paired_kicker variant yet",
-                    super::w8_cost_addons::PAIRED_KICKER_HANDLER_ID
+                    additional::PAIRED_KICKER_HANDLER_ID
                 )));
             }
-            super::w8_cost_addons::REPLICATE_HANDLER_ID => {
-                let spec = super::w8_cost_addons::parse_replicate_handler(schema_version, map)?;
+            additional::REPLICATE_HANDLER_ID => {
+                let spec = additional::parse_replicate_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
                     "Replicate handler ({}, aura_spell={:?}) has no CostSpec/AbilityKind::Replicate variant yet",
-                    super::w8_cost_addons::REPLICATE_HANDLER_ID,
+                    additional::REPLICATE_HANDLER_ID,
                     spec.aura_spell
                 )));
             }
-            super::w8_cost_addons::CASUALTY_HANDLER_ID => {
-                let spec = super::w8_cost_addons::parse_casualty_handler(schema_version, map)?;
+            additional::CASUALTY_HANDLER_ID => {
+                let spec = additional::parse_casualty_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
                     "Casualty handler ({}, minimum_power={}) has no CostSpec/AbilityKind::Casualty variant yet",
-                    super::w8_cost_addons::CASUALTY_HANDLER_ID,
+                    additional::CASUALTY_HANDLER_ID,
                     spec.minimum_power
                 )));
             }
-            super::w8_cost_addons::CONSPIRE_HANDLER_ID => {
-                let _spec = super::w8_cost_addons::parse_conspire_handler(schema_version, map)?;
+            additional::CONSPIRE_HANDLER_ID => {
+                let _spec = additional::parse_conspire_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
                     "Conspire handler ({}) has no CostSpec/AbilityKind::Conspire variant yet",
-                    super::w8_cost_addons::CONSPIRE_HANDLER_ID
+                    additional::CONSPIRE_HANDLER_ID
                 )));
             }
             _ => {}
@@ -3960,7 +3970,7 @@ fn lower_targeted_fixed_v2_modifier(
 ) -> LoweringResult<AbilityKind> {
     let Some(_) = closed_carrier(
         ability,
-        &[super::w8_cost_addons::TARGETED_FIXED_COST_HANDLER_ID],
+        &[additional::TARGETED_FIXED_COST_HANDLER_ID],
         Some(FIXED_SPELL_COST_REDUCTION_EVENT),
         Some("all"),
         &[
@@ -4033,20 +4043,20 @@ pub fn lower_cost_modifier(
     if ctx.schema_version >= 6 {
         for row in &ability.handlers {
             if row.get("handler_id").and_then(Value::as_str)
-                == Some(super::w8_cost_addons::TARGETED_FIXED_COST_HANDLER_ID)
+                == Some(additional::TARGETED_FIXED_COST_HANDLER_ID)
             {
                 let map = row.as_object().ok_or_else(|| {
                     LoweringError::native(
                         "Targeted fixed cast-cost modifier handler must be an object",
                     )
                 })?;
-                let spec = super::w8_cost_addons::parse_targeted_fixed_cost_handler(
+                let spec = additional::parse_targeted_fixed_cost_handler(
                     ctx.schema_version,
                     map,
                 )?;
                 let variant = match spec {
-                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V2 {
-                        subject: super::w8_cost_addons::TargetedCostSubject::SpellTarget,
+                    additional::TargetedFixedCostModifierSpec::V2 {
+                        subject: additional::TargetedCostSubject::SpellTarget,
                         generic,
                         target_schema_json,
                     } if generic < 0 => {
@@ -4058,31 +4068,31 @@ pub fn lower_cost_modifier(
                         )
                         .map(Some);
                     }
-                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V1 { .. } => {
+                    additional::TargetedFixedCostModifierSpec::V1 { .. } => {
                         "v1(subject,generic)"
                     }
-                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V2 { .. } => {
+                    additional::TargetedFixedCostModifierSpec::V2 { .. } => {
                         "v2(subject,generic,target_schema)"
                     }
-                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V3 { .. } => {
+                    additional::TargetedFixedCostModifierSpec::V3 { .. } => {
                         "v3(subject,caster_relation,generic,target_schema)"
                     }
-                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V4 { .. } => {
+                    additional::TargetedFixedCostModifierSpec::V4 { .. } => {
                         "v4(subject,caster_relation,generic,spell_predicate,target_subject)"
                     }
-                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V5 { .. } => {
+                    additional::TargetedFixedCostModifierSpec::V5 { .. } => {
                         "v5(subject,caster_relation,counted_targets,generic,spell_predicate)"
                     }
-                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V6 { .. } => {
+                    additional::TargetedFixedCostModifierSpec::V6 { .. } => {
                         "v6(subject,life)"
                     }
-                    super::w8_cost_addons::TargetedFixedCostModifierSpec::V7 { .. } => {
+                    additional::TargetedFixedCostModifierSpec::V7 { .. } => {
                         "v7(subject,mana_reduction,target_schema)"
                     }
                 };
                 return Err(LoweringError::native(format!(
                     "Targeted fixed cast-cost modifier ({} {variant}) has no CastCostModifier targeting/life/colored-reduction fields yet",
-                    super::w8_cost_addons::TARGETED_FIXED_COST_HANDLER_ID
+                    additional::TARGETED_FIXED_COST_HANDLER_ID
                 )));
             }
         }

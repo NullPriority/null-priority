@@ -1379,7 +1379,7 @@ fn dies_observer_eligible(
     face_down: bool,
     phased_out: bool,
     roster: super::SourceRoster,
-    filter: &crate::game::effects::w9_dies_observer::DiesObserverFilter,
+    filter: &crate::game::events::death_observers::DiesObserverFilter,
 ) -> bool {
     if card_zone != scan_zone || face_down || phased_out || roster.zone() != scan_zone {
         return false;
@@ -1387,8 +1387,8 @@ fn dies_observer_eligible(
     if scan_zone == Zone::Graveyard
         && matches!(
             filter.subject,
-            crate::game::effects::w9_dies_observer::DiesSubjectFilter::AttachedToSource
-                | crate::game::effects::w9_dies_observer::DiesSubjectFilter::SelfIncarnation
+            crate::game::events::death_observers::DiesSubjectFilter::AttachedToSource
+                | crate::game::events::death_observers::DiesSubjectFilter::SelfIncarnation
         )
     {
         return false;
@@ -4479,7 +4479,7 @@ struct DiesObserver {
     source: Observer,
     card: String,
     ability: String,
-    filter: crate::game::effects::w9_dies_observer::DiesObserverFilter,
+    filter: crate::game::events::death_observers::DiesObserverFilter,
     source_damage: Option<DamageSource>,
 }
 
@@ -5411,7 +5411,7 @@ fn publish_zone_windows(
                     continue;
                 }
                 for observer in &before.dies_observers {
-                    if crate::game::effects::w9_dies_observer::matches_dies_observer(
+                    if crate::game::events::death_observers::matches_dies_observer(
                         receipt,
                         observer.source,
                         &observer.filter,
@@ -6585,7 +6585,7 @@ fn validate_dies_observer_filtered(
     observer_zone: Zone,
     event: EventId,
     subject: ObjectRef,
-    filter: &crate::game::effects::w9_dies_observer::DiesObserverFilter,
+    filter: &crate::game::events::death_observers::DiesObserverFilter,
 ) -> bool {
     let Some(EventKind::ZoneChanged {
         from: Some(prior),
@@ -6620,7 +6620,7 @@ fn validate_dies_observer_filtered(
         controller: observer_controller,
         zone: observer_zone,
     };
-    crate::game::effects::w9_dies_observer::matches_dies_observer(
+    crate::game::events::death_observers::matches_dies_observer(
         receipt,
         observer,
         filter,
@@ -8090,7 +8090,7 @@ mod tests {
 
     #[test]
     fn graveyard_dies_observer_eligibility_and_zone_isolation() {
-        use crate::game::effects::w9_dies_observer::{
+        use crate::game::events::death_observers::{
             DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter, matches_dies_observer,
         };
         use crate::game::events::departures::DepartureReceipt;

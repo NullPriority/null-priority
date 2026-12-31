@@ -1,0 +1,386 @@
+//! Lossless `discard_hands_then_draw` lowering split from `w7_inst_draw_hand`.
+
+use serde_json::{Map, Value};
+
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::recipient::RecipientRef;
+use _np_rules_native::game::artifacts::TokenDefinition;
+
+use crate::lowering::context::{LoweringContext, LoweringResult, err};
+
+/// Lower schema-v6 `discard_hands_then_draw` strictly via `w8_lib_impulsive::parse_discard_hands_then_draw`.
+///
+/// Only the strictly lossless whole-hand discard shape (`Standard { reduction: WheelReduction::None, offset: 0 }`)
+/// maps to the existing `Operation::DiscardHands { players, random_count: None }` variant
+/// (e.g. `Myojin of Night's Reach`). All other reductions (`own`, `greatest`), non-zero offsets,
+/// prompted-count variants, and unsupported player selectors fail closed with zero dropped clauses.
+pub(crate) fn lower_discard_hands_then_draw_none(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    use crate::lowering::instructions::library_hand::discard_lib_impulsive::{DiscardHandsThenDrawSpec, WheelPlayers, WheelReduction, parse_discard_hands_then_draw};
+
+    let spec = parse_discard_hands_then_draw(map, ctx.schema_version)?;
+    let (players_spec, reduction, offset) = match spec {
+        DiscardHandsThenDrawSpec::Standard {
+            players,
+            reduction,
+            offset,
+            ..
+        } => (players, reduction, offset),
+        DiscardHandsThenDrawSpec::PromptedCount { .. } => {
+            return Err(err(
+                "discard_hands_then_draw prompted-count variant has no existing Operation representation",
+            ));
+        }
+    };
+    if reduction != WheelReduction::None || offset != 0 {
+        return Err(err(format!(
+            "discard_hands_then_draw (reduction={reduction:?}, offset={offset}) requires a wheel draw-with-count-capture Operation variant"
+        )));
+    }
+    let players = match players_spec {
+        WheelPlayers::Opponents if targets.is_empty() => RecipientRef::Opponents,
+        WheelPlayers::All if targets.is_empty() => RecipientRef::AllPlayers,
+        WheelPlayers::Explicit(refs)
+            if targets.is_empty() && refs.len() == 1 && refs[0] == "$controller" =>
+        {
+            RecipientRef::Controller
+        }
+        WheelPlayers::Explicit(refs)
+            if refs.len() == 1
+                && refs[0] == "$target.0"
+                && targets.len() == 1
+                && matches!(
+                    targets[0],
+                    TargetRequirement::Player | TargetRequirement::OpponentPlayer
+                ) =>
+        {
+            RecipientRef::AnnouncedTarget { slot: 0 }
+        }
+        other => {
+            return Err(err(format!(
+                "discard_hands_then_draw unsupported player selector/target combination: {other:?}, targets={targets:?}"
+            )));
+        }
+    };
+    Ok(Operation::DiscardHands {
+        players,
+        random_count: None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord};
+    use serde_json::json;
+
+    fn test_record() -> CardRecord {
+        serde_json::from_value(json!({
+            "oracle_id": "00000000-0000-0000-0000-000000000000",
+            "name": "Test Spell",
+            "layout": "normal",
+            "mana_cost": "{1}{U}",
+            "type_line": "Instant",
+            "colors": ["U"],
+            "color_identity": ["U"],
+            "keywords": [],
+            "faces": []
+        }))
+        .expect("valid CardRecord fixture")
+    }
+
+    fn test_program() -> CardProgram {
+        serde_json::from_value(json!({
+            "oracle_id": "00000000-0000-0000-0000-000000000000",
+            "trust_level": "trusted",
+            "requires_arbiter": false,
+            "faces": [{
+                "face_id": "front",
+                "name": "Test Spell",
+                "type_line": "Instant",
+                "mana_cost": "{1}{U}"
+            }],
+            "abilities": [],
+            "residuals": []
+        }))
+        .expect("valid CardProgram fixture")
+    }
+
+    fn spell_ability(_kicked: bool) -> AbilityIR {
+        let val = json!({
+            "key": "spell:front",
+            "ability_id": "spell:front",
+            "face_id": "front",
+            "kind": "spell",
+            "label": "Test Spell",
+            "active_zone": "stack",
+            "event": "resolve",
+            "effects": [],
+            "handlers": [],
+            "capability_dependencies": [],
+            "coverage": [],
+            "provenance": { "face_id": "front" }
+        });
+        serde_json::from_value(val).expect("valid AbilityIR fixture")
+    }
+
+    fn obj(v: Value) -> Map<String, Value> {
+        v.as_object().expect("json object").clone()
+    }
+
+    #[test]
+    fn discard_hands_then_draw_none_lowers_lossless_and_rejects_adjacent() {
+        let rec = test_record();
+        let prog = test_program();
+        let ab = spell_ability(false);
+        let mut ctx = LoweringContext::new(&rec, &prog, 6);
+        ctx.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+
+        // Accept: Myojin of Night's Reach (`players: "opponents", reduction: "none", offset: 0`).
+        let myojin = lower_discard_hands_then_draw_none(
+            &ctx,
+            &obj(json!({
+                "op": "discard_hands_then_draw",
+                "actor": "$controller",
+                "players": "opponents",
+                "reduction": "none",
+                "offset": 0,
+                "schema_version": 7
+            })),
+            &[],
+            &mut derivs,
+        )
+        .expect("Myojin lossless DiscardHands should lower");
+        assert_eq!(
+            myojin,
+            Operation::DiscardHands {
+                players: RecipientRef::Opponents,
+                random_count: None,
+            }
+        );
+
+        // Accept: targeted `$target.0` with `Player | OpponentPlayer`.
+        let targeted = lower_discard_hands_then_draw_none(
+            &ctx,
+            &obj(json!({
+                "op": "discard_hands_then_draw",
+                "actor": "$controller",
+                "players": ["$target.0"],
+                "reduction": "none",
+                "offset": 0,
+                "schema_version": 7
+            })),
+            &[TargetRequirement::OpponentPlayer],
+            &mut derivs,
+        )
+        .expect("targeted lossless DiscardHands should lower");
+        assert_eq!(
+            targeted,
+            Operation::DiscardHands {
+                players: RecipientRef::AnnouncedTarget { slot: 0 },
+                random_count: None,
+            }
+        );
+
+        // Reject: schema version < 6.
+        let mut ctx_v5 = ctx;
+        ctx_v5.schema_version = 5;
+        assert!(
+            lower_discard_hands_then_draw_none(
+                &ctx_v5,
+                &obj(json!({
+                    "op": "discard_hands_then_draw",
+                    "actor": "$controller",
+                    "players": "opponents",
+                    "reduction": "none",
+                    "offset": 0,
+                    "schema_version": 7
+                })),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Reject: non-none reduction (Windfall / Heartwarming Redemption).
+        assert!(
+            lower_discard_hands_then_draw_none(
+                &ctx,
+                &obj(json!({
+                    "op": "discard_hands_then_draw",
+                    "actor": "$controller",
+                    "players": "all",
+                    "reduction": "greatest",
+                    "offset": 0,
+                    "schema_version": 1
+                })),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Reject: non-zero offset.
+        assert!(
+            lower_discard_hands_then_draw_none(
+                &ctx,
+                &obj(json!({
+                    "op": "discard_hands_then_draw",
+                    "actor": "$controller",
+                    "players": "opponents",
+                    "reduction": "none",
+                    "offset": 1,
+                    "schema_version": 7
+                })),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Reject: prompted count variant (Occult Epiphany).
+        assert!(lower_discard_hands_then_draw_none(
+            &ctx,
+            &obj(json!({
+                "op": "discard_hands_then_draw",
+                "actor": "$controller",
+                "players": ["$controller"],
+                "count": { "kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1 },
+                "prompt": "Choose cards to discard.",
+                "schema_version": 10
+            })),
+            &[],
+            &mut derivs,
+        )
+        .is_err());
+
+        // Reject: targeted `$target.0` with missing target requirement.
+        assert!(
+            lower_discard_hands_then_draw_none(
+                &ctx,
+                &obj(json!({
+                    "op": "discard_hands_then_draw",
+                    "actor": "$controller",
+                    "players": ["$target.0"],
+                    "reduction": "none",
+                    "offset": 0,
+                    "schema_version": 7
+                })),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn wave5_library_and_impulse_opcodes_gate_v6_and_fail_closed_on_ast_gaps() {
+        use crate::lowering::instructions::library_hand::{selection, top_order};
+
+        let rec = test_record();
+        let prog = test_program();
+        let ab = spell_ability(false);
+        let mut ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        ctx_v6.current_ability = Some(&ab);
+        let mut ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+        ctx_v5.current_ability = Some(&ab);
+        let mut derivs = Vec::new();
+
+        // 1. variable_library_selection (Worldly Counsel base shape).
+        let var_sel = obj(json!({
+            "op": "variable_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "look_count": {
+                "kind": "cast_x_effect_amount",
+                "coefficient": 1,
+                "schema_version": 1
+            },
+            "minimum": 0,
+            "maximum": 2,
+            "predicate_groups": [],
+            "public_reveal": false,
+            "selected_reveal": false,
+            "selection_policy": "up_to_any",
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        }));
+        assert!(selection::lower_variable_library_selection(&ctx_v5, &var_sel, &[], &mut derivs).is_err());
+        let err = selection::lower_variable_library_selection(&ctx_v6, &var_sel, &[], &mut derivs)
+            .expect_err("variable_library_selection must fail closed on fixed u16 look count");
+        assert!(format!("{err:?}").contains("fixed u16 look counts"));
+
+        // 2. exile_fixed_library_tops_and_cast (Party Thrasher chosen-impulse shape).
+        let exile_tops = obj(json!({
+            "op": "exile_fixed_library_tops_and_cast",
+            "schema_version": 2,
+            "player": "$controller",
+            "scope": "controller_chosen_impulse",
+            "count": 2,
+            "duration": "until_end_of_turn"
+        }));
+        assert!(
+            selection::lower_exile_fixed_library_tops_and_cast(&ctx_v5, &exile_tops, &[], &mut derivs)
+                .is_err()
+        );
+        let err =
+            selection::lower_exile_fixed_library_tops_and_cast(&ctx_v6, &exile_tops, &[], &mut derivs)
+                .expect_err("chosen impulse must fail closed on ExileTopAndPermit");
+        assert!(format!("{err:?}").contains("controller_chosen_impulse"));
+
+        // 3. reveal_until_library_selection (Standard matching shape).
+        let reveal_until = obj(json!({
+            "op": "reveal_until_library_selection",
+            "schema_version": 1,
+            "player": "$controller",
+            "predicate_groups": [[{"types_any": ["land"]}]],
+            "selection": "matching",
+            "stop_count": 1,
+            "selected_destination": "hand",
+            "entry_tapped": false,
+            "remainder_destination": "library_bottom",
+            "remainder_order": "random"
+        }));
+        assert!(selection::lower_reveal_until(&ctx_v5, &reveal_until, &[], &mut derivs).is_err());
+        let err = selection::lower_reveal_until(&ctx_v6, &reveal_until, &[], &mut derivs)
+            .expect_err("reveal_until_library_selection must fail closed on missing RevealUntil");
+        assert!(format!("{err:?}").contains("LibrarySelection::RevealUntil"));
+
+        // 4. choose_owner_library_position (canonical single corpus shape).
+        let choose_pos = obj(json!({
+            "op": "choose_owner_library_position",
+            "schema_version": 1,
+            "card": "$target.0",
+            "player": {
+                "schema_version": 1,
+                "kind": "target_owner_information",
+                "index": 0
+            }
+        }));
+        assert!(
+            top_order::lower_choose_owner_library_position(&ctx_v5, &choose_pos, &[], &mut derivs)
+                .is_err()
+        );
+        let err = top_order::lower_choose_owner_library_position(&ctx_v6, &choose_pos, &[], &mut derivs)
+            .expect_err("choose_owner_library_position must fail closed on fixed LibraryPosition");
+        assert!(format!("{err:?}").contains("fixed LibraryPosition"));
+
+        // 5. exile_top_library_card (plain controller & ingest shapes).
+        let exile_top = obj(json!({
+            "op": "exile_top_library_card",
+            "player": "$context.target"
+        }));
+        let err = selection::lower_exile_top(&ctx_v6, &exile_top, &[], &mut derivs)
+            .expect_err("exile_top_library_card must fail closed on missing ExileTop");
+        assert!(format!("{err:?}").contains("LibraryInstruction::ExileTop"));
+        let err_v5 = selection::lower_exile_top(&ctx_v5, &exile_top, &[], &mut derivs)
+            .expect_err("exile_top_library_card must fail closed in v5");
+        assert!(format!("{err_v5:?}").contains("LibraryInstruction::ExileTop"));
+    }
+}

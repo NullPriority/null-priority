@@ -873,7 +873,7 @@ pub struct State {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub(crate) control_effects: Vec<super::effects::ControlEffect>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub(crate) detain_designations: Vec<super::effects::w9_goad_connive_manifest::DetainDesignation>,
+    pub(crate) detain_designations: Vec<crate::game::effects::goad::DetainDesignation>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub emblems: Vec<EmblemObject>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1324,9 +1324,9 @@ impl State {
         Ok(gained)
     }
 
-    pub fn detain_designations(
+    pub(crate) fn detain_designations(
         &self,
-    ) -> &[super::effects::w9_goad_connive_manifest::DetainDesignation] {
+    ) -> &[crate::game::effects::goad::DetainDesignation] {
         &self.detain_designations
     }
 

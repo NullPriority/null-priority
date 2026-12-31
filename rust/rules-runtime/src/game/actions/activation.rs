@@ -21,7 +21,7 @@ use crate::game::artifacts::{
     AbilityDefinition, AbilityKind, ActivationAccess, ActivationResult, ActivationTiming,
     CardType, Catalog, CounterKind, Keyword, ManaBundle, ManaColor, ManaCost, ManaOutput,
 };
-use crate::game::effects::w9_static_permissions::{
+use crate::game::effects::static_permissions::{
     StaticManaSpendingMode, StaticPermissionSource, can_activate_equip_at_instant,
     effective_tap_mana_multiplier, static_mana_spending_modes,
 };
@@ -4237,7 +4237,7 @@ mod tests {
         use crate::game::artifacts::{
             CardDefinition, CardProvenance, fixture_ability, fixture_catalog_v6,
         };
-        use crate::game::effects::w9_static_permissions::StaticActionPermission;
+        use crate::game::effects::static_permissions::StaticActionPermission;
         use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
         let pin = "7".repeat(64);

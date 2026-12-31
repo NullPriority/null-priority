@@ -1,5 +1,10 @@
 //! Attached permanent grants, form/type/color changes, quantified/qualified attachment, and soulbond.
 
+pub(crate) mod activation;
+pub(crate) mod base_stats;
+
+pub(crate) mod type_changes;
+
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
@@ -818,7 +823,7 @@ pub(super) fn lower_attached_like(
             predicate: bare_creature_predicate(),
         }
     } else if expected_relation == "source_attached_object" && ctx.schema_version >= 6 {
-        super::super::w8_source_attachment::parse_source_attached_object_condition(&handler["condition"])?
+        crate::lowering::attachments::source_source_attachment::parse_source_attached_object_condition(&handler["condition"])?
     } else {
         let relation_ok = condition.len() == 2
             && condition.get("relation").and_then(Value::as_str) == Some(expected_relation)

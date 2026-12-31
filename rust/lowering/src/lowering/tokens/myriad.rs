@@ -1,0 +1,761 @@
+//! Wave-9 `choose_myriad_token_destinations` and attacking-token destination
+//! lowering helpers (split verbatim from `w9_tokens_batch.rs`).
+
+use serde_json::{Map, Value};
+
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::{
+    AttackDestinationScope,
+    AttackingTokenSource,
+    Operation,
+    TokenCleanup,
+};
+use _np_rules_native::game::artifacts::TokenDefinition;
+
+use crate::lowering::context::{
+    LoweringContext,
+    LoweringResult,
+    allow_keys,
+    err,
+    exact_bool,
+    exact_str,
+    exact_u16,
+    require_keys,
+    str_field,
+};
+use crate::lowering::tokens::{lower_fixed_token, parse_token_cleanup, register_token};
+use crate::lowering::tokens::copy_overrides::{lower_copy_quantity, parse_copy_exception_v6};
+
+const MYRIAD_ALLOWED_KEYS: &[&str] = &[
+    "copy_of",
+    "copy_snapshot",
+    "defending_player",
+    "op",
+    "player",
+];
+
+const FIXED_ATTACKING_DESTINATIONS_ALLOWED_KEYS: &[&str] = &[
+    "characteristics",
+    "copy_exception",
+    "copy_of",
+    "declared_defender_token",
+    "equipped_legendary_attack_token_version",
+    "name",
+    "op",
+    "opponent_scope",
+    "original_attacker",
+    "other_attacker_token_result",
+    "player",
+    "quantity",
+    "tapped",
+    "token_cleanup",
+    "token_entry_version",
+];
+
+const ATTACKING_DESTINATIONS_ALLOWED_KEYS: &[&str] = &[
+    "characteristics",
+    "name",
+    "op",
+    "player",
+    "quantity",
+];
+
+// ============================================================================
+// 10. choose_myriad_token_destinations -> Operation::ChooseMyriadTokenDestinations
+// ============================================================================
+
+/// Lower a `choose_myriad_token_destinations` instruction (`fixed-myriad-trigger-v1`)
+/// directly to `Operation::ChooseMyriadTokenDestinations`.
+
+///
+/// Corpus: 28 cards / 29 nodes, all with exact keys
+/// `["copy_of", "copy_snapshot", "defending_player", "op", "player"]`.
+/// Note: live `OPCODE_TABLE` (`instructions.rs:594-595`) already routes this opcode
+/// to `super::w8_s01_keywords::lower_choose_myriad_token_destinations`.
+pub(crate) fn lower_choose_myriad_token_destinations(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    ctx.require_version(6, "choose_myriad_token_destinations")?;
+    if str_field(map, "op") != Some("choose_myriad_token_destinations") {
+        return Err(err(
+            "choose_myriad_token_destinations received unexpected `op`",
+        ));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "choose_myriad_token_destinations does not accept targets",
+        ));
+    }
+    let raw = Value::Object(map.clone());
+    allow_keys(&raw, MYRIAD_ALLOWED_KEYS, "choose_myriad_token_destinations")?;
+    require_keys(
+        &raw,
+        MYRIAD_ALLOWED_KEYS,
+        "choose_myriad_token_destinations",
+    )?;
+    if str_field(map, "copy_of") != Some("$source") {
+        return Err(err(
+            "choose_myriad_token_destinations requires `copy_of == \"$source\"`",
+        ));
+    }
+    if str_field(map, "copy_snapshot") != Some("$context.myriad_copy_snapshot") {
+        return Err(err(
+            "choose_myriad_token_destinations requires `copy_snapshot == \"$context.myriad_copy_snapshot\"`",
+        ));
+    }
+    if str_field(map, "defending_player") != Some("$context.defending_player") {
+        return Err(err(
+            "choose_myriad_token_destinations requires `defending_player == \"$context.defending_player\"`",
+        ));
+    }
+    if str_field(map, "player") != Some("$controller") {
+        return Err(err(
+            "choose_myriad_token_destinations requires `player == \"$controller\"`",
+        ));
+    }
+    Ok(Operation::ChooseMyriadTokenDestinations)
+}
+
+// ============================================================================
+// 11. choose_fixed_attacking_token_destinations -> Operation::ChooseAttackingTokenDestinations
+// ============================================================================
+
+/// Lower a `choose_fixed_attacking_token_destinations` instruction into
+/// `Operation::ChooseAttackingTokenDestinations`.
+///
+/// Corpus (`phase6_b3_enriched` / `phase6_b5b3d_5c_clean`):
+/// - Fixed token (`name`, `characteristics`, `player`, `quantity`, `tapped`, `token_entry_version`)
+/// - Optional `token_cleanup` (e.g., Mobilize `sacrifice` at `next_end_step`)
+/// - Optional `opponent_scope` (`any_opponent_or_planeswalker`, `opponent_player`,
+///   `opponent_player_or_planeswalker`)
+/// - Optional `declared_defender_token` and `other_attacker_token_result` flags
+/// - Copy variant (`copy_of == "$target.0"` + optional `copy_exception`, e.g., *Loki, the Deceiver*)
+///
+/// Strictly fails closed on:
+/// - `equipped_legendary_attack_token_version` / `original_attacker` (e.g., *Andúril, Flame of the West*)
+/// - Unrecognized `opponent_scope`, `player`, or `copy_of`
+/// - Missing/mismatched `targets` (copy requires 1 target; fixed requires 0)
+/// - Mixing fixed (`name`/`characteristics`) and copy (`copy_of`/`copy_exception`) fields
+pub(crate) fn lower_choose_fixed_attacking_token_destinations(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    ctx.require_version(6, "choose_fixed_attacking_token_destinations")?;
+    if str_field(map, "op") != Some("choose_fixed_attacking_token_destinations") {
+        return Err(err(
+            "choose_fixed_attacking_token_destinations received unexpected `op`",
+        ));
+    }
+    if map.contains_key("equipped_legendary_attack_token_version")
+        || map.contains_key("original_attacker")
+    {
+        return Err(err(
+            "choose_fixed_attacking_token_destinations equipped legendary attack token variant (`equipped_legendary_attack_token_version` / `original_attacker`) is not supported",
+        ));
+    }
+    let raw = Value::Object(map.clone());
+    allow_keys(
+        &raw,
+        FIXED_ATTACKING_DESTINATIONS_ALLOWED_KEYS,
+        "choose_fixed_attacking_token_destinations",
+    )?;
+    require_keys(
+        &raw,
+        &["op", "player", "quantity", "tapped", "token_entry_version"],
+        "choose_fixed_attacking_token_destinations",
+    )?;
+    let player = exact_str(&map["player"], "choose_fixed_attacking_token_destinations.player")?;
+    if !matches!(player, "$controller" | "$context.controller") {
+        return Err(err(format!(
+            "choose_fixed_attacking_token_destinations has unsupported `player` {player:?}"
+        )));
+    }
+    let tapped = exact_bool(&map["tapped"], "choose_fixed_attacking_token_destinations.tapped")?;
+    let entry_ver = exact_u16(
+        &map["token_entry_version"],
+        "choose_fixed_attacking_token_destinations.token_entry_version",
+    )?;
+    if entry_ver == 0 {
+        return Err(err(
+            "choose_fixed_attacking_token_destinations `token_entry_version` must be >= 1",
+        ));
+    }
+    let amount = lower_copy_quantity(&map["quantity"], ctx.schema_version)?;
+    let cleanup = match map.get("token_cleanup") {
+        None => None,
+        Some(raw_cleanup) => Some(parse_token_cleanup(raw_cleanup)?),
+    };
+    let destination_scope = match map.get("opponent_scope") {
+        None => AttackDestinationScope::OpponentPlayerOrPlaneswalker,
+        Some(v) => parse_attack_destination_scope(v)?,
+    };
+    let declared_defender_token = match map.get("declared_defender_token") {
+        None => false,
+        Some(v) => exact_bool(
+            v,
+            "choose_fixed_attacking_token_destinations.declared_defender_token",
+        )?,
+    };
+    let other_attacker_token_result = match map.get("other_attacker_token_result") {
+        None => false,
+        Some(v) => exact_bool(
+            v,
+            "choose_fixed_attacking_token_destinations.other_attacker_token_result",
+        )?,
+    };
+
+    let source = if map.contains_key("copy_of") {
+        if map.contains_key("name") || map.contains_key("characteristics") {
+            return Err(err(
+                "choose_fixed_attacking_token_destinations copy variant cannot also specify `name` or `characteristics`",
+            ));
+        }
+        let copy_of = exact_str(
+            &map["copy_of"],
+            "choose_fixed_attacking_token_destinations.copy_of",
+        )?;
+        if copy_of != "$target.0" {
+            return Err(err(format!(
+                "choose_fixed_attacking_token_destinations copy variant requires `copy_of == \"$target.0\"`, got {copy_of:?}"
+            )));
+        }
+        if targets.len() != 1 {
+            return Err(err(
+                "choose_fixed_attacking_token_destinations copy variant requires exactly one target",
+            ));
+        }
+        let copy_exception = match map.get("copy_exception") {
+            None => None,
+            Some(v) => parse_copy_exception_v6(v)?,
+        };
+        AttackingTokenSource::CopyOf {
+            target: 0,
+            copy_exception,
+        }
+    } else {
+        if map.contains_key("copy_exception") {
+            return Err(err(
+                "choose_fixed_attacking_token_destinations `copy_exception` requires `copy_of`",
+            ));
+        }
+        if !targets.is_empty() {
+            return Err(err(
+                "choose_fixed_attacking_token_destinations fixed variant does not accept targets",
+            ));
+        }
+        require_keys(
+            &raw,
+            &["name", "characteristics"],
+            "choose_fixed_attacking_token_destinations",
+        )?;
+        let token = lower_attacking_fixed_token(ctx, map, derivatives)?;
+        AttackingTokenSource::Fixed { token }
+    };
+
+    Ok(Operation::ChooseAttackingTokenDestinations {
+        source,
+        amount,
+        tapped,
+        cleanup,
+        destination_scope,
+        declared_defender_token,
+        other_attacker_token_result,
+    })
+}
+
+fn parse_attack_destination_scope(value: &Value) -> LoweringResult<AttackDestinationScope> {
+    let dest = if let Some(s) = value.as_str() {
+        s
+    } else if let Some(obj) = value.as_object() {
+        allow_keys(
+            value,
+            &["schema_version", "destination"],
+            "choose_fixed_attacking_token_destinations.opponent_scope",
+        )?;
+        require_keys(
+            value,
+            &["schema_version", "destination"],
+            "choose_fixed_attacking_token_destinations.opponent_scope",
+        )?;
+        let ver = exact_u16(
+            &obj["schema_version"],
+            "choose_fixed_attacking_token_destinations.opponent_scope.schema_version",
+        )?;
+        if ver != 1 {
+            return Err(err(format!(
+                "choose_fixed_attacking_token_destinations.opponent_scope has unsupported `schema_version` {ver}"
+            )));
+        }
+        exact_str(
+            &obj["destination"],
+            "choose_fixed_attacking_token_destinations.opponent_scope.destination",
+        )?
+    } else {
+        return Err(err(
+            "choose_fixed_attacking_token_destinations.opponent_scope must be a string or object",
+        ));
+    };
+    match dest {
+        "any_opponent_or_planeswalker" => Ok(AttackDestinationScope::AnyOpponentOrPlaneswalker),
+        "opponent_player" => Ok(AttackDestinationScope::OpponentPlayer),
+        "opponent_player_or_planeswalker" => {
+            Ok(AttackDestinationScope::OpponentPlayerOrPlaneswalker)
+        }
+        other => Err(err(format!(
+            "choose_fixed_attacking_token_destinations has unsupported `opponent_scope` {other:?}"
+        ))),
+    }
+}
+
+fn lower_attacking_fixed_token(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<String> {
+    let mut synth = Map::new();
+    synth.insert("op".to_owned(), Value::String("create_token".to_owned()));
+    synth.insert(
+        "controller".to_owned(),
+        Value::String("$controller".to_owned()),
+    );
+    synth.insert("name".to_owned(), map["name"].clone());
+    synth.insert("quantity".to_owned(), Value::from(1));
+    synth.insert("characteristics".to_owned(), map["characteristics"].clone());
+    let token_def = lower_fixed_token(ctx, &Value::Object(synth))?;
+    Ok(register_token(derivatives, token_def))
+}
+
+// ============================================================================
+// 12. choose_attacking_token_destinations -> Operation::ChooseAttackingTokenDestinations
+// ============================================================================
+
+/// Lower a `choose_attacking_token_destinations` instruction (Mobilize family)
+/// into `Operation::ChooseAttackingTokenDestinations`.
+///
+/// Corpus (`phase6_b3_enriched`): 11 cards, all with exact keys
+/// `["characteristics", "name", "op", "player", "quantity"]`.
+pub(crate) fn lower_choose_attacking_token_destinations(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    ctx.require_version(6, "choose_attacking_token_destinations")?;
+    if str_field(map, "op") != Some("choose_attacking_token_destinations") {
+        return Err(err(
+            "choose_attacking_token_destinations received unexpected `op`",
+        ));
+    }
+    if !targets.is_empty() {
+        return Err(err(
+            "choose_attacking_token_destinations does not accept targets",
+        ));
+    }
+    let raw = Value::Object(map.clone());
+    allow_keys(
+        &raw,
+        ATTACKING_DESTINATIONS_ALLOWED_KEYS,
+        "choose_attacking_token_destinations",
+    )?;
+    require_keys(
+        &raw,
+        ATTACKING_DESTINATIONS_ALLOWED_KEYS,
+        "choose_attacking_token_destinations",
+    )?;
+    if str_field(map, "player") != Some("$controller") {
+        return Err(err(
+            "choose_attacking_token_destinations requires `player == \"$controller\"`",
+        ));
+    }
+    let amount = lower_copy_quantity(&map["quantity"], ctx.schema_version)?;
+    let token = lower_attacking_fixed_token(ctx, map, derivatives)?;
+    Ok(Operation::ChooseAttackingTokenDestinations {
+        source: AttackingTokenSource::Fixed { token },
+        amount,
+        tapped: true,
+        cleanup: Some(TokenCleanup::SacrificeAtEndStep),
+        destination_scope: AttackDestinationScope::OpponentPlayerOrPlaneswalker,
+        declared_defender_token: false,
+        other_attacker_token_result: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use _np_rules_native::game::artifacts::quantity::AmountExpr;
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    fn test_record_program(
+        event: &str,
+        active_zone: &str,
+        caps: Vec<&str>,
+    ) -> (CardRecord, CardProgram) {
+        let ability = AbilityIR {
+            key: format!("card-1:{event}:front:n1"),
+            ability_id: format!("card-1:{event}:front:n1"),
+            face_id: Some("front".to_string()),
+            event: event.to_string(),
+            active_zone: active_zone.to_string(),
+            destination: (event == "resolve").then(|| "graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: caps.into_iter().map(str::to_string).collect(),
+            coverage: vec!["generated_oracle_ir".to_string()],
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "card-1".to_string(),
+            name: "Test Card".to_string(),
+            layout: "normal".to_string(),
+            type_line: if event == "resolve" {
+                "Sorcery".to_string()
+            } else {
+                "Creature".to_string()
+            },
+            mana_cost: Some("{3}".to_string()),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: "card-1".to_string(),
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            fingerprint: "0".repeat(64),
+            trust_level: "trusted".to_string(),
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                type_line: record.type_line.clone(),
+                ..Default::default()
+            }],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    #[test]
+    fn choose_myriad_token_destinations_lowers_exact_corpus_shape() {
+        let (rec, prog) = test_record_program(
+            "creature.attacks",
+            "battlefield",
+            vec!["token.creation.fixed_copy"],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        let valid = json!({
+            "op": "choose_myriad_token_destinations",
+            "copy_of": "$source",
+            "copy_snapshot": "$context.myriad_copy_snapshot",
+            "defending_player": "$context.defending_player",
+            "player": "$controller"
+        });
+        let op = lower_choose_myriad_token_destinations(
+            &ctx,
+            valid.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(op, Operation::ChooseMyriadTokenDestinations);
+        assert!(derivs.is_empty());
+
+        let mut bad_copy = valid.clone();
+        bad_copy["copy_of"] = json!("$target.0");
+        assert!(
+            lower_choose_myriad_token_destinations(
+                &ctx,
+                bad_copy.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message
+            .contains("copy_of")
+        );
+
+        let mut extra = valid;
+        extra["extra"] = json!(true);
+        assert!(
+            lower_choose_myriad_token_destinations(
+                &ctx,
+                extra.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn choose_attacking_token_destinations_lowers_and_fails_closed() {
+        let (rec, prog) = test_record_program(
+            "creature.attacks",
+            "battlefield",
+            vec![
+                "token.creation.fixed_definition",
+                "token.creation.fixed_attacking_definition",
+            ],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        // Najeela, the Blade-Blossom shape (fixed, tapped=true, default scope)
+        let najeela = json!({
+            "op": "choose_fixed_attacking_token_destinations",
+            "player": "$context.controller",
+            "name": "Warrior Token",
+            "quantity": 1,
+            "tapped": true,
+            "token_entry_version": 6,
+            "characteristics": {
+                "colors": ["W"],
+                "literal_token_name_version": 1,
+                "power": "1",
+                "toughness": "1",
+                "type_line": "Token Creature \u{2014} Warrior"
+            }
+        });
+        let najeela_op = lower_choose_fixed_attacking_token_destinations(
+            &ctx,
+            najeela.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect("najeela should lower");
+        assert!(matches!(
+            najeela_op,
+            Operation::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::Fixed { .. },
+                amount: AmountExpr::Fixed(1),
+                tapped: true,
+                cleanup: None,
+                destination_scope: AttackDestinationScope::OpponentPlayerOrPlaneswalker,
+                declared_defender_token: false,
+                other_attacker_token_result: false,
+            }
+        ));
+        assert_eq!(derivs.len(), 1);
+
+        // Fixed variant with tapped=false, explicit opponent_scope, cleanup, and flags
+        let mut untapped = najeela.clone();
+        untapped["tapped"] = json!(false);
+        untapped["opponent_scope"] = json!("opponent_player");
+        untapped["declared_defender_token"] = json!(true);
+        untapped["other_attacker_token_result"] = json!(true);
+        untapped["token_cleanup"] = json!({
+            "action": "sacrifice",
+            "kind": "created_token_cleanup",
+            "schema_version": 1,
+            "timing": "next_end_step"
+        });
+        let untapped_op = lower_choose_fixed_attacking_token_destinations(
+            &ctx,
+            untapped.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect("untapped fixed variant should lower");
+        assert!(matches!(
+            untapped_op,
+            Operation::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::Fixed { .. },
+                amount: AmountExpr::Fixed(1),
+                tapped: false,
+                cleanup: Some(TokenCleanup::SacrificeAtEndStep),
+                destination_scope: AttackDestinationScope::OpponentPlayer,
+                declared_defender_token: true,
+                other_attacker_token_result: true,
+            }
+        ));
+
+        // Loki, the Deceiver copy variant
+        let loki = json!({
+            "op": "choose_fixed_attacking_token_destinations",
+            "player": "$controller",
+            "copy_of": "$target.0",
+            "quantity": 1,
+            "tapped": true,
+            "token_entry_version": 8,
+            "token_cleanup": {
+                "action": "sacrifice",
+                "kind": "created_token_cleanup",
+                "schema_version": 1,
+                "timing": "next_end_step"
+            },
+            "copy_exception": {
+                "add_ability_fragments": [],
+                "add_card_types": [],
+                "add_keywords": [],
+                "add_subtypes": ["illusion"],
+                "colors": null,
+                "creature_subtypes": null,
+                "power": null,
+                "remove_legendary": true,
+                "schema_version": 1,
+                "toughness": null
+            }
+        });
+        let loki_op = lower_choose_fixed_attacking_token_destinations(
+            &ctx,
+            loki.as_object().unwrap(),
+            &[TargetRequirement::Creature],
+            &mut derivs,
+        )
+        .expect("loki copy variant should lower");
+        match loki_op {
+            Operation::ChooseAttackingTokenDestinations {
+                source:
+                    AttackingTokenSource::CopyOf {
+                        target: 0,
+                        copy_exception: Some(exc),
+                    },
+                amount: AmountExpr::Fixed(1),
+                tapped: true,
+                cleanup: Some(TokenCleanup::SacrificeAtEndStep),
+                destination_scope: AttackDestinationScope::OpponentPlayerOrPlaneswalker,
+                declared_defender_token: false,
+                other_attacker_token_result: false,
+            } => {
+                assert!(exc.remove_legendary);
+                assert_eq!(exc.add_subtypes, vec!["illusion".to_owned()]);
+            }
+            other => panic!("unexpected loki op: {other:?}"),
+        }
+
+        // Reject equipped legendary attack token variant strictly fail-closed
+        let mut anduril = najeela.clone();
+        anduril["equipped_legendary_attack_token_version"] = json!(1);
+        anduril["original_attacker"] = json!("$context.attacker");
+        assert!(
+            lower_choose_fixed_attacking_token_destinations(
+                &ctx,
+                anduril.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message
+            .contains("equipped_legendary_attack_token_version")
+        );
+
+        // Reject missing characteristics when not a copy
+        let mut missing_chars = najeela.clone();
+        missing_chars.as_object_mut().unwrap().remove("characteristics");
+        assert!(
+            lower_choose_fixed_attacking_token_destinations(
+                &ctx,
+                missing_chars.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Stampede Surfer object opponent_scope shape
+        let mut obj_scope = najeela.clone();
+        obj_scope["opponent_scope"] = json!({
+            "destination": "opponent_player",
+            "schema_version": 1
+        });
+        assert!(matches!(
+            lower_choose_fixed_attacking_token_destinations(
+                &ctx,
+                obj_scope.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .expect("object opponent_scope should lower"),
+            Operation::ChooseAttackingTokenDestinations {
+                destination_scope: AttackDestinationScope::OpponentPlayer,
+                ..
+            }
+        ));
+
+        // Reject unknown opponent_scope
+        let mut bad_scope = najeela.clone();
+        bad_scope["opponent_scope"] = json!("unknown_scope");
+        assert!(
+            lower_choose_fixed_attacking_token_destinations(
+                &ctx,
+                bad_scope.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message
+            .contains("opponent_scope")
+        );
+
+        // Reject copy variant without target
+        assert!(
+            lower_choose_fixed_attacking_token_destinations(
+                &ctx,
+                loki.as_object().unwrap(),
+                &[],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Zurgo Stormrender (Mobilize) shape with standard Token characteristics
+        let zurgo = json!({
+            "op": "choose_attacking_token_destinations",
+            "player": "$controller",
+            "name": "Warrior",
+            "quantity": 1,
+            "characteristics": {
+                "colors": ["R"],
+                "literal_token_name_version": 1,
+                "power": "1",
+                "toughness": "1",
+                "type_line": "Token Creature \u{2014} Warrior"
+            }
+        });
+        let zurgo_op = lower_choose_attacking_token_destinations(
+            &ctx,
+            zurgo.as_object().unwrap(),
+            &[],
+            &mut derivs,
+        )
+        .expect("zurgo mobilize should lower");
+        assert!(matches!(
+            zurgo_op,
+            Operation::ChooseAttackingTokenDestinations {
+                source: AttackingTokenSource::Fixed { .. },
+                amount: AmountExpr::Fixed(1),
+                tapped: true,
+                cleanup: Some(TokenCleanup::SacrificeAtEndStep),
+                destination_scope: AttackDestinationScope::OpponentPlayerOrPlaneswalker,
+                declared_defender_token: false,
+                other_attacker_token_result: false,
+            }
+        ));
+        assert!(
+            lower_choose_attacking_token_destinations(
+                &ctx,
+                zurgo.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message
+            .contains("targets")
+        );
+    }
+}

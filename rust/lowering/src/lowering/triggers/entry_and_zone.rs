@@ -1,5 +1,12 @@
 //! Entry, soulbond, dies, evolve, graveyard-self, discard-self, leave-graveyard, and zone subscriptions.
 
+pub(crate) mod counters;
+pub(crate) mod death_dies_combat;
+pub(crate) mod death_return;
+
+pub(crate) mod arrivals;
+
+pub(crate) mod death;
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};

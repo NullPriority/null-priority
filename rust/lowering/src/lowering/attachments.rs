@@ -5,6 +5,10 @@
 //! Faithfully mirrors `scripts/native_pack/attachments.py`, `living_weapon.py`,
 //! and `entry_extensions.lower_enchant_forest` directly into `_np_rules_native::game::artifacts::*`.
 
+pub(crate) mod operations;
+pub(crate) mod source;
+pub(crate) mod source_source_attachment;
+
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 

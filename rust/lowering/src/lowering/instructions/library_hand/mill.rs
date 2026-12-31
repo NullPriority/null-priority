@@ -1,0 +1,1011 @@
+//! Mill lowering and filtered-milled selector helpers
+//! extracted verbatim from w9_scry_surveil_mill.rs.
+
+use serde_json::{Map, Value};
+
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+use _np_rules_native::game::artifacts::{
+    CardType, LibraryInstruction, MillFollowup, MillPlayer, TokenDefinition,
+};
+use _np_rules_native::game::state::Zone;
+
+use crate::lowering::context::{LoweringContext, LoweringResult, as_u16, err, exact_keys, str_field};
+use super::top_order::{as_positive_u16, parse_count_or_dynamic_gap, require_library_event_zone};
+
+fn is_player_target_list(targets: &[TargetRequirement]) -> bool {
+    matches!(
+        targets.first(),
+        Some(TargetRequirement::Player | TargetRequirement::OpponentPlayer)
+    )
+}
+
+fn is_non_player_target_slot0(targets: &[TargetRequirement]) -> bool {
+    matches!(
+        targets.first(),
+        Some(req)
+            if !matches!(
+                req,
+                TargetRequirement::Player
+                    | TargetRequirement::OpponentPlayer
+                    | TargetRequirement::TargetController
+            )
+    )
+}
+
+fn is_attack_trigger_event(ctx: &LoweringContext<'_>) -> bool {
+    ctx.current_ability.is_some_and(|ab| {
+        matches!(
+            ab.event.as_str(),
+            "creature.attacks" | "trigger.attack" | "self.attacks"
+        )
+    })
+}
+
+fn is_damage_dealt_trigger_event(ctx: &LoweringContext<'_>) -> bool {
+    ctx.current_ability
+        .is_some_and(|ab| matches!(ab.event.as_str(), "damage.dealt" | "damage.dealt.self"))
+}
+
+fn lower_filtered_milled_selector(selector: &str) -> LoweringResult<ObjectPredicate> {
+    let graveyard = vec![Zone::Graveyard];
+    let predicate = match selector {
+        "permanent" => ObjectPredicate {
+            zones: graveyard,
+            types_any: vec![
+                CardType::Land,
+                CardType::Creature,
+                CardType::Artifact,
+                CardType::Enchantment,
+                CardType::Planeswalker,
+                CardType::Battle,
+            ],
+            ..ObjectPredicate::default()
+        },
+        "artifact" => ObjectPredicate {
+            zones: graveyard,
+            types_any: vec![CardType::Artifact],
+            ..ObjectPredicate::default()
+        },
+        "creature" => ObjectPredicate {
+            zones: graveyard,
+            types_any: vec![CardType::Creature],
+            ..ObjectPredicate::default()
+        },
+        "land" => ObjectPredicate {
+            zones: graveyard,
+            types_any: vec![CardType::Land],
+            ..ObjectPredicate::default()
+        },
+        "creature or land" => ObjectPredicate {
+            zones: graveyard,
+            types_any: vec![CardType::Creature, CardType::Land],
+            ..ObjectPredicate::default()
+        },
+        "artifact or land" => ObjectPredicate {
+            zones: graveyard,
+            types_any: vec![CardType::Artifact, CardType::Land],
+            ..ObjectPredicate::default()
+        },
+        "instant or sorcery" => ObjectPredicate {
+            zones: graveyard,
+            types_any: vec![CardType::Instant, CardType::Sorcery],
+            ..ObjectPredicate::default()
+        },
+        "artifact, creature, or land" => ObjectPredicate {
+            zones: graveyard,
+            types_any: vec![CardType::Artifact, CardType::Creature, CardType::Land],
+            ..ObjectPredicate::default()
+        },
+        "instant, sorcery, or faerie" => ObjectPredicate {
+            zones: graveyard.clone(),
+            any_of: vec![
+                ObjectPredicate {
+                    zones: graveyard.clone(),
+                    types_any: vec![CardType::Instant, CardType::Sorcery],
+                    ..ObjectPredicate::default()
+                },
+                ObjectPredicate {
+                    zones: graveyard,
+                    subtypes_any: vec!["faerie".to_owned()],
+                    ..ObjectPredicate::default()
+                },
+            ],
+            ..ObjectPredicate::default()
+        },
+        "hero or enchantment" => ObjectPredicate {
+            zones: graveyard.clone(),
+            any_of: vec![
+                ObjectPredicate {
+                    zones: graveyard.clone(),
+                    types_any: vec![CardType::Enchantment],
+                    ..ObjectPredicate::default()
+                },
+                ObjectPredicate {
+                    zones: graveyard,
+                    subtypes_any: vec!["hero".to_owned()],
+                    ..ObjectPredicate::default()
+                },
+            ],
+            ..ObjectPredicate::default()
+        },
+        "artifact creature or vehicle" => ObjectPredicate {
+            zones: graveyard.clone(),
+            any_of: vec![
+                ObjectPredicate {
+                    zones: graveyard.clone(),
+                    types_all: vec![CardType::Artifact, CardType::Creature],
+                    ..ObjectPredicate::default()
+                },
+                ObjectPredicate {
+                    zones: graveyard,
+                    subtypes_any: vec!["vehicle".to_owned()],
+                    ..ObjectPredicate::default()
+                },
+            ],
+            ..ObjectPredicate::default()
+        },
+        other => {
+            return Err(err(format!(
+                "mill followup `filtered_public_mill_to_hand` selector `{other}` is outside the closed MillFollowup contract"
+            )));
+        }
+    };
+    predicate
+        .validate()
+        .map_err(|e| err(format!("invalid mill followup predicate: {e}")))?;
+    Ok(predicate)
+}
+
+/// Lower `mill` to [`Operation::Library`] with [`LibraryInstruction::Mill`] or
+/// [`LibraryInstruction::MillAndFollowup`].
+///
+/// Controller-, all-active-, and opponents-scoped mill intentionally do not
+/// require `targets.is_empty()` so multi-clause spells like *Winds of Rebuke*
+/// ("Return target nonland permanent... Each player mills two cards.") lower
+/// cleanly. Only `MillPlayer::Target { slot: 0 }` requires a single player
+/// target requirement.
+pub(crate) fn lower_mill(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 4 {
+        return Err(err("mill requires schema version 4+"));
+    }
+    require_library_event_zone(ctx, "mill")?;
+    if !ctx.has_capability("zone.mill.fixed") {
+        return Err(err("mill lacks zone.mill.fixed capability"));
+    }
+    if map.contains_key("followup") {
+        if ctx.schema_version >= 6 {
+            if exact_keys(map, &["op", "player", "count", "followup"])
+                && str_field(map, "player") == Some("$controller")
+            {
+                if let (Some(count), Some(followup_map)) = (
+                    as_positive_u16(&map["count"]),
+                    map["followup"].as_object(),
+                ) {
+                    if exact_keys(followup_map, &["kind", "schema_version"])
+                        && str_field(followup_map, "kind")
+                            == Some("choose_up_to_two_creature_or_land_to_hand")
+                        && as_u16(&followup_map["schema_version"]) == Some(1)
+                    {
+                        let predicate = lower_filtered_milled_selector("creature or land")?;
+                        let instruction = LibraryInstruction::MillAndFollowup {
+                            count,
+                            player: MillPlayer::Controller,
+                            followup: MillFollowup::FilteredMilledToHand {
+                                minimum: 0,
+                                maximum: 2,
+                                predicate,
+                            },
+                        };
+                        instruction
+                            .clone()
+                            .validate()
+                            .map_err(|e| err(format!("invalid MillAndFollowup instruction: {e}")))?;
+                        return Ok(Operation::Library { instruction });
+                    }
+                }
+            }
+            let spec = crate::lowering::instructions::library_hand::mill_mill_draw_life::parse_mill_spec(ctx.schema_version, map)
+                .map_err(|e| {
+                    err(format!(
+                        "mill with `followup` is unrepresented on LibraryInstruction::Mill (missing committed-mill followup variant; v6 spec validation: {e})"
+                    ))
+                })?;
+            if let (
+                crate::lowering::instructions::library_hand::mill_mill_draw_life::MillTargetSpec::Controller,
+                crate::lowering::instructions::library_hand::mill_mill_draw_life::MillCountSpec::Fixed(count),
+                Some(followup_spec),
+            ) = (spec.target, spec.count, spec.followup)
+            {
+                let followup = match followup_spec {
+                    crate::lowering::instructions::library_hand::mill_mill_draw_life::MillFollowupSpec::FilteredPublicMillToHand {
+                        count: fu_count,
+                        minimum,
+                        maximum,
+                        selector,
+                        schema_version: 4,
+                    } => {
+                        if fu_count != count {
+                            return Err(err(format!(
+                                "mill followup `filtered_public_mill_to_hand` count ({fu_count}) must match mill count ({count})"
+                            )));
+                        }
+                        let predicate = lower_filtered_milled_selector(&selector)?;
+                        Some(MillFollowup::FilteredMilledToHand {
+                            minimum,
+                            maximum,
+                            predicate,
+                        })
+                    }
+                    crate::lowering::instructions::library_hand::mill_mill_draw_life::MillFollowupSpec::PublicPermanentRecovery {
+                        public_permanent_recovery_version: 1,
+                    } => Some(MillFollowup::FilteredMilledToHand {
+                        minimum: 0,
+                        maximum: 1,
+                        predicate: lower_filtered_milled_selector("permanent")?,
+                    }),
+                    crate::lowering::instructions::library_hand::mill_mill_draw_life::MillFollowupSpec::AttackChooseOneLandToHand {
+                        schema_version: 2,
+                    } if is_attack_trigger_event(ctx) => Some(MillFollowup::FilteredMilledToHand {
+                        minimum: 0,
+                        maximum: 1,
+                        predicate: lower_filtered_milled_selector("land")?,
+                    }),
+                    _ => None,
+                };
+                if let Some(followup) = followup {
+                    let instruction = LibraryInstruction::MillAndFollowup {
+                        count,
+                        player: MillPlayer::Controller,
+                        followup,
+                    };
+                    instruction
+                        .clone()
+                        .validate()
+                        .map_err(|e| err(format!("invalid MillAndFollowup instruction: {e}")))?;
+                    return Ok(Operation::Library { instruction });
+                }
+            }
+        }
+        return Err(err(
+            "mill with `followup` is unrepresented on LibraryInstruction::Mill (missing committed-mill followup variant)",
+        ));
+    }
+    if map.contains_key("players") {
+        if ctx.schema_version >= 6 {
+            let _ = crate::lowering::instructions::library_hand::mill_mill_draw_life::parse_mill_spec(ctx.schema_version, map)
+                .map_err(|e| {
+                    err(format!(
+                        "mill with `players` (multi-target `$targets`) is unrepresented: MillPlayer only supports Controller, Target {{ slot: 0 }}, AllActive, and Opponents ({e})"
+                    ))
+                })?;
+        }
+        return Err(err(
+            "mill with `players` (multi-target `$targets`) is unrepresented: MillPlayer only supports Controller, Target { slot: 0 }, AllActive, and Opponents",
+        ));
+    }
+    if ctx.schema_version >= 6 && map.get("count").is_some_and(Value::is_object) {
+        let _ = crate::lowering::instructions::library_hand::mill_mill_draw_life::parse_mill_spec(ctx.schema_version, map).map_err(
+            |e| {
+                err(format!(
+                    "`mill` dynamic count is unrepresented: `LibraryInstruction::Mill` has a fixed u16 count ({e})"
+                ))
+            },
+        )?;
+        let player = if exact_keys(map, &["op", "player", "count"]) {
+            match str_field(map, "player") {
+                Some("$controller") => Some(MillPlayer::Controller),
+                Some("$target.0") if is_player_target_list(targets) => {
+                    Some(MillPlayer::Target { slot: 0 })
+                }
+                Some("$context.player") => Some(MillPlayer::EventRecipient),
+                Some("$context.target") if is_damage_dealt_trigger_event(ctx) => {
+                    Some(MillPlayer::EventRecipient)
+                }
+                Some("$target.current_controller.0") if is_non_player_target_slot0(targets) => {
+                    Some(MillPlayer::TargetCurrentController { slot: 0 })
+                }
+                Some("$context.defending_player") if is_attack_trigger_event(ctx) => {
+                    Some(MillPlayer::DefendingPlayer)
+                }
+                _ => None,
+            }
+        } else if exact_keys(map, &["op", "scope", "count"]) {
+            match str_field(map, "scope") {
+                Some("all_active_players") => Some(MillPlayer::AllActive),
+                Some("controller_opponents") => Some(MillPlayer::Opponents),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        if let Some(player) = player {
+            if let Ok(amount) = crate::lowering::quantities::lower_amount(&map["count"], ctx.schema_version) {
+                let instruction = LibraryInstruction::MillAmount { amount, player };
+                instruction
+                    .clone()
+                    .validate()
+                    .map_err(|e| err(format!("invalid MillAmount instruction: {e}")))?;
+                return Ok(Operation::Library { instruction });
+            }
+        }
+    }
+    let count = parse_count_or_dynamic_gap(map, "mill", "LibraryInstruction::Mill")?;
+    if exact_keys(map, &["op", "player", "count"]) {
+        match str_field(map, "player") {
+            Some("$controller") => {
+                return Ok(Operation::Library {
+                    instruction: LibraryInstruction::Mill {
+                        count,
+                        player: MillPlayer::Controller,
+                    },
+                });
+            }
+            Some("$target.0") if ctx.schema_version >= 6 && is_player_target_list(targets) => {
+                return Ok(Operation::Library {
+                    instruction: LibraryInstruction::Mill {
+                        count,
+                        player: MillPlayer::Target { slot: 0 },
+                    },
+                });
+            }
+            Some("$context.player") if ctx.schema_version >= 6 => {
+                return Ok(Operation::Library {
+                    instruction: LibraryInstruction::Mill {
+                        count,
+                        player: MillPlayer::EventRecipient,
+                    },
+                });
+            }
+            Some("$context.target")
+                if ctx.schema_version >= 6 && is_damage_dealt_trigger_event(ctx) =>
+            {
+                return Ok(Operation::Library {
+                    instruction: LibraryInstruction::Mill {
+                        count,
+                        player: MillPlayer::EventRecipient,
+                    },
+                });
+            }
+            Some("$target.current_controller.0")
+                if ctx.schema_version >= 6 && is_non_player_target_slot0(targets) =>
+            {
+                return Ok(Operation::Library {
+                    instruction: LibraryInstruction::Mill {
+                        count,
+                        player: MillPlayer::TargetCurrentController { slot: 0 },
+                    },
+                });
+            }
+            Some("$context.defending_player")
+                if ctx.schema_version >= 6 && is_attack_trigger_event(ctx) =>
+            {
+                return Ok(Operation::Library {
+                    instruction: LibraryInstruction::Mill {
+                        count,
+                        player: MillPlayer::DefendingPlayer,
+                    },
+                });
+            }
+            Some(player) if player.starts_with("$target_group.") => {
+                return Err(err(
+                    "mill targeting `$target_group.*` is unrepresented: MillPlayer only supports Target { slot: 0 }",
+                ));
+            }
+            _ => {
+                if ctx.schema_version >= 6 {
+                    let spec =
+                        crate::lowering::instructions::library_hand::mill_mill_draw_life::parse_mill_spec(ctx.schema_version, map)?;
+                    return Err(err(format!(
+                        "mill target binding (`{:?}`) is outside the closed LibraryInstruction::Mill contract",
+                        spec.target
+                    )));
+                }
+                return Err(err(
+                    "mill shape or target binding is outside the closed LibraryInstruction contract",
+                ));
+            }
+        }
+    }
+    if ctx.schema_version >= 6 && exact_keys(map, &["op", "scope", "count"]) {
+        let player = match str_field(map, "scope") {
+            Some("all_active_players") => MillPlayer::AllActive,
+            Some("controller_opponents") => MillPlayer::Opponents,
+            _ => {
+                return Err(err(
+                    "mill shape or target binding is outside the closed LibraryInstruction contract",
+                ));
+            }
+        };
+        return Ok(Operation::Library {
+            instruction: LibraryInstruction::Mill { count, player },
+        });
+    }
+    Err(err(
+        "mill shape or target binding is outside the closed LibraryInstruction contract",
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::top_order::tests::make_ctx_data;
+    use serde_json::json;
+
+    #[test]
+    fn mill_allows_targeted_spell_with_all_active_scope_and_rejects_followup() {
+        let eff = json!({ "op": "mill", "scope": "all_active_players", "count": 2 });
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["zone.mill.fixed"],
+            vec![eff.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+        assert_eq!(
+            lower_mill(
+                &ctx,
+                eff.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 2,
+                    player: MillPlayer::AllActive,
+                },
+            }
+        );
+
+        let target_mill = json!({ "op": "mill", "player": "$target.0", "count": 3 });
+        assert_eq!(
+            lower_mill(
+                &ctx,
+                target_mill.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 3,
+                    player: MillPlayer::Target { slot: 0 },
+                },
+            }
+        );
+        assert!(lower_mill(&ctx, target_mill.as_object().unwrap(), &[], &mut derivs).is_err());
+
+        let followup = json!({
+            "op": "mill",
+            "player": "$controller",
+            "count": 1,
+            "followup": { "kind": "play_committed_public_milled_cards_this_turn" }
+        });
+        assert!(
+            lower_mill(&ctx, followup.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("followup")
+        );
+    }
+
+    #[test]
+    fn mill_lowers_filtered_public_mill_to_hand_and_rejects_extra_fields() {
+        let perm = json!({
+            "op": "mill",
+            "player": "$controller",
+            "count": 4,
+            "followup": {
+                "kind": "filtered_public_mill_to_hand",
+                "count": 4,
+                "minimum": 0,
+                "maximum": 1,
+                "selector": "permanent",
+                "schema_version": 4
+            }
+        });
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["zone.mill.fixed"],
+            vec![perm.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+        assert_eq!(
+            lower_mill(&ctx, perm.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::MillAndFollowup {
+                    count: 4,
+                    player: MillPlayer::Controller,
+                    followup: MillFollowup::FilteredMilledToHand {
+                        minimum: 0,
+                        maximum: 1,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Graveyard],
+                            types_any: vec![
+                                CardType::Land,
+                                CardType::Creature,
+                                CardType::Artifact,
+                                CardType::Enchantment,
+                                CardType::Planeswalker,
+                                CardType::Battle,
+                            ],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                },
+            }
+        );
+
+        for (count, min, max, selector) in [
+            (4, 1, 1, "instant, sorcery, or faerie"),
+            (3, 0, 1, "artifact creature or vehicle"),
+            (4, 0, 1, "hero or enchantment"),
+            (4, 0, 2, "land"),
+        ] {
+            let eff = json!({
+                "op": "mill",
+                "player": "$controller",
+                "count": count,
+                "followup": {
+                    "kind": "filtered_public_mill_to_hand",
+                    "count": count,
+                    "minimum": min,
+                    "maximum": max,
+                    "selector": selector,
+                    "schema_version": 4
+                }
+            });
+            assert!(lower_mill(&ctx, eff.as_object().unwrap(), &[], &mut derivs).is_ok());
+        }
+
+        // Reject mismatched count, unknown selector, and extra fields.
+        for bad in [
+            json!({
+                "op": "mill",
+                "player": "$controller",
+                "count": 4,
+                "followup": {
+                    "kind": "filtered_public_mill_to_hand",
+                    "count": 3,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "selector": "permanent",
+                    "schema_version": 4
+                }
+            }),
+            json!({
+                "op": "mill",
+                "player": "$controller",
+                "count": 4,
+                "followup": {
+                    "kind": "filtered_public_mill_to_hand",
+                    "count": 4,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "selector": "legendary creature",
+                    "schema_version": 4
+                }
+            }),
+            json!({
+                "op": "mill",
+                "player": "$controller",
+                "count": 4,
+                "followup": {
+                    "kind": "filtered_public_mill_to_hand",
+                    "count": 4,
+                    "minimum": 0,
+                    "maximum": 1,
+                    "selector": "permanent",
+                    "schema_version": 4,
+                    "destination": "battlefield"
+                }
+            }),
+        ] {
+            assert!(lower_mill(&ctx, bad.as_object().unwrap(), &[], &mut derivs).is_err());
+        }
+    }
+
+    #[test]
+    fn widened_damage_received_became_target_and_mill_target_slot0() {
+        let mut derivs = Vec::new();
+        let mill3 = json!({ "op": "mill", "player": "$controller", "count": 3 });
+        for event in [
+            "damage.received",
+            "combat.damage.received",
+            "object.became_target",
+        ] {
+            let (rec, prog) = make_ctx_data(
+                event,
+                "battlefield",
+                vec!["zone.mill.fixed"],
+                vec![mill3.clone()],
+            );
+            let base = LoweringContext::new(&rec, &prog, 6);
+            let ctx = base
+                .for_ability(&prog.abilities[0])
+                .unwrap()
+                .for_instruction(0);
+            assert_eq!(
+                lower_mill(&ctx, mill3.as_object().unwrap(), &[], &mut derivs).unwrap(),
+                Operation::Library {
+                    instruction: LibraryInstruction::Mill {
+                        count: 3,
+                        player: MillPlayer::Controller,
+                    },
+                },
+                "expected ({event}, battlefield) to admit mill 3"
+            );
+        }
+
+        // Targeted mill matches effects/admission.rs: slot 0 must be Player | OpponentPlayer
+        // (allows multi-target spells, rejects TargetController).
+        let target_mill = json!({ "op": "mill", "player": "$target.0", "count": 2 });
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["zone.mill.fixed"],
+            vec![target_mill.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_mill(
+                &ctx,
+                target_mill.as_object().unwrap(),
+                &[TargetRequirement::OpponentPlayer, TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 2,
+                    player: MillPlayer::Target { slot: 0 },
+                },
+            }
+        );
+        assert!(
+            lower_mill(
+                &ctx,
+                target_mill.as_object().unwrap(),
+                &[TargetRequirement::TargetController],
+                &mut derivs,
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn v6_mill_event_recipient_target_current_controller_and_defending_player() {
+        let mut derivs = Vec::new();
+
+        // EventRecipient ($context.player): e.g. Sword of Body and Mind, Shriekgeist, Merfolk Windrobber
+        let event_mill = json!({ "op": "mill", "player": "$context.player", "count": 2 });
+        let (rec, prog) = make_ctx_data(
+            "damage.dealt.self",
+            "battlefield",
+            vec!["zone.mill.fixed"],
+            vec![event_mill.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_mill(&ctx, event_mill.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 2,
+                    player: MillPlayer::EventRecipient,
+                },
+            }
+        );
+
+        // TargetCurrentController { slot: 0 } ($target.current_controller.0):
+        // e.g. Countermand, Didn't Say Please, Psychic Strike, Thought Collapse
+        let tcc_mill =
+            json!({ "op": "mill", "player": "$target.current_controller.0", "count": 4 });
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["zone.mill.fixed"],
+            vec![tcc_mill.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_mill(
+                &ctx,
+                tcc_mill.as_object().unwrap(),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 4,
+                    player: MillPlayer::TargetCurrentController { slot: 0 },
+                },
+            }
+        );
+        // Reject player target and empty targets for TargetCurrentController
+        assert!(
+            lower_mill(
+                &ctx,
+                tcc_mill.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .is_err()
+        );
+        assert!(lower_mill(&ctx, tcc_mill.as_object().unwrap(), &[], &mut derivs).is_err());
+
+        // DefendingPlayer ($context.defending_player): e.g. Nemesis of Reason
+        let def_mill = json!({ "op": "mill", "player": "$context.defending_player", "count": 10 });
+        let (rec, prog) = make_ctx_data(
+            "creature.attacks",
+            "battlefield",
+            vec!["zone.mill.fixed"],
+            vec![def_mill.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_mill(&ctx, def_mill.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::Mill {
+                    count: 10,
+                    player: MillPlayer::DefendingPlayer,
+                },
+            }
+        );
+        // Reject non-attack event for DefendingPlayer
+        let (rec_bad, prog_bad) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["zone.mill.fixed"],
+            vec![def_mill.clone()],
+        );
+        let base_bad = LoweringContext::new(&rec_bad, &prog_bad, 6);
+        let ctx_bad = base_bad
+            .for_ability(&prog_bad.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_mill(&ctx_bad, def_mill.as_object().unwrap(), &[], &mut derivs).is_err());
+    }
+
+    #[test]
+    fn v6_mill_lossless_followups_and_dynamic_context_amount_gap() {
+        let mut derivs = Vec::new();
+
+        // Smuggler's Surprise: choose_up_to_two_creature_or_land_to_hand
+        let smugglers = json!({
+            "op": "mill",
+            "player": "$controller",
+            "count": 4,
+            "followup": {
+                "kind": "choose_up_to_two_creature_or_land_to_hand",
+                "schema_version": 1
+            }
+        });
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            vec!["zone.mill.fixed"],
+            vec![smugglers.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_mill(&ctx, smugglers.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::MillAndFollowup {
+                    count: 4,
+                    player: MillPlayer::Controller,
+                    followup: MillFollowup::FilteredMilledToHand {
+                        minimum: 0,
+                        maximum: 2,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Graveyard],
+                            types_any: vec![CardType::Creature, CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                },
+            }
+        );
+
+        // Bristlebud Farmer: public_permanent_recovery_version: 1
+        let bristle = json!({
+            "op": "mill",
+            "player": "$controller",
+            "count": 3,
+            "followup": { "public_permanent_recovery_version": 1 }
+        });
+        assert_eq!(
+            lower_mill(&ctx, bristle.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::MillAndFollowup {
+                    count: 3,
+                    player: MillPlayer::Controller,
+                    followup: MillFollowup::FilteredMilledToHand {
+                        minimum: 0,
+                        maximum: 1,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Graveyard],
+                            types_any: vec![
+                                CardType::Land,
+                                CardType::Creature,
+                                CardType::Artifact,
+                                CardType::Enchantment,
+                                CardType::Planeswalker,
+                                CardType::Battle,
+                            ],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                },
+            }
+        );
+
+        // Six: attack_choose_one_land_to_hand (accepted on creature.attacks, rejected on resolve)
+        let six = json!({
+            "op": "mill",
+            "player": "$controller",
+            "count": 3,
+            "followup": { "kind": "attack_choose_one_land_to_hand", "schema_version": 2 }
+        });
+        assert!(lower_mill(&ctx, six.as_object().unwrap(), &[], &mut derivs).is_err());
+        let (arec, aprog) = make_ctx_data(
+            "creature.attacks",
+            "battlefield",
+            vec!["zone.mill.fixed"],
+            vec![six.clone()],
+        );
+        let abase = LoweringContext::new(&arec, &aprog, 6);
+        let actx = abase
+            .for_ability(&aprog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert_eq!(
+            lower_mill(&actx, six.as_object().unwrap(), &[], &mut derivs).unwrap(),
+            Operation::Library {
+                instruction: LibraryInstruction::MillAndFollowup {
+                    count: 3,
+                    player: MillPlayer::Controller,
+                    followup: MillFollowup::FilteredMilledToHand {
+                        minimum: 0,
+                        maximum: 1,
+                        predicate: ObjectPredicate {
+                            zones: vec![Zone::Graveyard],
+                            types_any: vec![CardType::Land],
+                            ..ObjectPredicate::default()
+                        },
+                    },
+                },
+            }
+        );
+
+        // Dynamic "$context.amount" string fails closed with dynamic count diagnostic.
+        let dyn_str = json!({
+            "op": "mill",
+            "player": "$controller",
+            "count": "$context.amount"
+        });
+        assert!(
+            lower_mill(&ctx, dyn_str.as_object().unwrap(), &[], &mut derivs)
+                .unwrap_err()
+                .message
+                .contains("dynamic count")
+        );
+    }
+
+    #[test]
+    fn lower_mill_routes_schema_v6_dynamic_counts_to_mill_amount() {
+        let (rec, prog) = make_ctx_data("resolve", "stack", vec!["zone.mill.fixed"], vec![]);
+        let v5_base = LoweringContext::new(&rec, &prog, 5);
+        let v5_ctx = v5_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let v6_base = LoweringContext::new(&rec, &prog, 6);
+        let v6_ctx = v6_base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        let target_x = json!({
+            "op": "mill",
+            "player": "$target.0",
+            "count": { "kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1 }
+        });
+        assert!(
+            lower_mill(
+                &v5_ctx,
+                target_x.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .is_err()
+        );
+        let lowered_target_x = lower_mill(
+            &v6_ctx,
+            target_x.as_object().unwrap(),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .expect("v6 cast_x mill targeting player lowers to MillAmount");
+        assert!(matches!(
+            lowered_target_x,
+            Operation::Library {
+                instruction: LibraryInstruction::MillAmount {
+                    player: MillPlayer::Target { slot: 0 },
+                    ..
+                },
+            }
+        ));
+
+        let all_x = json!({
+            "op": "mill",
+            "scope": "all_active_players",
+            "count": { "kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1 }
+        });
+        let lowered_all_x = lower_mill(&v6_ctx, all_x.as_object().unwrap(), &[], &mut derivs)
+            .expect("v6 cast_x mill all_active_players lowers to MillAmount");
+        assert!(matches!(
+            lowered_all_x,
+            Operation::Library {
+                instruction: LibraryInstruction::MillAmount {
+                    player: MillPlayer::AllActive,
+                    ..
+                },
+            }
+        ));
+
+        let half = json!({
+            "op": "mill",
+            "player": "$target.0",
+            "count": { "kind": "half_quantity", "divisor": 2, "rounding": "up", "schema_version": 1 }
+        });
+        assert!(
+            lower_mill(
+                &v6_ctx,
+                half.as_object().unwrap(),
+                &[TargetRequirement::Player],
+                &mut derivs,
+            )
+            .is_err()
+        );
+    }
+}

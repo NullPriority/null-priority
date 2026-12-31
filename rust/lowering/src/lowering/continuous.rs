@@ -18,13 +18,13 @@ use _np_rules_native::game::artifacts::AbilityKind;
 
 mod common;
 mod query;
-mod grants;
-mod attachment;
+pub(crate) mod grants;
+pub(crate) mod attachment;
 mod anthem;
 mod declarations;
 mod conditionals;
-mod printed_keywords;
-mod static_effects;
+pub(crate) mod printed_keywords;
+pub(crate) mod static_effects;
 
 pub use printed_keywords::{
     lower_changeling, lower_power_toughness_definition, lower_printed_combat_keyword_triggers,
@@ -238,7 +238,7 @@ pub fn lower_continuous(
                     "trigger-participation.v2 missing capability trigger.participation.typed_source_event",
                 ));
             }
-            let rule = super::w8_kindred_ext::lower_trigger_participation_v2_handler(
+            let rule = crate::lowering::layouts_extra::type_lines::lower_trigger_participation_v2_handler(
                 &ability.handlers[0],
                 ctx.schema_version,
             )?;
@@ -262,14 +262,14 @@ pub fn lower_continuous(
             && ability.handlers[0]
                 .get("handler_id")
                 .and_then(Value::as_str)
-                == Some(super::w8_static_rules::HANDLER_TRIGGER_PROHIBITION_V2)
+                == Some(static_effects::prohibitions::HANDLER_TRIGGER_PROHIBITION_V2)
         {
             use _np_rules_native::game::artifacts::{
                 TriggerProhibitionKind, TriggerProhibitionRule,
             };
-            use super::w8_static_rules::TriggerProhibitionRuleV2;
+            use static_effects::prohibitions::TriggerProhibitionRuleV2;
 
-            let spec = super::w8_static_rules::lower_trigger_prohibition_v2(ctx, ability)?;
+            let spec = static_effects::prohibitions::lower_trigger_prohibition_v2(ctx, ability)?;
             let kind = match spec.rule {
                 TriggerProhibitionRuleV2::PreventArtifactCreatureEnters => {
                     TriggerProhibitionKind::PreventArtifactCreatureEnters
@@ -293,7 +293,7 @@ pub fn lower_continuous(
             && ability.handlers[0]
                 .get("handler_id")
                 .and_then(Value::as_str)
-                == Some(super::w8_static_rules::HANDLER_LEGEND_RULE_EXEMPTION_V1)
+                == Some(static_effects::legend::HANDLER_LEGEND_RULE_EXEMPTION_V1)
         {
             return lower_legend_rule_exemption(ctx, ability).map(Some);
         }
@@ -302,7 +302,7 @@ pub fn lower_continuous(
             && ability.handlers[0]
                 .get("handler_id")
                 .and_then(Value::as_str)
-                == Some(super::w8_static_rules::HANDLER_COUNTER_PROHIBITION_V1)
+                == Some(static_effects::prohibitions::HANDLER_COUNTER_PROHIBITION_V1)
         {
             return lower_counter_prohibition(ctx, ability).map(Some);
         }
@@ -310,7 +310,7 @@ pub fn lower_continuous(
     }
 
     if let Some(kind) =
-        super::w8_static_rules::try_lower_w8_static_action_permission(ctx, ability)?
+        static_effects::prohibitions::try_lower_w8_static_action_permission(ctx, ability)?
     {
         return Ok(Some(kind));
     }

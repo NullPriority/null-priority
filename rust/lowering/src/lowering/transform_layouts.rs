@@ -15,6 +15,10 @@
 //!   new `CardDefinition` / `CardForm` / `Operation` / `Keyword` / `Card` state
 //!   additions.
 
+pub(crate) mod meld;
+pub(crate) mod transform;
+pub(crate) mod transform_copy_clone_phase;
+
 use super::context::{LoweringContext, LoweringError, LoweringResult, mana_color_from_symbol};
 use super::costs;
 use super::input::{AbilityIR, CardProgram, CardRecord, FaceIR, parse_type_line};

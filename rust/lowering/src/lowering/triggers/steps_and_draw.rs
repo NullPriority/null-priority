@@ -1,5 +1,8 @@
 //! Step/phase/draw constants, step relation parsers, intervening step parsing, and subscriptions.
 
+pub(crate) mod time_counters;
+
+pub(crate) mod step_begin;
 use _np_rules_native::game::artifacts::AbilityKind;
 use _np_rules_native::game::artifacts::trigger::PlayerRelation;
 use _np_rules_native::game::events::{InterveningCondition, SourceRoster, StepPlayer, Timing};
@@ -235,8 +238,8 @@ pub(super) fn lower_step_or_draw_subscription(
                 Some((stage, guard)) => (stage, Some(guard)),
                 None => {
                     if schema_version >= 6
-                        && let super::super::w8_trig_step_begin::StepBeginClassification::Lowered(kind) =
-                            super::super::w8_trig_step_begin::classify_step_begin_w8(ctx, ability)
+                        && let crate::lowering::triggers::steps_and_draw::step_begin::StepBeginClassification::Lowered(kind) =
+                            crate::lowering::triggers::steps_and_draw::step_begin::classify_step_begin_w8(ctx, ability)
                     {
                         return Ok(Some(kind));
                     }

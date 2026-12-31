@@ -1,5 +1,35 @@
 //! Destroy, bounce, return-from-graveyard, exile, reanimate, linked exile, and shuffle moves.
 
+pub(crate) mod bounce_bounce_multi;
+pub(crate) mod bounce_exile_phase;
+pub(crate) mod conditional;
+pub(crate) mod context_return;
+pub(crate) mod context_return_reanimate_ext;
+pub(crate) mod destruction_destroy_regen;
+pub(crate) mod destruction_removal_sac;
+pub(crate) mod exile_exile_phase;
+pub(crate) mod exile_gy_exact_ops;
+pub(crate) mod exile_reanimate_gy;
+pub(crate) mod from_hand;
+pub(crate) mod graveyard_return_graveyard_hand_ext;
+pub(crate) mod graveyard_return_gy_exact_ops;
+pub(crate) mod graveyard_return_reanimate_gy;
+pub(crate) mod reanimation_reanimate_ext;
+pub(crate) mod reanimation_reanimate_gy;
+pub(crate) mod reattachment;
+pub(crate) mod sacrifice_mana;
+pub(crate) mod sacrifice_removal_sac;
+pub(crate) mod sacrifice_sacrifice_opt;
+
+pub(crate) mod bounce;
+pub(crate) mod destruction;
+pub(crate) mod exile;
+pub(crate) mod graveyard_return;
+pub(crate) mod reanimation;
+pub(crate) mod sacrifice;
+pub(crate) mod tuck;
+pub(crate) mod unearth;
+
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{
@@ -103,14 +133,14 @@ pub(super) fn lower_exile_public_graveyard_targets_with_w7(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    match super::super::w9_gy_exact_ops::lower_exile_public_graveyard_targets(
+    match crate::lowering::instructions::zone_moves::exile_gy_exact_ops::lower_exile_public_graveyard_targets(
         ctx,
         map,
         targets,
         derivatives,
     ) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_exile_phase::lower_exile_public_graveyard_targets(
+        Err(existing_err) => crate::lowering::instructions::zone_moves::exile_exile_phase::lower_exile_public_graveyard_targets(
             ctx,
             map,
             targets,
@@ -142,7 +172,7 @@ pub(super) fn lower_destroy(
     match lower_destroy_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_bounce_exile_destroy::lower_destroy(ctx, map, targets, derivatives)
+            destruction::lower_destroy(ctx, map, targets, derivatives)
                 .map_err(|w9_err| {
                     if ctx.schema_version >= 6 && is_extended_destroy_shape(map) {
                         w9_err
@@ -206,9 +236,9 @@ fn lower_destroy_base(
         return Err(err("legacy destroy requires `$target.0` creature target"));
     }
 
-    if ctx.schema_version >= 6 && super::super::w8_source_attachment::is_source_attachment_card(map)
+    if ctx.schema_version >= 6 && crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map)
     {
-        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+        return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
             ctx,
             map,
             targets,
@@ -286,9 +316,9 @@ pub(super) fn lower_destroy_all(
     match lower_destroy_all_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_bounce_exile_destroy::lower_destroy_all(ctx, map, targets, derivatives)
+            destruction::lower_destroy_all(ctx, map, targets, derivatives)
                 .or_else(|_| {
-                    super::super::w7_inst_removal_sac::lower_destroy_all_source_incarnation(
+                    crate::lowering::instructions::zone_moves::destruction_removal_sac::lower_destroy_all_source_incarnation(
                         ctx,
                         map,
                         targets,
@@ -434,9 +464,9 @@ pub(super) fn lower_bounce(
     match lower_bounce_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_bounce_exile_destroy::lower_bounce(ctx, map, targets, derivatives)
+            bounce::lower_bounce(ctx, map, targets, derivatives)
                 .or_else(|_| {
-                    super::super::w7_inst_removal_sac::lower_bounce_extended(
+                    crate::lowering::instructions::zone_moves::destruction_removal_sac::lower_bounce_extended(
                         ctx,
                         map,
                         targets,
@@ -477,7 +507,7 @@ pub(super) fn lower_return_graveyard_to_hand(
     match lower_return_graveyard_to_hand_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            match super::super::w9_gy_exact_ops::lower_return_graveyard_card_to_owner_hand(
+            match crate::lowering::instructions::zone_moves::graveyard_return_gy_exact_ops::lower_return_graveyard_card_to_owner_hand(
                 ctx,
                 map,
                 targets,
@@ -485,7 +515,7 @@ pub(super) fn lower_return_graveyard_to_hand(
             ) {
                 Ok(op) => Ok(op),
                 Err(w9_err) => {
-                    super::super::w7_inst_graveyard_mill::lower_return_graveyard_card_to_owner_hand_w8(
+                    graveyard_return::lower_return_graveyard_card_to_owner_hand_w8(
                         ctx,
                         map,
                         targets,
@@ -531,7 +561,7 @@ pub(super) fn lower_exile(
     match lower_exile_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_bounce_exile_destroy::lower_exile(ctx, map, targets, derivatives)
+            exile::lower_exile(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -567,7 +597,7 @@ pub(super) fn lower_exile_permanent(
     match lower_exile_permanent_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w7_inst_exile_phase::lower_exile_permanent_v6(ctx, map, targets, derivatives)
+            crate::lowering::instructions::zone_moves::exile_exile_phase::lower_exile_permanent_v6(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -661,14 +691,14 @@ pub(super) fn lower_exile_public_graveyard_card(
 ) -> LoweringResult<Operation> {
     match lower_exile_public_graveyard_card_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w9_gy_exact_ops::lower_exile_public_graveyard_card(
+        Err(existing_err) => crate::lowering::instructions::zone_moves::exile_gy_exact_ops::lower_exile_public_graveyard_card(
             ctx,
             map,
             targets,
             derivatives,
         )
         .or_else(|_| {
-            super::super::w7_inst_exile_phase::lower_exile_public_graveyard_card_v6(
+            crate::lowering::instructions::zone_moves::exile_exile_phase::lower_exile_public_graveyard_card_v6(
                 ctx,
                 map,
                 targets,
@@ -798,10 +828,10 @@ pub(super) fn lower_reanimate(
     match lower_reanimate_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            match super::super::w7_inst_graveyard_mill::lower_reanimate_w7(ctx, map, targets, derivatives)
+            match reanimation::lower_reanimate_w7(ctx, map, targets, derivatives)
             {
                 Ok(op) => Ok(op),
-                Err(_) => super::super::w9_reanimate_gy::lower_reanimate(ctx, map, targets, derivatives)
+                Err(_) => crate::lowering::instructions::zone_moves::reanimation_reanimate_gy::lower_reanimate(ctx, map, targets, derivatives)
                     .map_err(|w9_err| LoweringError {
                         message: format!(
                             "{}; W9 fallback: {}",
@@ -1204,7 +1234,7 @@ pub(super) fn lower_move_public_zone_set(
 ) -> LoweringResult<Operation> {
     match lower_move_public_zone_set_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => match super::super::w9_bounce_exile_destroy::lower_move_public_zone_set(
+        Err(existing_err) => match exile::lower_move_public_zone_set(
             ctx,
             map,
             targets,
@@ -1328,7 +1358,7 @@ pub(super) fn lower_reanimate_targets(
 ) -> LoweringResult<Operation> {
     match lower_reanimate_targets_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_graveyard_mill::lower_reanimate_targets_w7(
+        Err(existing_err) => reanimation::lower_reanimate_targets_w7(
             ctx,
             map,
             targets,
@@ -1433,7 +1463,7 @@ pub(super) fn lower_linked_exile_return(
 ) -> LoweringResult<Operation> {
     match lower_linked_exile_return_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_exile_phase::lower_linked_exile_return_companion(
+        Err(existing_err) => crate::lowering::instructions::zone_moves::exile_exile_phase::lower_linked_exile_return_companion(
             ctx,
             map,
             targets,

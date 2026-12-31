@@ -1,0 +1,304 @@
+//! Strict parser, validator, and typed specs for `casting.cost.splice.v1`.
+//!
+//! Extracted verbatim from `lowering/w8_cost_addons.rs`.
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use crate::lowering::context::{
+    LoweringResult, err, exact_str, exact_u16, exact_u32, require_v6_version as require_v6,
+};
+use crate::lowering::costs::additional::{
+    expect_exact_keys, expect_obj, expect_string_vec, parse_exact_mana_map,
+    validate_cast_cost_envelope, validate_raw_predicate_shape,
+};
+use _np_rules_native::game::artifacts::ManaCost;
+
+pub(crate) const SPLICE_HANDLER_ID: &str = "casting.cost.splice.v1";
+
+// ---------------------------------------------------------------------------
+// 2. `casting.cost.splice.v1` (29 cards: 28 v1 + 1 v2)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SpliceQuality {
+    Arcane,
+    InstantOrSorcery,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum SpliceZoneChangeOp {
+    ExileOneFromGraveyard,
+    ReturnOneToOwnerHand,
+    SacrificeOne,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SpliceZoneChangeSpec {
+    pub(crate) choice_field: String,
+    pub(crate) count: u16,
+    pub(crate) operation: SpliceZoneChangeOp,
+    pub(crate) predicate_json: Value,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SpliceTapCostSpec {
+    pub(crate) colors_all: Vec<String>,
+    pub(crate) count: u16,
+    pub(crate) permanent_types: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct SpliceCostSpec {
+    pub(crate) quality: SpliceQuality,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) mana: Option<ManaCost>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) zone_change: Option<SpliceZoneChangeSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) tap: Option<SpliceTapCostSpec>,
+}
+
+impl SpliceCostSpec {
+    pub(crate) fn validate(&self) -> LoweringResult<()> {
+        let present_count = usize::from(self.mana.is_some())
+            + usize::from(self.zone_change.is_some())
+            + usize::from(self.tap.is_some());
+        if present_count == 0 {
+            return Err(err(
+                "splice cost must specify at least one of mana, zone_change, or tap",
+            ));
+        }
+        if let Some(ref zc) = self.zone_change {
+            if zc.count == 0 {
+                return Err(err("splice.zone_change.count must be >= 1"));
+            }
+            if zc.choice_field.is_empty() {
+                return Err(err("splice.zone_change.choice_field must be non-empty"));
+            }
+            validate_raw_predicate_shape(&zc.predicate_json, "splice.zone_change.predicate")?;
+        }
+        if let Some(ref tap) = self.tap {
+            if tap.count == 0 {
+                return Err(err("splice.tap.count must be >= 1"));
+            }
+            if tap.permanent_types.is_empty() {
+                return Err(err("splice.tap.permanent_types must be non-empty"));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn parse_splice_zone_change(value: &Value, label: &str) -> LoweringResult<SpliceZoneChangeSpec> {
+    let map = expect_obj(value, label)?;
+    expect_exact_keys(
+        map,
+        &[
+            "choice_field",
+            "count",
+            "kind",
+            "operation",
+            "predicate",
+            "schema_version",
+        ],
+        label,
+    )?;
+    if exact_str(&map["kind"], &format!("{label}.kind"))? != "zone_change" {
+        return Err(err(format!("{label}.kind must be `zone_change`")));
+    }
+    if exact_u32(&map["schema_version"], &format!("{label}.schema_version"))? != 1 {
+        return Err(err(format!("{label}.schema_version must be 1")));
+    }
+    let operation = match exact_str(&map["operation"], &format!("{label}.operation"))? {
+        "exile_one_from_graveyard" => SpliceZoneChangeOp::ExileOneFromGraveyard,
+        "return_one_to_owner_hand" => SpliceZoneChangeOp::ReturnOneToOwnerHand,
+        "sacrifice_one" => SpliceZoneChangeOp::SacrificeOne,
+        other => {
+            return Err(err(format!(
+                "{label}.operation unsupported value {other:?}"
+            )));
+        }
+    };
+    validate_raw_predicate_shape(&map["predicate"], &format!("{label}.predicate"))?;
+    Ok(SpliceZoneChangeSpec {
+        choice_field: exact_str(&map["choice_field"], &format!("{label}.choice_field"))?
+            .to_string(),
+        count: exact_u16(&map["count"], &format!("{label}.count"))?,
+        operation,
+        predicate_json: map["predicate"].clone(),
+    })
+}
+
+fn parse_splice_tap(value: &Value, label: &str) -> LoweringResult<SpliceTapCostSpec> {
+    let map = expect_obj(value, label)?;
+    expect_exact_keys(
+        map,
+        &[
+            "colors_all",
+            "count",
+            "kind",
+            "permanent_types",
+            "schema_version",
+        ],
+        label,
+    )?;
+    if exact_str(&map["kind"], &format!("{label}.kind"))? != "fixed_tap" {
+        return Err(err(format!("{label}.kind must be `fixed_tap`")));
+    }
+    if exact_u32(&map["schema_version"], &format!("{label}.schema_version"))? != 3 {
+        return Err(err(format!("{label}.schema_version must be 3")));
+    }
+    Ok(SpliceTapCostSpec {
+        colors_all: expect_string_vec(&map["colors_all"], &format!("{label}.colors_all"), false)?,
+        count: exact_u16(&map["count"], &format!("{label}.count"))?,
+        permanent_types: expect_string_vec(
+            &map["permanent_types"],
+            &format!("{label}.permanent_types"),
+            false,
+        )?,
+    })
+}
+
+pub(crate) fn parse_splice_handler(
+    schema_version: u16,
+    map: &Map<String, Value>,
+) -> LoweringResult<SpliceCostSpec> {
+    require_v6(schema_version, SPLICE_HANDLER_ID)?;
+    validate_cast_cost_envelope(map, SPLICE_HANDLER_ID, "splice")?;
+    let sp = expect_obj(&map["splice"], "splice")?;
+    let inner_sv = exact_u32(
+        sp.get("schema_version")
+            .ok_or_else(|| err("splice missing required key `schema_version`"))?,
+        "splice.schema_version",
+    )?;
+    let tap = match inner_sv {
+        1 => {
+            expect_exact_keys(
+                sp,
+                &["mana", "quality", "schema_version", "zone_change"],
+                "splice(v1)",
+            )?;
+            None
+        }
+        2 => {
+            expect_exact_keys(
+                sp,
+                &["mana", "quality", "schema_version", "tap", "zone_change"],
+                "splice(v2)",
+            )?;
+            if sp["tap"].is_null() {
+                None
+            } else {
+                Some(parse_splice_tap(&sp["tap"], "splice.tap")?)
+            }
+        }
+        other => return Err(err(format!("splice unsupported schema_version {other}"))),
+    };
+    let quality = match exact_str(&sp["quality"], "splice.quality")? {
+        "arcane" => SpliceQuality::Arcane,
+        "instant_or_sorcery" => SpliceQuality::InstantOrSorcery,
+        other => return Err(err(format!("splice unsupported quality {other:?}"))),
+    };
+    let mana = if sp["mana"].is_null() {
+        None
+    } else {
+        Some(parse_exact_mana_map(&sp["mana"], "splice.mana")?)
+    };
+    let zone_change = if sp["zone_change"].is_null() {
+        None
+    } else {
+        Some(parse_splice_zone_change(
+            &sp["zone_change"],
+            "splice.zone_change",
+        )?)
+    };
+    let spec = SpliceCostSpec {
+        quality,
+        mana,
+        zone_change,
+        tap,
+    };
+    spec.validate()?;
+    Ok(spec)
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn as_map(val: Value) -> Map<String, Value> {
+        val.as_object()
+            .expect("test fixture must be object")
+            .clone()
+    }
+
+
+    #[test]
+    fn splice_positive_v2_tap_reject_and_prev6() {
+        let mana_splice = as_map(json!({
+            "event": "cast.cost",
+            "handler_id": "casting.cost.splice.v1",
+            "requires_complete_card_program": true,
+            "schema_version": 1,
+            "splice": {
+                "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": 1, "R": 0, "U": 1, "W": 0},
+                "quality": "arcane",
+                "schema_version": 1,
+                "zone_change": null
+            }
+        }));
+        assert!(parse_splice_handler(5, &mana_splice).is_err());
+        let parsed = parse_splice_handler(6, &mana_splice).expect("valid mana splice");
+        assert_eq!(parsed.quality, SpliceQuality::Arcane);
+        assert!(parsed.mana.is_some());
+
+        let tap_splice = as_map(json!({
+            "event": "cast.cost",
+            "handler_id": "casting.cost.splice.v1",
+            "requires_complete_card_program": true,
+            "schema_version": 1,
+            "splice": {
+                "mana": null,
+                "quality": "arcane",
+                "schema_version": 2,
+                "tap": {
+                    "colors_all": ["W"],
+                    "count": 1,
+                    "kind": "fixed_tap",
+                    "permanent_types": ["creature"],
+                    "schema_version": 3
+                },
+                "zone_change": null
+            }
+        }));
+        assert!(
+            parse_splice_handler(6, &tap_splice)
+                .expect("valid tap splice")
+                .tap
+                .is_some()
+        );
+
+        let empty_splice = as_map(json!({
+            "event": "cast.cost",
+            "handler_id": "casting.cost.splice.v1",
+            "requires_complete_card_program": true,
+            "schema_version": 1,
+            "splice": {
+                "mana": null,
+                "quality": "arcane",
+                "schema_version": 1,
+                "zone_change": null
+            }
+        }));
+        assert!(parse_splice_handler(6, &empty_splice).is_err());
+    }
+
+}

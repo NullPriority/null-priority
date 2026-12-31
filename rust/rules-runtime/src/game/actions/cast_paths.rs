@@ -11,7 +11,7 @@ use crate::game::artifacts::{
     Keyword, ManaColor, ManaCost,
 };
 use crate::game::combat::CombatEvent;
-use crate::game::effects::w9_cast_rules::{
+use crate::game::effects::cast_permissions::{
     CastRuleWorld, SpellCastHistoryEvent, SpellQueryView, StaticCastCondition, StaticCastRule,
     StaticCastRuleKind, StaticPlayerRestrictionKind, cast_prohibition, cast_timing_query,
 };

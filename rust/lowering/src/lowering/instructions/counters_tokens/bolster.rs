@@ -1,0 +1,116 @@
+//! Lowering for `fixed_bolster` (and alias `bolster`).
+
+use serde_json::{Map, Value};
+
+use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::Operation;
+
+use crate::lowering::context::{LoweringContext, LoweringResult, err, require_v6, str_field};
+
+use super::support::{as_positive_u32, req_field, req_str, require_ability, require_exact_keys};
+
+/// Lower `fixed_bolster` (and alias `bolster`) into [`Operation::Bolster`].
+///
+/// Covers 20/21 corpus nodes with exact keys `["op", "player", "amount"]`,
+/// `player == "$controller"`, and positive integer `amount`.
+///
+/// `Operation::Bolster { amount }` is untargeted and does not consume any target
+/// slots, so sibling target slots belonging to other instructions on the same
+/// spell/ability (e.g., `Enduring Victory`, `Pinion Feast`, `Abzan Advantage`)
+/// are permitted.
+///
+/// Note for wiring: `effects/admission.rs` enforces `amount > 0` via
+/// `operation.validate()?` in its explicit match list.
+///
+/// Fails closed on dynamic `amount` (e.g. `"differently_named_artifact_tokens"`, 1 node):
+/// minimal artifact addition is changing `Operation::Bolster { amount: AmountExpr }`.
+pub(crate) fn lower_bolster(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_v6(ctx, "bolster")?;
+    let _ = require_ability(ctx)?;
+    require_exact_keys(map, &["op", "player", "amount"])?;
+
+    let op = req_str(map, "op")?;
+    if !matches!(op, "fixed_bolster" | "bolster") {
+        return Err(err(format!("unexpected bolster opcode `{op}`")));
+    }
+    if str_field(map, "player") != Some("$controller") {
+        return Err(err("bolster requires `player: \"$controller\"`"));
+    }
+
+    let amount_val = req_field(map, "amount")?;
+    if !amount_val.is_u64() {
+        return Err(err(format!(
+            "bolster dynamic amount `{amount_val}` is unrepresented; \
+             minimal artifact addition: change `Operation::Bolster::amount` from `u32` to `AmountExpr`"
+        )));
+    }
+    let amount = as_positive_u32(amount_val)
+        .ok_or_else(|| err("bolster `amount` must be a positive integer"))?;
+
+    Ok(Operation::Bolster { amount })
+}
+
+// ============================================================================
+// Unit tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use super::super::support::{as_map, make_ctx_data};
+    use serde_json::json;
+
+    #[test]
+    fn bolster_lowers_fixed_and_rejects_dynamic_amount() {
+        let ok = json!({
+            "op": "fixed_bolster",
+            "player": "$controller",
+            "amount": 3
+        });
+        let (rec, prog) = make_ctx_data("resolve", "stack", None, vec![ok.clone()]);
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert_eq!(
+            lower_bolster(&ctx, as_map(&ok), &[], &mut derivs).unwrap(),
+            Operation::Bolster { amount: 3 }
+        );
+
+        // Sibling target slots on the same spell (e.g. Enduring Victory, Pinion Feast,
+        // Abzan Advantage) do not block untargeted bolster.
+        assert_eq!(
+            lower_bolster(
+                &ctx,
+                as_map(&ok),
+                &[TargetRequirement::Creature],
+                &mut derivs
+            )
+            .unwrap(),
+            Operation::Bolster { amount: 3 }
+        );
+        assert_eq!(
+            lower_bolster(&ctx, as_map(&ok), &[TargetRequirement::Player], &mut derivs).unwrap(),
+            Operation::Bolster { amount: 3 }
+        );
+
+        let dyn_bolster = json!({
+            "op": "fixed_bolster",
+            "player": "$controller",
+            "amount": "differently_named_artifact_tokens"
+        });
+        assert!(lower_bolster(&ctx, as_map(&dyn_bolster), &[], &mut derivs).is_err());
+
+        let zero = json!({ "op": "fixed_bolster", "player": "$controller", "amount": 0 });
+        assert!(lower_bolster(&ctx, as_map(&zero), &[], &mut derivs).is_err());
+    }
+}

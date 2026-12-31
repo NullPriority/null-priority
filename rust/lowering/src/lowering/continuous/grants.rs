@@ -1,5 +1,8 @@
 //! Protection, granted-ability fragment, opponent keyword prohibition, and `EquipGrant` lowering.
 
+pub(crate) mod activated;
+pub(crate) mod protection;
+
 use serde_json::{Map, Value};
 
 use super::super::context::{

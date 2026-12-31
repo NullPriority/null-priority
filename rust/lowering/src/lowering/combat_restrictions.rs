@@ -2,6 +2,9 @@
 //! predicates into `_np_rules_native::game::combat::{restrictions, declaration_rules}` and
 //! `AbilityKind::QualifiedContinuous`.
 
+pub(crate) mod attack_payments;
+pub(crate) mod blocker_choice;
+
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};

@@ -1,5 +1,15 @@
 //! Fixed public settings, hand-size rules, trigger multipliers, leveler bands, creature-type removal, land types, and experience.
 
+pub(crate) mod ascend;
+pub(crate) mod combat_assignment;
+pub(crate) mod prohibitions_static_ascend_init;
+pub(crate) mod untap;
+
+pub(crate) mod characteristic_definition;
+pub(crate) mod legend;
+pub(crate) mod prohibitions;
+pub(crate) mod trigger_participation;
+
 use serde_json::{Map, Value};
 
 use super::super::context::{
@@ -1017,7 +1027,7 @@ pub(super) fn lower_legend_rule_exemption(
             "legend-rule-exemption.v1 requires schema-v6",
         ));
     }
-    let spec = super::super::w8_static_rules::lower_legend_rule_exemption_v1(ctx, ability)?;
+    let spec = legend::lower_legend_rule_exemption_v1(ctx, ability)?;
     let value = serde_json::to_value(&spec).map_err(|err| {
         LoweringError::native(format!("serialize legend-rule-exemption spec: {err}"))
     })?;
@@ -1040,7 +1050,7 @@ pub(super) fn lower_counter_prohibition(
             "counter-prohibition.v1 requires schema-v6",
         ));
     }
-    let spec = super::super::w8_static_rules::lower_counter_prohibition_v1(ctx, ability)?;
+    let spec = prohibitions::lower_counter_prohibition_v1(ctx, ability)?;
     let value = serde_json::to_value(&spec).map_err(|err| {
         LoweringError::native(format!("serialize counter-prohibition spec: {err}"))
     })?;
@@ -1134,7 +1144,7 @@ pub(super) fn lower_daybound_nightbound_static(
 mod tests {
     use super::*;
     use crate::lowering::input::{CardProgram, CardRecord, FaceIR};
-    use crate::lowering::w8_static_rules;
+    use self::{legend, prohibitions};
     use serde_json::json;
 
     fn test_ctx() -> (CardRecord, CardProgram) {
@@ -1485,10 +1495,10 @@ mod tests {
             event: EVENT_CONTINUOUS.into(),
             active_zone: "battlefield".into(),
             capability_dependencies: vec![
-                w8_static_rules::CAP_LEGEND_RULE_EXEMPTION.into(),
+                legend::CAP_LEGEND_RULE_EXEMPTION.into(),
             ],
             handlers: vec![json!({
-                "handler_id": w8_static_rules::HANDLER_LEGEND_RULE_EXEMPTION_V1,
+                "handler_id": legend::HANDLER_LEGEND_RULE_EXEMPTION_V1,
                 "schema_version": 1,
                 "event": EVENT_CONTINUOUS,
                 "fragment": {
@@ -1534,10 +1544,10 @@ mod tests {
             event: EVENT_CONTINUOUS.into(),
             active_zone: "battlefield".into(),
             capability_dependencies: vec![
-                w8_static_rules::CAP_COUNTER_PROHIBITION.into(),
+                prohibitions::CAP_COUNTER_PROHIBITION.into(),
             ],
             handlers: vec![json!({
-                "handler_id": w8_static_rules::HANDLER_COUNTER_PROHIBITION_V1,
+                "handler_id": prohibitions::HANDLER_COUNTER_PROHIBITION_V1,
                 "schema_version": 1,
                 "event": EVENT_CONTINUOUS,
                 "fragment": {

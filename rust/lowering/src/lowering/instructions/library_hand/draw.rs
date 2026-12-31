@@ -1,0 +1,1093 @@
+//! Wave 9 lowering helpers for draw, draw-each-player, dredge, and draw-replacement opcodes.
+//!
+//! Split verbatim from `w9_life_discard_draw.rs`.
+
+use serde_json::{Map, Value};
+
+use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::entry::{DrawReplacementRule, EntryRule};
+use _np_rules_native::game::artifacts::instruction::Operation;
+use _np_rules_native::game::artifacts::AbilityKind;
+use _np_rules_native::game::artifacts::recipient::RecipientRef;
+
+use crate::lowering::context::{LoweringContext, LoweringResult, err};
+use crate::lowering::input::AbilityIR;
+use crate::lowering::context::require_exact_keys_in_label as require_exact_keys;
+
+use crate::lowering::instructions::damage_life::life_changes::{
+    as_positive_u32, is_single_player_target, lower_dynamic_amount,
+    reject_unrepresented_amount_kind, req_field, req_str,
+};
+
+fn req_bool(map: &Map<String, Value>, key: &str, label: &str) -> LoweringResult<bool> {
+    map.get(key)
+        .ok_or_else(|| err(format!("{label} missing required field `{key}`")))?
+        .as_bool()
+        .ok_or_else(|| err(format!("{label}.{key} must be a boolean")))
+}
+
+/// Lower `draw` into:
+/// - [`Operation::Draw`] for `$controller` with fixed positive `count`
+/// - [`Operation::DrawAmount`] for `$controller` with V6 dynamic `count`
+/// - [`Operation::DrawFor`] for `$target.0` with V6 fixed positive `count`
+///   and one announced player/opponent target.
+///
+/// Fails closed on `$context.player`, `$context.controller`, `$target_group.*`,
+/// dynamic targeted draw, and unrepresented `count` descriptors.
+pub(crate) fn lower_draw_w9(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_exact_keys(map, &["op", "player", "count", "private"], "draw")?;
+    if req_str(map, "op", "draw")? != "draw" {
+        return Err(err("draw op mismatch"));
+    }
+    if !req_bool(map, "private", "draw")? {
+        return Err(err("draw instruction requires `private: true`"));
+    }
+
+    let player = req_field(map, "player", "draw")?;
+    if player.is_object() {
+        return Err(err(
+            "draw with object `player` requires the exact preceding nonland exile_permanent path",
+        ));
+    }
+    let player_str = player
+        .as_str()
+        .ok_or_else(|| err("draw.player must be a string"))?;
+    let count_val = req_field(map, "count", "draw")?;
+
+    match player_str {
+        "$controller" => {
+            let bounded = if ctx.schema_version == 1 {
+                targets.is_empty()
+            } else {
+                targets.len() <= 1
+            };
+            if !bounded {
+                return Err(err("draw requires `$controller` and bounded target scope"));
+            }
+            if let Some(amount) = as_positive_u32(count_val) {
+                return Ok(Operation::Draw { amount });
+            }
+            if ctx.schema_version < 6 {
+                return Err(err("dynamic draw `count` requires schema version 6+"));
+            }
+            reject_unrepresented_amount_kind(count_val, "draw.count")?;
+            let amount = lower_dynamic_amount(ctx, targets, count_val, "draw.count")?;
+            Ok(Operation::DrawAmount { amount })
+        }
+        "$target.0" => {
+            if ctx.schema_version < 6 {
+                return Err(err(
+                    "targeted draw (`$target.0`) requires schema version 6+",
+                ));
+            }
+            if !is_single_player_target(targets) {
+                return Err(err(
+                    "targeted draw (`$target.0`) requires one announced player or opponent target",
+                ));
+            }
+            if count_val.is_object() {
+                reject_unrepresented_amount_kind(count_val, "draw.count")?;
+                return Err(err(
+                    "dynamic targeted draw (`$target.0`) requires a new Operation::DrawForAmount variant",
+                ));
+            }
+            let amount = as_positive_u32(count_val).ok_or_else(|| {
+                err("targeted draw (`$target.0`) requires a positive fixed integer `count`")
+            })?;
+            Ok(Operation::DrawFor {
+                amount,
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            })
+        }
+        other => Err(err(format!(
+            "draw player binding `{other}` is not yet supported"
+        ))),
+    }
+}
+
+// ============================================================================
+// 3. draw_each_player -> DrawEachPlayer | DrawEachPlayerAmount | Sequence
+// ============================================================================
+
+/// Lower `draw_each_player` into:
+/// - [`Operation::DrawEachPlayer`] (fixed positive `count`, empty targets)
+/// - [`Operation::DrawEachPlayerAmount`] (dynamic `count`, empty targets)
+/// - [`Operation::Sequence`] of `Draw` + `DrawFor` when `players` is
+///   `["$controller", "$target.0"]` with one `OpponentPlayer` target.
+pub(crate) fn lower_draw_each_player_w9(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if ctx.schema_version < 6 {
+        return Err(err("draw_each_player requires schema version 6+"));
+    }
+    if req_str(map, "op", "draw_each_player")? != "draw_each_player" {
+        return Err(err("draw_each_player op mismatch"));
+    }
+
+    if map.contains_key("scope") {
+        let scope = req_str(map, "scope", "draw_each_player")?;
+        return match scope {
+            "controller_opponents" | "controller_and_opponents" => Err(err(format!(
+                "draw_each_player scope `{scope}` requires Operation::DrawFor with RecipientRef::Opponents admission in effects/admission.rs"
+            ))),
+            _ => Err(err(format!(
+                "draw_each_player scope `{scope}` is not yet representable on Operation::DrawEachPlayer"
+            ))),
+        };
+    }
+    if map.contains_key("creature_control_draw_query")
+        || map.contains_key("controls_permanent_named")
+    {
+        return Err(err(
+            "conditional draw_each_player predicate is not yet supported",
+        ));
+    }
+
+    if let Some(private_val) = map.get("private") {
+        if private_val.as_bool() != Some(true) {
+            return Err(err(
+                "draw_each_player requires `private: true` when specified",
+            ));
+        }
+    }
+    for key in map.keys() {
+        if !matches!(key.as_str(), "op" | "count" | "players" | "private") {
+            return Err(err(format!(
+                "draw_each_player field `{key}` is not supported"
+            )));
+        }
+    }
+
+    let count_val = req_field(map, "count", "draw_each_player")?;
+    let has_players = map.contains_key("players");
+
+    if !has_players && targets.is_empty() {
+        if let Some(amount) = as_positive_u32(count_val) {
+            return Ok(Operation::DrawEachPlayer { amount });
+        }
+        reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+        let amount = lower_dynamic_amount(ctx, targets, count_val, "draw_each_player.count")?;
+        return Ok(Operation::DrawEachPlayerAmount { amount });
+    }
+
+    if has_players {
+        let players = req_field(map, "players", "draw_each_player")?;
+        if let Some(player_str) = players.as_str() {
+            if player_str == "$targets" {
+                return Err(err(
+                    "draw_each_player with `players: \"$targets\"` is not yet supported",
+                ));
+            }
+            if player_str.starts_with("$target_group.") {
+                return Err(err(format!(
+                    "draw_each_player with `players: \"{player_str}\"` requires Operation::DrawFor with RecipientRef::AnnouncedPlayerSet admission in effects/admission.rs"
+                )));
+            }
+        }
+        let arr = players
+            .as_array()
+            .ok_or_else(|| err("draw_each_player.players must be an array"))?;
+        match arr
+            .iter()
+            .map(Value::as_str)
+            .collect::<Option<Vec<_>>>()
+            .as_deref()
+        {
+            Some(["$controller"]) if targets.len() <= 1 => {
+                if let Some(amount) = as_positive_u32(count_val) {
+                    return Ok(Operation::Draw { amount });
+                }
+                reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+                let amount =
+                    lower_dynamic_amount(ctx, targets, count_val, "draw_each_player.count")?;
+                return Ok(Operation::DrawAmount { amount });
+            }
+            Some(["$target.0"]) if is_single_player_target(targets) => {
+                if count_val.is_object() {
+                    reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+                    return Err(err(
+                        "dynamic targeted draw_each_player requires a new Operation::DrawForAmount variant",
+                    ));
+                }
+                let amount = as_positive_u32(count_val).ok_or_else(|| {
+                    err("targeted draw_each_player requires a positive fixed integer `count`")
+                })?;
+                return Ok(Operation::DrawFor {
+                    amount,
+                    recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                });
+            }
+            Some(["$controller", "$target.0"]) if is_single_player_target(targets) => {
+                if count_val.is_object() {
+                    reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+                    return Err(err(
+                        "dynamic two-player draw_each_player requires a new Operation::DrawForAmount variant",
+                    ));
+                }
+                let amount = as_positive_u32(count_val).ok_or_else(|| {
+                    err("two-player draw_each_player requires a positive fixed integer `count`")
+                })?;
+                return Ok(Operation::Sequence {
+                    body: vec![
+                        Operation::Draw { amount },
+                        Operation::DrawFor {
+                            amount,
+                            recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                        },
+                    ],
+                });
+            }
+            Some(["$target.0", "$controller"]) if is_single_player_target(targets) => {
+                if count_val.is_object() {
+                    reject_unrepresented_amount_kind(count_val, "draw_each_player.count")?;
+                    return Err(err(
+                        "dynamic two-player draw_each_player requires a new Operation::DrawForAmount variant",
+                    ));
+                }
+                let amount = as_positive_u32(count_val).ok_or_else(|| {
+                    err("two-player draw_each_player requires a positive fixed integer `count`")
+                })?;
+                return Ok(Operation::Sequence {
+                    body: vec![
+                        Operation::DrawFor {
+                            amount,
+                            recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                        },
+                        Operation::Draw { amount },
+                    ],
+                });
+            }
+            _ => {}
+        }
+    }
+
+    Err(err(
+        "draw_each_player uses an unrepresented player scope or target binding",
+    ))
+}
+
+// ============================================================================
+// 4. lose_life -> Operation::LifeBatch
+// ============================================================================
+
+/// Gap handler for `dredge` (CR 702.52; 14-card cluster in corpus, 16 oracle matches
+/// including *Shenanigans*, *Golgari Brownscale*, *Darkblast*, *Golgari Grave-Troll*,
+/// *Nightmare Void*, *Shambling Shell*, *Grave-Shell Scarab*).
+///
+/// No `Operation` or `EntryRule` draw-replacement variant exists in
+/// `rust/rules-runtime/src/game/artifacts/`.
+///
+/// Minimal spec:
+/// ```ignore
+/// // Static graveyard draw-replacement rule:
+/// DrawReplacementRule::Dredge {
+///     amount: u32, // mill count N (1..=6 in corpus)
+/// }
+/// ```
+pub(crate) fn lower_dredge_gap(
+    _ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let amount = map
+        .get("amount")
+        .or_else(|| map.get("count"))
+        .and_then(Value::as_u64)
+        .map(|n| n.to_string())
+        .unwrap_or_else(|| "unknown".to_string());
+    Err(err(format!(
+        "dredge (amount={amount}) requires a new DrawReplacementRule::Dredge AST variant (no draw-replacement variant in artifacts::entry or artifacts::instruction)"
+    )))
+}
+
+/// Gap handler for draw-result multiply/win replacements (9-card cluster in corpus,
+/// e.g. *Teferi's Ageless Insight*, *Phial of Galadriel*, *Ormos, Archive Keeper*,
+/// empty-library win-the-game replacements).
+///
+/// No `Operation` or `EntryRule` draw-replacement or win-game variant exists in
+/// `rust/rules-runtime/src/game/artifacts/`.
+///
+/// Minimal spec:
+/// ```ignore
+/// // Static draw-replacement rule:
+/// DrawReplacementRule::Multiply { factor: u32, condition: Option<DrawCondition> }
+/// DrawReplacementRule::EmptyLibraryWin
+/// ```
+pub(crate) fn lower_draw_result_replacement_gap(
+    _ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    let op = map
+        .get("op")
+        .and_then(Value::as_str)
+        .unwrap_or("draw_replacement");
+    let kind = map
+        .get("kind")
+        .and_then(Value::as_str)
+        .unwrap_or("unknown");
+    Err(err(format!(
+        "{op} (kind=`{kind}`) requires a new DrawReplacementRule AST variant (no draw-result multiply/win variant in artifacts::entry or artifacts::instruction)"
+    )))
+}
+
+// ============================================================================
+// Static draw replacement handlers -> AbilityKind::Entry(DrawReplacement)
+// ============================================================================
+
+const HANDLER_DRAW_DREDGE_V1: &str = "replacement.draw.dredge.v1";
+
+const HANDLER_DRAW_MULTIPLY_V1: &str = "replacement.draw.result.multiply.v1";
+
+const HANDLER_DRAW_MULTIPLY_AFTER_FIRST_V1: &str = "replacement.draw.result.multiply_after_first.v1";
+
+const HANDLER_DRAW_WIN_EMPTY_LIBRARY_V1: &str = "replacement.draw.result.win_empty_library.v1";
+
+fn req_obj<'a>(
+    map: &'a Map<String, Value>,
+    key: &str,
+    label: &str,
+) -> LoweringResult<&'a Map<String, Value>> {
+    req_field(map, key, label)?
+        .as_object()
+        .ok_or_else(|| err(format!("{label}.{key} must be an object")))
+}
+
+/// Lower the four schema-v6 static draw-replacement handlers into
+/// [`AbilityKind::Entry`] with [`EntryRule::DrawReplacement`].
+///
+/// Returns `Ok(None)` when `ability` does not have a single draw-replacement
+/// handler matching one of the four admitted handler IDs. Once matched, all
+/// schema version, zone, event, and field checks fail closed.
+pub(crate) fn try_lower_draw_replacement(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<AbilityKind>> {
+    if ability.handlers.len() != 1 {
+        return Ok(None);
+    }
+    let Some(handler_id) = ability.handlers[0]
+        .get("handler_id")
+        .and_then(Value::as_str)
+    else {
+        return Ok(None);
+    };
+    if !matches!(
+        handler_id,
+        HANDLER_DRAW_DREDGE_V1
+            | HANDLER_DRAW_MULTIPLY_V1
+            | HANDLER_DRAW_MULTIPLY_AFTER_FIRST_V1
+            | HANDLER_DRAW_WIN_EMPTY_LIBRARY_V1
+    ) {
+        return Ok(None);
+    }
+
+    if ctx.schema_version < 6 {
+        return Err(err(format!("{handler_id} requires schema version 6+")));
+    }
+
+    let map = ability.handlers[0]
+        .as_object()
+        .ok_or_else(|| err(format!("{handler_id} handler must be an object")))?;
+    if ability.event != "draw" {
+        return Err(err(format!(
+            "{handler_id} requires ability event `draw`, got `{}`",
+            ability.event
+        )));
+    }
+    if req_str(map, "event", handler_id)? != "draw" {
+        return Err(err(format!("{handler_id} requires handler event `draw`")));
+    }
+    if req_field(map, "schema_version", handler_id)?.as_u64() != Some(1) {
+        return Err(err(format!("{handler_id} requires `schema_version: 1`")));
+    }
+
+    let rule = match handler_id {
+        HANDLER_DRAW_DREDGE_V1 => {
+            if ability.active_zone != "graveyard" {
+                return Err(err(format!(
+                    "{handler_id} requires active_zone `graveyard`, got `{}`",
+                    ability.active_zone
+                )));
+            }
+            require_exact_keys(
+                map,
+                &["event", "handler_id", "modification", "schema_version"],
+                handler_id,
+            )?;
+            let mod_label = format!("{handler_id}.modification");
+            let modification = req_obj(map, "modification", handler_id)?;
+            require_exact_keys(modification, &["mill_count"], &mod_label)?;
+            let mill_count = as_positive_u32(req_field(modification, "mill_count", &mod_label)?)
+                .ok_or_else(|| err(format!("{mod_label}.mill_count must be a positive integer")))?;
+            DrawReplacementRule::Dredge { mill_count }
+        }
+        HANDLER_DRAW_MULTIPLY_V1 | HANDLER_DRAW_MULTIPLY_AFTER_FIRST_V1 => {
+            if ability.active_zone != "battlefield" {
+                return Err(err(format!(
+                    "{handler_id} requires active_zone `battlefield`, got `{}`",
+                    ability.active_zone
+                )));
+            }
+            require_exact_keys(
+                map,
+                &[
+                    "condition",
+                    "event",
+                    "handler_id",
+                    "modification",
+                    "schema_version",
+                ],
+                handler_id,
+            )?;
+            let cond_label = format!("{handler_id}.condition");
+            let condition = req_obj(map, "condition", handler_id)?;
+            require_exact_keys(condition, &["affected_player_relation"], &cond_label)?;
+            if req_str(condition, "affected_player_relation", &cond_label)? != "source_controller" {
+                return Err(err(format!(
+                    "{cond_label}.affected_player_relation must be `source_controller`"
+                )));
+            }
+            let mod_label = format!("{handler_id}.modification");
+            let modification = req_obj(map, "modification", handler_id)?;
+            require_exact_keys(modification, &["factor"], &mod_label)?;
+            let factor = as_positive_u32(req_field(modification, "factor", &mod_label)?)
+                .ok_or_else(|| err(format!("{mod_label}.factor must be a positive integer")))?;
+            DrawReplacementRule::MultiplyDraws {
+                factor,
+                after_first_in_own_draw_step: handler_id == HANDLER_DRAW_MULTIPLY_AFTER_FIRST_V1,
+            }
+        }
+        HANDLER_DRAW_WIN_EMPTY_LIBRARY_V1 => {
+            if ability.active_zone != "battlefield" {
+                return Err(err(format!(
+                    "{handler_id} requires active_zone `battlefield`, got `{}`",
+                    ability.active_zone
+                )));
+            }
+            require_exact_keys(
+                map,
+                &[
+                    "condition",
+                    "event",
+                    "handler_id",
+                    "modification",
+                    "requires_complete_card_program",
+                    "schema_version",
+                ],
+                handler_id,
+            )?;
+            if !req_bool(map, "requires_complete_card_program", handler_id)? {
+                return Err(err(format!(
+                    "{handler_id}.requires_complete_card_program must be true"
+                )));
+            }
+            let cond_label = format!("{handler_id}.condition");
+            let condition = req_obj(map, "condition", handler_id)?;
+            require_exact_keys(
+                condition,
+                &["affected_player_relation", "library_size"],
+                &cond_label,
+            )?;
+            if req_str(condition, "affected_player_relation", &cond_label)? != "source_controller" {
+                return Err(err(format!(
+                    "{cond_label}.affected_player_relation must be `source_controller`"
+                )));
+            }
+            if req_field(condition, "library_size", &cond_label)?.as_u64() != Some(0) {
+                return Err(err(format!("{cond_label}.library_size must be 0")));
+            }
+            let mod_label = format!("{handler_id}.modification");
+            let modification = req_obj(map, "modification", handler_id)?;
+            require_exact_keys(modification, &["operation"], &mod_label)?;
+            if req_str(modification, "operation", &mod_label)? != "win_instead_of_empty_draw" {
+                return Err(err(format!(
+                    "{mod_label}.operation must be `win_instead_of_empty_draw`"
+                )));
+            }
+            DrawReplacementRule::WinEmptyLibrary
+        }
+        _ => unreachable!(),
+    };
+
+    rule.validate().map_err(|e| err(e.to_string()))?;
+    Ok(Some(AbilityKind::Entry {
+        rule: EntryRule::DrawReplacement { rule },
+    }))
+}
+
+// ============================================================================
+// Unit tests
+// ============================================================================
+
+#[cfg(test)]
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{CardProgram, CardRecord};
+    use serde_json::json;
+    use crate::lowering::instructions::damage_life::life_changes::lower_lose_life_w9;
+    use _np_rules_native::game::artifacts::quantity::{AmountExpr, BoundAmountRef};
+
+    fn test_record(mana_cost: Option<&str>) -> CardRecord {
+        let mut val = json!({
+            "oracle_id": "00000000-0000-0000-0000-000000000000",
+            "name": "Test Card",
+            "layout": "normal",
+            "type_line": "Sorcery",
+            "colors": ["U"],
+            "color_identity": ["U"],
+            "keywords": [],
+            "faces": []
+        });
+        if let Some(mc) = mana_cost {
+            val["mana_cost"] = json!(mc);
+        }
+        serde_json::from_value(val).expect("valid CardRecord fixture")
+    }
+
+    fn test_program() -> CardProgram {
+        serde_json::from_value(json!({
+            "oracle_id": "00000000-0000-0000-0000-000000000000",
+            "trust_level": "trusted",
+            "requires_arbiter": false,
+            "faces": [],
+            "abilities": [],
+            "residuals": []
+        }))
+        .expect("valid CardProgram fixture")
+    }
+
+    fn obj(v: Value) -> Map<String, Value> {
+        v.as_object().expect("json object").clone()
+    }
+
+    #[test]
+    fn draw_fixed_dynamic_and_targeted() {
+        let rec = test_record(Some("{X}{U}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        let fixed = lower_draw_w9(
+            &ctx,
+            &obj(json!({"op": "draw", "player": "$controller", "count": 2, "private": true})),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(fixed, Operation::Draw { amount: 2 });
+
+        let dyn_x = lower_draw_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw",
+                "player": "$controller",
+                "count": {"kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1},
+                "private": true
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            dyn_x,
+            Operation::DrawAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            }
+        );
+
+        let tgt = lower_draw_w9(
+            &ctx,
+            &obj(json!({"op": "draw", "player": "$target.0", "count": 2, "private": true})),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            tgt,
+            Operation::DrawFor {
+                amount: 2,
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            }
+        );
+    }
+
+    #[test]
+    fn draw_each_player_dynamic_x() {
+        let rec = test_record(Some("{X}{U}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        let op = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "count": {"kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1}
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            op,
+            Operation::DrawEachPlayerAmount {
+                amount: AmountExpr::Captured(BoundAmountRef::AnnouncedX),
+            }
+        );
+    }
+
+    #[test]
+    fn draw_each_player_w7_widening_and_targeted_dynamic_gap() {
+        let rec = test_record(Some("{X}{2}{U}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        // Both Player and OpponentPlayer, plus reversed order and optional private: true.
+        let both_player = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": ["$controller", "$target.0"],
+                "count": 2,
+                "private": true
+            })),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            both_player,
+            Operation::Sequence {
+                body: vec![
+                    Operation::Draw { amount: 2 },
+                    Operation::DrawFor {
+                        amount: 2,
+                        recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                    },
+                ],
+            }
+        );
+
+        let reversed = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": ["$target.0", "$controller"],
+                "count": 1
+            })),
+            &[TargetRequirement::OpponentPlayer],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            reversed,
+            Operation::Sequence {
+                body: vec![
+                    Operation::DrawFor {
+                        amount: 1,
+                        recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+                    },
+                    Operation::Draw { amount: 1 },
+                ],
+            }
+        );
+
+        let single_tgt = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": ["$target.0"],
+                "count": 3
+            })),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(
+            single_tgt,
+            Operation::DrawFor {
+                amount: 3,
+                recipient: RecipientRef::AnnouncedTarget { slot: 0 },
+            }
+        );
+
+        let dyn_tgt_err = lower_draw_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw",
+                "player": "$target.0",
+                "count": {"kind": "cast_x_effect_amount", "coefficient": 1, "schema_version": 1},
+                "private": true
+            })),
+            &[TargetRequirement::Player],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(dyn_tgt_err.contains("DrawForAmount"));
+    }
+
+    #[test]
+    fn draw_each_player_w7q_siblings_and_remaining_all_active_reject() {
+        let rec = test_record(Some("{2}{B}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        // Accept: Otherworld Atlas (source_characteristic charge counter count)
+        let atlas = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "count": {
+                    "binding_id": null,
+                    "characteristic": null,
+                    "coefficient": 1,
+                    "counter_name": "charge",
+                    "history_fact": null,
+                    "kind": "scalar_effect_amount",
+                    "origin": "source_characteristic",
+                    "schema_version": 2
+                }
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap();
+        assert!(matches!(
+            atlas,
+            Operation::DrawEachPlayerAmount {
+                amount: AmountExpr::PublicQuery { .. } | AmountExpr::SourceStat { .. },
+            }
+        ));
+
+        // Reject: Master of the Feast / Deadpool / Words of Wisdom (scope: controller_opponents)
+        let opp_err = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "scope": "controller_opponents",
+                "count": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(opp_err.contains("RecipientRef::Opponents"));
+
+        // Reject: Clockwork Fox (scope: controller_and_opponents, controller_count: 2)
+        let fox_err = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "scope": "controller_and_opponents",
+                "controller_count": 2,
+                "count": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(fox_err.contains("RecipientRef::Opponents"));
+
+        // Reject: Huddle Up / Gleaming Splendor (players: $target_group.target_0)
+        let grp_err = lower_draw_each_player_w9(
+            &ctx,
+            &obj(json!({
+                "op": "draw_each_player",
+                "players": "$target_group.target_0",
+                "count": 1
+            })),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(grp_err.contains("AnnouncedPlayerSet"));
+
+        // Reject: Shatter the Sky / Depopulate, Bonder's Ornament, Jace Memory Adept
+        for (instr, needle) in [
+            (
+                json!({
+                    "op": "draw_each_player",
+                    "count": 1,
+                    "private": true,
+                    "creature_control_draw_query": {}
+                }),
+                "conditional",
+            ),
+            (
+                json!({
+                    "op": "draw_each_player",
+                    "count": 1,
+                    "controls_permanent_named": "Bonder's Ornament"
+                }),
+                "conditional",
+            ),
+            (
+                json!({
+                    "op": "draw_each_player",
+                    "count": 20,
+                    "players": "$targets"
+                }),
+                "$targets",
+            ),
+        ] {
+            let msg = lower_draw_each_player_w9(&ctx, &obj(instr), &[], &mut derivs)
+                .unwrap_err()
+                .message;
+            assert!(msg.contains(needle), "expected `{needle}` in `{msg}`");
+        }
+
+        // Reject: remaining 6 all_active_players lose_life cards (3 unrepresented AmountExpr kinds)
+        for kind in [
+            "half_quantity",
+            "third_quantity",
+            "per_player_public_query_life_loss_amount",
+        ] {
+            let msg = lower_lose_life_w9(
+                &ctx,
+                &obj(json!({
+                    "op": "lose_life",
+                    "scope": "all_active_players",
+                    "amount": {"kind": kind, "schema_version": 1}
+                })),
+                &[],
+                &mut derivs,
+            )
+            .unwrap_err()
+            .message;
+            assert!(msg.contains(kind), "expected `{kind}` in `{msg}`");
+        }
+    }
+
+    #[test]
+    fn dredge_and_draw_result_replacement_gap_handlers() {
+        let rec = test_record(Some("{1}{B}"));
+        let prog = test_program();
+        let ctx = LoweringContext::new(&rec, &prog, 6);
+        let mut derivs = Vec::new();
+
+        let dredge_err = lower_dredge_gap(
+            &ctx,
+            &obj(json!({"op": "dredge", "amount": 3})),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(dredge_err.contains("dredge"));
+        assert!(dredge_err.contains("DrawReplacementRule::Dredge"));
+        assert!(dredge_err.contains("amount=3"));
+
+        let mult_err = lower_draw_result_replacement_gap(
+            &ctx,
+            &obj(json!({"op": "draw_replacement", "kind": "multiply"})),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(mult_err.contains("draw_replacement"));
+        assert!(mult_err.contains("multiply"));
+        assert!(mult_err.contains("DrawReplacementRule"));
+
+        let win_err = lower_draw_result_replacement_gap(
+            &ctx,
+            &obj(json!({"op": "draw_replacement", "kind": "empty_library_win"})),
+            &[],
+            &mut derivs,
+        )
+        .unwrap_err()
+        .message;
+        assert!(win_err.contains("empty_library_win"));
+    }
+
+    #[test]
+    fn try_lower_draw_replacement_all_four_handlers_and_rejections() {
+        let rec = test_record(Some("{2}{U}"));
+        let prog = test_program();
+        let ctx_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v5 = LoweringContext::new(&rec, &prog, 5);
+
+        let make = |active_zone: &str, event: &str, handler: Value| AbilityIR {
+            active_zone: active_zone.to_string(),
+            event: event.to_string(),
+            handlers: vec![handler],
+            ..AbilityIR::default()
+        };
+
+        // 1. Dredge (Dakmor Salvage)
+        let dredge_ab = make(
+            "graveyard",
+            "draw",
+            json!({
+                "event": "draw",
+                "handler_id": "replacement.draw.dredge.v1",
+                "modification": { "mill_count": 2 },
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(
+            try_lower_draw_replacement(&ctx_v6, &dredge_ab).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DrawReplacement {
+                    rule: DrawReplacementRule::Dredge { mill_count: 2 },
+                },
+            })
+        );
+
+        // 2. Multiply (Thought Reflection / Mr. Spock)
+        let multiply_ab = make(
+            "battlefield",
+            "draw",
+            json!({
+                "condition": { "affected_player_relation": "source_controller" },
+                "event": "draw",
+                "handler_id": "replacement.draw.result.multiply.v1",
+                "modification": { "factor": 2 },
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(
+            try_lower_draw_replacement(&ctx_v6, &multiply_ab).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DrawReplacement {
+                    rule: DrawReplacementRule::MultiplyDraws {
+                        factor: 2,
+                        after_first_in_own_draw_step: false,
+                    },
+                },
+            })
+        );
+
+        // 3. Multiply after first (Teferi's Ageless Insight)
+        let after_first_ab = make(
+            "battlefield",
+            "draw",
+            json!({
+                "condition": { "affected_player_relation": "source_controller" },
+                "event": "draw",
+                "handler_id": "replacement.draw.result.multiply_after_first.v1",
+                "modification": { "factor": 2 },
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(
+            try_lower_draw_replacement(&ctx_v6, &after_first_ab).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DrawReplacement {
+                    rule: DrawReplacementRule::MultiplyDraws {
+                        factor: 2,
+                        after_first_in_own_draw_step: true,
+                    },
+                },
+            })
+        );
+
+        // 4. Win empty library (Laboratory Maniac)
+        let win_ab = make(
+            "battlefield",
+            "draw",
+            json!({
+                "condition": {
+                    "affected_player_relation": "source_controller",
+                    "library_size": 0
+                },
+                "event": "draw",
+                "handler_id": "replacement.draw.result.win_empty_library.v1",
+                "modification": { "operation": "win_instead_of_empty_draw" },
+                "requires_complete_card_program": true,
+                "schema_version": 1
+            }),
+        );
+        assert_eq!(
+            try_lower_draw_replacement(&ctx_v6, &win_ab).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::DrawReplacement {
+                    rule: DrawReplacementRule::WinEmptyLibrary,
+                },
+            })
+        );
+
+        // Pre-v6 rejection for all 4 handlers
+        for ab in [&dredge_ab, &multiply_ab, &after_first_ab, &win_ab] {
+            assert!(
+                try_lower_draw_replacement(&ctx_v5, ab)
+                    .unwrap_err()
+                    .message
+                    .contains("schema version 6+")
+            );
+        }
+
+        // Unknown-field rejection
+        let extra_handler_field = make(
+            "graveyard",
+            "draw",
+            json!({
+                "event": "draw",
+                "handler_id": "replacement.draw.dredge.v1",
+                "modification": { "mill_count": 2 },
+                "schema_version": 1,
+                "unexpected": true
+            }),
+        );
+        assert!(try_lower_draw_replacement(&ctx_v6, &extra_handler_field).is_err());
+
+        let extra_mod_field = make(
+            "battlefield",
+            "draw",
+            json!({
+                "condition": { "affected_player_relation": "source_controller" },
+                "event": "draw",
+                "handler_id": "replacement.draw.result.multiply.v1",
+                "modification": { "factor": 2, "extra": 1 },
+                "schema_version": 1
+            }),
+        );
+        assert!(try_lower_draw_replacement(&ctx_v6, &extra_mod_field).is_err());
+
+        let extra_cond_field = make(
+            "battlefield",
+            "draw",
+            json!({
+                "condition": {
+                    "affected_player_relation": "source_controller",
+                    "library_size": 0,
+                    "extra": "nope"
+                },
+                "event": "draw",
+                "handler_id": "replacement.draw.result.win_empty_library.v1",
+                "modification": { "operation": "win_instead_of_empty_draw" },
+                "requires_complete_card_program": true,
+                "schema_version": 1
+            }),
+        );
+        assert!(try_lower_draw_replacement(&ctx_v6, &extra_cond_field).is_err());
+
+        // Non-matching handler returns Ok(None)
+        let other_ab = make(
+            "battlefield",
+            "draw",
+            json!({ "handler_id": "replacement.zone.entry-state.v1" }),
+        );
+        assert_eq!(try_lower_draw_replacement(&ctx_v6, &other_ab).unwrap(), None);
+    }
+}

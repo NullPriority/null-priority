@@ -1,0 +1,274 @@
+//! Untap-prohibition lowering helpers (`prohibit_next_untap`, `prohibit_untap`,
+//! `does_not_untap`) extracted verbatim from `w9_copy_clone_phase`.
+
+use serde_json::{Map, Value};
+
+use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::Operation;
+
+use crate::lowering::context::{
+    LoweringContext, LoweringResult, err, require_exact_fields_labeled as require_exact_keys,
+    require_v6, str_field,
+};
+
+// ============================================================================
+// 1. prohibit_next_untap -> Operation::ProhibitNextUntap (NEW opcode)
+// ============================================================================
+
+/// Lower closed `prohibit_next_untap` instructions into
+/// [`Operation::ProhibitNextUntap`].
+///
+/// Admits:
+/// - `{"op": "prohibit_next_untap", "card": "$target.0"}` (39 corpus rows, e.g.
+///   *Frost Trickster*) -> `Operation::ProhibitNextUntap { target: 0, steps: 1 }`.
+/// - `{"op": "prohibit_next_untap", "card": "$target.0",
+///     "controller_untap_step_count": N, "schema_version": 2}` (*Telekinesis*,
+///   `N = 1..=u8::MAX`) -> `Operation::ProhibitNextUntap { target: 0, steps: N }`.
+///
+/// Fails closed on event-bound cards (`$event.damaged_permanent`,
+/// `$event.block_counterpart`, `$event.permanent_object`), source-bound cards
+/// (`$source.zone_object`), target-group bindings (`$target_group.*`),
+/// player-scoped sets (`player` + `scope`), and attacking-creature sets
+/// (`attacking_creatures_next_untap_version`).
+pub(crate) fn lower_prohibit_next_untap(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    require_v6(ctx, "prohibit_next_untap")?;
+
+    if map.contains_key("attacking_creatures_next_untap_version") {
+        return Err(err(
+            "prohibit_next_untap with `attacking_creatures_next_untap_version` requires a set-based untap prohibition Operation",
+        ));
+    }
+    if map.contains_key("player") || map.contains_key("scope") {
+        let scope = str_field(map, "scope").unwrap_or("unknown");
+        return Err(err(format!(
+            "prohibit_next_untap player-scoped set (`scope: {scope}`) requires a player/set untap prohibition Operation"
+        )));
+    }
+
+    let steps = if map.contains_key("controller_untap_step_count") {
+        require_exact_keys(
+            map,
+            &[
+                "op",
+                "card",
+                "controller_untap_step_count",
+                "schema_version",
+            ],
+            "prohibit_next_untap",
+        )?;
+        match map.get("schema_version").and_then(Value::as_u64) {
+            Some(2) => {}
+            _ => {
+                return Err(err(
+                    "prohibit_next_untap with `controller_untap_step_count` requires `schema_version: 2`",
+                ));
+            }
+        }
+        let raw = map
+            .get("controller_untap_step_count")
+            .and_then(Value::as_u64)
+            .ok_or_else(|| {
+                err("prohibit_next_untap `controller_untap_step_count` must be a positive integer")
+            })?;
+        let parsed = u8::try_from(raw).map_err(|_| {
+            err(format!(
+                "prohibit_next_untap `controller_untap_step_count` {raw} exceeds u8::MAX"
+            ))
+        })?;
+        if parsed == 0 {
+            return Err(err(
+                "prohibit_next_untap `controller_untap_step_count` must be positive",
+            ));
+        }
+        parsed
+    } else {
+        require_exact_keys(map, &["op", "card"], "prohibit_next_untap")?;
+        1
+    };
+
+    let card = str_field(map, "card")
+        .ok_or_else(|| err("prohibit_next_untap requires a string `card` binding"))?;
+    match card {
+        "$target.0" => {
+            if targets.len() != 1 {
+                return Err(err(format!(
+                    "prohibit_next_untap requires exactly 1 target requirement, got {}",
+                    targets.len()
+                )));
+            }
+            Ok(Operation::ProhibitNextUntap { target: 0, steps })
+        }
+        "$source.zone_object" | "$source" => Err(err(format!(
+            "prohibit_next_untap source binding `{card}` requires a source-targeted untap prohibition Operation (target is non-optional u8)"
+        ))),
+        other if other.starts_with("$event.") => Err(err(format!(
+            "prohibit_next_untap event binding `{other}` is not representable on Operation::ProhibitNextUntap {{ target: u8, steps: u8 }}"
+        ))),
+        other if other.starts_with("$target_group.") => Err(err(format!(
+            "prohibit_next_untap target-group binding `{other}` requires clause target-group index mapping"
+        ))),
+        other => Err(err(format!(
+            "prohibit_next_untap has unsupported card binding `{other}`"
+        ))),
+    }
+}
+
+/// Fail-closed handler for `prohibit_untap` (0 exact corpus rows; corpus uses
+/// `prohibit_next_untap` [66]).
+pub(crate) fn lower_prohibit_untap(
+    _ctx: &LoweringContext<'_>,
+    _map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    Err(err(
+        "opcode `prohibit_untap` is not supported; use `prohibit_next_untap` for Operation::ProhibitNextUntap",
+    ))
+}
+
+/// Fail-closed handler for `does_not_untap` (0 exact corpus rows; continuous
+/// static untap-step prohibition has no `Operation::*` variant).
+pub(crate) fn lower_does_not_untap(
+    _ctx: &LoweringContext<'_>,
+    _map: &Map<String, Value>,
+    _targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    Err(err(
+        "opcode `does_not_untap` requires a static untap-prohibition layer rule, not an Operation variant",
+    ))
+}
+
+// ============================================================================
+// Unit tests
+// ============================================================================
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    fn as_map(value: &Value) -> &Map<String, Value> {
+        value.as_object().expect("expected JSON object")
+    }
+
+    fn make_ctx_data(
+        event: &str,
+        active_zone: &str,
+        capabilities: Vec<&str>,
+        effect: Value,
+    ) -> (CardRecord, CardProgram) {
+        let face = FaceIR {
+            face_id: "front".to_string(),
+            name: "Test Card".to_string(),
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "00000000-0000-0000-0000-000000000001".to_string(),
+            name: "Test Card".to_string(),
+            layout: "normal".to_string(),
+            ..Default::default()
+        };
+        let ability = AbilityIR {
+            key: "a0".to_string(),
+            ability_id: "a0".to_string(),
+            face_id: Some("front".to_string()),
+            event: event.to_string(),
+            active_zone: active_zone.to_string(),
+            capability_dependencies: capabilities.into_iter().map(str::to_string).collect(),
+            effects: vec![effect],
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: record.oracle_id.clone(),
+            faces: vec![face],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    #[test]
+    fn prohibit_next_untap_lowers_plain_and_telekinesis_shapes() {
+        let plain = json!({ "op": "prohibit_next_untap", "card": "$target.0" });
+        let multi = json!({
+            "op": "prohibit_next_untap",
+            "card": "$target.0",
+            "controller_untap_step_count": 2,
+            "schema_version": 2,
+        });
+        let (rec, prog) =
+            make_ctx_data("permanent.enter.self", "battlefield", vec![], plain.clone());
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let targets = [TargetRequirement::Creature];
+        let mut derivs = Vec::new();
+
+        assert_eq!(
+            lower_prohibit_next_untap(&ctx, as_map(&plain), &targets, &mut derivs).unwrap(),
+            Operation::ProhibitNextUntap {
+                target: 0,
+                steps: 1,
+            }
+        );
+        assert_eq!(
+            lower_prohibit_next_untap(&ctx, as_map(&multi), &targets, &mut derivs).unwrap(),
+            Operation::ProhibitNextUntap {
+                target: 0,
+                steps: 2,
+            }
+        );
+
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_prohibit_next_untap(&ctx_v5, as_map(&plain), &targets, &mut derivs).is_err());
+        assert!(lower_prohibit_next_untap(&ctx, as_map(&plain), &[], &mut derivs).is_err());
+        let two_targets = [TargetRequirement::Creature, TargetRequirement::Creature];
+        assert!(
+            lower_prohibit_next_untap(&ctx, as_map(&plain), &two_targets, &mut derivs).is_err()
+        );
+    }
+
+    #[test]
+    fn prohibit_next_untap_fails_closed_on_unrepresentable_corpus_shapes() {
+        let (rec, prog) = make_ctx_data("permanent.enter.self", "battlefield", vec![], json!({}));
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let targets = [TargetRequirement::Creature];
+        let mut derivs = Vec::new();
+
+        for bad in [
+            json!({ "op": "prohibit_next_untap", "card": "$event.damaged_permanent" }),
+            json!({ "op": "prohibit_next_untap", "card": "$event.block_counterpart" }),
+            json!({ "op": "prohibit_next_untap", "card": "$event.permanent_object" }),
+            json!({ "op": "prohibit_next_untap", "card": "$source.zone_object" }),
+            json!({ "op": "prohibit_next_untap", "card": "$target_group.clause_0.0" }),
+            json!({ "op": "prohibit_next_untap", "player": "$target.0", "schema_version": 2, "scope": "lands" }),
+            json!({ "op": "prohibit_next_untap", "attacking_creatures_next_untap_version": 1 }),
+            json!({ "op": "prohibit_next_untap", "card": "$target.0", "controller_untap_step_count": 0, "schema_version": 2 }),
+            json!({ "op": "prohibit_next_untap", "card": "$target.0", "controller_untap_step_count": 256, "schema_version": 2 }),
+            json!({ "op": "prohibit_next_untap", "card": "$target.0", "controller_untap_step_count": 2, "schema_version": 1 }),
+        ] {
+            assert!(
+                lower_prohibit_next_untap(&ctx, as_map(&bad), &targets, &mut derivs).is_err(),
+                "expected fail-closed error for {bad}"
+            );
+        }
+    }
+}

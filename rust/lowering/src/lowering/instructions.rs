@@ -20,14 +20,14 @@ use _np_rules_native::game::artifacts::TokenDefinition;
 use super::context::{LoweringContext, LoweringResult, err, str_field};
 pub use super::quantities::lower_counter_kind;
 
-mod control_stack_turns;
-mod counters_tokens;
-mod damage_life;
+pub(crate) mod control_stack_turns;
+pub(crate) mod counters_tokens;
+pub(crate) mod damage_life;
 mod helpers;
-mod library_hand;
-mod modifiers_keywords;
-mod permanent_state;
-mod zone_moves;
+pub(crate) mod library_hand;
+pub(crate) mod modifiers_keywords;
+pub(crate) mod permanent_state;
+pub(crate) mod zone_moves;
 
 use control_stack_turns::{
     lower_add_one_mana,
@@ -161,7 +161,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     (
         "return_graveyard_targets_to_owner_hand",
-        super::w9_gy_exact_ops::lower_return_graveyard_targets_to_owner_hand,
+        crate::lowering::instructions::zone_moves::graveyard_return_gy_exact_ops::lower_return_graveyard_targets_to_owner_hand,
     ),
     ("exile", lower_exile),
     ("exile_permanent", lower_exile_permanent),
@@ -179,7 +179,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     ("reanimate", lower_reanimate),
     ("reanimate_targets", lower_reanimate_targets),
-    ("unearth", super::w7_inst_graveyard_mill::lower_unearth),
+    ("unearth", zone_moves::unearth::lower_unearth),
     ("self_zone_move", lower_self_zone_move),
     ("shuffle_into_library", lower_shuffle_into_library),
     (
@@ -214,7 +214,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     // Tap / untap / regenerate / combat declaration restrictions
     ("tap", lower_tap),
     ("untap", lower_untap),
-    ("untap_targets", super::w9_combat_extra::lower_untap_targets),
+    ("untap_targets", permanent_state::untap::lower_untap_targets),
     ("regenerate", lower_regenerate),
     (
         "grant_declaration_restriction_until_end_of_turn",
@@ -338,116 +338,116 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     ("choose_mana", super::batch_ops::lower_choose_mana),
     // Wave 9 lowered opcodes (new registrations)
-    ("become_monarch", super::w9_misc_tail::lower_become_monarch),
-    ("endure", super::w9_misc_tail::lower_endure),
+    ("become_monarch", crate::lowering::instructions::control_stack_turns::monarch_misc_tail::lower_become_monarch),
+    ("endure", crate::lowering::instructions::counters_tokens::endure::lower_endure),
     ("prohibit_next_untap", lower_prohibit_next_untap_with_w7),
     (
         "etb_hand_exile_until_ltb_return",
-        super::w9_hand_inspection::lower_etb_hand_exile_until_ltb_return,
+        super::linked_exile::hand::lower_etb_hand_exile_until_ltb_return,
     ),
-    ("exile_all", super::w9_bounce_exile_destroy::lower_exile_all),
+    ("exile_all", zone_moves::exile::lower_exile_all),
     (
         "return_to_hand",
-        super::w9_bounce_exile_destroy::lower_return_to_hand,
+        zone_moves::bounce::lower_return_to_hand,
     ),
     (
         "return_all",
-        super::w9_bounce_exile_destroy::lower_return_all,
+        zone_moves::bounce::lower_return_all,
     ),
-    ("sacrifice", super::w9_bounce_exile_destroy::lower_sacrifice),
-    ("tuck", super::w9_bounce_exile_destroy::lower_tuck),
+    ("sacrifice", zone_moves::sacrifice::lower_sacrifice),
+    ("tuck", zone_moves::tuck::lower_tuck),
     (
         "return_from_graveyard",
-        super::w9_reanimate_gy::lower_return_from_graveyard,
+        crate::lowering::instructions::zone_moves::graveyard_return_reanimate_gy::lower_return_from_graveyard,
     ),
     (
         "exile_graveyard",
-        super::w9_reanimate_gy::lower_exile_graveyard,
+        crate::lowering::instructions::zone_moves::exile_reanimate_gy::lower_exile_graveyard,
     ),
     (
         "exile_from_graveyard",
-        super::w9_reanimate_gy::lower_exile_from_graveyard,
+        crate::lowering::instructions::zone_moves::exile_reanimate_gy::lower_exile_from_graveyard,
     ),
     (
         "mill_and_return",
-        super::w9_reanimate_gy::lower_mill_and_return,
+        crate::lowering::instructions::zone_moves::graveyard_return_reanimate_gy::lower_mill_and_return,
     ),
     (
         "modify_stats",
-        super::w9_damage_modifiers::lower_source_or_target_stats_w9,
+        modifiers_keywords::stat_changes::lower_source_or_target_stats_w9,
     ),
     (
         "modify_source",
-        super::w9_damage_modifiers::lower_source_or_target_stats_w9,
+        modifiers_keywords::stat_changes::lower_source_or_target_stats_w9,
     ),
     (
         "modify_selection",
-        super::w9_damage_modifiers::lower_selection_modifier_w9,
+        modifiers_keywords::stat_changes::lower_selection_modifier_w9,
     ),
     (
         "grant_keyword",
-        super::w9_damage_modifiers::lower_grant_keyword_w9,
+        modifiers_keywords::type_grants::lower_grant_keyword_w9,
     ),
     (
         "damage_each_creature",
-        super::w9_damage_modifiers::lower_damage_batch_w9,
+        damage_life::scoped_damage::lower_damage_batch_w9,
     ),
     (
         "damage_batch",
-        super::w9_damage_modifiers::lower_damage_batch_w9,
+        damage_life::scoped_damage::lower_damage_batch_w9,
     ),
-    ("fixed_bolster", super::w9_counters_sets::lower_bolster),
-    ("bolster", super::w9_counters_sets::lower_bolster),
+    ("fixed_bolster", counters_tokens::bolster::lower_bolster),
+    ("bolster", counters_tokens::bolster::lower_bolster),
     (
         "fixed_self_counter_keyword_action",
-        super::w9_counters_sets::lower_adapt,
+        counters_tokens::adapt::lower_adapt,
     ),
-    ("adapt", super::w9_counters_sets::lower_adapt),
+    ("adapt", counters_tokens::adapt::lower_adapt),
     (
         "place_counter_batch",
-        super::w9_counters_sets::lower_place_counter_batch,
+        counters_tokens::sets::lower_place_counter_batch,
     ),
     (
         "place_counters_on_targets",
-        super::w9_counters_sets::lower_place_counters_on_targets,
+        counters_tokens::sets::lower_place_counters_on_targets,
     ),
     (
         "create_token_batch",
-        super::w9_tokens_batch::lower_create_token_batch,
+        counters_tokens::token_batch::lower_create_token_batch,
     ),
     (
         "create_token_copy",
-        super::w9_tokens_batch::lower_create_token_copy,
+        super::tokens::copy_overrides::lower_create_token_copy,
     ),
     (
         "copy_stack_item",
-        super::w9_exact_copy_phase_ops::lower_copy_stack_item,
+        crate::lowering::instructions::control_stack_turns::copy::lower_copy_stack_item,
     ),
     ("phase_out_permanent", lower_phase_out_permanent_with_w7),
     (
         "create_distributed_tokens",
-        super::w9_tokens_batch::lower_create_distributed_tokens,
+        counters_tokens::token_batch::lower_create_distributed_tokens,
     ),
-    ("amass", super::w9_counters_sets::lower_amass),
+    ("amass", counters_tokens::amass::lower_amass),
     (
         "remove_counters",
-        super::w9_counters_sets::lower_remove_counters,
+        counters_tokens::transfer::lower_remove_counters,
     ),
     (
         "move_counters",
-        super::w9_counters_sets::lower_move_counters,
+        counters_tokens::transfer::lower_move_counters,
     ),
     (
         "move_fixed_counter",
-        super::w9_counters_sets::lower_move_counters,
+        counters_tokens::transfer::lower_move_counters,
     ),
     (
         "double_counters",
-        super::w9_counters_sets::lower_double_counters,
+        counters_tokens::transfer::lower_double_counters,
     ),
     (
         "double_counters_on_targets",
-        super::w9_counters_sets::lower_double_counters,
+        counters_tokens::transfer::lower_double_counters,
     ),
     ("death_return_with_counter", lower_death_return_with_counter),
     ("populate", lower_populate),
@@ -456,7 +456,7 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ("choose_damage_source", lower_choose_damage_source),
     (
         "copy_until_end_of_turn",
-        super::w9_copy_clone_phase::lower_become_copy,
+        crate::lowering::tokens::copy_source_copy_clone_phase::lower_become_copy,
     ),
     ("prepare_source", lower_prepare_source),
     (
@@ -464,32 +464,32 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
         lower_add_types_until_end_of_turn_adapter,
     ),
     // Wave 7O: register closed w9_combat_extra lowerers (CR 701.38/701.29/701.60/701.34)
-    ("goad", super::w9_combat_extra::lower_goad),
-    ("detain", super::w9_combat_extra::lower_detain),
-    ("detain_permanents", super::w9_combat_extra::lower_detain),
-    ("suspect", super::w9_combat_extra::lower_suspect),
-    ("suspect_permanent", super::w9_combat_extra::lower_suspect),
-    ("manifest", super::w9_combat_extra::lower_manifest),
-    ("manifest_card", super::w9_combat_extra::lower_manifest),
-    ("connive", super::w9_combat_extra::lower_connive),
+    ("goad", permanent_state::goad::lower_goad),
+    ("detain", permanent_state::detain::lower_detain),
+    ("detain_permanents", permanent_state::detain::lower_detain),
+    ("suspect", permanent_state::suspect::lower_suspect),
+    ("suspect_permanent", permanent_state::suspect::lower_suspect),
+    ("manifest", library_hand::manifest::lower_manifest),
+    ("manifest_card", library_hand::manifest::lower_manifest),
+    ("connive", library_hand::connive::lower_connive),
     // Wave 7I integrated handlers (new OPCODE_TABLE entries; zero duplicates)
     (
         "put_hand_cards_on_library_top",
-        super::w9_misc_tail::lower_put_hand_cards_on_library_top,
+        crate::lowering::instructions::library_hand::top_order_misc_tail::lower_put_hand_cards_on_library_top,
     ),
-    ("fabricate", super::w7_inst_misc_tail::lower_fabricate),
+    ("fabricate", crate::lowering::instructions::counters_tokens::fabricate::lower_fabricate),
     (
         "move_if_in_zone",
-        super::w7_inst_misc_tail::lower_move_if_in_zone,
+        crate::lowering::instructions::zone_moves::conditional::lower_move_if_in_zone,
     ),
-    ("tap_targets", super::w7_inst_combat_tap::lower_tap_targets),
+    ("tap_targets", crate::lowering::instructions::permanent_state::tap::lower_tap_targets),
     (
         "choose_untap_lands",
-        super::w7_inst_combat_tap::lower_choose_untap_lands,
+        crate::lowering::instructions::permanent_state::tap::lower_choose_untap_lands,
     ),
     (
         "opponent_choose_lone_blocker",
-        super::w7_inst_combat_tap::lower_opponent_choose_lone_blocker,
+        crate::lowering::combat_restrictions::blocker_choice::lower_opponent_choose_lone_blocker,
     ),
     (
         "require_blocking_this_combat",
@@ -497,211 +497,211 @@ const OPCODE_TABLE: &[(&str, Handler)] = &[
     ),
     (
         "temporary_protected_attack_payment",
-        super::w7_inst_combat_tap::lower_temporary_protected_attack_payment,
+        crate::lowering::combat_restrictions::attack_payments::lower_temporary_protected_attack_payment,
     ),
     (
         "offer_optional_counter_placement",
-        super::w7_inst_counters::lower_offer_optional_counter_placement,
+        crate::lowering::instructions::counters_tokens::placement_counters::lower_offer_optional_counter_placement,
     ),
     (
         "counter_all_subtype",
-        super::w7_inst_counters::lower_counter_all_subtype,
+        crate::lowering::instructions::counters_tokens::placement_counters::lower_counter_all_subtype,
     ),
     (
         "exile_permanent_targets",
-        super::w7_inst_exile_phase::lower_exile_permanent_targets,
+        crate::lowering::instructions::zone_moves::exile_exile_phase::lower_exile_permanent_targets,
     ),
     (
         "return_permanent_targets_to_owner_hand",
-        super::w7_inst_exile_phase::lower_return_permanent_targets_to_owner_hand,
+        crate::lowering::instructions::zone_moves::bounce_exile_phase::lower_return_permanent_targets_to_owner_hand,
     ),
     (
         "fixed_hand_inspection",
-        super::w7_inst_draw_hand::lower_fixed_hand_inspection_delegate,
+        crate::lowering::instructions::library_hand::inspection_draw_hand::lower_fixed_hand_inspection_delegate,
     ),
     (
         "choose_champion_exile",
-        super::w7_inst_exile_phase::lower_choose_champion_exile,
+        crate::lowering::linked_exile::hideaway::lower_choose_champion_exile,
     ),
     (
         "return_champion_exile",
-        super::w7_inst_exile_phase::lower_return_champion_exile,
+        crate::lowering::linked_exile::hideaway::lower_return_champion_exile,
     ),
     (
         "hideaway_linked_play",
-        super::w7_inst_exile_phase::lower_hideaway_linked_play,
+        crate::lowering::linked_exile::hideaway::lower_hideaway_linked_play,
     ),
     (
         "choose_target_player_graveyard_exile",
-        super::w7_inst_exile_phase::lower_choose_target_player_graveyard_exile,
+        crate::lowering::instructions::zone_moves::exile_exile_phase::lower_choose_target_player_graveyard_exile,
     ),
     (
         "exile_until_nonland_then_cast",
-        super::w7_inst_exile_phase::lower_exile_until_nonland_then_cast,
+        crate::lowering::cast_permissions::impulse_exile_phase::lower_exile_until_nonland_then_cast,
     ),
     (
         "exile_until_instant_or_sorcery",
-        super::w7_inst_exile_phase::lower_exile_until_instant_or_sorcery,
+        crate::lowering::cast_permissions::impulse_exile_phase::lower_exile_until_instant_or_sorcery,
     ),
     (
         "exile_public_graveyard_card_branch",
-        super::w7_inst_exile_phase::lower_exile_public_graveyard_card_branch,
+        crate::lowering::instructions::zone_moves::exile_exile_phase::lower_exile_public_graveyard_card_branch,
     ),
     (
         "linked_borg_assimilation",
-        super::w7_inst_exile_phase::lower_linked_borg_assimilation,
+        crate::lowering::linked_exile::assimilation::lower_linked_borg_assimilation,
     ),
     (
         "exile_graveyard_cards_and_cast_copies",
-        super::w7_inst_exile_phase::lower_exile_graveyard_cards_and_cast_copies,
+        crate::lowering::instructions::zone_moves::exile_exile_phase::lower_exile_graveyard_cards_and_cast_copies,
     ),
     (
         "exile_opponents_graveyards_for_turn_cast",
-        super::w7_inst_exile_phase::lower_exile_opponents_graveyards_for_turn_cast,
+        crate::lowering::instructions::zone_moves::exile_exile_phase::lower_exile_opponents_graveyards_for_turn_cast,
     ),
     (
         "destroy_targets",
-        super::w7_inst_removal_sac::lower_destroy_targets,
+        crate::lowering::instructions::zone_moves::destruction_removal_sac::lower_destroy_targets,
     ),
     (
         "give_control",
-        super::w7_inst_control_attach::lower_give_control,
+        super::gain_control::transfer::lower_give_control,
     ),
     (
         "exchange_permanent_control",
-        super::w7_inst_control_attach::lower_exchange_permanent_control,
+        super::gain_control::transfer::lower_exchange_permanent_control,
     ),
     (
         "restore_owner_control",
-        super::w7_inst_control_attach::lower_restore_owner_control,
+        super::gain_control::transfer::lower_restore_owner_control,
     ),
     (
         "control_next_turn",
-        super::w7_inst_control_attach::lower_control_next_turn,
+        control_stack_turns::turn_control::lower_control_next_turn,
     ),
     (
         "create_compiled_emblem",
-        super::w7_inst_flow_special::lower_create_compiled_emblem,
+        crate::lowering::instructions::control_stack_turns::emblems::lower_create_compiled_emblem,
     ),
     (
         "schedule_fixed_object_action",
-        super::w7_inst_flow_special::lower_schedule_fixed_object_action,
+        crate::lowering::delayed_trigger::scheduled_actions::lower_schedule_fixed_object_action,
     ),
-    ("win_game", super::w9_misc_tail::lower_win_game),
+    ("win_game", crate::lowering::instructions::control_stack_turns::outcome_misc_tail::lower_win_game),
     (
         "grant_next_spell_cost_reduction",
-        super::w7_inst_flow_special::lower_grant_next_spell_cost_reduction,
+        crate::lowering::costs::reductions::lower_grant_next_spell_cost_reduction,
     ),
     (
         "time_travel",
-        super::w7_inst_flow_special::lower_time_travel,
+        crate::lowering::instructions::counters_tokens::time_travel::lower_time_travel,
     ),
     (
         "grant_cast_cascade",
-        super::w7_inst_flow_special::lower_grant_cast_cascade,
+        crate::lowering::cast_permissions::next_spell::lower_grant_cast_cascade,
     ),
     (
         "grant_next_spell_payment",
-        super::w7_inst_flow_special::lower_grant_next_spell_payment,
+        crate::lowering::cast_permissions::next_spell::lower_grant_next_spell_payment,
     ),
     (
         "set_life_total",
-        super::w7_inst_life::lower_set_life_total_gap_w7,
+        crate::lowering::instructions::damage_life::life_changes_life::lower_set_life_total_gap_w7,
     ),
     (
         "gain_control_set",
-        super::w7_inst_life::lower_gain_control_set_gap_w7,
+        crate::lowering::gain_control::transfer_life::lower_gain_control_set_gap_w7,
     ),
     (
         "exchange_two_life_totals",
-        super::w7_inst_life::lower_exchange_two_life_totals_gap_w7,
+        crate::lowering::instructions::damage_life::life_changes_life::lower_exchange_two_life_totals_gap_w7,
     ),
     (
         "cumulative_upkeep_life",
-        super::w7_inst_life::lower_cumulative_upkeep_life_gap_w7,
+        crate::lowering::instructions::control_stack_turns::outcome_life::lower_cumulative_upkeep_life_gap_w7,
     ),
-    ("lose_game", super::w7_inst_life::lower_lose_game_gap_w7),
+    ("lose_game", crate::lowering::instructions::control_stack_turns::outcome_life::lower_lose_game_gap_w7),
     (
         "exchange_life_and_source_characteristic",
-        super::w7_inst_life::lower_exchange_life_and_source_characteristic_gap_w7,
+        crate::lowering::instructions::damage_life::life_changes_life::lower_exchange_life_and_source_characteristic_gap_w7,
     ),
     (
         "tap_any_number_creatures_gain_life",
-        super::w7_inst_life::lower_tap_any_number_creatures_gain_life_gap_w7,
+        crate::lowering::instructions::damage_life::life_changes_life::lower_tap_any_number_creatures_gain_life_gap_w7,
     ),
     (
         "choose_creature_type",
-        super::w8_inst_emblems_choice::lower_choose_creature_type,
+        crate::lowering::choose_option::designations::lower_choose_creature_type,
     ),
     (
         "choose_target_basic_land_type",
-        super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode,
+        super::choose_option::modes::lower_unsupported_modal_choice_opcode,
     ),
     (
         "choose_permanents_to_keep_by_type",
-        super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode,
+        super::choose_option::modes::lower_unsupported_modal_choice_opcode,
     ),
     (
         "retarget_stack_item",
-        super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode,
+        super::choose_option::modes::lower_unsupported_modal_choice_opcode,
     ),
     (
         "all_player_turn_rule",
-        super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode,
+        super::choose_option::modes::lower_unsupported_modal_choice_opcode,
     ),
     (
         "public_planar_vote",
-        super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode,
+        super::choose_option::modes::lower_unsupported_modal_choice_opcode,
     ),
     (
         "choose_control_recipient",
-        super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode,
+        super::choose_option::modes::lower_unsupported_modal_choice_opcode,
     ),
     (
         "choose_card_name",
-        super::w7_inst_modal_choice::lower_unsupported_modal_choice_opcode,
+        super::choose_option::modes::lower_unsupported_modal_choice_opcode,
     ),
     (
         "prohibit_casting_until_end_of_turn",
-        super::w7_inst_modifiers_pump::lower_prohibit_casting_until_end_of_turn_fail_closed,
+        crate::lowering::cast_permissions::restrictions::lower_prohibit_casting_until_end_of_turn_fail_closed,
     ),
     (
         "add_subtype",
-        super::w7_inst_modifiers_pump::lower_add_subtype_fail_closed,
+        crate::lowering::instructions::modifiers_keywords::type_grants_modifiers_pump::lower_add_subtype_fail_closed,
     ),
     (
         "slaughter_the_strong_keep_power",
-        super::w7_inst_modifiers_pump::lower_slaughter_the_strong_fail_closed,
+        crate::lowering::choose_option::keep_permanents::lower_slaughter_the_strong_fail_closed,
     ),
     (
         "exile_death_then_create_linked_copy",
-        super::w7_inst_tokens_transform::lower_exile_death_then_create_linked_copy,
+        crate::lowering::linked_exile::death_copy::lower_exile_death_then_create_linked_copy,
     ),
     // Wave 8N: strictly lossless wheel discard-hands handler (reduction=none, offset=0)
     (
         "discard_hands_then_draw",
-        super::w7_inst_draw_hand::lower_discard_hands_then_draw_none,
+        crate::lowering::instructions::library_hand::discard_draw_hand::lower_discard_hands_then_draw_none,
     ),
     (
         "offer_modular_counter_transfer",
-        super::w8_s01_keywords::lower_offer_modular_counter_transfer,
+        crate::lowering::instructions::counters_tokens::transfer_s01_keywords::lower_offer_modular_counter_transfer,
     ),
     (
         "choose_myriad_token_destinations",
-        super::w8_s01_keywords::lower_choose_myriad_token_destinations,
+        crate::lowering::tokens::myriad_s01_keywords::lower_choose_myriad_token_destinations,
     ),
     (
         "choose_fixed_attacking_token_destinations",
-        super::w9_tokens_batch::lower_choose_fixed_attacking_token_destinations,
+        super::tokens::myriad::lower_choose_fixed_attacking_token_destinations,
     ),
     (
         "choose_attacking_token_destinations",
-        super::w9_tokens_batch::lower_choose_attacking_token_destinations,
+        super::tokens::myriad::lower_choose_attacking_token_destinations,
     ),
-    ("extort", super::w8_s01_keywords::lower_extort),
+    ("extort", crate::lowering::triggers::spell_cast::extort::lower_extort),
     (
         "recycle_graveyards_into_libraries",
-        super::w9_gy_exact_ops::lower_recycle_graveyards_into_libraries,
+        crate::lowering::instructions::library_hand::recycle_gy_exact_ops::lower_recycle_graveyards_into_libraries,
     ),
 ];
 
@@ -768,7 +768,7 @@ pub fn lower_instruction_with_groups(
             .ok_or_else(|| err("effect instruction lacks a string `op` field"))?;
         match op {
             "return_permanent_targets_to_owner_hand" => {
-                return super::w8_bounce_multi::lower_return_permanent_targets_with_group(
+                return crate::lowering::instructions::zone_moves::bounce_bounce_multi::lower_return_permanent_targets_with_group(
                     ctx,
                     map,
                     targets,
@@ -779,7 +779,7 @@ pub fn lower_instruction_with_groups(
             "apply_source_characteristics_until_end_of_turn"
                 if str_field(map, "cards") == Some("$targets") =>
             {
-                return super::w8_inst_modify_multi::lower_multi_target_modifier_with_group(
+                return crate::lowering::instructions::modifiers_keywords::stat_changes_modify_multi::lower_multi_target_modifier_with_group(
                     map,
                     targets,
                     target_groups,
@@ -787,7 +787,7 @@ pub fn lower_instruction_with_groups(
                 );
             }
             "place_counters_on_targets" => {
-                return super::w9_counters_sets::lower_place_counters_on_targets_with_group(
+                return counters_tokens::sets::lower_place_counters_on_targets_with_group(
                     ctx,
                     map,
                     targets,

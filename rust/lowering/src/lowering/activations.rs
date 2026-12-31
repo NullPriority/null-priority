@@ -8,10 +8,10 @@ mod catalog;
 mod equipment;
 mod granted;
 mod keywords;
-mod mana;
+pub mod mana;
 mod pricing;
 mod requirements;
-mod selected_costs;
+pub(crate) mod selected_costs;
 mod zone_returns;
 
 use serde_json::{Map, Value, json};
@@ -201,7 +201,7 @@ pub fn lower_activation(
             return lower_catalogless_granted_with_choices(ability, cost_map, &supplemental)
                 .map(Some);
         }
-        return super::w9_activation_granted::lower_catalogless_granted_activation(ctx, ability);
+        return granted::lower_catalogless_granted_activation(ctx, ability);
     }
 
     if catalogs.len() != 1 {
@@ -585,7 +585,7 @@ pub fn lower_activation(
                     && !is_supplemental_mana_candidate))
         {
             if !graveyard && flags.mana_ability {
-                match super::w7_inst_mana::try_lower_w8_mana_condition(ctx.schema_version, raw) {
+                match crate::lowering::activations::mana::conditions::try_lower_w8_mana_condition(ctx.schema_version, raw) {
                     Some(Ok(spec)) => {
                         w8_mana_activation = Some(spec);
                     }
@@ -928,7 +928,7 @@ pub fn lower_activation(
             && !flags.sorcery_speed
             && ability.target_schema.is_none()
         {
-            let activation = super::w7_inst_mana::lower_tap_free_mana_activation(
+            let activation = crate::lowering::activations::mana::non_tap::lower_tap_free_mana_activation(
                 ctx.schema_version,
                 raw,
                 &ability.effects,

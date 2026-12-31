@@ -243,11 +243,11 @@ pub(super) fn command_owner_battlefield_return_carrier(
 pub(super) fn parse_pending_energy_activation_cost(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
-) -> LoweringResult<crate::lowering::w8_energy_payment::ActivationEnergyCostSpec> {
+) -> LoweringResult<crate::lowering::costs::energy::ActivationEnergyCostSpec> {
     let cost_schema = ability.cost_schema.as_ref().ok_or_else(|| {
         LoweringError::native("energy_payment activation requires ability.cost_schema")
     })?;
-    crate::lowering::w8_energy_payment::parse_activation_energy_cost_spec(ctx.schema_version, cost_schema)
+    crate::lowering::costs::energy::parse_activation_energy_cost_spec(ctx.schema_version, cost_schema)
 }
 
 /// Lowering helper delegating `announced_x_symbols` validation to
@@ -256,7 +256,7 @@ pub(super) fn parse_pending_energy_activation_cost(
 pub(super) fn parse_pending_announced_x_activation_cost(
     ctx: &LoweringContext<'_>,
     ability: &AbilityIR,
-) -> LoweringResult<crate::lowering::w8_ext_x_costs::AnnouncedXActivationCostSpec> {
+) -> LoweringResult<crate::lowering::costs::announced_x::AnnouncedXActivationCostSpec> {
     let cost_schema = ability
         .cost_schema
         .as_ref()
@@ -266,7 +266,7 @@ pub(super) fn parse_pending_announced_x_activation_cost(
                 "announced_x_symbols activation requires an object ability.cost_schema",
             )
         })?;
-    crate::lowering::w8_ext_x_costs::parse_announced_x_activation_cost(ctx.schema_version, cost_schema)
+    crate::lowering::costs::announced_x::parse_announced_x_activation_cost(ctx.schema_version, cost_schema)
 }
 
 #[allow(clippy::too_many_arguments)]

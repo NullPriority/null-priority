@@ -6,6 +6,17 @@
 //! Ported from `scripts/native_pack/cast_permissions.py` and the closed
 //! casting-keyword / lifecycle / face-down specifications in `quorune/`.
 
+pub(crate) mod cipher;
+pub(crate) mod destination;
+pub(crate) mod graveyard_graveyard_hand_ext;
+pub(crate) mod impulse;
+pub(crate) mod impulse_exile_phase;
+pub(crate) mod next_spell;
+pub(crate) mod restrictions;
+pub(crate) mod static_rules;
+
+pub(crate) mod graveyard;
+
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
@@ -37,7 +48,7 @@ use _np_rules_native::game::artifacts::selected_cost::{
     PayerAccess, SelectedCost, SelectedOperation, SourceRelation,
 };
 use _np_rules_native::game::artifacts::{AbilityKind, CardType, Keyword, ManaColor, ManaCost};
-use _np_rules_native::game::effects::w9_static_permissions::{
+use _np_rules_native::game::effects::static_permissions::{
     HANDLER_ADDITIONAL_LAND_PLAY, HANDLER_ADDITIONAL_LAND_PLAY_ALL_PLAYERS,
     HANDLER_LAND_PLAY_OWN_GRAVEYARD, HANDLER_LIBRARY_TOP_VISIBILITY,
     HANDLER_OPENING_HAND_BATTLEFIELD, LandPlayScope, LibraryTopScope, LibraryTopVisibility,

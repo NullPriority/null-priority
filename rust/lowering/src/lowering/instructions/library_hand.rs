@@ -1,5 +1,34 @@
 //! Library manipulation (scry, surveil, mill, explore, search, impulse, reveal) and hand/discard ops.
 
+pub(crate) mod discard_draw_hand;
+pub(crate) mod discard_lib_impulsive;
+pub(crate) mod draw_mill_draw_life;
+pub(crate) mod inspection_draw_hand;
+pub(crate) mod inspection_hand_inspection;
+pub(crate) mod manifest_tokens_transform;
+pub(crate) mod mill_mill_draw_life;
+pub(crate) mod recycle_graveyard_hand_ext;
+pub(crate) mod recycle_gy_exact_ops;
+pub(crate) mod search_flow_special;
+pub(crate) mod search_search_library_emit;
+pub(crate) mod search_search_library_ext;
+pub(crate) mod selection_hand_inspection;
+pub(crate) mod selection_lib_impulsive;
+pub(crate) mod top_order_misc_tail;
+
+pub(crate) mod connive;
+pub(crate) mod discard;
+pub(crate) mod draw;
+pub(crate) mod explore;
+pub(crate) mod inspection;
+pub(crate) mod land_filter;
+pub(crate) mod manifest;
+pub(crate) mod mill;
+pub(crate) mod recycle;
+pub(crate) mod search;
+pub(crate) mod selection;
+pub(crate) mod top_order;
+
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
@@ -53,7 +82,7 @@ pub(super) fn lower_discard_whole_hands_w9_fallback(
 ) -> LoweringResult<Operation> {
     match super::super::move_ops::lower_discard_whole_hands(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w9_life_discard_draw::lower_discard_whole_hands_w9(
+        Err(existing_err) => discard::lower_discard_whole_hands_w9(
             ctx,
             map,
             targets,
@@ -71,7 +100,7 @@ pub(super) fn lower_discard_hands_w9_fallback(
 ) -> LoweringResult<Operation> {
     match super::super::move_ops::lower_discard_hands(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w9_life_discard_draw::lower_discard_whole_hands_w9(
+        Err(existing_err) => discard::lower_discard_whole_hands_w9(
             ctx,
             map,
             targets,
@@ -111,7 +140,7 @@ pub(super) fn lower_scry(
     match lower_scry_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_scry_surveil_mill::lower_scry(ctx, map, targets, derivatives)
+            top_order::lower_scry(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -147,7 +176,7 @@ pub(super) fn lower_surveil(
     match lower_surveil_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_scry_surveil_mill::lower_surveil(ctx, map, targets, derivatives)
+            top_order::lower_surveil(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -206,7 +235,7 @@ pub(super) fn lower_mill(
     match lower_mill_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_scry_surveil_mill::lower_mill(ctx, map, targets, derivatives)
+            mill::lower_mill(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -231,13 +260,13 @@ fn lower_mill_base(
         None if ctx.schema_version >= 6
             && (count_val.is_object() || count_val.as_str() == Some("$context.amount")) =>
         {
-            return match super::super::w8_inst_mill_draw_life::lower_mill_w8(
+            return match crate::lowering::instructions::library_hand::mill_mill_draw_life::lower_mill_w8(
                 ctx.schema_version,
                 map,
                 targets,
             )? {
-                super::super::w8_inst_mill_draw_life::MillDrawLifeOutcome::Lowered(op) => Ok(op),
-                super::super::w8_inst_mill_draw_life::MillDrawLifeOutcome::NeedsRuntimeVariant(
+                crate::lowering::instructions::library_hand::mill_mill_draw_life::MillDrawLifeOutcome::Lowered(op) => Ok(op),
+                crate::lowering::instructions::library_hand::mill_mill_draw_life::MillDrawLifeOutcome::NeedsRuntimeVariant(
                     diag,
                 ) => Err(err(diag)),
             };
@@ -334,7 +363,7 @@ pub(super) fn lower_explore(
 ) -> LoweringResult<Operation> {
     match lower_explore_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w9_combat_extra::lower_explore(ctx, map, targets, derivatives)
+        Err(existing_err) => explore::lower_explore(ctx, map, targets, derivatives)
             .map_err(|_| existing_err),
     }
 }
@@ -380,14 +409,14 @@ pub(super) fn lower_search(
 ) -> LoweringResult<Operation> {
     match lower_search_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(_) => match super::super::w9_land_search::lower_search_w9(ctx, map, targets, derivatives) {
+        Err(_) => match search::lower_search_w9(ctx, map, targets, derivatives) {
             Ok(op) => Ok(op),
-            Err(existing_err) => super::super::w8_search_library_ext::lower_targeted_sibling_land_search(
+            Err(existing_err) => crate::lowering::instructions::library_hand::search_search_library_ext::lower_targeted_sibling_land_search(
                 u32::from(ctx.schema_version),
                 map,
             )
             .or_else(|_| {
-                super::super::w8_search_library_ext::lower_partner_with_entry_search(
+                crate::lowering::instructions::library_hand::search_search_library_ext::lower_partner_with_entry_search(
                     u32::from(ctx.schema_version),
                     map,
                     targets,
@@ -627,7 +656,7 @@ pub(super) fn lower_order_library_top(
     match lower_order_library_top_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) if ctx.schema_version >= 6 => {
-            super::super::w9_scry_surveil_mill::lower_order_library_top(ctx, map, targets, derivatives)
+            top_order::lower_order_library_top(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
         Err(existing_err) => Err(existing_err),
@@ -670,7 +699,7 @@ pub(super) fn lower_fixed_library_selection(
     match lower_fixed_library_selection_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) if ctx.schema_version >= 6 => {
-            super::super::w9_scry_surveil_mill::lower_fixed_library_selection(
+            selection::lower_fixed_library_selection(
                 ctx,
                 map,
                 targets,
@@ -872,7 +901,7 @@ pub(super) fn lower_shuffle_controller_library(
     match lower_shuffle_controller_library_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) if ctx.schema_version >= 6 => {
-            super::super::w9_scry_surveil_mill::lower_shuffle_controller_library(
+            top_order::lower_shuffle_controller_library(
                 ctx,
                 map,
                 targets,
@@ -915,7 +944,7 @@ pub(super) fn lower_fixed_impulse_access(
     match lower_fixed_impulse_access_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) if ctx.schema_version >= 6 => {
-            super::super::w9_scry_surveil_mill::lower_fixed_impulse_access(ctx, map, targets, derivatives)
+            selection::lower_fixed_impulse_access(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
         Err(existing_err) => Err(existing_err),
@@ -1086,9 +1115,9 @@ pub(super) fn lower_choose_cards_apnap(
     match lower_choose_cards_apnap_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w7_inst_modal_choice::lower_choose_cards_apnap_w7(ctx, map, targets, derivatives)
+            super::super::choose_option::apnap::lower_choose_cards_apnap_w7(ctx, map, targets, derivatives)
                 .or_else(|_| {
-                    super::super::w7_inst_draw_hand::lower_choose_cards_apnap_target_info(
+                    crate::lowering::choose_option::apnap_draw_hand::lower_choose_cards_apnap_target_info(
                         ctx,
                         map,
                         targets,
@@ -1296,7 +1325,7 @@ fn lower_choose_cards_apnap_base(
         }
         other @ Value::String(s) => {
             let ab = require_ability(ctx)?;
-            let recipient = super::super::w8_kindred_ext::resolve_apnap_player_entry_lossless(
+            let recipient = crate::lowering::layouts_extra::type_lines::resolve_apnap_player_entry_lossless(
                 other,
                 &ab.event,
                 ctx.schema_version,
@@ -1366,7 +1395,7 @@ fn lower_choose_cards_apnap_base(
             }
             other => {
                 let ab = require_ability(ctx)?;
-                let recipient = super::super::w8_kindred_ext::resolve_apnap_player_entry_lossless(
+                let recipient = crate::lowering::layouts_extra::type_lines::resolve_apnap_player_entry_lossless(
                     &arr[0],
                     &ab.event,
                     ctx.schema_version,
@@ -1456,7 +1485,7 @@ pub(super) fn lower_put_card_from_hand(
     match lower_put_card_from_hand_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) if !targets.is_empty() => {
-            super::super::w7_inst_draw_hand::lower_put_card_from_hand_targeted(
+            crate::lowering::instructions::zone_moves::from_hand::lower_put_card_from_hand_targeted(
                 ctx,
                 map,
                 targets,

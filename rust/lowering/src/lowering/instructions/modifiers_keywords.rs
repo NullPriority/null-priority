@@ -1,5 +1,14 @@
 //! Continuous temporary modifiers, keyword parsing, color keys, and transform lowering.
 
+pub(crate) mod stat_changes_modifiers_pump;
+pub(crate) mod stat_changes_modify_multi;
+pub(crate) mod stat_changes_stat_switch;
+pub(crate) mod stat_switch;
+pub(crate) mod type_grants_modifiers_pump;
+
+pub(crate) mod stat_changes;
+pub(crate) mod type_grants;
+
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::continuous::GrantedAbility;
@@ -91,9 +100,9 @@ pub(super) fn lower_target_or_source_modifier(
     match lower_target_or_source_modifier_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => if str_field(map, "op") == Some("grant_keyword_until_end_of_turn") {
-            super::super::w9_damage_modifiers::lower_grant_keyword_w9(ctx, map, targets, derivatives)
+            type_grants::lower_grant_keyword_w9(ctx, map, targets, derivatives)
         } else {
-            super::super::w9_damage_modifiers::lower_source_or_target_stats_w9(
+            stat_changes::lower_source_or_target_stats_w9(
                 ctx,
                 map,
                 targets,
@@ -211,7 +220,7 @@ fn reject_granted_ability_fragments_fail_closed(
         return Ok(());
     };
     let Some(parsed) =
-        super::super::w7_inst_modifiers_pump::parse_granted_ability_fragments(frags)?
+        crate::lowering::continuous::grants::activated::parse_granted_ability_fragments(frags)?
     else {
         return Ok(());
     };
@@ -219,10 +228,10 @@ fn reject_granted_ability_fragments_fail_closed(
     let mut activated = 0usize;
     for frag in &parsed {
         match frag {
-            super::super::w7_inst_modifiers_pump::GrantedAbilityFragment::Triggered(_) => {
+            crate::lowering::continuous::grants::activated::GrantedAbilityFragment::Triggered(_) => {
                 triggered += 1;
             }
-            super::super::w7_inst_modifiers_pump::GrantedAbilityFragment::Activated(_) => {
+            crate::lowering::continuous::grants::activated::GrantedAbilityFragment::Activated(_) => {
                 activated += 1;
             }
         }
@@ -446,7 +455,7 @@ pub(super) fn lower_source_modifier(
             {
                 return Err(existing_err);
             }
-            match super::super::w9_damage_modifiers::lower_source_or_target_stats_w9(
+            match stat_changes::lower_source_or_target_stats_w9(
                 ctx,
                 map,
                 targets,
@@ -473,7 +482,7 @@ pub(super) fn lower_source_modifier(
                     {
                         return Err(w9_err);
                     }
-                    super::super::w7_inst_modifiers_pump::lower_source_or_target_modifier_w7(
+                    stat_changes_modifiers_pump::lower_source_or_target_modifier_w7(
                         ctx,
                         map,
                         targets,
@@ -854,9 +863,9 @@ pub(super) fn lower_selection_modifier(
     match lower_selection_modifier_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_damage_modifiers::lower_selection_modifier_w9(ctx, map, targets, derivatives)
+            stat_changes::lower_selection_modifier_w9(ctx, map, targets, derivatives)
                 .or_else(|_| {
-                    super::super::w7_inst_modifiers_pump::lower_selection_modifier_w7(
+                    crate::lowering::instructions::modifiers_keywords::stat_changes_modifiers_pump::lower_selection_modifier_w7(
                         ctx,
                         map,
                         targets,

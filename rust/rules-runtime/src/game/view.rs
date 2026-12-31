@@ -62,7 +62,7 @@ use super::artifacts::{
     AbilityKind, CardId, CardPrinting, CardType, Catalog, Keyword, ManaColor, Operation,
 };
 use super::combat::{AttackAssignment, BlockAssignment};
-use super::effects::w9_static_permissions::{
+use super::effects::static_permissions::{
     self, StaticActionPermission, StaticPermissionSource,
 };
 use super::events::ZoneChoiceKind;
@@ -445,7 +445,7 @@ pub fn observe(
                 .then_some(prompt.observed)
             })
             .unwrap_or_default();
-        let static_visible_top = w9_static_permissions::visible_library_top_for_viewer(
+        let static_visible_top = static_permissions::visible_library_top_for_viewer(
             state,
             viewer,
             seat,
@@ -1172,7 +1172,7 @@ fn hidden_visible(
     }
     if card.zone == Zone::Hand
         && !card.face_down
-        && w9_static_permissions::is_hand_publicly_visible_to_viewer(
+        && static_permissions::is_hand_publicly_visible_to_viewer(
             state,
             viewer.map_or(Viewer::Spectator, Viewer::Seat),
             card.owner,
@@ -2148,7 +2148,7 @@ mod tests {
     #[test]
     fn public_hand_visibility_respects_scope_phase_out_and_zone() {
         use super::super::artifacts::{AbilityDefinition, CardDefinition, CardProvenance};
-        use super::super::effects::w9_static_permissions::HandVisibilityScope;
+        use super::super::effects::static_permissions::HandVisibilityScope;
 
         let hand_vis_def = |id: &str, name: &str, scope: HandVisibilityScope| CardDefinition {
             layout: Default::default(),

@@ -3179,7 +3179,7 @@ fn wave7_triggers_blitz_shapes_lower_faithfully_and_fail_closed() {
 
 #[test]
 fn dies_observer_filtered_lowers_k1a_and_k5a_as_v6_fallback() {
-    use _np_rules_native::game::effects::w9_dies_observer::{
+    use _np_rules_native::game::events::death_observers::{
         DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter,
     };
 

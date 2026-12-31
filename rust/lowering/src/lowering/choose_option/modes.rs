@@ -1,0 +1,297 @@
+//! Strict marker classifiers for `choose_option`, `choose_objects`, and
+//! unsupported modal/choice opcodes.
+
+use serde_json::{Map, Value};
+
+use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::Operation;
+
+use crate::lowering::context::{LoweringContext, LoweringResult, err, str_field};
+
+pub(crate) fn missing_variant(surface: &str, missing: &str) -> LoweringResult<Operation> {
+    Err(err(format!(
+        "{surface} requires unimplemented runtime variant {missing}"
+    )))
+}
+
+/// Wrapper around `crate::lowering::choose_option::lower_choose_option` that reports
+/// exact missing runtime variants for known marker subsystems in Wave 7M.
+pub(crate) fn lower_choose_option_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if map.contains_key("venture") {
+        return missing_variant("choose_option `venture`", "Operation::VentureIntoDungeon");
+    }
+    if map.contains_key("take_initiative") {
+        return missing_variant(
+            "choose_option `take_initiative`",
+            "Operation::TakeInitiative",
+        );
+    }
+    if map.contains_key("target_keyword_removal_choice_version") {
+        return missing_variant(
+            "choose_option `target_keyword_removal_choice_version`",
+            "Modifier::remove_keywords",
+        );
+    }
+    if map.contains_key("chosen_card_type_target_protection_version") {
+        return missing_variant(
+            "choose_option `chosen_card_type_target_protection_version`",
+            "Keyword::ProtectionFromCardType",
+        );
+    }
+    if let Some(target_str) = str_field(map, "target") {
+        if target_str != "$target.0" {
+            return missing_variant(
+                &format!("choose_option target `{target_str}`"),
+                "Operation::ChooseOption target-group slot binding",
+            );
+        }
+    }
+    crate::lowering::choose_option::lower_choose_option(ctx, map, targets, derivatives)
+}
+
+/// Wrapper around `crate::lowering::choose_option::lower_controlled_return` that reports
+/// exact missing runtime variants for known `choose_objects` marker subsystems.
+pub(crate) fn lower_choose_objects_w7(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if map.contains_key("cast_snapshot") || map.contains_key("ripple") {
+        return missing_variant(
+            "choose_objects `ripple`/`cast_snapshot`",
+            "Operation::Ripple",
+        );
+    }
+    if map.contains_key("returned_permanent_land_payment") || map.contains_key("player") {
+        return missing_variant(
+            "choose_objects `returned_permanent_land_payment`",
+            "Operation::ChainOfVaporCopy",
+        );
+    }
+    if map.contains_key("binding_id") || map.contains_key("linked_death_upkeep_return") {
+        return missing_variant(
+            "choose_objects `linked_death_upkeep_return`",
+            "Operation::ChooseLinkedExiledReturn",
+        );
+    }
+    if map.contains_key("empower_jace") {
+        return missing_variant(
+            "choose_objects `empower_jace`",
+            "Operation::EmpowerPlaneswalkerToken",
+        );
+    }
+    if map.contains_key("landfall_resolution_ordinal") {
+        return missing_variant(
+            "choose_objects `landfall_resolution_ordinal`",
+            "TriggerOrdinal::LandfallOrdinal",
+        );
+    }
+    crate::lowering::choose_option::lower_controlled_return(ctx, map, targets, derivatives)
+}
+
+/// Explicit fail-closed handler for unsupported Wave 7M opcodes with exact
+/// missing runtime variant diagnostics.
+pub(crate) fn lower_unsupported_modal_choice_opcode(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    match str_field(map, "op") {
+        Some("choose_creature_type") => crate::lowering::choose_option::designations::lower_choose_creature_type(
+            ctx,
+            map,
+            targets,
+            derivatives,
+        ),
+        Some("choose_target_basic_land_type") => missing_variant(
+            "choose_target_basic_land_type",
+            "Operation::ChooseBasicLandType",
+        ),
+        Some("choose_permanents_to_keep_by_type") => missing_variant(
+            "choose_permanents_to_keep_by_type",
+            "Operation::ChoosePermanentsToKeepByType",
+        ),
+        Some("retarget_stack_item") => {
+            missing_variant("retarget_stack_item", "Operation::RetargetStackItem")
+        }
+        Some("all_player_turn_rule") => {
+            missing_variant("all_player_turn_rule", "Operation::ApplyAllPlayerTurnRule")
+        }
+        Some("public_planar_vote") => {
+            missing_variant("public_planar_vote", "Operation::PublicPlanarVote")
+        }
+        Some("choose_control_recipient") => missing_variant(
+            "choose_control_recipient",
+            "Operation::ChooseControlRecipient",
+        ),
+        Some("choose_card_name") => {
+            missing_variant("choose_card_name", "Operation::ChooseCardName")
+        }
+        other => Err(err(format!(
+            "unsupported modal/choice instruction opcode {other:?}"
+        ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use crate::lowering::predicates::public_state_choice::lower_apply_if_public_condition_w7;
+    use serde_json::json;
+
+
+    fn make_ctx_data(event: &str, zone: &str, caps: Vec<&str>) -> (CardRecord, CardProgram) {
+        let ability = AbilityIR {
+            key: format!("w7:{event}:front:n1"),
+            ability_id: format!("w7:{event}:front:n1"),
+            face_id: Some("front".to_string()),
+            event: event.to_string(),
+            active_zone: zone.to_string(),
+            destination: (event == "resolve").then(|| "graveyard".to_string()),
+            trust_level: "trusted".to_string(),
+            capability_dependencies: caps.into_iter().map(str::to_string).collect(),
+            coverage: vec!["generated_oracle_ir".to_string()],
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "w7-card-1".to_string(),
+            name: "Test Card".to_string(),
+            layout: "normal".to_string(),
+            type_line: if event == "resolve" {
+                "Instant"
+            } else {
+                "Creature"
+            }
+            .to_string(),
+            mana_cost: Some("{1}{B}".to_string()),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: "w7-card-1".to_string(),
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            fingerprint: "0".repeat(64),
+            trust_level: "trusted".to_string(),
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                type_line: record.type_line.clone(),
+                ..Default::default()
+            }],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    fn as_map(value: &Value) -> &Map<String, Value> {
+        value.as_object().expect("fixture must be JSON object")
+    }
+
+    #[test]
+    fn classifiers_fail_closed_with_exact_missing_variants() {
+        let (record, program) = make_ctx_data("upkeep", "battlefield", vec![]);
+        let ctx = LoweringContext::new(&record, &program, 6)
+            .for_ability(&program.abilities[0])
+            .unwrap();
+        let mut derivatives = Vec::new();
+
+        for (payload, expected_substr) in [
+            (
+                json!({"op": "choose_option", "venture": {}}),
+                "VentureIntoDungeon",
+            ),
+            (
+                json!({"op": "choose_option", "take_initiative": {}}),
+                "TakeInitiative",
+            ),
+            (
+                json!({"op": "choose_option", "target_keyword_removal_choice_version": 1}),
+                "remove_keywords",
+            ),
+            (
+                json!({"op": "choose_option", "chosen_card_type_target_protection_version": 1}),
+                "ProtectionFromCardType",
+            ),
+            (
+                json!({"op": "choose_option", "target": "$target_group.clause_0.0"}),
+                "target-group",
+            ),
+        ] {
+            let msg = lower_choose_option_w7(&ctx, as_map(&payload), &[], &mut derivatives)
+                .unwrap_err()
+                .message;
+            assert!(msg.contains(expected_substr), "got {msg}");
+        }
+
+        for (payload, expected_substr) in [
+            (
+                json!({"op": "choose_objects", "cast_snapshot": "$context.ripple_cast_snapshot"}),
+                "Ripple",
+            ),
+            (
+                json!({"op": "choose_objects", "returned_permanent_land_payment": 1}),
+                "ChainOfVaporCopy",
+            ),
+            (
+                json!({"op": "choose_objects", "binding_id": "x"}),
+                "ChooseLinkedExiledReturn",
+            ),
+            (
+                json!({"op": "choose_objects", "empower_jace": {}}),
+                "EmpowerPlaneswalkerToken",
+            ),
+            (
+                json!({"op": "choose_objects", "landfall_resolution_ordinal": 1}),
+                "LandfallOrdinal",
+            ),
+        ] {
+            let msg = lower_choose_objects_w7(&ctx, as_map(&payload), &[], &mut derivatives)
+                .unwrap_err()
+                .message;
+            assert!(msg.contains(expected_substr), "got {msg}");
+        }
+
+        for opcode in [
+            "choose_creature_type",
+            "choose_target_basic_land_type",
+            "choose_permanents_to_keep_by_type",
+            "retarget_stack_item",
+            "all_player_turn_rule",
+            "public_planar_vote",
+            "choose_control_recipient",
+            "choose_card_name",
+        ] {
+            let payload = json!({"op": opcode});
+            assert!(
+                lower_unsupported_modal_choice_opcode(
+                    &ctx,
+                    as_map(&payload),
+                    &[],
+                    &mut derivatives
+                )
+                .is_err()
+            );
+        }
+
+        for payload in [
+            json!({"op": "apply_if_public_condition", "target_binding": "x"}),
+            json!({"op": "apply_if_public_condition", "condition_target": "$target.0"}),
+        ] {
+            assert!(
+                lower_apply_if_public_condition_w7(&ctx, as_map(&payload), &[], &mut derivatives)
+                    .is_err()
+            );
+        }
+    }
+}

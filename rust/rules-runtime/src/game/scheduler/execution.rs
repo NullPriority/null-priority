@@ -478,7 +478,7 @@ fn granted_split_second_active(catalog: &Catalog, state: &State) -> bool {
             continue;
         };
         for rule in definition.cast_static_rules() {
-            if rule.kind == effects::w9_cast_rules::StaticCastRuleKind::SplitSecond {
+            if rule.kind == effects::cast_permissions::StaticCastRuleKind::SplitSecond {
                 rules.push(rule.bind(
                     card.reference(),
                     card.controller,
@@ -494,7 +494,7 @@ fn granted_split_second_active(catalog: &Catalog, state: &State) -> bool {
     if rules.is_empty() {
         return false;
     }
-    let stack_items: Vec<effects::w9_cast_rules::StackItemView> = entries
+    let stack_items: Vec<effects::cast_permissions::StackItemView> = entries
         .iter()
         .filter(|entry| entry.object.kind == StackKind::Spell)
         .map(|entry| {
@@ -504,24 +504,24 @@ fn granted_split_second_active(catalog: &Catalog, state: &State) -> bool {
                 .and_then(|source| state.object(source).ok())
                 .is_some_and(|card| card.face_down);
             let spell = if face_down {
-                Some(effects::w9_cast_rules::SpellQueryView {
+                Some(effects::cast_permissions::SpellQueryView {
                     face_down: true,
-                    ..effects::w9_cast_rules::SpellQueryView::default()
+                    ..effects::cast_permissions::SpellQueryView::default()
                 })
             } else {
                 catalog.card(&entry.object.program.card).map(|def| {
-                    effects::w9_cast_rules::SpellQueryView {
+                    effects::cast_permissions::SpellQueryView {
                         printed_name: def.name.clone(),
                         types: def.card_types.iter().copied().collect(),
                         subtypes: def.subtypes.iter().cloned().collect(),
                         colors: def.colors.iter().copied().collect(),
                         legendary: def.legendary,
-                        ..effects::w9_cast_rules::SpellQueryView::default()
+                        ..effects::cast_permissions::SpellQueryView::default()
                     }
                 })
             };
-            effects::w9_cast_rules::StackItemView {
-                kind: effects::w9_cast_rules::StackItemKind::Spell,
+            effects::cast_permissions::StackItemView {
+                kind: effects::cast_permissions::StackItemKind::Spell,
                 controller: entry.object.controller,
                 object: entry.object.source,
                 spell,
@@ -531,11 +531,11 @@ fn granted_split_second_active(catalog: &Catalog, state: &State) -> bool {
     if stack_items.is_empty() {
         return false;
     }
-    let world = effects::w9_cast_rules::CastRuleWorld {
+    let world = effects::cast_permissions::CastRuleWorld {
         rules,
-        ..effects::w9_cast_rules::CastRuleWorld::default()
+        ..effects::cast_permissions::CastRuleWorld::default()
     };
-    effects::w9_cast_rules::split_second_granted_active(&world, &stack_items)
+    effects::cast_permissions::split_second_granted_active(&world, &stack_items)
 }
 
 pub(super) fn concede_at_priority(

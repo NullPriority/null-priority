@@ -992,7 +992,7 @@ pub(super) fn validate_card(card: &CardDefinition, version: u16) -> Result<(), A
                     "static action permission requires schema-v6",
                     &invalid,
                 )?;
-                crate::game::effects::w9_static_permissions::validate_static_permission(
+                crate::game::effects::static_permissions::validate_static_permission(
                     *permission,
                 )
                 .map_err(|error| invalid(&error.to_string()))?;

@@ -15,6 +15,20 @@
 //! `demonstrate`, `bounded_hand_cast`, `controlled_return` v3) so unsupported
 //! contracts never silently drop semantics.
 
+pub(crate) mod apnap_draw_hand;
+pub(crate) mod damage_source;
+pub(crate) mod designations;
+pub(crate) mod keep_permanents;
+pub(crate) mod life_payment;
+pub(crate) mod mana_payment;
+pub(crate) mod mana_payment_sacrifice_opt;
+pub(crate) mod modes_emblems_choice;
+pub(crate) mod payments_reflexive_opt;
+
+pub(crate) mod apnap;
+pub(crate) mod modes;
+pub(crate) mod payments;
+
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};
@@ -1433,7 +1447,7 @@ pub(super) fn lower_choose_option(
         return lower_chosen_permanent_type_destruction(ctx, map, targets, derivatives);
     }
     if map.contains_key("venture") {
-        return super::w8_inst_emblems_choice::lower_choose_option_venture(
+        return crate::lowering::choose_option::modes_emblems_choice::lower_choose_option_venture(
             ctx,
             map,
             targets,
@@ -1441,7 +1455,7 @@ pub(super) fn lower_choose_option(
         );
     }
     if map.contains_key("take_initiative") {
-        let _spec = super::w8_static_ascend_init::lower_take_initiative_instruction(ctx, map)?;
+        let _spec = crate::lowering::instructions::control_stack_turns::initiative::lower_take_initiative_instruction(ctx, map)?;
         return Err(err(
             "`choose_option` has unsupported field or marker subsystem `take_initiative` (requires Operation::TakeInitiative)",
         ));

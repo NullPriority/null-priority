@@ -380,7 +380,7 @@ fn static_uncounterable(
     catalog: &Catalog,
     target_entry: &StackEntry,
 ) -> Result<bool, Error> {
-    use super::w9_cast_rules::{
+    use super::cast_permissions::{
         CastRuleWorld, SpellQueryView, StackItemKind, StackItemView, StaticCastRuleKind,
         stack_uncounterable_query,
     };

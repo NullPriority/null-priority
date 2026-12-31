@@ -1,6 +1,25 @@
 //! Modal/optional choices, sequencing, conditionals, soulbond, stack counter/mana/echo,
 //! turn manipulation, cast permissions, and fail-closed variant handlers.
 
+pub(crate) mod copy;
+pub(crate) mod copy_tokens_transform;
+pub(crate) mod counterspell;
+pub(crate) mod emblems;
+pub(crate) mod emblems_emblems_choice;
+pub(crate) mod extra_turn;
+pub(crate) mod initiative;
+pub(crate) mod monarch_misc_tail;
+pub(crate) mod outcome;
+pub(crate) mod outcome_life;
+pub(crate) mod outcome_misc_tail;
+pub(crate) mod reselect_attackers;
+
+pub(crate) mod combat_steps;
+pub(crate) mod land_plays;
+pub(crate) mod monarch;
+pub(crate) mod skip;
+pub(crate) mod turn_control;
+
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{Operation, RecipientRef};
@@ -34,20 +53,20 @@ pub(super) fn lower_choose_option_with_w7(
 ) -> LoweringResult<Operation> {
     match super::super::choose_option::lower_choose_option(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_graveyard_mill::lower_entry_return_payment(
+        Err(existing_err) => super::zone_moves::graveyard_return::lower_entry_return_payment(
             ctx,
             map,
             targets,
             derivatives,
         )
         .or_else(|_| {
-            super::super::w7_inst_combat_tap::lower_reselect_attack_batch(ctx, map, targets, derivatives)
+            crate::lowering::instructions::control_stack_turns::reselect_attackers::lower_reselect_attack_batch(ctx, map, targets, derivatives)
         })
         .or_else(|_| {
-            super::super::w7_inst_combat_tap::lower_attacking_card_entry(ctx, map, targets, derivatives)
+            crate::lowering::instructions::control_stack_turns::reselect_attackers::lower_attacking_card_entry(ctx, map, targets, derivatives)
         })
         .or_else(|_| {
-            super::super::w7_inst_modal_choice::lower_choose_option_w7(ctx, map, targets, derivatives)
+            super::super::choose_option::modes::lower_choose_option_w7(ctx, map, targets, derivatives)
         })
         .map_err(|_| existing_err),
     }
@@ -61,14 +80,14 @@ pub(super) fn lower_choose_objects_with_w7(
 ) -> LoweringResult<Operation> {
     match super::super::choose_option::lower_controlled_return(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_tokens_transform::lower_choose_objects_copy_source(
+        Err(existing_err) => crate::lowering::instructions::control_stack_turns::copy_tokens_transform::lower_choose_objects_copy_source(
             ctx,
             map,
             targets,
             derivatives,
         )
         .or_else(|_| {
-            super::super::w7_inst_modal_choice::lower_choose_objects_w7(ctx, map, targets, derivatives)
+            super::super::choose_option::modes::lower_choose_objects_w7(ctx, map, targets, derivatives)
         })
         .map_err(|_| existing_err),
     }
@@ -82,14 +101,14 @@ pub(super) fn lower_offer_optional_payment_with_w7(
 ) -> LoweringResult<Operation> {
     match super::super::batch_ops::lower_offer_optional_payment(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_removal_sac::lower_offer_optional_source_sacrifice(
+        Err(existing_err) => crate::lowering::instructions::zone_moves::sacrifice_removal_sac::lower_offer_optional_source_sacrifice(
             ctx,
             map,
             targets,
             derivatives,
         )
         .or_else(|_| {
-            super::super::w7_inst_modal_choice::lower_offer_optional_payment_w7(
+            super::super::choose_option::payments::lower_offer_optional_payment_w7(
                 ctx,
                 map,
                 targets,
@@ -324,14 +343,14 @@ pub(super) fn lower_conditional(
 ) -> LoweringResult<Operation> {
     match lower_conditional_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_draw_hand::lower_kicked_conditional_general(
+        Err(existing_err) => crate::lowering::instructions::zone_moves::from_hand::lower_kicked_conditional_general(
             ctx,
             map,
             targets,
             derivatives,
         )
         .or_else(|_| {
-            super::super::w7_inst_removal_sac::lower_kicked_branch_general(ctx, map, targets, derivatives)
+            crate::lowering::instructions::zone_moves::sacrifice_removal_sac::lower_kicked_branch_general(ctx, map, targets, derivatives)
         })
         .map_err(|_| existing_err),
     }
@@ -417,7 +436,7 @@ fn lower_conditional_base(
             ));
         }
         let effect_condition = if map.contains_key("cast_fact") {
-            match super::super::w7_inst_flow_special::validate_cast_fact_envelope(ctx, map)? {
+            match crate::lowering::instructions::control_stack_turns::outcome::validate_cast_fact_envelope(ctx, map)? {
                 Some(condition) => EffectCondition::PublicCondition(condition),
                 None => EffectCondition::PaidKicker,
             }
@@ -701,7 +720,7 @@ pub(super) fn lower_counter_stack_target(
                 "activate" => "activated",
                 _ => "triggered",
             };
-            super::super::w8_counter_spell_ext::lower_counter_stack_target_native_ext(
+            crate::lowering::instructions::control_stack_turns::counterspell::lower_counter_stack_target_native_ext(
                 u32::from(ctx.schema_version),
                 map,
                 ability_kind,
@@ -861,7 +880,7 @@ pub(super) fn lower_extra_turn(
     match lower_extra_turn_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_misc_tail::lower_extra_turn_tail(ctx, map, targets, derivatives)
+            crate::lowering::instructions::control_stack_turns::extra_turn::lower_extra_turn_tail(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -902,7 +921,7 @@ pub(super) fn lower_skip_next_turn(
     match lower_skip_next_turn_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w7_inst_control_attach::lower_schedule_turn_skip(ctx, map, targets, derivatives)
+            skip::lower_schedule_turn_skip(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -951,14 +970,14 @@ pub(super) fn lower_grant_cast_permission(
 ) -> LoweringResult<Operation> {
     match lower_grant_cast_permission_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_control_attach::lower_additional_land_play(
+        Err(existing_err) => land_plays::lower_additional_land_play(
             ctx,
             map,
             targets,
             derivatives,
         )
         .or_else(|_| {
-            super::super::w7_inst_flow_special::lower_grant_cast_permission_extended(
+            crate::lowering::cast_permissions::next_spell::lower_grant_cast_permission_extended(
                 ctx,
                 map,
                 targets,
@@ -1095,20 +1114,20 @@ pub(super) fn lower_optional_mana_payment(
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if let Some(res) =
-        super::super::w7_inst_mana::try_lower_unconditional_source_sacrifice(ctx, map, targets)
+        crate::lowering::instructions::zone_moves::sacrifice_mana::try_lower_unconditional_source_sacrifice(ctx, map, targets)
     {
         return res;
     }
     match lower_optional_mana_payment_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_removal_sac::lower_offer_optional_source_sacrifice(
+        Err(existing_err) => crate::lowering::instructions::zone_moves::sacrifice_removal_sac::lower_offer_optional_source_sacrifice(
             ctx,
             map,
             targets,
             derivatives,
         )
         .or_else(|_| {
-            super::super::w7_inst_modal_choice::lower_offer_optional_payment_w7(
+            super::super::choose_option::payments::lower_offer_optional_payment_w7(
                 ctx,
                 map,
                 targets,
@@ -1148,13 +1167,13 @@ fn lower_optional_mana_payment_base(
         None
     };
     if map.contains_key("source") {
-        return match super::super::w8_inst_sacrifice_opt::lower_source_sacrifice_optional_payment(
+        return match crate::lowering::instructions::zone_moves::sacrifice_sacrifice_opt::lower_source_sacrifice_optional_payment(
             ctx.schema_version,
             map,
             targets,
         )? {
-            super::super::w8_inst_sacrifice_opt::SourceSacrificeOutcome::Lowered(op) => Ok(op),
-            super::super::w8_inst_sacrifice_opt::SourceSacrificeOutcome::NeedsRuntimeVariant(spec) => {
+            crate::lowering::instructions::zone_moves::sacrifice_sacrifice_opt::SourceSacrificeOutcome::Lowered(op) => Ok(op),
+            crate::lowering::instructions::zone_moves::sacrifice_sacrifice_opt::SourceSacrificeOutcome::NeedsRuntimeVariant(spec) => {
                 Err(LoweringError::native(spec.missing_variant_diagnostic()))
             }
         };

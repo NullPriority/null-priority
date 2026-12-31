@@ -10,6 +10,12 @@
 //! `replacement.entry.read-ahead.v1`) fails closed until Slice B adds the entry
 //! choice prompt.
 
+pub(crate) mod chapters;
+pub(crate) mod completion;
+pub(crate) mod grants;
+pub(crate) mod linked_library;
+pub(crate) mod read_ahead;
+
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 

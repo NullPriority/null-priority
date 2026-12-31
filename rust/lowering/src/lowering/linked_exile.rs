@@ -27,6 +27,12 @@
 //! `$controller`, `$event.permanent_object`, and mismatched `spec.schema_version`) fail closed
 //! with explicit diagnostics.
 
+pub(crate) mod assimilation;
+pub(crate) mod death_copy;
+pub(crate) mod hideaway;
+
+pub(crate) mod hand;
+
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};

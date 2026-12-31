@@ -5,6 +5,23 @@
 //! declarative source of truth and aligns byte-for-byte with
 //! `artifacts::token::is_exact_ability_token` and `validate_for_pack`.
 
+pub(crate) mod copy_event;
+pub(crate) mod copy_overrides_copy_spec_mishra;
+pub(crate) mod copy_overrides_exact_copy_phase_ops;
+pub(crate) mod copy_source;
+pub(crate) mod copy_source_copy_clone_phase;
+pub(crate) mod creation;
+pub(crate) mod encore;
+pub(crate) mod myriad_s01_keywords;
+
+pub(crate) mod copy_overrides;
+pub(crate) mod earthbend;
+pub(crate) mod incubate;
+pub(crate) mod myriad;
+pub(crate) mod populate;
+pub(crate) mod roles;
+
+pub(crate) mod ability_fragments;
 use ring::digest::{SHA256, digest};
 use serde_json::{Map, Value};
 use std::collections::BTreeSet;
@@ -1171,7 +1188,7 @@ fn lower_fixed_creature_token(
                         ctx, frag_value, &token_id, frag_index,
                     ) {
                         Ok(ability) => ability,
-                        Err(orig_err) => super::w9_token_fragments::lower_token_granted_activated(
+                        Err(orig_err) => crate::lowering::tokens::ability_fragments::lower_token_granted_activated(
                             ctx.schema_version,
                             &token_id,
                             frag_index,
@@ -1190,15 +1207,15 @@ fn lower_fixed_creature_token(
                     abilities.push(ability);
                 }
                 _ => {
-                    match super::w9_token_fragments::lower_token_ability_fragment(
+                    match crate::lowering::tokens::ability_fragments::lower_token_ability_fragment(
                         ctx.schema_version,
                         &token_id,
                         frag_index,
                         &keywords,
                         item,
                     )? {
-                        super::w9_token_fragments::TokenFragmentOutcome::Subsumed => {}
-                        super::w9_token_fragments::TokenFragmentOutcome::Ability(ability) => {
+                        crate::lowering::tokens::ability_fragments::TokenFragmentOutcome::Subsumed => {}
+                        crate::lowering::tokens::ability_fragments::TokenFragmentOutcome::Ability(ability) => {
                             abilities.push(ability);
                         }
                     }

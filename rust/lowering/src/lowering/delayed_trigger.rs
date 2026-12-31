@@ -9,6 +9,8 @@
 //! Strictly rejects `next_cast_copy` (Wave 5), `fixed_combats_after_main` (Wave 5),
 //! singleton watchers, Lane B `pay_or_lose` (Pacts), and any unrecognized keys or shapes.
 
+pub(crate) mod scheduled_actions;
+
 use serde_json::{Map, Value};
 
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;

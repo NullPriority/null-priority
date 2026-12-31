@@ -7,7 +7,7 @@ use crate::game::artifacts::activation_requirements::{
 use crate::game::artifacts::cost::CostSlotId;
 use crate::game::artifacts::{AbilityId, CardType, Catalog, CounterKind};
 use crate::game::attachments::current_object_attachment;
-use crate::game::effects::w9_static_permissions::{
+use crate::game::effects::static_permissions::{
     StaticPermissionSource, can_activate_equip_at_instant,
 };
 use crate::game::events::{
@@ -358,7 +358,7 @@ mod tests {
 
     #[test]
     fn limits_permit_allows_equip_at_instant_with_static_permission() {
-        use crate::game::effects::w9_static_permissions::StaticActionPermission;
+        use crate::game::effects::static_permissions::StaticActionPermission;
 
         let mut state = State::empty(
             "equip-instant-limits".into(),

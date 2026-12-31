@@ -1,5 +1,9 @@
 //! Normalize checked `ObjectQuerySpec` payloads into `_np_rules_native::game::artifacts::ObjectPredicate`.
 
+pub(crate) mod public_state;
+
+pub(crate) mod public_state_choice;
+
 use serde_json::{Map, Value};
 
 use super::context::{

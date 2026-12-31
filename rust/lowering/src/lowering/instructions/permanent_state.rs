@@ -1,5 +1,18 @@
 //! Phase out, tap/untap, prohibit-next-untap, regenerate, combat restrictions, and attachments.
 
+pub(crate) mod phasing;
+pub(crate) mod phasing_copy_clone_phase;
+pub(crate) mod phasing_exile_phase;
+pub(crate) mod regeneration;
+pub(crate) mod suspect_misc_tail;
+pub(crate) mod tap;
+pub(crate) mod untap_copy_clone_phase;
+
+pub(crate) mod detain;
+pub(crate) mod goad;
+pub(crate) mod suspect;
+pub(crate) mod untap;
+
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::instruction::{EventObjectRef, Operation};
@@ -19,11 +32,11 @@ pub(super) fn lower_phase_out_permanent_with_w7(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    match super::super::w9_exact_copy_phase_ops::lower_phase_out_permanent(ctx, map, targets, derivatives)
+    match crate::lowering::instructions::permanent_state::phasing::lower_phase_out_permanent(ctx, map, targets, derivatives)
     {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w7_inst_exile_phase::lower_phase_out_permanent_v6(ctx, map, targets, derivatives)
+            crate::lowering::instructions::permanent_state::phasing_exile_phase::lower_phase_out_permanent_v6(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -35,9 +48,9 @@ pub(super) fn lower_prohibit_next_untap_with_w7(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    match super::super::w9_copy_clone_phase::lower_prohibit_next_untap(ctx, map, targets, derivatives) {
+    match crate::lowering::instructions::permanent_state::untap_copy_clone_phase::lower_prohibit_next_untap(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
-        Err(existing_err) => super::super::w7_inst_combat_tap::lower_prohibit_next_untap_player_scope(
+        Err(existing_err) => crate::lowering::instructions::permanent_state::tap::lower_prohibit_next_untap_player_scope(
             ctx,
             map,
             targets,
@@ -62,10 +75,10 @@ pub(super) fn lower_tap(
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
     if ctx.schema_version >= 6
-        && super::super::w8_source_attachment::is_source_attachment_card(map)
+        && crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map)
         && !map.contains_key("tap_enchanted_unattach_equipment")
     {
-        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+        return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
             ctx,
             map,
             targets,
@@ -75,7 +88,7 @@ pub(super) fn lower_tap(
     match lower_tap_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w7_inst_combat_tap::lower_tap_ext(ctx, map, targets, derivatives)
+            crate::lowering::instructions::permanent_state::tap::lower_tap_ext(ctx, map, targets, derivatives)
                 .map_err(|_| existing_err)
         }
     }
@@ -135,8 +148,8 @@ pub(super) fn lower_untap(
     if ctx.schema_version < 6 {
         return Err(err("untap requires schema version 6+"));
     }
-    if super::super::w8_source_attachment::is_source_attachment_card(map) {
-        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+    if crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map) {
+        return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
             ctx,
             map,
             targets,
@@ -169,8 +182,8 @@ pub(super) fn lower_regenerate(
     targets: &[TargetRequirement],
     derivatives: &mut Vec<TokenDefinition>,
 ) -> LoweringResult<Operation> {
-    if super::super::w8_source_attachment::is_source_attachment_card(map) {
-        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+    if crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map) {
+        return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
             ctx,
             map,
             targets,
@@ -198,17 +211,17 @@ pub(super) fn lower_regenerate(
     }
     if ctx.schema_version >= 6
         && let Some(ab) = ctx.current_ability
-        && let Ok(spec) = super::super::w8_inst_destroy_regen::parse_regenerate_spec(
+        && let Ok(spec) = crate::lowering::instructions::permanent_state::regeneration::parse_regenerate_spec(
             map,
             ctx.schema_version,
             &ab.event,
             &ab.active_zone,
             targets,
-            ctx.has_capability(super::super::w8_inst_destroy_regen::CAP_REGEN_SELF),
-            ctx.has_capability(super::super::w8_inst_destroy_regen::CAP_REGEN_FIXED),
+            ctx.has_capability(crate::lowering::instructions::permanent_state::regeneration::CAP_REGEN_SELF),
+            ctx.has_capability(crate::lowering::instructions::permanent_state::regeneration::CAP_REGEN_FIXED),
         )
     {
-        return super::super::w8_inst_destroy_regen::lower_admitted_regenerate(&spec, targets);
+        return crate::lowering::instructions::permanent_state::regeneration::lower_admitted_regenerate(&spec, targets);
     }
     Err(err(
         "regenerate requires an exact activated source or target creature",
@@ -226,8 +239,8 @@ pub(super) fn lower_declaration_restriction(
             "declaration restriction grant requires schema version 5+",
         ));
     }
-    if super::super::w8_source_attachment::is_source_attachment_card(map) {
-        return super::super::w8_source_attachment::lower_source_attachment_card_gap_w8(
+    if crate::lowering::attachments::source_source_attachment::is_source_attachment_card(map) {
+        return crate::lowering::attachments::source_source_attachment::lower_source_attachment_card_gap_w8(
             ctx,
             map,
             targets,
@@ -338,9 +351,7 @@ pub(super) fn lower_attach_source(
         if ctx.schema_version < 6 {
             return Err(err("entry_attachment_version requires schema V6"));
         }
-        use super::super::w8_source_attachment::{
-            parse_entry_attachment_instruction, EntryAttachmentSpec,
-        };
+        use crate::lowering::attachments::source_source_attachment::{parse_entry_attachment_instruction, EntryAttachmentSpec};
         let op = match parse_entry_attachment_instruction(map)? {
             EntryAttachmentSpec::SourceEquipmentToEntry
             | EntryAttachmentSpec::SourceAuraToEntry => {

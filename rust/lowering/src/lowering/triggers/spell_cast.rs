@@ -1,5 +1,8 @@
 //! Spell cast, keyword spell-cast, qualified spell-cast query, and cast-or-copy trigger lowerers.
 
+pub(crate) mod extort;
+pub(crate) mod extort_s01_remaining;
+
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
 use _np_rules_native::game::artifacts::trigger::{PlayerRelation, TriggerEvent};

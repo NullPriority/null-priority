@@ -1,5 +1,9 @@
 //! Lower admitted `CardProgram` amount operands, public queries, and conditions.
 
+pub(crate) mod counter_amount;
+pub(crate) mod public_count;
+pub(crate) mod scalar;
+
 use serde_json::{Map, Value};
 
 use super::context::{
@@ -1067,9 +1071,9 @@ fn lower_public_amount(
 }
 
 fn missing_w8_scalar_amount_error(
-    spec: &super::w8_scalar_amounts::W8ScalarAmountSpec,
+    spec: &crate::lowering::quantities::scalar::W8ScalarAmountSpec,
 ) -> LoweringError {
-    use super::w8_scalar_amounts::W8ScalarAmountOrigin;
+    use crate::lowering::quantities::scalar::W8ScalarAmountOrigin;
     let missing = match spec.origin {
         W8ScalarAmountOrigin::CommittedEventAmount => "BoundAmountRef::CommittedEventAmount",
         W8ScalarAmountOrigin::TargetCharacteristic { .. } => {
@@ -1254,16 +1258,16 @@ fn lower_scalar_amount(
                 read: ObjectRead::Current,
             }
         }
-        _ if schema_version >= 6 && super::w8_scalar_amounts::is_w8_scalar_amount(map) => {
-            let spec = super::w8_scalar_amounts::lower_w8_scalar_amount(raw, map, schema_version)?;
+        _ if schema_version >= 6 && crate::lowering::quantities::scalar::is_w8_scalar_amount(map) => {
+            let spec = crate::lowering::quantities::scalar::lower_w8_scalar_amount(raw, map, schema_version)?;
             match spec.origin {
-                super::w8_scalar_amounts::W8ScalarAmountOrigin::TargetCharacteristic {
+                crate::lowering::quantities::scalar::W8ScalarAmountOrigin::TargetCharacteristic {
                     characteristic,
                 } => AmountExpr::Captured(BoundAmountRef::TargetCharacteristic {
                     slot: 0,
                     characteristic,
                 }),
-                super::w8_scalar_amounts::W8ScalarAmountOrigin::SourceTotalCounterCount => {
+                crate::lowering::quantities::scalar::W8ScalarAmountOrigin::SourceTotalCounterCount => {
                     let quantity = QueryQuantity {
                         domain: QueryDomain::SourceTotalCounters,
                         predicate: ObjectPredicate::default(),
@@ -1277,7 +1281,7 @@ fn lower_scalar_amount(
                         read: ObjectRead::Current,
                     }
                 }
-                super::w8_scalar_amounts::W8ScalarAmountOrigin::ControllerSpeed => {
+                crate::lowering::quantities::scalar::W8ScalarAmountOrigin::ControllerSpeed => {
                     let quantity = QueryQuantity {
                         domain: QueryDomain::ControllerSpeed,
                         predicate: ObjectPredicate::default(),
@@ -2015,13 +2019,9 @@ fn lower_history_count_condition(
 }
 
 fn lower_w8_public_condition(
-    spec: super::w8_pub_conditions::W8PublicConditionSpec,
+    spec: crate::lowering::predicates::public_state::W8PublicConditionSpec,
 ) -> LoweringResult<PublicCondition> {
-    use super::w8_pub_conditions::{
-        CreatureExcludeRef, NumericCharacteristicKind,
-        NumericComparison as W8NumericComparison,
-        PowerAggregateReduction as W8PowerAggregateReduction, W8PublicConditionSpec,
-    };
+    use crate::lowering::predicates::public_state::{CreatureExcludeRef, NumericCharacteristicKind, NumericComparison as W8NumericComparison, PowerAggregateReduction as W8PowerAggregateReduction, W8PublicConditionSpec};
     let condition = match spec {
         W8PublicConditionSpec::ControllerCreatureNumericExists(s) => {
             PublicCondition::ControllerCreatureNumericExists {
@@ -2376,34 +2376,34 @@ fn lower_public_condition_depth(
         if schema_version >= 6 && matches!(cond_version, Some(4 | 6)) {
             if cond_version == Some(4)
                 && map["fact"].as_str()
-                    == Some(super::w8_pub_conditions::FACT_CONTROLLER_TOKENS_CREATED_THIS_TURN)
-                && super::w8_pub_conditions::is_mapped_public_condition(raw)
+                    == Some(crate::lowering::predicates::public_state::FACT_CONTROLLER_TOKENS_CREATED_THIS_TURN)
+                && crate::lowering::predicates::public_state::is_mapped_public_condition(raw)
             {
-                return super::w8_pub_conditions::lower_mapped_public_condition(schema_version, raw);
+                return crate::lowering::predicates::public_state::lower_mapped_public_condition(schema_version, raw);
             }
             return lower_v6_public_fact_condition(map);
         }
     }
 
     if schema_version >= 6 {
-        if super::w8_pub_conditions::is_mapped_public_condition(raw) {
-            return super::w8_pub_conditions::lower_mapped_public_condition(schema_version, raw);
+        if crate::lowering::predicates::public_state::is_mapped_public_condition(raw) {
+            return crate::lowering::predicates::public_state::lower_mapped_public_condition(schema_version, raw);
         }
         let is_w8_pub_cond = match map.get("kind").and_then(Value::as_str) {
             Some(
-                super::w8_pub_conditions::KIND_CONTROLLER_CREATURE_NUMERIC_EXISTS
-                | super::w8_pub_conditions::KIND_PUBLIC_POWER_AGGREGATE_AT_LEAST
-                | super::w8_pub_conditions::KIND_CONTROLLER_MAX_SPEED
-                | super::w8_pub_conditions::KIND_CONTROLLER_MORE_LIFE_THAN_OPPONENT,
+                crate::lowering::predicates::public_state::KIND_CONTROLLER_CREATURE_NUMERIC_EXISTS
+                | crate::lowering::predicates::public_state::KIND_PUBLIC_POWER_AGGREGATE_AT_LEAST
+                | crate::lowering::predicates::public_state::KIND_CONTROLLER_MAX_SPEED
+                | crate::lowering::predicates::public_state::KIND_CONTROLLER_MORE_LIFE_THAN_OPPONENT,
             ) => true,
-            Some(super::w8_pub_conditions::KIND_PUBLIC_FACT_AT_LEAST) => {
+            Some(crate::lowering::predicates::public_state::KIND_PUBLIC_FACT_AT_LEAST) => {
                 map.get("fact").and_then(Value::as_str)
-                    == Some(super::w8_pub_conditions::FACT_PERMANENT_COLOR_IS_MOST_COMMON)
+                    == Some(crate::lowering::predicates::public_state::FACT_PERMANENT_COLOR_IS_MOST_COMMON)
             }
             _ => false,
         };
         if is_w8_pub_cond {
-            let spec = super::w8_pub_conditions::parse_w8_public_condition(schema_version, raw)?;
+            let spec = crate::lowering::predicates::public_state::parse_w8_public_condition(schema_version, raw)?;
             return lower_w8_public_condition(spec);
         }
     }

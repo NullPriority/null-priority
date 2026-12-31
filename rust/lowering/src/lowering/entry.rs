@@ -3,6 +3,8 @@
 //! Faithfully mirrors `scripts/native_pack/entry.py`, `entry_extensions.py`, and
 //! `quorune/` entry descriptors directly into `_np_rules_native::game::artifacts::entry::EntryRule`.
 
+pub(crate) mod paid_copy;
+
 use serde_json::{Map, Value};
 
 use super::cast_permissions::is_valid_instance_id;
@@ -1596,8 +1598,8 @@ fn lower_dynamic_self_entry_counter(
         use _np_rules_native::game::artifacts::entry::{
             ThresholdEntryComparison, ThresholdEntrySource,
         };
-        use super::w8_counters_multi_ext::FixedIfAtLeastSource;
-        let validated = super::w8_counters_multi_ext::validate_fixed_if_at_least_self_entry(
+        use crate::lowering::instructions::counters_tokens::placement::FixedIfAtLeastSource;
+        let validated = crate::lowering::instructions::counters_tokens::placement::validate_fixed_if_at_least_self_entry(
             handler,
             ctx.schema_version,
         )?;
@@ -2172,7 +2174,7 @@ pub fn lower_counter_replacement(
 }
 
 fn reject_read_ahead_entry(handler: &Value, schema_version: u16) -> LoweringResult<EntryRule> {
-    let spec = super::w8_saga_ext::parse_read_ahead_entry_spec(handler, schema_version)?;
+    let spec = crate::lowering::saga::read_ahead::parse_read_ahead_entry_spec(handler, schema_version)?;
     Err(LoweringError::native(format!(
         "Read Ahead (CR 702.155 / {}, chapters {:?}) requires an EntryRule player chapter-choice variant",
         spec.rule_id, spec.chapter_numbers

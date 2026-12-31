@@ -491,10 +491,10 @@ fn multiply_tap_mana_bundle(
             if let AbilityKind::StaticActionPermission { permission } = program.kind {
                 if matches!(
                     permission,
-                    crate::game::effects::w9_static_permissions::StaticActionPermission::TapManaMultiplier { .. }
+                    crate::game::effects::static_permissions::StaticActionPermission::TapManaMultiplier { .. }
                 ) {
                     sources.push(
-                        crate::game::effects::w9_static_permissions::StaticPermissionSource {
+                        crate::game::effects::static_permissions::StaticPermissionSource {
                             source: reference,
                             controller: card.controller,
                             permission,
@@ -507,7 +507,7 @@ fn multiply_tap_mana_bundle(
     if sources.is_empty() {
         return Ok(bundle);
     }
-    let factor = crate::game::effects::w9_static_permissions::effective_tap_mana_multiplier(
+    let factor = crate::game::effects::static_permissions::effective_tap_mana_multiplier(
         state,
         actor,
         is_basic_land,
@@ -3992,7 +3992,7 @@ mod tests {
             ActivationCost, ActivationRequirements, ActivationSpec, CardDefinition, ManaCost,
             fixture_ability, fixture_card_provenance, fixture_catalog_v6,
         };
-        use crate::game::effects::w9_static_permissions::StaticActionPermission;
+        use crate::game::effects::static_permissions::StaticActionPermission;
         use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig};
 
         const FOREST_ID: &str = "00000000-0000-0000-0000-000000000101";

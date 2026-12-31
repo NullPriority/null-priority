@@ -3,6 +3,8 @@
 //! Consumes captured `CardRecord` / `CardProgram` JSON (while `quorune/oracle_ir` stays in Python)
 //! and lowers directly into `_np_rules_native::game::artifacts::*` types with zero mirror structs.
 
+pub(crate) mod prevention_damage_ext;
+
 pub mod activations;
 pub mod attachments;
 pub mod batch_ops;
@@ -37,121 +39,6 @@ pub mod targets;
 pub mod tokens;
 pub mod transform_layouts;
 pub mod triggers;
-mod w7_inst_combat_tap;
-mod w7_inst_control_attach;
-mod w7_inst_counters;
-mod w7_inst_damage_combat;
-mod w7_inst_draw_hand;
-mod w7_inst_exile_phase;
-mod w7_inst_flow_special;
-mod w7_inst_graveyard_mill;
-mod w7_inst_life;
-mod w7_inst_mana;
-mod w7_inst_misc_tail;
-mod w7_inst_modal_choice;
-mod w7_inst_modifiers_pump;
-mod w7_inst_removal_sac;
-mod w7_inst_tokens_transform;
-#[allow(dead_code)]
-pub mod w8_battle_ext;
-#[allow(dead_code)]
-pub mod w8_bounce_multi;
-mod w8_cost_addons;
-#[allow(dead_code)]
-pub mod w8_counter_event_obj;
-#[allow(dead_code)]
-pub mod w8_counter_spell_ext;
-#[allow(dead_code)]
-pub mod w8_counters_multi_ext;
-mod w8_dynamic_counters;
-#[allow(dead_code)]
-pub mod w8_energy_payment;
-#[allow(dead_code)]
-pub mod w8_ext_x_costs;
-#[allow(dead_code)]
-pub mod w8_graveyard_hand_ext;
-#[allow(dead_code)]
-pub mod w8_hand_inspection;
-#[allow(dead_code)]
-pub mod w8_inst_copy_event;
-#[allow(dead_code)]
-pub mod w8_inst_damage_ext;
-#[allow(dead_code)]
-pub mod w8_inst_destroy_regen;
-#[allow(dead_code)]
-pub mod w8_inst_emblems_choice;
-#[allow(dead_code)]
-pub mod w8_inst_mill_draw_life;
-#[allow(dead_code)]
-pub mod w8_inst_modify_multi;
-#[allow(dead_code)]
-pub mod w8_inst_sacrifice_opt;
-#[allow(dead_code)]
-pub mod w8_inst_scoped_damage;
-#[allow(dead_code)]
-pub mod w8_inst_stat_switch;
-#[allow(dead_code)]
-pub mod w8_inst_tokens_ext;
-#[allow(dead_code)]
-pub mod w8_kindred_ext;
-#[allow(dead_code)]
-pub mod w8_lib_impulsive;
-#[allow(dead_code)]
-pub mod w8_mana_conditions;
-#[allow(dead_code)]
-pub mod w8_mana_tap_free;
-#[allow(dead_code)]
-pub mod w8_mod_base_stats;
-#[allow(dead_code)]
-pub mod w8_power_damage_ext;
-#[allow(dead_code)]
-pub mod w8_pub_conditions;
-#[allow(dead_code)]
-pub mod w8_reanimate_ext;
-#[allow(dead_code)]
-pub mod w8_reflexive_opt;
-#[allow(dead_code)]
-mod w8_s01_keywords;
-#[allow(dead_code)]
-pub mod w8_s01_remaining;
-#[allow(dead_code)]
-pub mod w8_saga_ext;
-#[allow(dead_code)]
-pub mod w8_scalar_amounts;
-#[allow(dead_code)]
-pub mod w8_search_library_ext;
-pub mod w8_source_attachment;
-#[allow(dead_code)]
-pub mod w8_static_ascend_init;
-pub mod w8_static_rules;
-#[allow(dead_code)]
-pub mod w8_target_predicates;
-pub mod w8_trig_attacks;
-pub mod w8_trig_dies_combat;
-mod w8_trig_step_begin;
-pub mod w8_trig_zone_target;
-pub mod w9_activation_granted;
-pub mod w9_bounce_exile_destroy;
-pub mod w9_cast_rules;
-pub mod w9_combat_extra;
-pub mod w9_copy_clone_phase;
-pub mod w9_copy_spec_mishra;
-pub mod w9_counters_sets;
-pub mod w9_damage_filter;
-pub mod w9_damage_modifiers;
-pub mod w9_dies_trigger;
-pub mod w9_exact_copy_phase_ops;
-pub mod w9_gy_exact_ops;
-pub mod w9_hand_inspection;
-pub mod w9_land_search;
-pub mod w9_life_discard_draw;
-pub mod w9_misc_tail;
-pub mod w9_reanimate_gy;
-pub mod w9_scry_surveil_mill;
-pub mod w9_search_library_emit;
-pub mod w9_token_fragments;
-pub mod w9_tokens_batch;
-pub mod w9_untap_rule;
 
 pub use context::{
     AbilityFinding, CardProjection, CardStatus, LoweringContext, LoweringError, LoweringResult,
@@ -1819,7 +1706,7 @@ fn lower_single_ability<'a>(
                 AbilityKind::StaticActionPermission { permission },
             ));
         }
-        if let Some(kind) = w8_static_rules::try_lower_w8_static_action_permission(&ctx, ability)? {
+        if let Some(kind) = continuous::static_effects::prohibitions::try_lower_w8_static_action_permission(&ctx, ability)? {
             return Ok(AbilityOutcome::static_ability(
                 face_id,
                 ability.key.clone(),
@@ -1830,7 +1717,7 @@ fn lower_single_ability<'a>(
             "unsupported ability envelope for event \"action.permission\"",
         ));
     } else if ability.event == "draw" {
-        if let Some(kind) = w9_life_discard_draw::try_lower_draw_replacement(&ctx, ability)? {
+        if let Some(kind) = instructions::library_hand::draw::try_lower_draw_replacement(&ctx, ability)? {
             return Ok(AbilityOutcome::static_ability(
                 face_id,
                 ability.key.clone(),
@@ -1851,7 +1738,7 @@ fn lower_single_ability<'a>(
                 vec![],
             ));
         }
-        if let Some(rule) = w9_cast_rules::lower_cast_static_rule(&ctx, ability)? {
+        if let Some(rule) = crate::lowering::cast_permissions::static_rules::lower_cast_static_rule(&ctx, ability)? {
             return Ok(AbilityOutcome::static_ability(
                 face_id,
                 ability.key.clone(),
@@ -1884,8 +1771,8 @@ fn lower_single_ability<'a>(
         combat_restrictions::lower_combat_restriction(&ctx, ability)?.ok_or_else(|| {
             LoweringError::native("unsupported combat declaration restriction envelope")
         })?
-    } else if ability.event == w9_untap_rule::UNTAP_STEP_EVENT {
-        let rule = w9_untap_rule::lower_untap_step_rule(&ctx, ability)?.ok_or_else(|| {
+    } else if ability.event == crate::lowering::continuous::static_effects::untap::UNTAP_STEP_EVENT {
+        let rule = crate::lowering::continuous::static_effects::untap::lower_untap_step_rule(&ctx, ability)?.ok_or_else(|| {
             LoweringError::native("unsupported ability envelope for event \"untap.step\"")
         })?;
         return Ok(AbilityOutcome::static_ability(
@@ -2937,12 +2824,12 @@ fn finalize_card_definition_with_secondary(
         actual_keywords.insert("seek".to_string());
     }
 
-    w8_s01_keywords::reconcile_persist_undying_keywords(
+    crate::lowering::triggers::entry_and_zone::death_return::reconcile_persist_undying_keywords(
         &expected_keywords,
         &abilities,
         &mut actual_keywords,
     );
-    w8_s01_keywords::reconcile_phase6_keywords(
+    crate::lowering::continuous::printed_keywords::decayed::reconcile_phase6_keywords(
         &expected_keywords,
         &record.oracle_text,
         header.is_spell_form,
@@ -2953,12 +2840,12 @@ fn finalize_card_definition_with_secondary(
     if let Some(ref sec) = secondary_face {
         let sec_is_spell = sec.card_types.contains(&CardType::Instant)
             || sec.card_types.contains(&CardType::Sorcery);
-        w8_s01_keywords::reconcile_persist_undying_keywords(
+        crate::lowering::triggers::entry_and_zone::death_return::reconcile_persist_undying_keywords(
             &expected_keywords,
             &sec.abilities,
             &mut actual_keywords,
         );
-        w8_s01_keywords::reconcile_phase6_keywords(
+        crate::lowering::continuous::printed_keywords::decayed::reconcile_phase6_keywords(
             &expected_keywords,
             &record.oracle_text,
             sec_is_spell,

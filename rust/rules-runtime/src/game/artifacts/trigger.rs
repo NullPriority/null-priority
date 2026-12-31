@@ -34,7 +34,7 @@ pub enum TriggerEvent {
     DiesObserverFiltered {
         #[serde(default = "default_battlefield_roster")]
         source: crate::game::events::SourceRoster,
-        filter: crate::game::effects::w9_dies_observer::DiesObserverFilter,
+        filter: crate::game::events::death_observers::DiesObserverFilter,
     },
     /// Closed v6 filtered `spell.cast` observer trigger descriptor (Heroic and
     /// `caster_spell_number` shapes).
@@ -358,7 +358,7 @@ impl TriggerEvent {
             Self::SelfClassLevelChanged { level } => matches!(level, 2 | 3),
             Self::DamageDealtFiltered { filter, .. } => filter.validate().is_ok(),
             Self::DiesObserverFiltered { source, filter } => {
-                use crate::game::effects::w9_dies_observer::DiesSubjectFilter;
+                use crate::game::events::death_observers::DiesSubjectFilter;
                 use crate::game::events::SourceRoster;
                 matches!(source, SourceRoster::Battlefield | SourceRoster::Graveyard)
                     && (!matches!(
@@ -651,7 +651,7 @@ mod tests {
 
     #[test]
     fn dies_observer_filtered_requires_v6_validates_and_roundtrips() {
-        use crate::game::effects::w9_dies_observer::{
+        use crate::game::events::death_observers::{
             DiesObserverFilter, DiesOwnerRelation, DiesSubjectFilter,
         };
         use crate::game::events::SourceRoster;

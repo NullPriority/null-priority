@@ -8,7 +8,7 @@ use crate::game::artifacts::{
     AbilityKind, ActivationResult, CardType, Catalog, LibraryInstruction, ManaOutput, Operation,
     private_selection::LibrarySelection,
 };
-use crate::game::effects::w9_static_permissions::{
+use crate::game::effects::static_permissions::{
     StaticActionPermission, StaticPermissionSource, is_opening_hand_battlefield_eligible,
     visible_opening_hand_candidates_for_viewer,
 };

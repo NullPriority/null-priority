@@ -1,5 +1,8 @@
 //! Activation catalog constants, metadata records, envelope helpers, and diagnostics.
 
+#[cfg(test)]
+mod granted_binding;
+
 use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, exact_bool, exact_str, exact_u32, is_version_one};
 use crate::lowering::costs::{checked_mana_vector, parse_printed_mana_cost};

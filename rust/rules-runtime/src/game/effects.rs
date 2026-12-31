@@ -1,5 +1,10 @@
 //! Executes one closed card instruction within the scheduler's transaction.
 
+pub(crate) mod connive;
+pub(crate) mod counter_placement;
+pub(crate) mod goad;
+pub(crate) mod manifest;
+
 use super::actions;
 use super::artifacts::effect_operands::CanonicalEffect;
 use super::artifacts::instruction_path::{InstructionBranch, InstructionPath};
@@ -64,7 +69,7 @@ mod optional;
 mod optional_payment;
 mod path;
 mod prevention;
-mod private_selection;
+pub mod private_selection;
 mod proliferate;
 mod search_named;
 mod soulbond;
@@ -77,15 +82,11 @@ pub use target_reveal::EffectResultReceipt;
 pub(crate) use target_reveal::validate_previous_result;
 mod tokens;
 mod turn_result;
-pub(crate) mod w8_attached_ops;
-pub mod w9_battle_siege;
-pub mod w9_cast_rules;
-pub mod w9_copy_transform;
-pub mod w9_counters_sets;
-pub mod w9_dies_observer;
-pub mod w9_goad_connive_manifest;
-pub mod w9_hand_inspection;
-pub mod w9_static_permissions;
+pub(crate) mod attached_permanent;
+pub mod siege_defeat;
+pub mod cast_permissions;
+pub mod copy_transform;
+pub mod static_permissions;
 pub(crate) use turn_result::{extra_turn_beneficiary, turn_skip_beneficiary};
 mod zone_results;
 pub(crate) use optional::OptionalAnswer;
@@ -234,10 +235,10 @@ enum PendingInstruction {
         request: discard_hands::DiscardHandsMove,
     },
     HandInspection {
-        request: w9_hand_inspection::HandInspectionRequest,
+        request: private_selection::hand_inspection::HandInspectionRequest,
     },
     HandInspectionMove {
-        request: w9_hand_inspection::HandInspectionMove,
+        request: private_selection::hand_inspection::HandInspectionMove,
     },
     Exploit {
         request: exploit::ExploitRequest,
@@ -1672,7 +1673,7 @@ fn finish_zone_change(
                                     crate::game::layers::PermanentStatusChange::Unearth,
                                 )
                                 .map_err(|error| effect_error(entry, error))?;
-                            let due_turn = w9_copy_transform::token_cleanup_due_turn(
+                            let due_turn = copy_transform::token_cleanup_due_turn(
                                 state,
                                 crate::game::artifacts::instruction::TokenCleanup::ExileAtEndStep,
                             );
@@ -1714,14 +1715,14 @@ fn adapt_hand_inspection_progress(
     state: &mut State,
     _catalog: &Catalog,
     entry: &StackEntry,
-    progress: w9_hand_inspection::HandInspectionProgress,
+    progress: private_selection::hand_inspection::HandInspectionProgress,
 ) -> Result<EffectProgress, Error> {
-    use w9_hand_inspection::{HandDisclosure, HandInspectionProgress};
+    use private_selection::hand_inspection::{HandDisclosure, HandInspectionProgress};
 
     let apply_side_effects = |state: &mut State,
                               disclosure: Option<HandDisclosure>,
-                              private_knowledge: Option<w9_hand_inspection::HandKnowledgeEntry>,
-                              exile_grant: Option<w9_hand_inspection::PendingExilePlayGrant>|
+                              private_knowledge: Option<private_selection::hand_inspection::HandKnowledgeEntry>,
+                              exile_grant: Option<private_selection::hand_inspection::PendingExilePlayGrant>|
      -> Result<(), Error> {
         if let Some(disc) = disclosure {
             let kind = match disc {
@@ -3243,7 +3244,7 @@ fn execute_instruction(
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(completed(false));
             };
-            let Some(host) = w8_attached_ops::resolve_attached_permanent(
+            let Some(host) = attached_permanent::resolve_attached_permanent(
                 state, catalog, source, &[], None,
             )?
             else {
@@ -3257,7 +3258,7 @@ fn execute_instruction(
                 return Ok(completed(false));
             };
             let changed =
-                w8_attached_ops::untap_attached(state, catalog, entry, source, &[], None)?;
+                attached_permanent::untap_attached(state, catalog, entry, source, &[], None)?;
             return Ok(completed(changed));
         }
         Operation::RegenerateSourceAttachment { relation: _ } => {
@@ -3265,7 +3266,7 @@ fn execute_instruction(
                 return Ok(completed(false));
             };
             let applied =
-                w8_attached_ops::regenerate_attached(state, catalog, entry, source, &[], None)?;
+                attached_permanent::regenerate_attached(state, catalog, entry, source, &[], None)?;
             return Ok(completed(applied));
         }
         Operation::AddCountersToAttached {
@@ -3276,7 +3277,7 @@ fn execute_instruction(
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(completed(false));
             };
-            let receipts = w8_attached_ops::add_counters_attached(
+            let receipts = attached_permanent::add_counters_attached(
                 state, catalog, entry, source, &[], None, *kind, *amount,
             )?;
             return Ok(completed(!receipts.is_empty()));
@@ -3288,7 +3289,7 @@ fn execute_instruction(
             let Some(source) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(completed(false));
             };
-            let Some(host) = w8_attached_ops::resolve_attached_permanent(
+            let Some(host) = attached_permanent::resolve_attached_permanent(
                 state, catalog, source, &[], None,
             )?
             else {
@@ -3668,7 +3669,7 @@ fn execute_instruction(
             counter,
             amount,
         } => {
-            return w9_counters_sets::execute_place_player_counters(
+            return crate::game::effects::counter_placement::execute_place_player_counters(
                 state, catalog, entry, recipient, counter, *amount,
             );
         }
@@ -3677,7 +3678,7 @@ fn execute_instruction(
             kind,
             count,
         } => {
-            return w9_counters_sets::execute_place_counters_on_set(
+            return crate::game::effects::counter_placement::execute_place_counters_on_set(
                 state, catalog, entry, predicate, *kind, *count,
             );
         }
@@ -3687,7 +3688,7 @@ fn execute_instruction(
             amount,
         } => {
             let resolved = amounts::magnitude(state, catalog, entry, amount)?;
-            return w9_counters_sets::execute_place_player_counters(
+            return crate::game::effects::counter_placement::execute_place_player_counters(
                 state, catalog, entry, recipient, counter, resolved,
             );
         }
@@ -3697,7 +3698,7 @@ fn execute_instruction(
             amount,
         } => {
             let resolved = amounts::magnitude(state, catalog, entry, amount)?;
-            return w9_counters_sets::execute_place_counters_on_set(
+            return crate::game::effects::counter_placement::execute_place_counters_on_set(
                 state, catalog, entry, predicate, *kind, resolved,
             );
         }
@@ -3798,7 +3799,7 @@ fn execute_instruction(
             predicate,
             optional_owner_play_tax,
         } => {
-            let progress = w9_hand_inspection::begin(
+            let progress = private_selection::hand_inspection::begin(
                 state,
                 catalog,
                 entry,
@@ -4149,7 +4150,7 @@ fn execute_instruction(
             {
                 return Ok(completed(false));
             }
-            return w9_goad_connive_manifest::execute_goad(
+            return crate::game::effects::goad::execute_goad(
                 state,
                 catalog,
                 entry,
@@ -4191,7 +4192,7 @@ fn execute_instruction(
             }
             state
                 .detain_designations
-                .push(w9_goad_connive_manifest::DetainDesignation {
+                .push(crate::game::effects::goad::DetainDesignation {
                     permanent,
                     detainer,
                     expires_at_turn,
@@ -4219,7 +4220,7 @@ fn execute_instruction(
             return Ok(completed(true));
         }
         Operation::ManifestTop => {
-            let res = w9_goad_connive_manifest::execute_manifest_top(
+            let res = crate::game::effects::manifest::execute_manifest_top(
                 state,
                 catalog,
                 entry.object.controller,
@@ -4513,7 +4514,7 @@ fn execute_instruction(
                 return Ok(completed(false));
             };
             let Some(host) =
-                w8_attached_ops::resolve_attached_permanent(state, catalog, source, &[], None)?
+                attached_permanent::resolve_attached_permanent(state, catalog, source, &[], None)?
             else {
                 return Ok(completed(false));
             };
@@ -4651,7 +4652,7 @@ fn execute_instruction(
                 return Ok(completed(false));
             };
             let Some(host) =
-                w8_attached_ops::resolve_attached_permanent(state, catalog, source, &[], None)?
+                attached_permanent::resolve_attached_permanent(state, catalog, source, &[], None)?
             else {
                 return Ok(completed(false));
             };
@@ -4697,7 +4698,7 @@ fn execute_instruction(
                 Some(card_type) => std::slice::from_ref(card_type),
                 None => &[],
             };
-            let Some(host) = w8_attached_ops::resolve_attached_permanent(
+            let Some(host) = attached_permanent::resolve_attached_permanent(
                 state,
                 catalog,
                 source,
@@ -4750,7 +4751,7 @@ fn execute_instruction(
                 return Ok(completed(false));
             };
             let changed =
-                w8_attached_ops::tap_attached(state, catalog, entry, source, &[], None)?;
+                attached_permanent::tap_attached(state, catalog, entry, source, &[], None)?;
             return Ok(completed(changed));
         }
         Operation::TapEventObject { source } => {

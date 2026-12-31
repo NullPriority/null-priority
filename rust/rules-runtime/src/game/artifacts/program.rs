@@ -607,10 +607,10 @@ pub enum AbilityKind {
         rule: super::UntapStepRule,
     },
     StaticActionPermission {
-        permission: crate::game::effects::w9_static_permissions::StaticActionPermission,
+        permission: crate::game::effects::static_permissions::StaticActionPermission,
     },
     CastStaticRule {
-        rule: crate::game::effects::w9_cast_rules::StaticCastRuleSpec,
+        rule: crate::game::effects::cast_permissions::StaticCastRuleSpec,
     },
     /// CR 704.5j: Static rule exempting matching permanents from the legend rule.
     LegendRuleExemption {

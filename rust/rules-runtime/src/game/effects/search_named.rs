@@ -134,8 +134,8 @@ fn move_card_to_hand(
 fn collect_library_search_permissions(
     state: &State,
     catalog: &Catalog,
-) -> Result<Vec<super::w9_static_permissions::StaticPermissionSource>, Error> {
-    use super::w9_static_permissions::{StaticActionPermission, StaticPermissionSource};
+) -> Result<Vec<super::static_permissions::StaticPermissionSource>, Error> {
+    use super::static_permissions::{StaticActionPermission, StaticPermissionSource};
     let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
     let mut sources = Vec::new();
     for card in state.battlefield() {
@@ -170,22 +170,22 @@ fn effective_library_scope(
     searcher: SeatId,
 ) -> Result<PrivateZoneScope, Error> {
     let sources = collect_library_search_permissions(state, catalog)?;
-    match super::w9_static_permissions::evaluate_library_search_permission(
+    match super::static_permissions::evaluate_library_search_permission(
         state,
         searcher,
         entry.object.controller,
         &sources,
     ) {
-        super::w9_static_permissions::LibrarySearchDecision::Allowed => {
+        super::static_permissions::LibrarySearchDecision::Allowed => {
             Ok(PrivateZoneScope::Library)
         }
-        super::w9_static_permissions::LibrarySearchDecision::TopOnly { count } => {
+        super::static_permissions::LibrarySearchDecision::TopOnly { count } => {
             let requested = usize::try_from(count).map_err(|_| {
                 invalid_state("library search top_count exceeds platform usize")
             })?;
             Ok(PrivateZoneScope::LibraryTop { requested })
         }
-        super::w9_static_permissions::LibrarySearchDecision::Prohibited => {
+        super::static_permissions::LibrarySearchDecision::Prohibited => {
             Ok(PrivateZoneScope::LibraryTop { requested: 0 })
         }
     }
@@ -882,7 +882,7 @@ mod tests {
 
     #[test]
     fn fixed_library_search_rule_restricts_named_library_search() {
-        use crate::game::effects::w9_static_permissions::{
+        use crate::game::effects::static_permissions::{
             LibrarySearchPlayerScope, LibrarySearchRuleMode, StaticActionPermission,
         };
 

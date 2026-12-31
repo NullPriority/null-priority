@@ -1,5 +1,7 @@
 //! Selected object cost table, predicates, choices, and supplemental payment checks.
 
+pub(crate) mod saddle;
+
 use std::collections::BTreeSet;
 use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_str, exact_u16, exact_u32, is_version_one};

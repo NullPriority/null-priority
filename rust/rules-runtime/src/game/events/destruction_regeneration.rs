@@ -386,7 +386,7 @@ pub fn grant_source_regeneration_shield(
 /// Create a shield for the live attached host of an untargeted activation if it is still present.
 ///
 /// NOTE: `events.rs` does not yet define `EventKind::RegenerationAttachedShieldCreated`
-/// (nor re-export this helper for `effects::w8_attached_ops`), so this currently emits
+/// (nor re-export this helper for `effects::attached_permanent`), so this currently emits
 /// `EventKind::RegenerationSourceShieldCreated` with `subject: host`.
 #[allow(dead_code)]
 pub(super) fn grant_attached_regeneration_shield(

@@ -1,0 +1,816 @@
+{
+  "schema_version": 1,
+  "kind": "mechanic_ownership_index",
+  "base_commit": "06e77beaed88b8b6496af16bbb7a4a1a0233da24",
+  "note": "Contributor ownership index mapping the 93 retired numbered modules to domain homes. Not a runtime registry.",
+  "retired_count": 93,
+  "modules": [
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_combat_tap.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/combat_restrictions/attack_payments.rs",
+        "rust/lowering/src/lowering/combat_restrictions/blocker_choice.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/reselect_attackers.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/tap.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_control_attach.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/continuous/attachment/type_changes.rs",
+        "rust/lowering/src/lowering/gain_control/transfer.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/land_plays.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/skip.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/turn_control.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_counters.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/counters_tokens/placement_counters.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/transfer_counters.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_damage_combat.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/costs/sacrifice.rs",
+        "rust/lowering/src/lowering/instructions/damage_life/allocated_damage_damage_combat.rs",
+        "rust/lowering/src/lowering/instructions/damage_life/targeted_damage_damage_combat.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_draw_hand.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/choose_option/apnap_draw_hand.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/discard_draw_hand.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/inspection_draw_hand.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/from_hand.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_exile_phase.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/cast_permissions/impulse_exile_phase.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/phasing_exile_phase.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/bounce_exile_phase.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/exile_exile_phase.rs",
+        "rust/lowering/src/lowering/linked_exile/assimilation.rs",
+        "rust/lowering/src/lowering/linked_exile/hideaway.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_flow_special.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/attachments/source.rs",
+        "rust/lowering/src/lowering/cast_permissions/destination.rs",
+        "rust/lowering/src/lowering/cast_permissions/next_spell.rs",
+        "rust/lowering/src/lowering/costs/reductions.rs",
+        "rust/lowering/src/lowering/delayed_trigger/scheduled_actions.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/emblems.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/outcome.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/time_travel.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/search_flow_special.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_graveyard_mill.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/cast_permissions/graveyard.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/recycle.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/graveyard_return.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/reanimation.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/unearth.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_life.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/choose_option/life_payment.rs",
+        "rust/lowering/src/lowering/gain_control/transfer_life.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/outcome_life.rs",
+        "rust/lowering/src/lowering/instructions/damage_life/life_changes_life.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_mana.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/activations/mana/conditions.rs",
+        "rust/lowering/src/lowering/activations/mana/non_tap.rs",
+        "rust/lowering/src/lowering/choose_option/mana_payment.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/sacrifice_mana.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_misc_tail.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/cast_permissions/cipher.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/fabricate.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/conditional.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_modal_choice.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/choose_option/apnap.rs",
+        "rust/lowering/src/lowering/choose_option/modes.rs",
+        "rust/lowering/src/lowering/choose_option/payments.rs",
+        "rust/lowering/src/lowering/predicates/public_state_choice.rs",
+        "rust/lowering/src/lowering/triggers/reflexive.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_modifiers_pump.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/cast_permissions/restrictions.rs",
+        "rust/lowering/src/lowering/choose_option/keep_permanents.rs",
+        "rust/lowering/src/lowering/continuous/grants/activated.rs",
+        "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_modifiers_pump.rs",
+        "rust/lowering/src/lowering/instructions/modifiers_keywords/type_grants_modifiers_pump.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_removal_sac.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/zone_moves/destruction_removal_sac.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/sacrifice_removal_sac.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w7_inst_tokens_transform.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/control_stack_turns/copy_tokens_transform.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/manifest_tokens_transform.rs",
+        "rust/lowering/src/lowering/linked_exile/death_copy.rs",
+        "rust/lowering/src/lowering/tokens/copy_source.rs",
+        "rust/lowering/src/lowering/transform_layouts/meld.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_battle_ext.rs",
+      "disposition": "reachability review",
+      "actual_homes": [
+        "rust/lowering/src/lowering/battles_vehicles/siege.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_bounce_multi.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/zone_moves/bounce_bounce_multi.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_cost_addons.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/costs/additional.rs",
+        "rust/lowering/src/lowering/costs/alternative.rs",
+        "rust/lowering/src/lowering/costs/splice.rs",
+        "rust/lowering/src/lowering/entry/paid_copy.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_counter_event_obj.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/counters_tokens/event_binding.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_counter_spell_ext.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/continuous/grants/protection.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/counterspell.rs",
+        "rust/lowering/src/lowering/triggers/combat/damage_counter_spell_ext.rs",
+        "rust/lowering/src/lowering/triggers/cycling.rs",
+        "rust/lowering/src/lowering/triggers/entry_and_zone/counters.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_counters_multi_ext.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/counters_tokens/placement.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_dynamic_counters.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/quantities/counter_amount.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_energy_payment.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/costs/energy.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_ext_x_costs.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/costs/announced_x.rs",
+        "rust/lowering/src/lowering/costs/multikicker.rs",
+        "rust/lowering/src/lowering/instructions/damage_life/allocated_damage.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_graveyard_hand_ext.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/cast_permissions/graveyard_graveyard_hand_ext.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/recycle_graveyard_hand_ext.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/graveyard_return_graveyard_hand_ext.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_hand_inspection.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/library_hand/inspection_hand_inspection.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/selection_hand_inspection.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_copy_event.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/tokens/copy_event.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_damage_ext.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/choose_option/damage_source.rs",
+        "rust/lowering/src/lowering/instructions/damage_life/targeted_damage_damage_ext.rs",
+        "rust/lowering/src/lowering/prevention_damage_ext.rs",
+        "rust/lowering/src/lowering/triggers/combat/damage_damage_ext.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_destroy_regen.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/permanent_state/regeneration.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/destruction_destroy_regen.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_emblems_choice.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/choose_option/designations.rs",
+        "rust/lowering/src/lowering/choose_option/modes_emblems_choice.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/emblems_emblems_choice.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_mill_draw_life.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/damage_life/life_changes_mill_draw_life.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/draw_mill_draw_life.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/mill_mill_draw_life.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_modify_multi.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_modify_multi.rs",
+        "rust/lowering/src/lowering/targets/multiplicity.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_sacrifice_opt.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/choose_option/mana_payment_sacrifice_opt.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/sacrifice_sacrifice_opt.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_scoped_damage.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/damage_life/targeted_damage_scoped_damage.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_stat_switch.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes_stat_switch.rs",
+        "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_switch.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_inst_tokens_ext.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/counters_tokens/token_batch_tokens_ext.rs",
+        "rust/lowering/src/lowering/tokens/creation.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_kindred_ext.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/layouts_extra/type_lines.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_lib_impulsive.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/cast_permissions/impulse.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/discard_lib_impulsive.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/selection_lib_impulsive.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_mana_conditions.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/activations/mana/conditions_mana_conditions.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_mana_tap_free.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/activations/mana/non_tap_mana_tap_free.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_mod_base_stats.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/continuous/attachment/base_stats.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_power_damage_ext.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/damage_life/creature_power_power_damage_ext.rs",
+        "rust/lowering/src/lowering/quantities/public_count.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_pub_conditions.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/predicates/public_state.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_reanimate_ext.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/zone_moves/context_return_reanimate_ext.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/reanimation_reanimate_ext.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/reattachment.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_reflexive_opt.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/choose_option/payments_reflexive_opt.rs",
+        "rust/lowering/src/lowering/triggers/reflexive_reflexive_opt.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_s01_keywords.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/continuous/printed_keywords/decayed.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/transfer_s01_keywords.rs",
+        "rust/lowering/src/lowering/tokens/myriad_s01_keywords.rs",
+        "rust/lowering/src/lowering/triggers/entry_and_zone/death_return.rs",
+        "rust/lowering/src/lowering/triggers/spell_cast/extort.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_s01_remaining.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/activations/selected_costs/saddle.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/placement_s01_remaining.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/transfer_s01_remaining.rs",
+        "rust/lowering/src/lowering/tokens/encore.rs",
+        "rust/lowering/src/lowering/triggers/spell_cast/extort_s01_remaining.rs",
+        "rust/lowering/src/lowering/triggers/steps_and_draw/time_counters.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_saga_ext.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/saga/chapters.rs",
+        "rust/lowering/src/lowering/saga/completion.rs",
+        "rust/lowering/src/lowering/saga/grants.rs",
+        "rust/lowering/src/lowering/saga/linked_library.rs",
+        "rust/lowering/src/lowering/saga/read_ahead.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_scalar_amounts.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/quantities/scalar.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_search_library_ext.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/library_hand/search_search_library_ext.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_source_attachment.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/attachments/source_source_attachment.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_static_ascend_init.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/continuous/attachment/activation.rs",
+        "rust/lowering/src/lowering/continuous/static_effects/ascend.rs",
+        "rust/lowering/src/lowering/continuous/static_effects/combat_assignment.rs",
+        "rust/lowering/src/lowering/continuous/static_effects/prohibitions_static_ascend_init.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/initiative.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_static_rules.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/continuous/static_effects/characteristic_definition.rs",
+        "rust/lowering/src/lowering/continuous/static_effects/legend.rs",
+        "rust/lowering/src/lowering/continuous/static_effects/prohibitions.rs",
+        "rust/lowering/src/lowering/continuous/static_effects/trigger_participation.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_target_predicates.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/targets/predicates.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_trig_attacks.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/triggers/combat/attack.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_trig_dies_combat.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/triggers/combat/damage_dies_combat.rs",
+        "rust/lowering/src/lowering/triggers/entry_and_zone/death_dies_combat.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_trig_step_begin.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/triggers/steps_and_draw/step_begin.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w8_trig_zone_target.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/triggers/targeting.rs",
+        "rust/lowering/src/lowering/triggers/entry_and_zone/arrivals.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_activation_granted.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/activations/granted/catalogless.rs",
+        "rust/lowering/src/lowering/activations/catalog/granted_binding.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_bounce_exile_destroy.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/zone_moves/destruction.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/exile.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/bounce.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/sacrifice.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/tuck.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_cast_rules.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/cast_permissions/static_rules.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_combat_extra.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/control_stack_turns/combat_steps.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/monarch.rs",
+        "rust/lowering/src/lowering/instructions/damage_life/creature_power.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/connive.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/explore.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/manifest.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/detain.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/goad.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/suspect.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/untap.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_copy_clone_phase.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/attachments/operations.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/phasing_copy_clone_phase.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/untap_copy_clone_phase.rs",
+        "rust/lowering/src/lowering/tokens/copy_source_copy_clone_phase.rs",
+        "rust/lowering/src/lowering/transform_layouts/transform_copy_clone_phase.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_copy_spec_mishra.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/tokens/copy_overrides_copy_spec_mishra.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_counters_sets.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/counters_tokens/adapt.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/amass.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/bolster.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/sets.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/support.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/transfer.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_damage_filter.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/triggers/combat/damage.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_damage_modifiers.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/damage_life/targeted_damage.rs",
+        "rust/lowering/src/lowering/instructions/damage_life/scoped_damage.rs",
+        "rust/lowering/src/lowering/instructions/modifiers_keywords/stat_changes.rs",
+        "rust/lowering/src/lowering/instructions/modifiers_keywords/type_grants.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_dies_trigger.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/triggers/entry_and_zone/death.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_exact_copy_phase_ops.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/control_stack_turns/copy.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/phasing.rs",
+        "rust/lowering/src/lowering/tokens/copy_overrides_exact_copy_phase_ops.rs",
+        "rust/lowering/src/lowering/transform_layouts/transform.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_gy_exact_ops.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/library_hand/recycle_gy_exact_ops.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/context_return.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/exile_gy_exact_ops.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/graveyard_return_gy_exact_ops.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_hand_inspection.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/linked_exile/hand.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/inspection.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_land_search.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/library_hand/land_filter.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/search.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_life_discard_draw.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/damage_life/life_changes.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/discard.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/draw.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_misc_tail.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/control_stack_turns/extra_turn.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/monarch_misc_tail.rs",
+        "rust/lowering/src/lowering/instructions/control_stack_turns/outcome_misc_tail.rs",
+        "rust/lowering/src/lowering/instructions/counters_tokens/endure.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/top_order_misc_tail.rs",
+        "rust/lowering/src/lowering/instructions/permanent_state/suspect_misc_tail.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_reanimate_gy.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/zone_moves/exile_reanimate_gy.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/graveyard_return_reanimate_gy.rs",
+        "rust/lowering/src/lowering/instructions/zone_moves/reanimation_reanimate_gy.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_scry_surveil_mill.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/library_hand/top_order.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/mill.rs",
+        "rust/lowering/src/lowering/instructions/library_hand/selection.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_search_library_emit.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/library_hand/search_search_library_emit.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_token_fragments.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/tokens/ability_fragments.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_tokens_batch.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/lowering/src/lowering/instructions/counters_tokens/token_batch.rs",
+        "rust/lowering/src/lowering/tokens/copy_overrides.rs",
+        "rust/lowering/src/lowering/tokens/myriad.rs",
+        "rust/lowering/src/lowering/tokens/roles.rs",
+        "rust/lowering/src/lowering/tokens/incubate.rs",
+        "rust/lowering/src/lowering/tokens/populate.rs",
+        "rust/lowering/src/lowering/tokens/earthbend.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/src/lowering/w9_untap_rule.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/lowering/src/lowering/continuous/static_effects/untap.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/lowering/tests/w8_mana_gy_smoke.rs",
+      "disposition": "test migration",
+      "actual_homes": [
+        "rust/lowering/tests/mana_and_graveyard.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/effects/w8_attached_ops.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/effects/attached_permanent.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/effects/w9_battle_siege.rs",
+      "disposition": "reachability review",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/effects/siege_defeat.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/effects/w9_cast_rules.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/effects/cast_permissions.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/effects/w9_copy_transform.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/effects/copy_transform.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/effects/w9_counters_sets.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/effects/counter_placement.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/effects/w9_dies_observer.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/events/death_observers.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/effects/w9_goad_connive_manifest.rs",
+      "disposition": "partition by function",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/effects/connive.rs",
+        "rust/rules-runtime/src/game/effects/goad.rs",
+        "rust/rules-runtime/src/game/effects/manifest.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/effects/w9_hand_inspection.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/effects/private_selection/hand_inspection.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/effects/w9_static_permissions.rs",
+      "disposition": "single-duty candidate",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/effects/static_permissions.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/src/game/layers/w9_conditional_groups.rs",
+      "disposition": "reachability review",
+      "actual_homes": [
+        "rust/rules-runtime/src/game/layers/conditional_groups.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/tests/w8_layers_combat_smoke.rs",
+      "disposition": "test migration",
+      "actual_homes": [
+        "rust/rules-runtime/tests/layers_and_combat.rs"
+      ]
+    },
+    {
+      "retired_source": "rust/rules-runtime/tests/w8_mechanics_smoke.rs",
+      "disposition": "test migration",
+      "actual_homes": [
+        "rust/rules-runtime/tests/artifact_admission.rs"
+      ]
+    }
+  ]
+}

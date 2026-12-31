@@ -475,7 +475,7 @@ fn resolve_source_attachment_copy_source(
         ));
     };
     let Some(host) =
-        super::w8_attached_ops::resolve_attached_permanent(state, catalog, attachment_source, &[], None)?
+        super::attached_permanent::resolve_attached_permanent(state, catalog, attachment_source, &[], None)?
     else {
         return Err(Error::new(
             ErrorCode::UnsupportedCapability,

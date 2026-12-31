@@ -1,0 +1,163 @@
+//! Additional land play lowering (`grant_cast_permission` with `additional_land_plays`).
+//!
+//! Moved verbatim from `lowering/w7_inst_control_attach.rs`.
+
+use serde_json::{Map, Value};
+
+use _np_rules_native::game::artifacts::TokenDefinition;
+use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
+use _np_rules_native::game::artifacts::instruction::Operation;
+
+use crate::lowering::context::{
+    LoweringContext, LoweringResult, as_u16, err, is_spell_source, str_field,
+};
+use crate::lowering::continuous::attachment::type_changes::require_exact_keys;
+
+/// Strictly lowers `grant_cast_permission` with `additional_land_plays` onto
+/// [`Operation::AdditionalLandPlay`].
+pub(crate) fn lower_additional_land_play(
+    ctx: &LoweringContext<'_>,
+    map: &Map<String, Value>,
+    targets: &[TargetRequirement],
+    _derivatives: &mut Vec<TokenDefinition>,
+) -> LoweringResult<Operation> {
+    if str_field(map, "op") != Some("grant_cast_permission")
+        || !map.contains_key("additional_land_plays")
+    {
+        return Err(err(
+            "expected `grant_cast_permission` with `additional_land_plays`",
+        ));
+    }
+    require_exact_keys(
+        map,
+        &["op", "additional_land_plays", "player", "schema_version"],
+        "additional_land_play",
+    )?;
+    if ctx.schema_version < 6
+        || !is_spell_source(ctx)
+        || !targets.is_empty()
+        || as_u16(&map["additional_land_plays"]) != Some(1)
+        || str_field(map, "player") != Some("$controller")
+        || as_u16(&map["schema_version"]) != Some(1)
+        || !ctx.has_capability("land.play.additional.turn_duration")
+    {
+        return Err(err(
+            "additional_land_play lacks exact controller and turn-duration authority",
+        ));
+    }
+    Ok(Operation::AdditionalLandPlay)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+    use _np_rules_native::game::state::Zone;
+    use crate::lowering::input::{AbilityIR, CardProgram, CardRecord, FaceIR};
+    use serde_json::json;
+
+    fn make_ctx_data(
+        event: &str,
+        active_zone: &str,
+        capabilities: &[&str],
+        effects: Vec<Value>,
+    ) -> (CardRecord, CardProgram) {
+        let ability = AbilityIR {
+            ability_id: "test:0".to_string(),
+            event: event.to_string(),
+            active_zone: active_zone.to_string(),
+            capability_dependencies: capabilities.iter().map(|s| (*s).to_string()).collect(),
+            effects,
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "w7m-test".to_string(),
+            name: "Test Card".to_string(),
+            layout: "normal".to_string(),
+            type_line: "Sorcery".to_string(),
+            mana_cost: Some("{1}{U}".to_string()),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: "w7m-test".to_string(),
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            fingerprint: "0".repeat(64),
+            trust_level: "trusted".to_string(),
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                type_line: record.type_line.clone(),
+                ..Default::default()
+            }],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    fn as_map(v: &Value) -> &Map<String, Value> {
+        v.as_object().expect("test json must be object")
+    }
+
+    #[test]
+    fn additional_land_play_accepts_untargeted_spell_and_rejects_adjacent() {
+        let ok = json!({
+            "op": "grant_cast_permission",
+            "additional_land_plays": 1,
+            "player": "$controller",
+            "schema_version": 1
+        });
+        let (rec, prog) = make_ctx_data(
+            "resolve",
+            "stack",
+            &["land.play.additional.turn_duration"],
+            vec![ok.clone()],
+        );
+        let base = LoweringContext::new(&rec, &prog, 6);
+        let ctx = base
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        let mut derivs = Vec::new();
+
+        assert_eq!(
+            lower_additional_land_play(&ctx, as_map(&ok), &[], &mut derivs).unwrap(),
+            Operation::AdditionalLandPlay
+        );
+
+        // Targeted spell (e.g. Enter the Unknown) fails closed.
+        assert!(
+            lower_additional_land_play(
+                &ctx,
+                as_map(&ok),
+                &[TargetRequirement::Object {
+                    predicate: ObjectPredicate {
+                        zones: vec![Zone::Battlefield],
+                        ..Default::default()
+                    },
+                }],
+                &mut derivs
+            )
+            .is_err()
+        );
+
+        // Schema < 6 fails closed.
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5
+            .for_ability(&prog.abilities[0])
+            .unwrap()
+            .for_instruction(0);
+        assert!(lower_additional_land_play(&ctx_v5, as_map(&ok), &[], &mut derivs).is_err());
+
+        // Extra field fails closed.
+        let extra = json!({
+            "op": "grant_cast_permission",
+            "additional_land_plays": 1,
+            "player": "$controller",
+            "schema_version": 1,
+            "extra": true
+        });
+        assert!(lower_additional_land_play(&ctx, as_map(&extra), &[], &mut derivs).is_err());
+    }
+}

@@ -12,6 +12,9 @@ use _np_rules_native::game::artifacts::AbilityKind;
 use super::catalog::stack_activation;
 use super::selected_costs::lower_single_selected_choice;
 
+mod catalogless;
+pub(super) use self::catalogless::lower_catalogless_granted_activation;
+
 const ALLOWED_GRANTED_CHOICE_KEYS: &[&str] = &["k", "n", "z", "t", "other", "q"];
 
 const ALLOWED_GRANTED_COST_SCHEMA_KEYS: &[&str] = &[

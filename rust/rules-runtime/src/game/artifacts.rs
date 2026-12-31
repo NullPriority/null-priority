@@ -551,7 +551,7 @@ impl CardDefinition {
 
     pub fn static_action_permissions(
         &self,
-    ) -> impl Iterator<Item = &crate::game::effects::w9_static_permissions::StaticActionPermission>
+    ) -> impl Iterator<Item = &crate::game::effects::static_permissions::StaticActionPermission>
     {
         self.abilities
             .iter()
@@ -563,7 +563,7 @@ impl CardDefinition {
 
     pub fn cast_static_rules(
         &self,
-    ) -> impl Iterator<Item = &crate::game::effects::w9_cast_rules::StaticCastRuleSpec> {
+    ) -> impl Iterator<Item = &crate::game::effects::cast_permissions::StaticCastRuleSpec> {
         self.abilities
             .iter()
             .filter_map(|ability| match &ability.kind {

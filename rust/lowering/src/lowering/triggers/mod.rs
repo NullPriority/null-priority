@@ -7,15 +7,20 @@
 //! typing (never conflating `1`/`0` with `true`/`false`) and fail-closed errors
 //! for malformed or unported envelopes.
 
+pub(crate) mod cycling;
+pub(crate) mod reflexive_reflexive_opt;
+
 mod common;
 mod intervening;
 mod predicates;
-mod spell_cast;
+pub(crate) mod spell_cast;
 mod tap_mana;
-mod entry_and_zone;
-mod combat;
+pub(crate) mod entry_and_zone;
+pub(crate) mod combat;
 mod events;
-mod steps_and_draw;
+pub(crate) mod steps_and_draw;
+pub(crate) mod reflexive;
+pub(crate) mod targeting;
 
 use _np_rules_native::game::artifacts::{AbilityKind, CardType, DamageSourceRelation, Keyword};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
@@ -116,10 +121,10 @@ pub fn lower_trigger(
         ));
     }
     if ability.event == "object.became_target" {
-        return super::w8_trig_zone_target::lower_became_target_hook(schema_version, ability);
+        return targeting::lower_became_target_hook(schema_version, ability);
     }
     if ability.event == "object.enter_graveyard" {
-        return super::w8_trig_zone_target::lower_enter_graveyard_hook(schema_version, ability);
+        return entry_and_zone::arrivals::lower_enter_graveyard_hook(schema_version, ability);
     }
     if ability.event == "spell.cast.self" || is_self_spell_cast_envelope(ability) {
         return lower_self_spell_cast(schema_version, ability).map(Some);
@@ -216,7 +221,7 @@ pub fn lower_trigger(
     {
         if matches!(ability.event.as_str(), "damage.dealt" | "damage.dealt.self")
             && let Ok(Some((mut filter, batch))) =
-                super::w9_damage_filter::lower_damage_dealt_filter_allowing_batch(ctx, ability)
+                crate::lowering::triggers::combat::damage::lower_damage_dealt_filter_allowing_batch(ctx, ability)
         {
             let source_ok = if ability.event == "damage.dealt.self" {
                 match filter.source_relation {
@@ -240,7 +245,7 @@ pub fn lower_trigger(
         if ability.event == "damage.received"
             && !ability.has_coverage(COVERAGE_BATCH)
             && let Ok(Some(filter)) =
-                super::w9_damage_filter::lower_damage_received_filter(ctx, ability)
+                crate::lowering::triggers::combat::damage::lower_damage_received_filter(ctx, ability)
         {
             let event = TriggerEvent::DamageDealtFiltered {
                 filter,
@@ -253,7 +258,7 @@ pub fn lower_trigger(
         if ability.event == "combat.damage.received"
             && !ability.has_coverage(COVERAGE_BATCH)
             && let Some(condition) = condition_opt(ability)
-            && let Ok(mut filter) = super::w9_damage_filter::lower_damage_dealt_condition(condition)
+            && let Ok(mut filter) = crate::lowering::triggers::combat::damage::lower_damage_dealt_condition(condition)
             && filter.combat_only != Some(false)
         {
             filter.combat_only = Some(true);
@@ -279,7 +284,7 @@ pub fn lower_trigger(
         && ability.event == "creature.dies"
         && !ability.has_coverage(COVERAGE_BATCH)
         && !ability.has_coverage(COVERAGE_INTERVENING)
-        && let Ok(Some(lowered)) = super::w9_dies_trigger::lower_dies_observer(ability)
+        && let Ok(Some(lowered)) = crate::lowering::triggers::entry_and_zone::death::lower_dies_observer(ability)
     {
         let event = TriggerEvent::DiesObserverFiltered {
             source: lowered.source,
@@ -307,14 +312,14 @@ pub fn lower_trigger(
     if schema_version >= 6 {
         if ability.event == "permanent.enter"
             && condition_opt(ability).is_some_and(|c| w8_permanent_enter_is_lossless(ability, c))
-            && let Ok(Some(super::w8_trig_zone_target::PermanentEnterOutcome::Ready(event))) =
-                super::w8_trig_zone_target::lower_permanent_enter(schema_version, ability)
+            && let Ok(Some(entry_and_zone::arrivals::PermanentEnterOutcome::Ready(event))) =
+                entry_and_zone::arrivals::lower_permanent_enter(schema_version, ability)
             && event.is_closed()
         {
             return Ok(Some(AbilityKind::Triggered { event }));
         }
         if let Some(event) =
-            super::w8_trig_dies_combat::lower_w8_trig_dies_combat(schema_version, ability)?
+            crate::lowering::triggers::combat::damage_dies_combat::lower_w8_trig_dies_combat(schema_version, ability)?
         {
             return Ok(Some(AbilityKind::Triggered { event }));
         }

@@ -1,5 +1,10 @@
 //! Mana spend restrictions, fixed modes, self-damage mana, chosen color, and public quantity mana.
 
+pub(crate) mod conditions;
+pub(crate) mod conditions_mana_conditions;
+pub(crate) mod non_tap;
+pub mod non_tap_mana_tap_free;
+
 use serde_json::{Map, Value, json};
 use crate::lowering::context::{LoweringContext, LoweringError, LoweringResult, card_type_from_name, exact_bool, exact_str, exact_u32, is_version_one};
 use crate::lowering::costs::checked_mana_vector;

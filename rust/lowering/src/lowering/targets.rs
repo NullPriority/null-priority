@@ -1,5 +1,8 @@
 //! Lower closed target domains, grouped target roles, and modal branches.
 
+pub(crate) mod multiplicity;
+
+pub(crate) mod predicates;
 use serde_json::{Map, Value};
 
 use super::context::{
@@ -1874,10 +1877,10 @@ fn validate_object_domain(
         _ => {
             if version >= 6 {
                 if let Some(spec) =
-                    super::w8_target_predicates::try_parse_target_predicate_spec(map)?
+                    crate::lowering::targets::predicates::try_parse_target_predicate_spec(map)?
                 {
                     if let Some(req) =
-                        super::w8_target_predicates::try_lower_target_predicate_native(&spec)?
+                        crate::lowering::targets::predicates::try_lower_target_predicate_native(&spec)?
                     {
                         return Ok((req, TargetCount::Fixed(1), false));
                     }
@@ -2471,10 +2474,10 @@ fn validate_object_domain(
             _ => {
                 if version >= 6 {
                     if let Some(spec) =
-                        super::w8_target_predicates::try_parse_target_predicate_spec(map)?
+                        crate::lowering::targets::predicates::try_parse_target_predicate_spec(map)?
                     {
                         if let Some(req) =
-                            super::w8_target_predicates::try_lower_target_predicate_native(&spec)?
+                            crate::lowering::targets::predicates::try_lower_target_predicate_native(&spec)?
                         {
                             return Ok((req, count, distinct_controllers));
                         }

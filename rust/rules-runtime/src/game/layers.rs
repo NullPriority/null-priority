@@ -12,7 +12,7 @@ pub(crate) mod predicates;
 mod quantities;
 mod soulbond;
 mod state_marks;
-pub mod w9_conditional_groups;
+pub mod conditional_groups;
 #[cfg(test)]
 mod tests;
 

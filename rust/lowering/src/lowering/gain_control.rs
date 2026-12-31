@@ -14,6 +14,10 @@
 //! Deferred families (`stack_spell_control`, `artifact_mana_tap_control`,
 //! `source_upkeep_handoff`, and related keys) fail closed with explicit diagnostics.
 
+pub(crate) mod transfer_life;
+
+pub(crate) mod transfer;
+
 use std::collections::BTreeSet;
 
 use serde_json::{Map, Value};

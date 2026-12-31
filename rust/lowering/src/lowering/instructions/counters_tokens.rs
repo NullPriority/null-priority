@@ -1,6 +1,26 @@
 //! Counter placement/removal (reuses `quantities::lower_counter_kind`: 21 fixed + 12 kw),
 //! populate, token creation, Living Weapon, and created-token-fights lowering.
 
+pub(crate) mod endure;
+pub(crate) mod event_binding;
+pub(crate) mod fabricate;
+pub(crate) mod placement;
+pub(crate) mod placement_counters;
+pub(crate) mod placement_s01_remaining;
+pub(crate) mod time_travel;
+pub(crate) mod token_batch_tokens_ext;
+pub(crate) mod transfer_counters;
+pub(crate) mod transfer_s01_keywords;
+pub(crate) mod transfer_s01_remaining;
+
+pub(crate) mod adapt;
+pub(crate) mod amass;
+pub(crate) mod bolster;
+pub(crate) mod sets;
+pub(crate) mod support;
+pub(crate) mod token_batch;
+pub(crate) mod transfer;
+
 use serde_json::{Map, Value};
 use _np_rules_native::game::artifacts::action_targets::TargetRequirement;
 use _np_rules_native::game::artifacts::cost::CostSlotId;
@@ -29,7 +49,7 @@ use super::super::tokens::{
     register_token,
     validate_token_copy_effect,
 };
-use super::super::w9_copy_spec_mishra::{
+use crate::lowering::tokens::copy_overrides_copy_spec_mishra::{
     CopySpecOrigin,
     merge_copy_spec_cleanup,
     parse_extended_copy_spec,
@@ -165,7 +185,7 @@ pub(super) fn lower_place_counters(
         });
         if is_source_card || target_slot.is_some() {
             let paid_slot = (ab.event == "activate").then_some(CostSlotId(0));
-            return match super::super::w8_dynamic_counters::plan_add_counters_amount(
+            return match crate::lowering::quantities::counter_amount::plan_add_counters_amount(
                 raw_amount,
                 paid_slot,
                 None,
@@ -174,21 +194,21 @@ pub(super) fn lower_place_counters(
                 if is_source_card { None } else { target_slot },
                 ctx.schema_version,
             ) {
-                Ok(super::super::w8_dynamic_counters::DynamicCounterOpPlan::AddSourceCountersAmount {
+                Ok(crate::lowering::quantities::counter_amount::DynamicCounterOpPlan::AddSourceCountersAmount {
                     kind,
                     amount,
                 }) => {
-                    if super::super::w8_dynamic_counters::contains_announced_x(&amount) {
+                    if crate::lowering::quantities::counter_amount::contains_announced_x(&amount) {
                         require_announced_x(ctx)?;
                     }
                     Ok(Operation::AddSourceCountersAmount { kind, amount })
                 }
-                Ok(super::super::w8_dynamic_counters::DynamicCounterOpPlan::AddCountersAmount {
+                Ok(crate::lowering::quantities::counter_amount::DynamicCounterOpPlan::AddCountersAmount {
                     target,
                     kind,
                     amount,
                 }) => {
-                    if super::super::w8_dynamic_counters::contains_announced_x(&amount) {
+                    if crate::lowering::quantities::counter_amount::contains_announced_x(&amount) {
                         require_announced_x(ctx)?;
                     }
                     Ok(Operation::AddCountersAmount {
@@ -210,7 +230,7 @@ pub(super) fn lower_place_counters(
             {
                 return Ok(op);
             }
-            super::super::w7_inst_counters::lower_place_counters_w8(ctx, map, targets, derivatives)
+            crate::lowering::instructions::counters_tokens::placement_counters::lower_place_counters_w8(ctx, map, targets, derivatives)
                 .map_err(|w8_err| if ctx.schema_version >= 6 { w8_err } else { existing_err })
         }
     }
@@ -389,7 +409,7 @@ pub(super) fn lower_place_counters_on_set(
             false,
         )?;
         let paid_slot = (ab.event == "activate").then_some(CostSlotId(0));
-        return match super::super::w8_dynamic_counters::plan_place_counters_on_set_amount(
+        return match crate::lowering::quantities::counter_amount::plan_place_counters_on_set_amount(
             raw_amount,
             paid_slot,
             None,
@@ -397,7 +417,7 @@ pub(super) fn lower_place_counters_on_set(
             counter_name,
             ctx.schema_version,
         ) {
-            Ok(super::super::w8_dynamic_counters::DynamicCounterOpPlan::PlaceCountersOnSetAmount {
+            Ok(crate::lowering::quantities::counter_amount::DynamicCounterOpPlan::PlaceCountersOnSetAmount {
                 predicate,
                 kind,
                 amount,
@@ -413,7 +433,7 @@ pub(super) fn lower_place_counters_on_set(
     match lower_place_counters_on_set_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_counters_sets::lower_place_counters_on_set(ctx, map, targets, derivatives)
+            sets::lower_place_counters_on_set(ctx, map, targets, derivatives)
                 .map_err(|w9_err| if ctx.schema_version >= 6 { w9_err } else { existing_err })
         }
     }
@@ -539,7 +559,7 @@ pub(super) fn lower_place_player_counters(
         };
         if let (Some(counter), Some(recipient)) = (counter, recipient) {
             let paid_slot = (ab.event == "activate").then_some(CostSlotId(0));
-            return match super::super::w8_dynamic_counters::plan_place_player_counters_amount(
+            return match crate::lowering::quantities::counter_amount::plan_place_player_counters_amount(
                 raw_amount,
                 paid_slot,
                 None,
@@ -547,7 +567,7 @@ pub(super) fn lower_place_player_counters(
                 counter,
                 ctx.schema_version,
             ) {
-                Ok(super::super::w8_dynamic_counters::DynamicCounterOpPlan::PlacePlayerCountersAmount {
+                Ok(crate::lowering::quantities::counter_amount::DynamicCounterOpPlan::PlacePlayerCountersAmount {
                     recipient,
                     counter,
                     amount,
@@ -564,7 +584,7 @@ pub(super) fn lower_place_player_counters(
     match lower_place_player_counters_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            super::super::w9_counters_sets::lower_place_player_counters(ctx, map, targets, derivatives)
+            sets::lower_place_player_counters(ctx, map, targets, derivatives)
                 .map_err(|w9_err| if ctx.schema_version >= 6 { w9_err } else { existing_err })
         }
     }
@@ -817,7 +837,7 @@ pub(super) fn lower_create_token(
         // Wave 8: origin-aware arity (unlocks `CopySpecOrigin::Source` with 0 targets).
         // Preserve existing dynamic `quantity` object support for targeted copies.
         if !map.get("quantity").is_some_and(Value::is_object) {
-            return super::super::w7_inst_tokens_transform::lower_create_token_copy_spec(
+            return crate::lowering::tokens::copy_source::lower_create_token_copy_spec(
                 ctx,
                 map,
                 targets,

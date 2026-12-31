@@ -11,7 +11,7 @@ use crate::game::artifacts::instruction::TokenCleanup;
 use crate::game::artifacts::{Catalog, CounterKind, InstructionPath};
 use crate::game::effects::{
     self,
-    w9_static_permissions::{
+    static_permissions::{
         StaticActionPermission, StaticPermissionSource, additional_land_plays_for_player,
     },
 };
@@ -1091,7 +1091,7 @@ mod tests {
 
     #[test]
     fn additional_land_plays_at_turn_start_respects_scope_and_base_allowance() {
-        use crate::game::effects::w9_static_permissions::LandPlayScope;
+        use crate::game::effects::static_permissions::LandPlayScope;
         use crate::game::state::FixtureCard;
 
         let [a, b] = [SeatId(0), SeatId(1)];

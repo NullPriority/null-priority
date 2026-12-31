@@ -6,7 +6,7 @@ use super::{
 use crate::game::artifacts::{
     AbilityKind, CardDefinition, CardType, CastPermission, Catalog, TopOfLibraryFilter,
 };
-use crate::game::effects::w9_static_permissions::{
+use crate::game::effects::static_permissions::{
     StaticActionPermission, StaticPermissionSource, can_play_land_from_own_graveyard,
 };
 use crate::game::events::{EventKind, ZoneContinuation, ZoneDraft, ZoneProgress, ZoneProposal};

@@ -1,5 +1,11 @@
 //! Attack, block, and damage classifiers and combat trigger extensions.
 
+pub(crate) mod damage_counter_spell_ext;
+pub(crate) mod damage_damage_ext;
+pub(crate) mod damage_dies_combat;
+
+pub(crate) mod damage;
+pub(crate) mod attack;
 use _np_rules_native::game::artifacts::{AbilityKind, CardType};
 use _np_rules_native::game::artifacts::object_predicate::{ControllerRelation, ObjectPredicate};
 use _np_rules_native::game::artifacts::quantity::{ConditionSubject, PublicCondition, QueryDomain, QueryQuantity, QueryReduction, TurnMetric, ZoneScope};
@@ -153,7 +159,7 @@ pub(super) fn lower_v6_attack_subscription(
         if !has_src {
             if intervening.is_none()
                 && let Ok(Some(lowered)) =
-                    super::super::w8_trig_attacks::lower_w8_attack_trigger(schema_version, ability)
+                    crate::lowering::triggers::combat::attack::lower_w8_attack_trigger(schema_version, ability)
                 && lowered.is_lossless_native()
             {
                 return lowered.into_native_ability_kind().map(Some);
@@ -352,7 +358,7 @@ pub(super) fn lower_v6_attack_subscription(
         .map(Some);
     }
     if let Ok(Some(lowered)) =
-        super::super::w8_trig_attacks::lower_w8_attack_trigger(schema_version, ability)
+        crate::lowering::triggers::combat::attack::lower_w8_attack_trigger(schema_version, ability)
         && lowered.is_lossless_native()
     {
         return lowered.into_native_ability_kind().map(Some);

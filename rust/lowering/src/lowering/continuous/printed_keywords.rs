@@ -1,5 +1,7 @@
 //! Printed characteristic definitions, protection, qualified hexproof, keyword handlers, and self-query modifiers.
 
+pub(crate) mod decayed;
+
 use std::collections::BTreeSet;
 
 use serde_json::Value;

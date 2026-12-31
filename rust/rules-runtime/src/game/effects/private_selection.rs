@@ -1,5 +1,6 @@
 //! Scope an ordinary authored private choice without mutating game state.
 
+pub mod hand_inspection;
 use super::{effect_error, invalid_state, path};
 use crate::game::artifacts::instruction_path::InstructionPath;
 use crate::game::artifacts::library::LibraryInstruction;
@@ -363,8 +364,8 @@ pub(super) fn matches_land_selector(
 fn collect_library_search_permissions(
     state: &State,
     catalog: &Catalog,
-) -> Result<Vec<super::w9_static_permissions::StaticPermissionSource>, Error> {
-    use super::w9_static_permissions::{StaticActionPermission, StaticPermissionSource};
+) -> Result<Vec<super::static_permissions::StaticPermissionSource>, Error> {
+    use super::static_permissions::{StaticActionPermission, StaticPermissionSource};
     let frame = crate::game::layers::CharacteristicRead::new(state, catalog);
     let mut sources = Vec::new();
     for card in state.battlefield() {
@@ -406,9 +407,9 @@ fn evaluate_search_decision(
     catalog: &Catalog,
     entry: &StackEntry,
     searcher: SeatId,
-) -> Result<super::w9_static_permissions::LibrarySearchDecision, Error> {
+) -> Result<super::static_permissions::LibrarySearchDecision, Error> {
     let sources = collect_library_search_permissions(state, catalog)?;
-    Ok(super::w9_static_permissions::evaluate_library_search_permission(
+    Ok(super::static_permissions::evaluate_library_search_permission(
         state,
         searcher,
         entry.object.controller,
@@ -425,16 +426,16 @@ fn effective_scope(
 ) -> Result<PrivateZoneScope, Error> {
     if is_library_search_operand(operand) {
         match evaluate_search_decision(state, catalog, entry, searcher)? {
-            super::w9_static_permissions::LibrarySearchDecision::Allowed => {
+            super::static_permissions::LibrarySearchDecision::Allowed => {
                 return Ok(PrivateZoneScope::Library);
             }
-            super::w9_static_permissions::LibrarySearchDecision::TopOnly { count } => {
+            super::static_permissions::LibrarySearchDecision::TopOnly { count } => {
                 let requested = usize::try_from(count).map_err(|_| {
                     invalid_state("library search top_count exceeds platform usize")
                 })?;
                 return Ok(PrivateZoneScope::LibraryTop { requested });
             }
-            super::w9_static_permissions::LibrarySearchDecision::Prohibited => {
+            super::static_permissions::LibrarySearchDecision::Prohibited => {
                 return Ok(PrivateZoneScope::LibraryTop { requested: 0 });
             }
         }
@@ -1218,7 +1219,7 @@ impl PrivateChoice {
         if is_library_search_operand(&self.operand) {
             return Ok(
                 evaluate_search_decision(state, catalog, entry, self.actor())?
-                    != super::w9_static_permissions::LibrarySearchDecision::Prohibited,
+                    != super::static_permissions::LibrarySearchDecision::Prohibited,
             );
         }
         let options = self.eligible(state, catalog, entry)?;
@@ -1236,7 +1237,7 @@ impl PrivateChoice {
         use crate::game::events;
         if is_library_search_operand(&self.operand)
             && evaluate_search_decision(state, catalog, entry, self.actor())?
-                == super::w9_static_permissions::LibrarySearchDecision::Prohibited
+                == super::static_permissions::LibrarySearchDecision::Prohibited
         {
             return Ok(super::completed(false));
         }
@@ -3070,7 +3071,7 @@ mod tests {
 
     #[test]
     fn fixed_library_search_rule_gates_scope_needs_choice_and_validate() {
-        use super::super::w9_static_permissions::{
+        use super::super::static_permissions::{
             LibrarySearchPlayerScope, LibrarySearchRuleMode, StaticActionPermission,
         };
         use crate::game::artifacts::{

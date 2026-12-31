@@ -65,12 +65,12 @@ pub fn lower_offer_optional_payment(
 ) -> LoweringResult<Operation> {
     require_v6(ctx, "offer_optional_payment")?;
 
-    if let Some(spec) = super::w8_reflexive_opt::parse_reflexive_optional(ctx.schema_version, map)?
+    if let Some(spec) = crate::lowering::triggers::reflexive_reflexive_opt::parse_reflexive_optional(ctx.schema_version, map)?
     {
         return match spec {
-            super::w8_reflexive_opt::ReflexiveOptionalSpec::NonManaSource(source_spec) => {
+            crate::lowering::triggers::reflexive_reflexive_opt::ReflexiveOptionalSpec::NonManaSource(source_spec) => {
                 let cost = if source_spec.payment.kind
-                    == super::w8_reflexive_opt::OptionalPaymentKind::Energy
+                    == crate::lowering::choose_option::payments_reflexive_opt::OptionalPaymentKind::Energy
                 {
                     let amount = u16::try_from(source_spec.payment.amount).map_err(|_| {
                         err("offer_optional_payment energy `amount` exceeds u16")
@@ -104,7 +104,7 @@ pub fn lower_offer_optional_payment(
         .and_then(Value::as_str)
         == Some("energy")
     {
-        let spec = super::w8_energy_payment::parse_optional_energy_payment_spec(
+        let spec = crate::lowering::costs::energy::parse_optional_energy_payment_spec(
             ctx.schema_version,
             &Value::Object(map.clone()),
         )?;
