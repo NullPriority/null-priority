@@ -123,6 +123,7 @@ pub(super) fn project_decision(
                     }
                     ZoneChoiceKind::EntryRiot { .. } => "Choose how the permanent enters",
                     ZoneChoiceKind::EntryTribute { .. } => "Choose whether to pay tribute",
+                    ZoneChoiceKind::EntryReadAhead { .. } => "Choose a starting chapter",
                     ZoneChoiceKind::EntryColor { .. } => "Choose a color",
                     ZoneChoiceKind::EntrySiegeMode => "Choose siege mode",
                     ZoneChoiceKind::EntryCreatureType { .. } => "Choose a creature type",

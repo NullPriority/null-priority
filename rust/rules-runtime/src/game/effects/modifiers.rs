@@ -25,10 +25,11 @@ pub(super) struct RegisteredModifierBatch {
 fn modifier_layer_steps(modifier: &Modifier) -> Vec<LayerStep> {
     let mut steps = Vec::new();
     if !modifier.keywords.is_empty()
+        || !modifier.remove_keywords.is_empty()
         || !modifier.protection.is_empty()
         || !modifier.granted_abilities.is_empty()
     {
-        // CR 613.1f: Layer 6 ability grants.
+        // CR 613.1f: Layer 6 ability grants and removals.
         steps.push(LayerStep::Ability);
     }
     if modifier.power != 0 || modifier.toughness != 0 {
@@ -978,5 +979,106 @@ mod tests {
             } if source == equipment && target == bear && prev == bear
         )));
         assert!(!unattach_source(&mut state, &catalog, &valid).unwrap());
+    }
+
+    #[test]
+    fn modifier_layer_steps_and_eot_expiry_track_distinct_subject_and_removals() {
+        let remove_only = Modifier {
+            granted_abilities: Vec::new(),
+            power: 0,
+            toughness: 0,
+            keywords: Vec::new(),
+            remove_keywords: vec![Keyword::Flying],
+            protection: Vec::new(),
+        };
+        assert_eq!(modifier_layer_steps(&remove_only), vec![LayerStep::Ability]);
+
+        let catalog = fixture_catalog_v6(vec![creature_def()]).unwrap();
+        let owner = SeatId(0);
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "target-modifier-subject-expiry".into(),
+                seed: 13,
+                first_player: owner,
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "A".into(),
+                        life: 40,
+                    },
+                    FixturePlayer {
+                        label: "B".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: CREATURE_ID.into(),
+                        owner,
+                        controller: owner,
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .unwrap();
+        let ids = state.objects_in(owner, Zone::Battlefield);
+        let source = state.card(ids[0]).unwrap().reference();
+        let target = state.card(ids[1]).unwrap().reference();
+        let entry = test_entry(owner, Some(source));
+
+        let pump = Modifier {
+            granted_abilities: Vec::new(),
+            power: 4,
+            toughness: 0,
+            keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+        };
+        assert!(modify_target(&mut state, &catalog, &entry, target, &pump, None).unwrap());
+        let src_facts = layers::current_characteristics(&state, &catalog, source)
+            .unwrap()
+            .unwrap();
+        let tgt_facts = layers::current_characteristics(&state, &catalog, target)
+            .unwrap()
+            .unwrap();
+        assert_eq!((src_facts.power, src_facts.toughness), (Some(2), Some(2)));
+        assert_eq!((tgt_facts.power, tgt_facts.toughness), (Some(6), Some(2)));
+
+        layers::expire_end_of_turn(&mut state);
+        let tgt_after = layers::current_characteristics(&state, &catalog, target)
+            .unwrap()
+            .unwrap();
+        assert_eq!((tgt_after.power, tgt_after.toughness), (Some(2), Some(2)));
+
+        let invalid_empty = Modifier {
+            granted_abilities: Vec::new(),
+            power: 0,
+            toughness: 0,
+            keywords: Vec::new(),
+            remove_keywords: Vec::new(),
+            protection: Vec::new(),
+        };
+        let off_board_entry = test_entry(owner, None);
+        assert!(
+            apply_source_characteristics_until_end_of_turn(
+                &mut state,
+                &catalog,
+                &off_board_entry,
+                &invalid_empty,
+            )
+            .is_err()
+        );
     }
 }

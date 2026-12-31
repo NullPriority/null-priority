@@ -94,7 +94,6 @@ struct TributeOption {
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(deny_unknown_fields)]
-#[allow(dead_code)]
 struct ReadAheadOption {
     ability: AbilityId,
     chapters: Vec<u8>,
@@ -1007,9 +1006,6 @@ pub(super) fn prepare_entry_plan(
                     ability: ability.id.clone(),
                     chapters: chapters.clone(),
                 });
-                return Err(EventError::Unsupported(
-                    "EntryRule::ReadAhead chapter-choice entry requires interactive initial lore placement",
-                ));
             }
         }
     }
@@ -2357,7 +2353,6 @@ pub(super) fn apply_choose_color_excluding(
 /// against the Saga's authored chapter list and return the exact initial lore
 /// counter count to place on entry (hidden-info safe: depends only on public
 /// chapter bounds and the controller's declared choice).
-#[allow(dead_code)]
 pub(crate) fn validate_read_ahead_choice(chapters: &[u8], chosen: u8) -> Result<u32, EventError> {
     if chapters.is_empty()
         || chapters[0] == 0
@@ -2397,7 +2392,6 @@ impl EntryPlan {
     /// Apply a validated Read Ahead chapter choice (CR 702.155b / 714.3b) by
     /// replacing the intrinsic Saga lore counter slot with `chosen` rather than
     /// adding to it. Fails closed if a non-lore counter occupies the slot.
-    #[allow(dead_code)]
     pub(super) fn apply_read_ahead_chapter(
         &self,
         chosen: u8,
@@ -2586,6 +2580,14 @@ impl EntryPlan {
                 },
             )
         });
+        let read_ahead = self.read_ahead.iter().map(|option| {
+            (
+                &option.ability,
+                ZoneChoiceKind::EntryReadAhead {
+                    chapters: option.chapters.clone(),
+                },
+            )
+        });
         life.chain(color)
             .chain(creature_type)
             .chain(player)
@@ -2595,6 +2597,7 @@ impl EntryPlan {
             .chain(optional_counters)
             .chain(riot)
             .chain(tribute)
+            .chain(read_ahead)
     }
 
     pub(super) fn result(
@@ -2617,6 +2620,7 @@ impl EntryPlan {
         let mut optional_counters = None;
         let mut riot = None;
         let mut tribute = None;
+        let mut read_ahead = None;
         for selection in selections {
             match selection {
                 ZoneSelection::PayLife if self.life.is_some() && life.is_none() => {
@@ -2734,6 +2738,15 @@ impl EntryPlan {
                 {
                     riot = Some(RiotChoice::Haste);
                 }
+                ZoneSelection::ChooseReadAheadChapter { chapter } if read_ahead.is_none() => {
+                    let Some(option) = &self.read_ahead else {
+                        return Err(EventError::Invalid(
+                            "read ahead answer does not match an authored rule",
+                        ));
+                    };
+                    let _ = validate_read_ahead_choice(&option.chapters, chapter)?;
+                    read_ahead = Some(chapter);
+                }
                 _ => {
                     return Err(EventError::Invalid(
                         "entry answer does not match an authored rule",
@@ -2770,7 +2783,13 @@ impl EntryPlan {
         if self.tribute.is_some() && tribute.is_none() {
             return Err(EventError::Invalid("tribute entry choice is missing"));
         }
+        if self.read_ahead.is_some() && read_ahead.is_none() {
+            return Err(EventError::Invalid("read ahead chapter choice is missing"));
+        }
         let mut counters = self.counters;
+        if let Some(chosen) = read_ahead {
+            let _ = self.apply_read_ahead_chapter(chosen, &mut counters)?;
+        }
         if optional_counters == Some(true)
             && let Some(option) = &self.optional_counters
             && !merge_counter_slot(
@@ -3938,6 +3957,7 @@ mod tests {
                                 tap_source: true,
                                 sacrifice_source: false,
                                 exile_source: false,
+                                discard_source: false,
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
@@ -4794,6 +4814,224 @@ mod tests {
         assert!(matches!(
             conflicting.resolve_read_ahead_entry(2),
             Err(EventError::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn read_ahead_end_to_end_entry_choice_replaces_lore_and_gates_entry_turn_triggers() {
+        let saga_id = "00000000-0000-0000-0000-000000000099";
+        let ch1_id = format!("{saga_id}:ch:1");
+        let ch2_id = format!("{saga_id}:ch:2");
+        let ch3_id = format!("{saga_id}:ch:3");
+        let saga_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: saga_id.into(),
+            name: "Read Ahead Test Saga".into(),
+            card_types: vec![CardType::Enchantment],
+            legendary: false,
+            basic: false,
+            snow: false,
+            world: false,
+            token: false,
+            subtypes: vec!["saga".into()],
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: Vec::new(),
+            color_identity: Vec::new(),
+            mana_cost: Some(crate::game::artifacts::ManaCost {
+                generic: 2,
+                colored: [0; 6],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                crate::game::artifacts::fixture_ability(
+                    format!("{saga_id}:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                crate::game::artifacts::fixture_ability(
+                    format!("{saga_id}:entry:lore"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::IntrinsicCounter {
+                            counter: CounterKind::Lore,
+                            amount: 1,
+                            required_type: Some(
+                                crate::game::artifacts::entry::IntrinsicCounterType::Saga,
+                            ),
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                crate::game::artifacts::fixture_ability(
+                    format!("{saga_id}:entry:read_ahead"),
+                    AbilityKind::Entry {
+                        rule: EntryRule::ReadAhead {
+                            chapters: vec![1, 2, 3],
+                        },
+                    },
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                crate::game::artifacts::fixture_ability(
+                    ch1_id.clone(),
+                    AbilityKind::Triggered {
+                        event: crate::game::artifacts::TriggerEvent::SagaChapter { chapter: 1 },
+                    },
+                    Vec::new(),
+                    vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+                ),
+                crate::game::artifacts::fixture_ability(
+                    ch2_id.clone(),
+                    AbilityKind::Triggered {
+                        event: crate::game::artifacts::TriggerEvent::SagaChapter { chapter: 2 },
+                    },
+                    Vec::new(),
+                    vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+                ),
+                crate::game::artifacts::fixture_ability(
+                    ch3_id.clone(),
+                    AbilityKind::Triggered {
+                        event: crate::game::artifacts::TriggerEvent::SagaChapter { chapter: 3 },
+                    },
+                    Vec::new(),
+                    vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+                ),
+            ],
+            source: crate::game::artifacts::fixture_card_provenance(),
+            saga_final_chapter: Some(3),
+        };
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![saga_def]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            crate::game::state::Fixture {
+                game_id: "read-ahead-entry-test".into(),
+                seed: 7,
+                first_player: SeatId(0),
+                config: crate::game::state::GameConfig::default(),
+                players: vec![
+                    crate::game::state::FixturePlayer {
+                        label: "P0".into(),
+                        life: 40,
+                    },
+                    crate::game::state::FixturePlayer {
+                        label: "P1".into(),
+                        life: 40,
+                    },
+                ],
+                cards: vec![crate::game::state::FixtureCard {
+                    definition: saga_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        state.scheduler.turn.number = 1;
+        let saga_ref = state
+            .card(state.objects_in(SeatId(0), Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let proposal =
+            ZoneProposal::for_object(&state, saga_ref, Zone::Battlefield, Some(SeatId(0))).unwrap();
+
+        let crate::game::events::zone::ZoneProgress::Awaiting(held) =
+            crate::game::events::zone::prepare_zone_change(&state, &catalog, vec![proposal]).unwrap()
+        else {
+            panic!("Read Ahead Saga entry must await chapter choice");
+        };
+        assert_eq!(
+            held.choice().kind,
+            ZoneChoiceKind::EntryReadAhead {
+                chapters: vec![1, 2, 3],
+            }
+        );
+        assert!(
+            crate::game::events::zone::resume_zone_change(
+                &state,
+                &catalog,
+                held.clone(),
+                ZoneSelection::ChooseReadAheadChapter { chapter: 0 },
+            )
+            .is_err()
+        );
+        assert!(
+            crate::game::events::zone::resume_zone_change(
+                &state,
+                &catalog,
+                held.clone(),
+                ZoneSelection::ChooseReadAheadChapter { chapter: 4 },
+            )
+            .is_err()
+        );
+        let crate::game::events::zone::ZoneProgress::Complete(draft) =
+            crate::game::events::zone::resume_zone_change(
+                &state,
+                &catalog,
+                held,
+                ZoneSelection::ChooseReadAheadChapter { chapter: 2 },
+            )
+            .unwrap()
+        else {
+            panic!("valid Read Ahead chapter choice must complete entry draft");
+        };
+        let arrived = crate::game::events::zone::commit_zone_change(&mut state, &catalog, draft)
+            .unwrap()
+            .pop()
+            .unwrap();
+        let permanent = state.object(arrived.object).unwrap();
+        assert_eq!(permanent.entered_on, state.turn_sequence());
+        assert_eq!(permanent.counters.get("lore").copied(), Some(2));
+
+        // CR 702.155a/b: only chapter 2 triggers on entry turn; skipped chapter 1 and unreached chapter 3 do not.
+        let triggered: Vec<&str> = state
+            .events
+            .triggers
+            .waiting()
+            .filter(|trigger| trigger.source == Some(arrived.object))
+            .map(|trigger| trigger.ability.as_str())
+            .collect();
+        assert_eq!(triggered, vec![ch2_id.as_str()]);
+
+        // CR 702.155b: on entry turn, jumping 1 -> 3 triggers only 3; on next turn, 1 -> 3 triggers 2 and 3.
+        let entry_turn = state.turn_sequence();
+        assert!(!crate::game::scheduler::read_ahead_allows_chapter_trigger(
+            true,
+            Some(entry_turn),
+            entry_turn,
+            1,
+            3,
+            2,
+        ));
+        assert!(crate::game::scheduler::read_ahead_allows_chapter_trigger(
+            true,
+            Some(entry_turn),
+            entry_turn,
+            1,
+            3,
+            3,
+        ));
+        assert!(crate::game::scheduler::read_ahead_allows_chapter_trigger(
+            true,
+            Some(entry_turn),
+            entry_turn + 1,
+            1,
+            3,
+            2,
+        ));
+        assert!(crate::game::scheduler::read_ahead_allows_chapter_trigger(
+            true,
+            Some(entry_turn),
+            entry_turn + 1,
+            1,
+            3,
+            3,
         ));
     }
 }

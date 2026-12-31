@@ -691,6 +691,7 @@ pub fn lower_activation(
         tap_source: flags.tap_source,
         sacrifice_source: flags.sacrifice_source,
         exile_source,
+        discard_source: false,
         life_payment,
         loyalty_delta,
         crew_power: None,

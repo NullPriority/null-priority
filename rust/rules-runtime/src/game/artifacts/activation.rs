@@ -229,6 +229,8 @@ pub struct ActivationCost {
     pub sacrifice_source: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub exile_source: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub discard_source: bool,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub life_payment: u32,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -426,7 +428,7 @@ impl QuantityManaBinding {
 
 impl ActivationCost {
     pub fn reserves_source(&self) -> bool {
-        self.tap_source || self.sacrifice_source || self.exile_source
+        self.tap_source || self.sacrifice_source || self.exile_source || self.discard_source
     }
 
     pub fn costs_mana(&self) -> bool {
@@ -443,12 +445,15 @@ impl ActivationCost {
     }
 
     pub const fn requires_v6(&self) -> bool {
-        self.exile_source || self.has_non_mana_payment()
+        self.exile_source || self.discard_source || self.has_non_mana_payment()
     }
 
     pub fn validate(&self) -> Result<(), &'static str> {
         if self.exile_source && self.sacrifice_source {
             return Err("activation cost cannot both sacrifice and exile its source");
+        }
+        if self.discard_source && (self.tap_source || self.sacrifice_source || self.exile_source) {
+            return Err("activation cost cannot combine discard_source with tap, sacrifice, or exile");
         }
         if self.crew_power == Some(0) {
             return Err("crew power requirement must be positive");
@@ -501,6 +506,7 @@ impl ActivationSpec {
                 tap_source: true,
                 sacrifice_source: false,
                 exile_source: false,
+                discard_source: false,
                 life_payment: 0,
                 energy_payment: 0,
                 loyalty_delta: None,
@@ -522,13 +528,16 @@ impl ActivationSpec {
             self.access,
             ActivationAccess::GraveyardOwner | ActivationAccess::OwnGraveyard
         ) || hand_exile_fixed_mana;
+        let allows_discard_source = self.access == ActivationAccess::HandOwner;
         let valid_exile = !self.cost.exile_source || allows_exile_source;
+        let valid_discard = !self.cost.discard_source || allows_discard_source;
         let valid_price = if self.access.is_owner_zone_v6() {
             self.cost.costs_mana()
                 || self.cost.life_payment > 0
                 || self.cost.energy_payment > 0
                 || self.cost.selected_cost.is_some()
                 || (self.cost.exile_source && allows_exile_source)
+                || (self.cost.discard_source && allows_discard_source)
                 || !self.requirements.price_options.is_empty()
                 || supplemental.is_some()
         } else {
@@ -539,9 +548,11 @@ impl ActivationSpec {
                     || supplemental.is_some())
                 && !self.cost.has_non_mana_payment()
         };
-        let valid_result = self.result == ActivationResult::Stack || hand_exile_fixed_mana;
+        let valid_result = (self.result == ActivationResult::Stack || hand_exile_fixed_mana)
+            && (!self.cost.discard_source || self.result == ActivationResult::Stack);
         if valid_price
             && valid_exile
+            && valid_discard
             && valid_result
             && !self.cost.tap_source
             && !self.cost.sacrifice_source
@@ -737,6 +748,12 @@ impl ActivationSpec {
             .validate()
             .map_err(|_| "invalid activation requirements")?;
         self.cost.validate()?;
+        if self.cost.discard_source
+            && (self.access != ActivationAccess::HandOwner
+                || self.result != ActivationResult::Stack)
+        {
+            return Err("discard_source requires a HandOwner stack activation");
+        }
         if version < 6
             && (self.timing.requires_v6()
                 || self.access == ActivationAccess::HandOrCommandOwner
@@ -1107,6 +1124,7 @@ mod tests {
             tap_source: false,
             sacrifice_source: false,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             energy_payment: 0,
             loyalty_delta: None,
@@ -1516,6 +1534,49 @@ mod tests {
         let decoded: ActivationCost =
             serde_json::from_str(&default_json).expect("deserialize base_cost");
         assert!(!decoded.exile_source);
+        assert!(!default_json.contains("discard_source"));
+        assert!(!decoded.discard_source);
+
+        let discard_cost = ActivationCost {
+            discard_source: true,
+            ..base_cost()
+        };
+        assert!(discard_cost.reserves_source());
+        assert!(discard_cost.requires_v6());
+        assert!(discard_cost.validate().is_ok());
+        assert!(ActivationCost {
+            tap_source: true,
+            ..discard_cost.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(ActivationCost {
+            sacrifice_source: true,
+            ..discard_cost.clone()
+        }
+        .validate()
+        .is_err());
+        assert!(ActivationCost {
+            exile_source: true,
+            ..discard_cost.clone()
+        }
+        .validate()
+        .is_err());
+        let discard_spec = ActivationSpec {
+            access: ActivationAccess::HandOwner,
+            timing: ActivationTiming::Priority,
+            cost: discard_cost,
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(discard_spec.validate_for_version(None, 6).is_ok());
+        let mut cycling_discard = discard_spec.clone();
+        cycling_discard.access = ActivationAccess::CyclingHand;
+        assert!(cycling_discard.validate_for_version(None, 6).is_err());
+        let mut battlefield_discard = discard_spec;
+        battlefield_discard.access = ActivationAccess::BattlefieldController;
+        assert!(battlefield_discard.validate_for_version(None, 6).is_err());
 
         assert!(!ManaSpendRestriction::CreatureSpellOnly.requires_v6());
         assert!(ManaSpendRestriction::NonartifactSpellProhibited.requires_v6());

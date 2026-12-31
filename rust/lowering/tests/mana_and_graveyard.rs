@@ -109,6 +109,7 @@ fn tap_free_sacrifice_mana_fails_closed_pre_v6_and_lowers_on_v6() {
             tap_source: false,
             sacrifice_source: true,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,

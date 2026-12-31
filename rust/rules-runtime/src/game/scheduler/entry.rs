@@ -276,6 +276,18 @@ pub(crate) fn zone_choice_slot(choice: &ZoneChoice) -> Result<ChoiceSlot, Error>
             .into_iter()
             .map(|(id, _)| ChoiceValue::Option { id: id.to_owned() })
             .collect(),
+        ZoneChoiceKind::EntryReadAhead { chapters }
+            if !chapters.is_empty()
+                && chapters[0] > 0
+                && !chapters.windows(2).any(|pair| pair[0] >= pair[1]) =>
+        {
+            chapters
+                .iter()
+                .map(|chapter| ChoiceValue::Option {
+                    id: chapter.to_string(),
+                })
+                .collect()
+        }
         ZoneChoiceKind::EntryCreatureType { options } if options.is_empty() => {
             vec![ChoiceValue::NonEmptyText]
         }
@@ -445,6 +457,11 @@ pub(crate) fn decode_zone_choice(
                 ZoneChoiceKind::EntryTribute { .. } => tribute_options()
                     .into_iter()
                     .find_map(|(candidate, answer)| (candidate == id).then_some(answer)),
+                ZoneChoiceKind::EntryReadAhead { chapters } => id
+                    .parse::<u8>()
+                    .ok()
+                    .filter(|chosen| chapters.binary_search(chosen).is_ok())
+                    .map(|chapter| ZoneSelection::ChooseReadAheadChapter { chapter }),
                 ZoneChoiceKind::EntryCreatureType { options } => options
                     .iter()
                     .map(|option| option.trim())
@@ -471,6 +488,7 @@ fn slot_id(kind: &ZoneChoiceKind) -> &'static str {
         ZoneChoiceKind::EntryOptionalCounters { .. } => "entry_optional_counters",
         ZoneChoiceKind::EntryRiot { .. } => "entry_riot",
         ZoneChoiceKind::EntryTribute { .. } => "entry_tribute",
+        ZoneChoiceKind::EntryReadAhead { .. } => "entry_read_ahead",
         ZoneChoiceKind::EntryCreatureType { .. } => "entry_creature_type",
         ZoneChoiceKind::EntryPlayer { .. } => "entry_player",
         ZoneChoiceKind::EntryOpponent { .. } => "entry_opponent",

@@ -21,8 +21,8 @@ use super::common::{
 use super::intervening::{
     PUBLIC_FACT_CONDITION_KEYS, QUERY_CONDITION_KEYS, fixed_public_condition,
     fixed_source_counter_condition, fixed_source_counter_shape, lower_creature_power_exists,
-    lower_previous_turn_spell_intervening, parse_battlefield_count_intervening,
-    parse_source_counter_intervening,
+    lower_previous_turn_spell_intervening, lower_step_history_intervening,
+    parse_battlefield_count_intervening, parse_source_counter_intervening,
 };
 use super::{COVERAGE_BATCH, COVERAGE_INTERVENING};
 
@@ -175,6 +175,14 @@ fn intervening_step(
         let guard = parse_source_counter_intervening(raw_counter).ok_or_else(|| {
             LoweringError::native("unsupported source_counter intervening condition on step.begin")
         })?;
+        return Ok(Some((stage, guard)));
+    }
+    if schema_version >= 6
+        && let Some(guard) = lower_step_history_intervening(schema_version, clauses[semantic_idx])
+    {
+        let Some(stage) = step_relation_clauses(schema_version, &step_clauses) else {
+            return Ok(None);
+        };
         return Ok(Some((stage, guard)));
     }
     let Some(raw) = fixed_public_condition(clauses[semantic_idx], QUERY_CONDITION_KEYS) else {
@@ -917,5 +925,144 @@ mod tests {
             lower_step_or_draw_subscription(&mismatched_ctx, &ability).unwrap(),
             None
         );
+    }
+
+    #[test]
+    fn lowers_descend_and_discard_step_begin_intervening_envelopes() {
+        use _np_rules_native::game::artifacts::CardType;
+        use _np_rules_native::game::artifacts::quantity::{TurnMetric, ZoneScope};
+
+        let descend = step_with_fpsc(
+            "end_step",
+            json!({
+                "kind": "history_count_at_least",
+                "amount": 1,
+                "counter_name": null,
+                "history_query": {
+                    "event": "card_arrived_graveyard",
+                    "excluded_types": [],
+                    "origin": null,
+                    "reduction": "count",
+                    "relation": "controller",
+                    "schema_version": 2,
+                    "types_all": [],
+                    "types_any": [
+                        "artifact",
+                        "battle",
+                        "creature",
+                        "enchantment",
+                        "land",
+                        "planeswalker",
+                    ],
+                },
+                "schema_version": 8,
+            }),
+        );
+        assert_eq!(
+            run_lower(6, &descend).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Step {
+                        step: Step::End,
+                        player: StepPlayer::Controller(PlayerRelation::Controller),
+                        only_first_postcombat_main: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::Public {
+                        condition: PublicCondition::QuantityAtLeast {
+                            subject: ConditionSubject::Source,
+                            quantity: QueryQuantity {
+                                domain: QueryDomain::TurnHistory(
+                                    TurnMetric::CardsArrivedGraveyard {
+                                        scope: ZoneScope::Controller,
+                                        from_battlefield_only: false,
+                                        exclude_battlefield_origin: false,
+                                        types_all: vec![],
+                                        types_any: vec![
+                                            CardType::Artifact,
+                                            CardType::Battle,
+                                            CardType::Creature,
+                                            CardType::Enchantment,
+                                            CardType::Land,
+                                            CardType::Planeswalker,
+                                        ],
+                                    },
+                                ),
+                                predicate: ObjectPredicate::default(),
+                                reduction: QueryReduction::Count,
+                            },
+                            minimum: 1,
+                        },
+                    }),
+                }),
+            })
+        );
+        assert_eq!(run_lower(5, &descend).unwrap(), None);
+
+        let discard_any_end_step = make_ability(
+            "step.begin",
+            "battlefield",
+            Some(json!({
+                "all": [
+                    {
+                        "all": [
+                            {"field": "step", "op": "eq", "value": "end_step"},
+                        ]
+                    },
+                    {
+                        "field": "fixed_public_state_condition",
+                        "op": "truthy",
+                        "value": true,
+                        "condition": {
+                            "kind": "history_count_at_least",
+                            "amount": 1,
+                            "counter_name": null,
+                            "history_query": {
+                                "event": "card_discarded",
+                                "excluded_types": [],
+                                "reduction": "count",
+                                "relation": "any_player",
+                                "schema_version": 1,
+                                "types_all": [],
+                                "types_any": [],
+                            },
+                            "schema_version": 8,
+                        },
+                    },
+                ]
+            })),
+            &[COVERAGE_INTERVENING],
+        );
+        assert_eq!(
+            run_lower(6, &discard_any_end_step).unwrap(),
+            Some(AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(Subscription {
+                    source: SourceRoster::Battlefield,
+                    timing: Timing::Step {
+                        step: Step::End,
+                        player: StepPlayer::Controller(PlayerRelation::Any),
+                        only_first_postcombat_main: false,
+                    },
+                    cardinality: Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(InterveningCondition::Public {
+                        condition: PublicCondition::QuantityAtLeast {
+                            subject: ConditionSubject::Source,
+                            quantity: QueryQuantity {
+                                domain: QueryDomain::TurnHistory(TurnMetric::CardsDiscarded {
+                                    scope: ZoneScope::AllPlayers,
+                                }),
+                                predicate: ObjectPredicate::default(),
+                                reduction: QueryReduction::Count,
+                            },
+                            minimum: 1,
+                        },
+                    }),
+                }),
+            })
+        );
+        assert_eq!(run_lower(5, &discard_any_end_step).unwrap(), None);
     }
 }

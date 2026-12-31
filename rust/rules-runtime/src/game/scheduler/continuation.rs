@@ -405,6 +405,18 @@ fn expected_source_cost(
     use crate::game::events::PaidDepartureKind;
 
     match &ability.kind {
+        AbilityKind::Activated { activation } if activation.cost.discard_source => {
+            if activation.access != ActivationAccess::HandOwner
+                || activation.cost.exile_source
+                || activation.cost.sacrifice_source
+                || activation.cost.tap_source
+            {
+                return Err(invalid_state(
+                    "Discard-source activation uses unsupported access mode or conflicting cost",
+                ));
+            }
+            Ok(Some((Zone::Hand, PaidDepartureKind::Discard)))
+        }
         AbilityKind::Activated { activation }
             if activation.access == ActivationAccess::CyclingHand =>
         {
@@ -777,6 +789,82 @@ fn validate_paid_action(
             ));
         }
     }
+    if !paid.declaration.conspire_paid.is_empty() {
+        if catalog.schema_version() < 6 {
+            return Err(invalid_state("Conspire payment requires schema version 6"));
+        }
+        let spec = ability
+            .costs
+            .as_ref()
+            .ok_or_else(|| invalid_state("Conspire payment lacks an authored CostSpec"))?;
+        let mut occ: u16 = 0;
+        for payment in &paid.declaration.conspire_paid {
+            if !spec
+                .conspire
+                .iter()
+                .any(|entry| entry.instance_id == payment.instance_id)
+            {
+                return Err(invalid_state(
+                    "Conspire payment names an unauthored instance_id",
+                ));
+            }
+            for &creature in &payment.creatures {
+                let matched = events::journal(state).iter().any(|ev| {
+                    ev.id < action.id
+                        && events::validate_selected_tap_payment(
+                            state,
+                            ev.id,
+                            creature,
+                            paid.payer,
+                            &paid.ability,
+                            CostSlotId::CONSPIRE_TAP,
+                            occ,
+                        )
+                        .is_ok()
+                });
+                if !matched {
+                    return Err(invalid_state(
+                        "Conspire tap payment lacks a matching pre-announcement tap event",
+                    ));
+                }
+                occ = occ.checked_add(1).ok_or_else(|| {
+                    invalid_state("Conspire tap payment occurrence overflow")
+                })?;
+            }
+        }
+    }
+    if let Some(bargain_obj) = paid.declaration.bargain_sacrifice {
+        if catalog.schema_version() < 6 {
+            return Err(invalid_state("Bargain sacrifice requires schema version 6"));
+        }
+        if !ability.costs.as_ref().is_some_and(|spec| spec.has_bargain()) {
+            return Err(invalid_state(
+                "Bargain sacrifice lacks an authored BargainCostSpec",
+            ));
+        }
+        let matched = events::journal(state).iter().any(|ev| {
+            ev.id < action.id
+                && events::paid_selected_departure(
+                    state,
+                    bargain_obj,
+                    ev.id,
+                    paid.payer,
+                    &paid.ability,
+                    CostSlotId::BARGAIN_SACRIFICE,
+                    0,
+                    PaidDepartureKind::Sacrifice,
+                )
+                .is_ok_and(|receipt| {
+                    receipt.before.origin == Zone::Battlefield
+                        && receipt.before.controller == paid.payer
+                })
+        });
+        if !matched {
+            return Err(invalid_state(
+                "Bargain sacrifice lacks a matching pre-announcement sacrifice event",
+            ));
+        }
+    }
     if let Some(payment) = paid.source_payment {
         if catalog.schema_version() >= 5 && payment.departure_event >= action.id {
             return Err(invalid_state(
@@ -836,6 +924,7 @@ mod tests {
                         tap_source: false,
                         sacrifice_source: false,
                         exile_source: true,
+                        discard_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
@@ -882,5 +971,38 @@ mod tests {
                 .expect("hand owner exile_source should be accepted"),
             Some((Zone::Hand, PaidDepartureKind::Exile)),
         );
+    }
+
+    #[test]
+    fn discard_source_origin_requires_hand_owner_and_no_conflict() {
+        let mut hand_discard = exile_source_ability(ActivationAccess::HandOwner);
+        if let AbilityKind::Activated { activation } = &mut hand_discard.kind {
+            activation.cost.exile_source = false;
+            activation.cost.discard_source = true;
+        }
+        assert_eq!(
+            expected_source_cost(&hand_discard)
+                .expect("hand owner discard_source should be accepted"),
+            Some((Zone::Hand, PaidDepartureKind::Discard)),
+        );
+
+        for bad_access in [
+            ActivationAccess::CyclingHand,
+            ActivationAccess::BattlefieldController,
+            ActivationAccess::GraveyardOwner,
+            ActivationAccess::ExileOwner,
+        ] {
+            let mut bad = hand_discard.clone();
+            if let AbilityKind::Activated { activation } = &mut bad.kind {
+                activation.access = bad_access;
+            }
+            assert!(expected_source_cost(&bad).is_err());
+        }
+
+        let mut conflict = hand_discard;
+        if let AbilityKind::Activated { activation } = &mut conflict.kind {
+            activation.cost.exile_source = true;
+        }
+        assert!(expected_source_cost(&conflict).is_err());
     }
 }

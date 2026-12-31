@@ -1,16 +1,15 @@
 //! Saga (CR 714) header, chapter-trigger, multi-chapter expansion, lore-entry,
-//! and Slice A Read Ahead (CR 702.155) fail-closed lowering helpers.
+//! and Read Ahead (CR 702.155 / CR 714.3b) lowering helpers.
 //!
 //! Aligns with `artifacts/native-1230/gemini-runtime/work/specs/layout-saga-194.md`
 //! and `_np_rules_native::game::artifacts::trigger::{TriggerEvent::SagaChapter, validate_saga_final_chapter}`.
 //!
-//! Slice A covers single-faced schema-v6 `layout == "saga"` permanents (including
-//! `Enchantment Creature — Saga` and `Enchantment Land — Urza's Saga`). Although
-//! `EntryRule::ReadAhead` already exists in `artifacts/entry.rs` and
-//! `saga::read_ahead::lower_read_ahead_entry_rule` lowers the handler envelope,
-//! `reject_read_ahead` remains fail-closed until `lowering/entry.rs`,
-//! `events/zone.rs`, `Card` entry-turn tracking, and `events/occurrences.rs`
-//! wire the interactive entry choice and CR 702.155a entry-turn trigger gating.
+//! Covers single-faced schema-v6 `layout == "saga"` permanents (including
+//! `Enchantment Creature — Saga` and `Enchantment Land — Urza's Saga`).
+//! Read Ahead lowers through `lowering/entry.rs` and
+//! `saga::read_ahead::lower_read_ahead_entry_rule` into `EntryRule::ReadAhead`.
+//! `validate_saga_layout_header` accepts Read Ahead Sagas only when a valid
+//! `replacement.entry.read-ahead.v1` handler is present.
 
 pub(crate) mod chapters;
 pub(crate) mod completion;
@@ -301,7 +300,13 @@ pub fn validate_saga_layout_header(
             "layout \"saga\" requires the \"saga\" subtype",
         ));
     }
-    reject_read_ahead(record, program)?;
+    if has_read_ahead(record, program)
+        && lower_read_ahead_entry_from_program(program, schema_version)?.is_none()
+    {
+        return Err(LoweringError::native(
+            "Read Ahead (CR 702.155) requires a valid replacement.entry.read-ahead.v1 handler",
+        ));
+    }
     Ok(())
 }
 
@@ -890,7 +895,7 @@ mod tests {
         assert!(has_read_ahead(&record_plain, &program_handler));
         assert!(
             validate_saga_layout_header(&record_plain, &program_handler, 6, &types, &subtypes)
-                .is_err()
+                .is_ok()
         );
 
         // 4. Coverage tag alone without handler/keyword.

@@ -392,6 +392,7 @@ pub(in crate::lowering::activations) fn lower_catalogless_granted_activation(
             tap_source,
             sacrifice_source,
             exile_source,
+            discard_source: false,
             life_payment,
             loyalty_delta,
             crew_power: None,

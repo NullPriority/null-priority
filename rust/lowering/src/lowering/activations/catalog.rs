@@ -166,6 +166,7 @@ pub(super) fn base_cost(mana: ManaCost, tap_source: bool, sacrifice_source: bool
         tap_source,
         sacrifice_source,
         exile_source: false,
+        discard_source: false,
         life_payment: 0,
         loyalty_delta: None,
         crew_power: None,
@@ -596,7 +597,7 @@ pub(super) fn describe_unported_catalog_field(raw: &Map<String, Value>) -> Optio
     // before `catalog_matches`; do not mask the real downstream blocker (e.g.
     // `energy_payment` on Gonti's Aether Heart or `announced_x_symbols`).
     if raw.get("discard_source") == Some(&json!(true)) {
-        return Some("discard_source (battlefield discard-self cost missing from ActivationCost)");
+        return Some("discard_source (battlefield discard-self cost is unsupported; ActivationCost.discard_source is HandOwner-only)");
     }
     if raw
         .get("energy_payment")

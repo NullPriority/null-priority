@@ -1227,6 +1227,237 @@ mod tests {
             .is_err()
         );
     }
+
+    #[test]
+    fn cr_601_2d_divided_damage_enforces_positive_shares_exact_sum_and_locked_persistence() {
+        use crate::game::wire::ChoiceInput;
+
+        let t1 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(10),
+                incarnation: 1,
+            },
+        };
+        let t2 = Target::Object {
+            object: ObjectRef {
+                id: ObjectId(11),
+                incarnation: 1,
+            },
+        };
+        let group = TargetGroup {
+            division: Some(5),
+            ..TargetGroup::new(
+                TargetGroupId(0),
+                TargetRequirement::AnyTarget,
+                TargetCount::Range {
+                    minimum: 1,
+                    maximum: 5,
+                },
+            )
+        };
+        let authored = [group.clone()];
+        let declared = [DeclaredTargetGroup {
+            group: TargetGroupId(0),
+            count: 2,
+            controllers: Vec::new(),
+        }];
+        let division = ResolvedDivision {
+            total: 5,
+            min_per_target: 1,
+            kind: TargetDivisionKind::Damage,
+        };
+
+        // Valid split: 5 divided as 2 and 3 across two distinct targets.
+        let valid_alloc = [
+            AllocatedTarget {
+                target: t1,
+                amount: 2,
+            },
+            AllocatedTarget {
+                target: t2,
+                amount: 3,
+            },
+        ];
+        assert!(validate_division_allocation(&[t1, t2], 1, 5, division, &valid_alloc).is_ok());
+
+        let valid_sel = Selection {
+            choices: vec![
+                ChoiceInput {
+                    slot: share_slot(TargetGroupId(0), 0),
+                    values: vec![ChoiceValue::Number { value: 2 }],
+                },
+                ChoiceInput {
+                    slot: share_slot(TargetGroupId(0), 1),
+                    values: vec![ChoiceValue::Number { value: 3 }],
+                },
+            ],
+        };
+        assert_eq!(
+            shares_in(&group, true, 1, 2, &valid_sel).unwrap(),
+            vec![Some(2), Some(3)]
+        );
+
+        let valid_shares = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 2,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 3,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(&authored, &declared, &[t1, t2], &[], &valid_shares, None)
+                .is_ok()
+        );
+
+        // Zero-to-target rejection (CR 601.2d): 0 and 5 must be rejected.
+        let zero_alloc = [
+            AllocatedTarget {
+                target: t1,
+                amount: 0,
+            },
+            AllocatedTarget {
+                target: t2,
+                amount: 5,
+            },
+        ];
+        assert!(validate_division_allocation(&[t1, t2], 1, 5, division, &zero_alloc).is_err());
+
+        let zero_sel = Selection {
+            choices: vec![
+                ChoiceInput {
+                    slot: share_slot(TargetGroupId(0), 0),
+                    values: vec![ChoiceValue::Number { value: 0 }],
+                },
+                ChoiceInput {
+                    slot: share_slot(TargetGroupId(0), 1),
+                    values: vec![ChoiceValue::Number { value: 5 }],
+                },
+            ],
+        };
+        assert!(shares_in(&group, true, 1, 2, &zero_sel).is_err());
+
+        // Wrong-sum rejection: over-budget (3 + 3 = 6 != 5) and under-budget (2 + 2 = 4 != 5).
+        let over_alloc = [
+            AllocatedTarget {
+                target: t1,
+                amount: 3,
+            },
+            AllocatedTarget {
+                target: t2,
+                amount: 3,
+            },
+        ];
+        assert!(validate_division_allocation(&[t1, t2], 1, 5, division, &over_alloc).is_err());
+        let under_alloc = [
+            AllocatedTarget {
+                target: t1,
+                amount: 2,
+            },
+            AllocatedTarget {
+                target: t2,
+                amount: 2,
+            },
+        ];
+        assert!(validate_division_allocation(&[t1, t2], 1, 5, division, &under_alloc).is_err());
+
+        let over_shares = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 3,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 3,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(&authored, &declared, &[t1, t2], &[], &over_shares, None)
+                .is_err()
+        );
+        let under_shares = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 2,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 2,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(&authored, &declared, &[t1, t2], &[], &under_shares, None)
+                .is_err()
+        );
+
+        // Duplicate target rejection.
+        assert!(validate_division_allocation(&[t1, t2], 1, 5, division, &[
+            AllocatedTarget {
+                target: t1,
+                amount: 2,
+            },
+            AllocatedTarget {
+                target: t1,
+                amount: 3,
+            },
+        ])
+        .is_err());
+        assert!(
+            validate_locked_groups_with_x(&authored, &declared, &[t1, t1], &[], &valid_shares, None)
+                .is_err()
+        );
+
+        // Saved declaration cannot drop an announced occurrence share or redistribute its total
+        // onto the surviving target (resolution-time fizzle without rebalancing is enforced in
+        // `effects::batch::allocated::proposals`).
+        let dropped_share = [DamageShare {
+            group: TargetGroupId(0),
+            occurrence: 1,
+            amount: 3,
+        }];
+        assert!(
+            validate_locked_groups_with_x(
+                &authored,
+                &declared,
+                &[t1, t2],
+                &[],
+                &dropped_share,
+                None,
+            )
+            .is_err()
+        );
+        let redistributed_shares = [
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 0,
+                amount: 0,
+            },
+            DamageShare {
+                group: TargetGroupId(0),
+                occurrence: 1,
+                amount: 5,
+            },
+        ];
+        assert!(
+            validate_locked_groups_with_x(
+                &authored,
+                &declared,
+                &[t1, t2],
+                &[],
+                &redistributed_shares,
+                None,
+            )
+            .is_err()
+        );
+    }
 }
 
 fn invalid(detail: &str) -> Error {

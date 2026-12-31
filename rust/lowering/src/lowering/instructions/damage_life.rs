@@ -57,26 +57,174 @@ pub(super) fn lower_damage(
     match lower_damage_base(ctx, map, targets, derivatives) {
         Ok(op) => Ok(op),
         Err(existing_err) => {
-            targeted_damage::lower_damage_w9(ctx, map, targets, derivatives)
-                .or_else(|_| {
-                    crate::lowering::costs::sacrifice::lower_paid_damage_w7(
-                        ctx,
-                        map,
-                        targets,
-                        derivatives,
-                    )
-                })
-                .or_else(|_| {
-                    crate::lowering::instructions::damage_life::targeted_damage_damage_combat::lower_targeted_damage_w7(
-                        ctx,
-                        map,
-                        targets,
-                        derivatives,
-                    )
-                })
-                .map_err(|_| existing_err)
+            let w9_err = match targeted_damage::lower_damage_w9(ctx, map, targets, derivatives) {
+                Ok(op) => return Ok(op),
+                Err(e) => e,
+            };
+            let paid_err = match crate::lowering::costs::sacrifice::lower_paid_damage_w7(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            ) {
+                Ok(op) => return Ok(op),
+                Err(e) => e,
+            };
+            let w7_err = match crate::lowering::instructions::damage_life::targeted_damage_damage_combat::lower_targeted_damage_w7(
+                ctx,
+                map,
+                targets,
+                derivatives,
+            ) {
+                Ok(op) => return Ok(op),
+                Err(e) => e,
+            };
+            let mut details = vec![existing_err.message.clone()];
+            let mut seen = vec![existing_err.message.as_str()];
+            for (label, fallback_err) in [("w9", &w9_err), ("paid_w7", &paid_err), ("w7", &w7_err)] {
+                if !seen.contains(&fallback_err.message.as_str()) {
+                    seen.push(fallback_err.message.as_str());
+                    details.push(format!("{label}: {}", fallback_err.message));
+                }
+            }
+            Err(err(details.join("; ")))
         }
     }
+}
+
+fn resolve_target_group_slot_ref(
+    ctx: &LoweringContext<'_>,
+    raw: &str,
+    targets: &[TargetRequirement],
+) -> LoweringResult<u8> {
+    let rest = raw
+        .strip_prefix("$target_group.")
+        .ok_or_else(|| err("expected `$target_group.<group_id>.<member>` target reference"))?;
+    let (group_id, member_str) = rest.rsplit_once('.').ok_or_else(|| {
+        err(format!(
+            "target-group reference `{raw}` must have form `$target_group.<group_id>.<member>`"
+        ))
+    })?;
+    if group_id.is_empty()
+        || group_id.contains('.')
+        || member_str.is_empty()
+        || !member_str.bytes().all(|b| b.is_ascii_digit())
+        || (member_str.len() > 1 && member_str.starts_with('0'))
+    {
+        return Err(err(format!(
+            "target-group reference `{raw}` has an invalid group id or member index"
+        )));
+    }
+    let member_idx = member_str.parse::<usize>().map_err(|_| {
+        err(format!(
+            "target-group reference `{raw}` member index overflows usize"
+        ))
+    })?;
+    let ability = require_ability(ctx)?;
+    let groups = ability
+        .target_schema
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|schema| schema.get("groups"))
+        .and_then(Value::as_array)
+        .ok_or_else(|| {
+            err(format!(
+                "target-group reference `{raw}` lacks declared `target_schema.groups`"
+            ))
+        })?;
+
+    let mut offset = 0usize;
+    let mut matched_slot = None;
+    for group_val in groups {
+        let group = group_val.as_object().ok_or_else(|| {
+            err("target_schema.groups entry must be an object for target-group resolution")
+        })?;
+        let id = group
+            .get("id")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+            .ok_or_else(|| {
+                err("target_schema.groups entry is missing a non-empty string `id`")
+            })?;
+        if id == group_id {
+            if matched_slot.is_some() {
+                return Err(err(format!(
+                    "target-group reference `{raw}` matches duplicate group id `{group_id}`"
+                )));
+            }
+            let min = group
+                .get("min")
+                .and_then(as_u16)
+                .ok_or_else(|| {
+                    err(format!(
+                        "target group `{group_id}` is missing integer `min` cardinality"
+                    ))
+                })?;
+            let max = group
+                .get("max")
+                .and_then(as_u16)
+                .ok_or_else(|| {
+                    err(format!(
+                        "target group `{group_id}` is missing integer `max` cardinality"
+                    ))
+                })?;
+            if min != max || min == 0 {
+                return Err(err(format!(
+                    "target group `{group_id}` has non-fixed cardinality ({min}..={max}) and cannot map to a static flat slot"
+                )));
+            }
+            let count = usize::from(max);
+            if member_idx >= count {
+                return Err(err(format!(
+                    "target-group reference `{raw}` member index {member_idx} is out of range for group `{group_id}` (count {count})"
+                )));
+            }
+            let slot = offset.checked_add(member_idx).ok_or_else(|| {
+                err(format!(
+                    "target-group reference `{raw}` flat slot overflows usize"
+                ))
+            })?;
+            matched_slot = Some(slot);
+        } else if matched_slot.is_none() {
+            let min = group.get("min").and_then(as_u16).ok_or_else(|| {
+                err(format!(
+                    "preceding target group `{id}` is missing integer `min` cardinality"
+                ))
+            })?;
+            let max = group.get("max").and_then(as_u16).ok_or_else(|| {
+                err(format!(
+                    "preceding target group `{id}` is missing integer `max` cardinality"
+                ))
+            })?;
+            if min != max {
+                return Err(err(format!(
+                    "preceding target group `{id}` has variable cardinality ({min}..={max}); refusing to compact slot mapping for `{raw}`"
+                )));
+            }
+            offset = offset.checked_add(usize::from(max)).ok_or_else(|| {
+                err(format!(
+                    "target-group offset before `{group_id}` overflows usize"
+                ))
+            })?;
+        }
+    }
+
+    let slot = matched_slot.ok_or_else(|| {
+        err(format!(
+            "target group `{group_id}` in `{raw}` is absent from `target_schema.groups`"
+        ))
+    })?;
+    if slot >= targets.len() {
+        return Err(err(format!(
+            "target-group reference `{raw}` resolves to slot {slot}, outside declared target slots (len {})",
+            targets.len()
+        )));
+    }
+    u8::try_from(slot).map_err(|_| {
+        err(format!(
+            "target-group reference `{raw}` resolves to slot {slot}, which exceeds u8"
+        ))
+    })
 }
 
 fn lower_damage_base(
@@ -181,15 +329,23 @@ fn lower_damage_base(
         });
     }
 
-    // Targeted damage ($target.0; V6+ also supports multi-slot $target.<slot>).
+    // Targeted damage ($target.0; V6+ also supports multi-slot $target.<slot>
+    // and fixed-cardinality $target_group.<group_id>.<member>).
     let target_slot = if ctx.schema_version >= 6 {
-        match parse_target_slot_ref(target_ref) {
-            Some(slot) if usize::from(slot) < targets.len() => slot,
-            _ => {
+        if let Some(slot) = parse_target_slot_ref(target_ref) {
+            if usize::from(slot) < targets.len() {
+                slot
+            } else {
                 return Err(err(
                     "targeted damage requires `$target.<slot>` within declared target slots",
                 ));
             }
+        } else if target_ref.starts_with("$target_group.") {
+            resolve_target_group_slot_ref(ctx, target_ref, targets)?
+        } else {
+            return Err(err(
+                "targeted damage requires `$target.<slot>` within declared target slots",
+            ));
         }
     } else if target_ref == "$target.0" && targets.len() == 1 {
         0
@@ -2209,5 +2365,300 @@ mod tests {
             "amount": 2
         }));
         assert!(lower_lose_life_base(&ctx_v6, &unknown, &[], &mut derivs).is_err());
+    }
+
+    fn damage_ctx_data(
+        target_schema: Option<Value>,
+        event: &str,
+        active_zone: &str,
+    ) -> (CardRecord, CardProgram) {
+        let ability = AbilityIR {
+            key: format!("card-dmg:{event}:front:n1"),
+            ability_id: format!("card-dmg:{event}:front:n1"),
+            face_id: Some("front".to_string()),
+            event: event.to_string(),
+            active_zone: active_zone.to_string(),
+            destination: (event == "resolve").then(|| "graveyard".to_string()),
+            target_schema,
+            trust_level: "trusted".to_string(),
+            coverage: vec!["generated_oracle_ir".to_string()],
+            provenance: json!({ "face_id": "front" }),
+            ..Default::default()
+        };
+        let record = CardRecord {
+            oracle_id: "card-dmg".to_string(),
+            name: "Test Damage Card".to_string(),
+            layout: "normal".to_string(),
+            type_line: if event == "resolve" {
+                "Sorcery"
+            } else {
+                "Creature"
+            }
+            .to_string(),
+            mana_cost: Some("{3}{R}{R}".to_string()),
+            commander_legal: true,
+            ..Default::default()
+        };
+        let program = CardProgram {
+            oracle_id: "card-dmg".to_string(),
+            oracle_source_hash: "0".repeat(64),
+            rulings_source_hash: "0".repeat(64),
+            fingerprint: "0".repeat(64),
+            trust_level: "trusted".to_string(),
+            faces: vec![FaceIR {
+                face_id: "front".to_string(),
+                type_line: record.type_line.clone(),
+                ..Default::default()
+            }],
+            abilities: vec![ability],
+            ..Default::default()
+        };
+        (record, program)
+    }
+
+    #[test]
+    fn lower_damage_surfaces_fallback_errors_instead_of_swallowing() {
+        let mut derivs = Vec::new();
+        let (rec, prog) = damage_ctx_data(None, "creature.dies", "battlefield");
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap();
+
+        let prev_ctrl = obj(json!({
+            "op": "damage",
+            "source": "$source",
+            "target": "$context.previous_controller",
+            "amount": 1
+        }));
+        let prev_err = lower_damage(&ctx_v6, &prev_ctrl, &[], &mut derivs)
+            .expect_err("previous_controller damage should fail closed");
+        assert!(
+            prev_err.message.contains("previous-controller RecipientRef"),
+            "fallback w9 error must not be swallowed, got: {}",
+            prev_err.message
+        );
+        assert!(
+            prev_err.message.contains("w9:"),
+            "combined error should identify w9 source, got: {}",
+            prev_err.message
+        );
+
+        let def_player = obj(json!({
+            "op": "damage",
+            "source": "$source",
+            "target": "$context.defending_player",
+            "amount": 1
+        }));
+        let def_err = lower_damage(&ctx_v6, &def_player, &[], &mut derivs)
+            .expect_err("defending_player damage should fail closed");
+        assert!(
+            def_err
+                .message
+                .contains("declared_attacker_recipient_damage"),
+            "fallback w9 error for defending_player must not be swallowed, got: {}",
+            def_err.message
+        );
+    }
+
+    #[test]
+    fn lower_damage_resolves_target_group_slots_v6_in_declared_order() {
+        let mut derivs = Vec::new();
+        let schema = json!({
+            "groups": [
+                { "id": "clause_0", "min": 1, "max": 1, "categories": ["permanent"], "types_any": ["land"], "zones": ["battlefield"] },
+                { "id": "clause_1", "min": 1, "max": 1, "categories": ["permanent"], "types_any": ["creature"], "zones": ["battlefield"] }
+            ]
+        });
+        let (rec, prog) = damage_ctx_data(Some(schema), "resolve", "stack");
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap();
+        let targets = [TargetRequirement::Creature, TargetRequirement::Creature];
+
+        let op_slot0 = lower_damage(
+            &ctx_v6,
+            &obj(json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$target_group.clause_0.0",
+                "amount": 4
+            })),
+            &targets,
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(op_slot0, Operation::Damage { amount: 4, target: 0 });
+
+        let op_slot1 = lower_damage(
+            &ctx_v6,
+            &obj(json!({
+                "op": "damage",
+                "source": "$source",
+                "target": "$target_group.clause_1.0",
+                "amount": 13
+            })),
+            &targets,
+            &mut derivs,
+        )
+        .unwrap();
+        assert_eq!(op_slot1, Operation::Damage { amount: 13, target: 1 });
+
+        // Multi-member fixed group preserves flat offset without compacting.
+        let multi_schema = json!({
+            "groups": [
+                { "id": "first", "min": 2, "max": 2 },
+                { "id": "second", "min": 1, "max": 1 }
+            ]
+        });
+        let (mrec, mprog) = damage_ctx_data(Some(multi_schema), "resolve", "stack");
+        let mbase = LoweringContext::new(&mrec, &mprog, 6);
+        let mctx = mbase.for_ability(&mprog.abilities[0]).unwrap();
+        let mtargets = [
+            TargetRequirement::Creature,
+            TargetRequirement::Creature,
+            TargetRequirement::Player,
+        ];
+        assert_eq!(
+            lower_damage(
+                &mctx,
+                &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.first.1", "amount": 2 })),
+                &mtargets,
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::Damage { amount: 2, target: 1 }
+        );
+        assert_eq!(
+            lower_damage(
+                &mctx,
+                &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.second.0", "amount": 3 })),
+                &mtargets,
+                &mut derivs,
+            )
+            .unwrap(),
+            Operation::Damage { amount: 3, target: 2 }
+        );
+    }
+
+    #[test]
+    fn lower_damage_rejects_bad_target_group_refs_without_compacting() {
+        let mut derivs = Vec::new();
+        let targets = [TargetRequirement::Creature, TargetRequirement::Creature];
+
+        // Schema v5 rejected.
+        let schema = json!({
+            "groups": [
+                { "id": "clause_0", "min": 1, "max": 1 },
+                { "id": "clause_1", "min": 1, "max": 1 }
+            ]
+        });
+        let (rec, prog) = damage_ctx_data(Some(schema), "resolve", "stack");
+        let base_v5 = LoweringContext::new(&rec, &prog, 5);
+        let ctx_v5 = base_v5.for_ability(&prog.abilities[0]).unwrap();
+        assert!(
+            lower_damage_base(
+                &ctx_v5,
+                &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.clause_1.0", "amount": 13 })),
+                &targets,
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        let base_v6 = LoweringContext::new(&rec, &prog, 6);
+        let ctx_v6 = base_v6.for_ability(&prog.abilities[0]).unwrap();
+
+        // Missing group id rejected.
+        let missing_err = lower_damage_base(
+            &ctx_v6,
+            &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.missing.0", "amount": 13 })),
+            &targets,
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert!(missing_err.message.contains("absent from `target_schema.groups`"));
+
+        // Out-of-range member index rejected.
+        assert!(
+            lower_damage_base(
+                &ctx_v6,
+                &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.clause_0.1", "amount": 4 })),
+                &targets,
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Leading zero member index rejected.
+        assert!(
+            lower_damage_base(
+                &ctx_v6,
+                &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.clause_0.00", "amount": 4 })),
+                &targets,
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Slot exceeding declared targets.len() rejected.
+        assert!(
+            lower_damage_base(
+                &ctx_v6,
+                &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.clause_1.0", "amount": 13 })),
+                &[TargetRequirement::Creature],
+                &mut derivs,
+            )
+            .is_err()
+        );
+
+        // Duplicate group id rejected.
+        let dup_schema = json!({
+            "groups": [
+                { "id": "clause_0", "min": 1, "max": 1 },
+                { "id": "clause_0", "min": 1, "max": 1 }
+            ]
+        });
+        let (drec, dprog) = damage_ctx_data(Some(dup_schema), "resolve", "stack");
+        let dbase = LoweringContext::new(&drec, &dprog, 6);
+        let dctx = dbase.for_ability(&dprog.abilities[0]).unwrap();
+        let dup_err = lower_damage_base(
+            &dctx,
+            &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.clause_0.0", "amount": 4 })),
+            &targets,
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert!(dup_err.message.contains("duplicate group id"));
+
+        // Variable-cardinality preceding group rejected (never compact clause_1 to slot 0).
+        let var_schema = json!({
+            "groups": [
+                { "id": "clause_0", "min": 0, "max": 1 },
+                { "id": "clause_1", "min": 1, "max": 1 }
+            ]
+        });
+        let (vrec, vprog) = damage_ctx_data(Some(var_schema), "resolve", "stack");
+        let vbase = LoweringContext::new(&vrec, &vprog, 6);
+        let vctx = vbase.for_ability(&vprog.abilities[0]).unwrap();
+        let var_err = lower_damage_base(
+            &vctx,
+            &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.clause_1.0", "amount": 4 })),
+            &targets,
+            &mut derivs,
+        )
+        .unwrap_err();
+        assert!(var_err.message.contains("refusing to compact"));
+
+        // Missing target_schema rejected.
+        let (nrec, nprog) = damage_ctx_data(None, "resolve", "stack");
+        let nbase = LoweringContext::new(&nrec, &nprog, 6);
+        let nctx = nbase.for_ability(&nprog.abilities[0]).unwrap();
+        assert!(
+            lower_damage_base(
+                &nctx,
+                &obj(json!({ "op": "damage", "source": "$source", "target": "$target_group.clause_0.0", "amount": 4 })),
+                &targets,
+                &mut derivs,
+            )
+            .is_err()
+        );
     }
 }

@@ -32,9 +32,9 @@ use super::predicates::{lower_object_predicate, lower_object_predicate_ext, pars
 use super::quantities::{lower_counter_kind, lower_public_condition};
 use _np_rules_native::game::artifacts::action_targets::AffectedSpellController;
 use _np_rules_native::game::artifacts::cost::{
-    CostSlotId, CostSpec, EscalateCostSpec, EscalateKind, ExtendedManaCost, GiftCostSpec,
-    GiftKind, KickerEntryCounterSpec, KickerEntryKeyword, ModeId, ModeManaPriceSpec, ObjectCost,
-    RepeatableAddon, RepeatableModeSpec, parse_special_mana_symbol,
+    BargainCostSpec, ConspireCostSpec, CostSlotId, CostSpec, EscalateCostSpec, EscalateKind,
+    ExtendedManaCost, GiftCostSpec, GiftKind, KickerEntryCounterSpec, KickerEntryKeyword, ModeId,
+    ModeManaPriceSpec, ObjectCost, RepeatableAddon, RepeatableModeSpec, parse_special_mana_symbol,
 };
 use _np_rules_native::game::artifacts::object_predicate::{
     CombatStateFilter, ControllerRelation, DamageHistoryFilter, MAX_ANY_OF_BRANCHES,
@@ -3679,6 +3679,76 @@ fn is_creature_only_stack_query(raw: &Value) -> bool {
     types_all.is_some() && other_query_fields_are_default(map, &["types_all"])
 }
 
+/// Lower a validated `casting.bargain.optional-sacrifice.v1` `cast.cost` ability
+/// into [`BargainCostSpec`]. Caller (`lowering/mod.rs`) attaches the returned spec
+/// onto the owning spell's `CostSpec::bargain`.
+#[allow(dead_code)]
+pub(crate) fn bargain_cost_spec(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<BargainCostSpec>> {
+    if ctx.schema_version < 6 || ability.event != "cast.cost" {
+        return Ok(None);
+    }
+    let mut found = None;
+    for row in &ability.handlers {
+        if row.get("handler_id").and_then(Value::as_str) != Some(additional::BARGAIN_HANDLER_ID) {
+            continue;
+        }
+        let map = row.as_object().ok_or_else(|| {
+            LoweringError::native("Bargain handler entry must be an object")
+        })?;
+        let parsed = additional::parse_bargain_handler(ctx.schema_version, map)?;
+        if found.is_some() {
+            return Err(LoweringError::native(
+                "Duplicate Bargain handler on cast.cost ability",
+            ));
+        }
+        let spec = BargainCostSpec {
+            instance_id: parsed.instance_id,
+        };
+        spec.validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        found = Some(spec);
+    }
+    Ok(found)
+}
+
+/// Lower a validated `casting.conspire.fixed-tap.v1` `cast.cost` ability into
+/// [`ConspireCostSpec`]. Caller (`lowering/mod.rs`) appends the returned spec
+/// onto the owning spell's `CostSpec::conspire` (rejecting duplicates).
+#[allow(dead_code)]
+pub(crate) fn conspire_cost_spec(
+    ctx: &LoweringContext<'_>,
+    ability: &AbilityIR,
+) -> LoweringResult<Option<ConspireCostSpec>> {
+    if ctx.schema_version < 6 || ability.event != "cast.cost" {
+        return Ok(None);
+    }
+    let mut found = None;
+    for row in &ability.handlers {
+        if row.get("handler_id").and_then(Value::as_str) != Some(additional::CONSPIRE_HANDLER_ID) {
+            continue;
+        }
+        let map = row.as_object().ok_or_else(|| {
+            LoweringError::native("Conspire handler entry must be an object")
+        })?;
+        let parsed = additional::parse_conspire_handler(ctx.schema_version, map)?;
+        if found.is_some() {
+            return Err(LoweringError::native(
+                "Duplicate Conspire handler on cast.cost ability",
+            ));
+        }
+        let spec = ConspireCostSpec {
+            instance_id: parsed.instance_id,
+        };
+        spec.validate()
+            .map_err(|err| LoweringError::native(err.to_string()))?;
+        found = Some(spec);
+    }
+    Ok(found)
+}
+
 fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> LoweringResult<()> {
     if schema_version < 6 {
         return Ok(());
@@ -3718,10 +3788,11 @@ fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> Lowerin
                 )));
             }
             additional::BARGAIN_HANDLER_ID => {
-                let _spec = additional::parse_bargain_handler(schema_version, map)?;
+                let spec = additional::parse_bargain_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
-                    "Bargain optional-sacrifice handler ({}) has no CostSpec/ObjectCost::Bargain variant yet",
-                    additional::BARGAIN_HANDLER_ID
+                    "Bargain optional-sacrifice handler ({}, instance_id={}) runtime CostSpec::bargain is ready, awaiting lowering/mod.rs routing and downstream declared_cast_cost linkage",
+                    additional::BARGAIN_HANDLER_ID,
+                    spec.instance_id
                 )));
             }
             additional::PAIRED_KICKER_HANDLER_ID => {
@@ -3749,10 +3820,11 @@ fn check_w8_cast_cost_addon(schema_version: u16, ability: &AbilityIR) -> Lowerin
                 )));
             }
             additional::CONSPIRE_HANDLER_ID => {
-                let _spec = additional::parse_conspire_handler(schema_version, map)?;
+                let spec = additional::parse_conspire_handler(schema_version, map)?;
                 return Err(LoweringError::native(format!(
-                    "Conspire handler ({}) has no CostSpec/AbilityKind::Conspire variant yet",
-                    additional::CONSPIRE_HANDLER_ID
+                    "Conspire handler ({}, instance_id={}) runtime CostSpec::conspire is ready, awaiting lowering/mod.rs routing and optional copy retargeting",
+                    additional::CONSPIRE_HANDLER_ID,
+                    spec.instance_id
                 )));
             }
             _ => {}

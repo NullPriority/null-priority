@@ -160,6 +160,7 @@ fn mountain_def() -> CardDefinition {
                     tap_source: true,
                     sacrifice_source: false,
                     exile_source: false,
+                    discard_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,

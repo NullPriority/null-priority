@@ -5,15 +5,94 @@ use super::payment::{Price, invalid_selection, number_range_slot, single_number}
 use super::{cast_costs::CastQuote, choice_values, funding};
 use crate::game::artifacts::Catalog;
 use crate::game::artifacts::cast_permissions::CastMethod;
-use crate::game::artifacts::cost::{CostSpec, DeclaredAddon};
-use crate::game::state::{Player, State};
+use crate::game::artifacts::cost::{ConspirePayment, CostSpec, DeclaredAddon};
+use crate::game::state::{ObjectRef, Player, State};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, Selection};
 
 pub(super) const X_SLOT: &str = "x";
 pub(super) const KICKER_SLOT: &str = "kicker";
 pub(super) const ENTWINE_SLOT: &str = "entwine";
+pub(super) const CONSPIRE_SLOT: &str = "conspire";
+pub(super) const BARGAIN_SLOT: &str = "bargain";
 const BASE: &str = "base";
 const PAID: &str = "pay";
+
+pub(super) fn conspire_slot_name(index: usize) -> String {
+    if index == 0 {
+        CONSPIRE_SLOT.to_owned()
+    } else {
+        format!("{CONSPIRE_SLOT}_{index}")
+    }
+}
+
+pub(super) fn is_conspire_slot(id: &str) -> bool {
+    id == CONSPIRE_SLOT
+        || id
+            .strip_prefix("conspire_")
+            .and_then(|rest| rest.parse::<usize>().ok())
+            .is_some_and(|idx| idx > 0 && conspire_slot_name(idx) == id)
+}
+
+#[allow(dead_code)]
+pub(super) fn is_bargain_slot(id: &str) -> bool {
+    id == BARGAIN_SLOT
+}
+
+pub(super) fn read_conspire_payments(
+    spec: Option<&CostSpec>,
+    selection: &Selection,
+) -> Result<Vec<ConspirePayment>, Error> {
+    let conspire_specs = spec.map_or(&[][..], |cost| cost.conspire.as_slice());
+    for input in &selection.choices {
+        if is_conspire_slot(&input.slot) {
+            let allowed = (0..conspire_specs.len()).any(|idx| conspire_slot_name(idx) == input.slot);
+            if !allowed {
+                return Err(invalid_selection("The selected conspire slot was not admitted"));
+            }
+        }
+    }
+    let mut payments = Vec::new();
+    for (idx, conspire) in conspire_specs.iter().enumerate() {
+        let values = choice_values(selection, &conspire_slot_name(idx));
+        match values {
+            [] => {}
+            [
+                ChoiceValue::CostObject { object: c0 },
+                ChoiceValue::CostObject { object: c1 },
+            ] => {
+                if c0.id == c1.id {
+                    return Err(invalid_selection(
+                        "Conspire requires two distinct creatures",
+                    ));
+                }
+                payments.push(ConspirePayment {
+                    instance_id: conspire.instance_id.clone(),
+                    creatures: [*c0, *c1],
+                });
+            }
+            _ => {
+                return Err(invalid_selection(
+                    "Conspire requires either zero or two cost object choices",
+                ));
+            }
+        }
+    }
+    Ok(payments)
+}
+
+pub(super) fn read_bargain_sacrifice(
+    spec: Option<&CostSpec>,
+    selection: &Selection,
+) -> Result<Option<ObjectRef>, Error> {
+    let bargain_allowed = spec.is_some_and(CostSpec::has_bargain);
+    match choice_values(selection, BARGAIN_SLOT) {
+        [] => Ok(None),
+        [ChoiceValue::CostObject { object }] if bargain_allowed => Ok(Some(*object)),
+        _ => Err(invalid_selection(
+            "The selected bargain sacrifice was not admitted",
+        )),
+    }
+}
 
 /// Reports whether this exact issued cast has an affordable paid Kicker branch.
 pub fn offers_paid_kicker(offer: &crate::game::wire::Offer) -> bool {
@@ -603,5 +682,117 @@ mod tests {
             }],
         };
         assert!(offers_paid_kicker(&offer));
+    }
+
+    #[test]
+    fn conspire_and_bargain_slot_readers_validate_arity_and_admission() {
+        use crate::game::artifacts::cost::{BargainCostSpec, ConspireCostSpec};
+
+        let obj = |id: u64| ObjectRef {
+            id: ObjectId(id),
+            incarnation: 1,
+        };
+        let empty = Selection {
+            choices: Vec::new(),
+        };
+        assert!(read_conspire_payments(None, &empty).unwrap().is_empty());
+        assert_eq!(read_bargain_sacrifice(None, &empty).unwrap(), None);
+
+        let conspire_spec = CostSpec {
+            conspire: vec![
+                ConspireCostSpec {
+                    instance_id: "front:conspire:1".into(),
+                },
+                ConspireCostSpec {
+                    instance_id: "front:conspire:2".into(),
+                },
+            ],
+            ..Default::default()
+        };
+        let one_conspire = Selection {
+            choices: vec![ChoiceInput {
+                slot: CONSPIRE_SLOT.into(),
+                values: vec![ChoiceValue::CostObject { object: obj(1) }],
+            }],
+        };
+        assert!(read_conspire_payments(Some(&conspire_spec), &one_conspire).is_err());
+
+        let dup_conspire = Selection {
+            choices: vec![ChoiceInput {
+                slot: CONSPIRE_SLOT.into(),
+                values: vec![
+                    ChoiceValue::CostObject { object: obj(1) },
+                    ChoiceValue::CostObject { object: obj(1) },
+                ],
+            }],
+        };
+        assert!(read_conspire_payments(Some(&conspire_spec), &dup_conspire).is_err());
+
+        let two_conspire = Selection {
+            choices: vec![
+                ChoiceInput {
+                    slot: CONSPIRE_SLOT.into(),
+                    values: vec![
+                        ChoiceValue::CostObject { object: obj(1) },
+                        ChoiceValue::CostObject { object: obj(2) },
+                    ],
+                },
+                ChoiceInput {
+                    slot: conspire_slot_name(1),
+                    values: vec![
+                        ChoiceValue::CostObject { object: obj(3) },
+                        ChoiceValue::CostObject { object: obj(4) },
+                    ],
+                },
+            ],
+        };
+        assert!(read_conspire_payments(None, &two_conspire).is_err());
+        let parsed = read_conspire_payments(Some(&conspire_spec), &two_conspire).unwrap();
+        assert_eq!(parsed.len(), 2);
+        assert_eq!(parsed[0].instance_id, "front:conspire:1");
+        assert_eq!(parsed[1].creatures, [obj(3), obj(4)]);
+
+        let bad_slot = Selection {
+            choices: vec![ChoiceInput {
+                slot: conspire_slot_name(2),
+                values: vec![
+                    ChoiceValue::CostObject { object: obj(5) },
+                    ChoiceValue::CostObject { object: obj(6) },
+                ],
+            }],
+        };
+        assert!(read_conspire_payments(Some(&conspire_spec), &bad_slot).is_err());
+
+        let bargain_spec = CostSpec {
+            bargain: Some(BargainCostSpec {
+                instance_id: "front:bargain:1".into(),
+            }),
+            ..Default::default()
+        };
+        let one_bargain = Selection {
+            choices: vec![ChoiceInput {
+                slot: BARGAIN_SLOT.into(),
+                values: vec![ChoiceValue::CostObject { object: obj(9) }],
+            }],
+        };
+        assert!(read_bargain_sacrifice(None, &one_bargain).is_err());
+        assert_eq!(
+            read_bargain_sacrifice(Some(&bargain_spec), &empty).unwrap(),
+            None
+        );
+        assert_eq!(
+            read_bargain_sacrifice(Some(&bargain_spec), &one_bargain).unwrap(),
+            Some(obj(9))
+        );
+        let two_bargain = Selection {
+            choices: vec![ChoiceInput {
+                slot: BARGAIN_SLOT.into(),
+                values: vec![
+                    ChoiceValue::CostObject { object: obj(9) },
+                    ChoiceValue::CostObject { object: obj(10) },
+                ],
+            }],
+        };
+        assert!(read_bargain_sacrifice(Some(&bargain_spec), &two_bargain).is_err());
     }
 }

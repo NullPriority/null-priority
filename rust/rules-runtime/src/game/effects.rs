@@ -987,6 +987,82 @@ fn context_card_lki_ref(state: &State, entry: &StackEntry) -> Option<ObjectRef> 
     }
 }
 
+fn resolve_event_card_arrival(
+    state: &State,
+    entry: &StackEntry,
+) -> Result<Option<(ObjectRef, Zone)>, Error> {
+    match &entry.trigger_context {
+        events::TriggerContext::SubscribedZone { subject, event } => {
+            match events::event_at(state, *event).map(|row| &row.kind) {
+                Some(events::EventKind::ZoneChanged {
+                    from,
+                    to,
+                    destination,
+                    ..
+                }) => {
+                    if *from != Some(*subject) && *to != Some(*subject) {
+                        return Err(invalid_state(
+                            "move_event_card_to_owner_zone event does not match its bound subject",
+                        ));
+                    }
+                    Ok(to.map(|arrival| (arrival, *destination)))
+                }
+                Some(events::EventKind::ZoneCohort { members }) => {
+                    let mut matched = members.iter().filter(|member| member.subject == *subject);
+                    let member = matched.next().ok_or_else(|| {
+                        invalid_state(
+                            "move_event_card_to_owner_zone cohort does not contain its bound subject",
+                        )
+                    })?;
+                    if matched.next().is_some() {
+                        return Err(invalid_state(
+                            "move_event_card_to_owner_zone cohort repeats its bound subject",
+                        ));
+                    }
+                    match events::event_at(state, member.event).map(|row| &row.kind) {
+                        Some(events::EventKind::ZoneChanged {
+                            from,
+                            to,
+                            destination,
+                            ..
+                        }) => {
+                            if *from != Some(*subject) && *to != Some(*subject) {
+                                return Err(invalid_state(
+                                    "move_event_card_to_owner_zone cohort member does not match its bound subject",
+                                ));
+                            }
+                            Ok(to.map(|arrival| (arrival, *destination)))
+                        }
+                        _ => Err(invalid_state(
+                            "move_event_card_to_owner_zone cohort member lacks a committed zone change",
+                        )),
+                    }
+                }
+                _ => Err(invalid_state(
+                    "move_event_card_to_owner_zone requires a committed zone-change or cohort event",
+                )),
+            }
+        }
+        events::TriggerContext::Discard { event } => {
+            match events::event_at(state, *event).map(|row| &row.kind) {
+                Some(events::EventKind::ZoneChanged {
+                    origin: Zone::Hand,
+                    destination,
+                    to,
+                    ..
+                }) => Ok(to.map(|arrival| (arrival, *destination))),
+                _ => Err(invalid_state(
+                    "move_event_card_to_owner_zone discard context lacks a hand zone change",
+                )),
+            }
+        }
+        events::TriggerContext::Entry { permanent } => Ok(Some((*permanent, Zone::Battlefield))),
+        _ => Err(invalid_state(
+            "move_event_card_to_owner_zone requires a zone-change trigger context",
+        )),
+    }
+}
+
 fn resolve_live_event_object(
     state: &State,
     entry: &StackEntry,
@@ -1268,6 +1344,127 @@ fn movement_proposals(
         let proposal = ZoneProposal::for_object(state, context_card, Zone::Hand, None)
             .map_err(|error| effect_error(entry, error))?;
         return Ok(vec![proposal]);
+    }
+    if let Operation::MoveEventCardToOwnerZone {
+        destination,
+        position,
+        require_zone_change_counter,
+    } = operation
+    {
+        if catalog.schema_version() < 6 {
+            return Err(invalid_state(
+                "move_event_card_to_owner_zone requires artifact schema 6",
+            ));
+        }
+        match (destination, position) {
+            (Zone::Hand | Zone::Exile | Zone::Graveyard, None) => {}
+            (Zone::Library, Some(pos)) => {
+                pos.validate().map_err(invalid_state)?;
+            }
+            _ => {
+                return Err(invalid_state(
+                    "move_event_card_to_owner_zone requires hand/exile/graveyard without position or library with position",
+                ));
+            }
+        }
+        let Some((arrival, expected_origin)) = resolve_event_card_arrival(state, entry)? else {
+            return Ok(Vec::new());
+        };
+        let Ok(card) = state.object(arrival) else {
+            // CR 400.7: object ceased to exist or changed incarnation.
+            return Ok(Vec::new());
+        };
+        if card.zone != expected_origin {
+            return Ok(Vec::new());
+        }
+        if *require_zone_change_counter && card.incarnation != arrival.incarnation {
+            return Ok(Vec::new());
+        }
+        if card.zone == *destination {
+            return Ok(Vec::new());
+        }
+        // CR 400.3: always move to the card's owner's destination zone.
+        let proposal = ZoneProposal::for_object(state, arrival, *destination, None)
+            .map_err(|error| effect_error(entry, error))?;
+        return Ok(vec![proposal]);
+    }
+    if matches!(operation, Operation::ExileDeathArrivals) {
+        if catalog.schema_version() < 6 {
+            return Err(invalid_state(
+                "exile_death_arrivals requires artifact schema 6",
+            ));
+        }
+        let events::TriggerContext::SubscribedZone { subject, event } = entry.trigger_context
+        else {
+            return Err(invalid_state(
+                "exile_death_arrivals requires a subscribed-zone trigger context",
+            ));
+        };
+        let mut death_arrivals = Vec::new();
+        match events::event_at(state, event).map(|row| &row.kind) {
+            Some(events::EventKind::ZoneChanged {
+                from,
+                origin: Zone::Battlefield,
+                to,
+                destination: Zone::Graveyard,
+                ..
+            }) => {
+                if *from != Some(subject) && *to != Some(subject) {
+                    return Err(invalid_state(
+                        "exile_death_arrivals event does not match its bound subject",
+                    ));
+                }
+                if let Some(arrival) = *to {
+                    death_arrivals.push(arrival);
+                }
+            }
+            Some(events::EventKind::ZoneCohort { members }) => {
+                if !members.iter().any(|member| member.subject == subject) {
+                    return Err(invalid_state(
+                        "exile_death_arrivals cohort does not contain its bound subject",
+                    ));
+                }
+                for member in members {
+                    if let Some(events::EventKind::ZoneChanged {
+                        origin: Zone::Battlefield,
+                        destination: Zone::Graveyard,
+                        to: Some(arrival),
+                        ..
+                    }) = events::event_at(state, member.event).map(|row| &row.kind)
+                    {
+                        death_arrivals.push(*arrival);
+                    }
+                }
+            }
+            Some(events::EventKind::ZoneChanged { .. }) => {
+                return Err(invalid_state(
+                    "exile_death_arrivals requires a battlefield-to-graveyard event",
+                ));
+            }
+            _ => {
+                return Err(invalid_state(
+                    "exile_death_arrivals requires a committed zone-change or cohort event",
+                ));
+            }
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        let mut proposals = Vec::new();
+        for arrival in death_arrivals {
+            if !seen.insert(arrival) {
+                continue;
+            }
+            let Ok(card) = state.object(arrival) else {
+                // CR 400.7: object ceased to exist or changed incarnation.
+                continue;
+            };
+            if card.zone != Zone::Graveyard {
+                continue;
+            }
+            let proposal = ZoneProposal::for_object(state, arrival, Zone::Exile, None)
+                .map_err(|error| effect_error(entry, error))?;
+            proposals.push(proposal);
+        }
+        return Ok(proposals);
     }
     if let Operation::MovePublicZoneSet { selection } = operation {
         return zone_results::public_moves(state, catalog, entry, selection);
@@ -1608,6 +1805,11 @@ fn ordinary_zone_options(
         Operation::MoveSourceToOwnerZone {
             destination: Zone::Library,
             position: Some(position),
+        }
+        | Operation::MoveEventCardToOwnerZone {
+            destination: Zone::Library,
+            position: Some(position),
+            ..
         } => proposals
             .iter()
             .map(|proposal| events::LibraryPlacement {
@@ -1719,6 +1921,23 @@ fn finish_zone_change(
                         )
                         .map_err(|error| effect_error(entry, error))?;
                         return Ok(completed(true));
+                    }
+                    Operation::MoveEventCardToOwnerZone {
+                        destination: Zone::Library,
+                        position: Some(crate::game::state::LibraryPosition::Shuffle),
+                        ..
+                    } => {
+                        if let [arrival] = arrivals.as_slice()
+                            && arrival.destination == Zone::Library
+                        {
+                            events::shuffle_library_for_effect(
+                                state,
+                                arrival.departure.owner,
+                                Some(arrival.event),
+                            )
+                            .map_err(|error| effect_error(entry, error))?;
+                        }
+                        return Ok(completed(!arrivals.is_empty()));
                     }
                     Operation::ReturnLinkedExiled { lifetime, .. } => {
                         if let Some(source) = entry.object.source {
@@ -4855,22 +5074,13 @@ fn execute_instruction(
             .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(event.is_some()));
         }
-        Operation::MoveEventCardToOwnerZone { .. } => {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "move_event_card_to_owner_zone requires event-card zone movement helper",
-            ));
-        }
-        Operation::ExileDeathArrivals => {
-            return Err(Error::new(
-                ErrorCode::UnsupportedCapability,
-                "exile_death_arrivals requires death-arrival exile helper",
-            ));
+        Operation::MoveEventCardToOwnerZone { .. } | Operation::ExileDeathArrivals => {
+            return start_zone_change(state, catalog, entry, operation, None, path);
         }
         Operation::ExileDiscardedCardForPlay { .. } => {
             return Err(Error::new(
                 ErrorCode::UnsupportedCapability,
-                "exile_discarded_card_for_play requires impulse-play exile helper",
+                "exile_discarded_card_for_play requires graveyard-origin face-up exile permission support in events/library_disclosure.rs",
             ));
         }
         Operation::GrantSetDeclarationRestriction {
@@ -5722,6 +5932,19 @@ fn execute_instruction(
             let Some(attacker) = bindings::live_battlefield_source(state, entry) else {
                 return Ok(completed(false));
             };
+            let event_cause = cause(entry).filter(|id| id.0 > 0).ok_or_else(|| {
+                invalid_state("require_blocking_this_combat lacks its authorized effect occurrence")
+            })?;
+            if events::event_at(state, event_cause).is_none() {
+                return Err(invalid_state(
+                    "require_blocking_this_combat lacks its authorized effect occurrence",
+                ));
+            }
+            if blocker_obj == attacker {
+                return Err(invalid_state(
+                    "require_blocking_this_combat repeats or mismatches its exact subject",
+                ));
+            }
             let mut changed = false;
             if *untap_blocker {
                 changed |= events::commit_ordinary_tap(
@@ -5734,18 +5957,16 @@ fn execute_instruction(
                 .map_err(|error| effect_error(entry, error))?
                 .is_some();
             }
-            if let Some(event_cause) = cause(entry).filter(|id| id.0 > 0) {
-                changed |= combat::require_blocking_this_combat(
-                    state,
-                    combat::BlockingRequirement {
-                        cause: event_cause,
-                        member: 0,
-                        attacker,
-                        blocker: Some(blocker_obj),
-                    },
-                )
-                .map_err(|error| effect_error(entry, error))?;
-            }
+            changed |= combat::require_blocking_this_combat(
+                state,
+                combat::BlockingRequirement {
+                    cause: event_cause,
+                    member: 0,
+                    attacker,
+                    blocker: Some(blocker_obj),
+                },
+            )
+            .map_err(|error| effect_error(entry, error))?;
             return Ok(completed(changed));
         }
         Operation::WinGame { recipient } => {
@@ -7763,6 +7984,7 @@ mod p1_f_effect_tests {
                         tap_source: true,
                         sacrifice_source: false,
                         exile_source: false,
+                        discard_source: false,
                         life_payment: 0,
                         loyalty_delta: None,
                         crew_power: None,
@@ -8325,6 +8547,568 @@ mod p1_f_effect_tests {
                 .copied()
                 .unwrap_or(0),
             0
+        );
+    }
+
+    fn commit_fixture_zone_moves(
+        state: &mut State,
+        catalog: &Catalog,
+        proposals: Vec<events::ZoneProposal>,
+    ) -> Vec<events::ZoneArrival> {
+        let events::ZoneProgress::Complete(draft) = events::prepare_zone_with_options(
+            state,
+            catalog,
+            proposals,
+            events::ZoneOptions::default(),
+        )
+        .unwrap() else {
+            panic!("unexpected replacement choice in fixture move");
+        };
+        events::commit_zone_change_with_demands(
+            state,
+            catalog,
+            draft,
+            std::collections::BTreeMap::new(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn move_event_card_to_owner_zone_moves_to_owner_library_hand_and_shuffles() {
+        use crate::game::state::LibraryPosition;
+
+        let opponent = SeatId(1);
+        let creature = card_def(CREATURE_ID, "Bear Fixture", CardType::Creature, Vec::new(), Vec::new());
+
+        // 1. Move to owner's library bottom (owner != controller) and respect CR 400.7.
+        let bottom_spell = card_def(
+            SPELL_ID,
+            "Event Library Bottom Fixture",
+            CardType::Sorcery,
+            Vec::new(),
+            vec![Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Library,
+                position: Some(LibraryPosition::Bottom),
+                require_zone_change_counter: true,
+            }],
+        );
+        let bottom_catalog = fixture_catalog_v6(vec![bottom_spell, creature.clone()]).unwrap();
+        let mut bottom_state = fixture_state(
+            &bottom_catalog,
+            "move-event-card-bottom",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Library,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: CASTER,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let existing_lib = bottom_state.objects_in(opponent, Zone::Library)[0];
+        let spell_ref = bottom_state
+            .card(bottom_state.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let perm_ref = bottom_state.battlefield().next().unwrap().reference();
+        let stack_source = bottom_state
+            .move_object(spell_ref, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let proposal = events::ZoneProposal::for_object(&bottom_state, perm_ref, Zone::Graveyard, None)
+            .unwrap();
+        let [arrival] = commit_fixture_zone_moves(&mut bottom_state, &bottom_catalog, vec![proposal])
+            .try_into()
+            .unwrap();
+        let mut entry = stack_entry(stack_source, Vec::new());
+        entry.trigger_context = events::TriggerContext::SubscribedZone {
+            subject: arrival.previous,
+            event: arrival.event,
+        };
+        assert!(matches!(
+            resolve_next_instruction(&mut bottom_state, &bottom_catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        let owner_lib = bottom_state.objects_in(opponent, Zone::Library);
+        assert_eq!(owner_lib.len(), 2);
+        assert_eq!(owner_lib[0], arrival.object.id);
+        assert_eq!(owner_lib[1], existing_lib);
+        assert!(bottom_state.objects_in(CASTER, Zone::Library).is_empty());
+
+        // Stale / departed (CR 400.7): second resolution skips without moving.
+        assert!(matches!(
+            resolve_next_instruction(&mut bottom_state, &bottom_catalog, &entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Skipped)
+        ));
+
+        // 2. Move to owner's library with shuffle emits LibraryShuffled.
+        let shuffle_spell = card_def(
+            SPELL_ID,
+            "Event Library Shuffle Fixture",
+            CardType::Sorcery,
+            Vec::new(),
+            vec![Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Library,
+                position: Some(LibraryPosition::Shuffle),
+                require_zone_change_counter: true,
+            }],
+        );
+        let shuffle_catalog = fixture_catalog_v6(vec![shuffle_spell, creature.clone()]).unwrap();
+        let mut shuffle_state = fixture_state(
+            &shuffle_catalog,
+            "move-event-card-shuffle",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: CASTER,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let s_spell = shuffle_state
+            .card(shuffle_state.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let s_perm = shuffle_state.battlefield().next().unwrap().reference();
+        let s_source = shuffle_state
+            .move_object(s_spell, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let s_proposal =
+            events::ZoneProposal::for_object(&shuffle_state, s_perm, Zone::Graveyard, None).unwrap();
+        let [s_arrival] =
+            commit_fixture_zone_moves(&mut shuffle_state, &shuffle_catalog, vec![s_proposal])
+                .try_into()
+                .unwrap();
+        let mut s_entry = stack_entry(s_source, Vec::new());
+        s_entry.trigger_context = events::TriggerContext::SubscribedZone {
+            subject: s_arrival.previous,
+            event: s_arrival.event,
+        };
+        assert!(matches!(
+            resolve_next_instruction(&mut shuffle_state, &shuffle_catalog, &s_entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(shuffle_state.objects_in(opponent, Zone::Library).len(), 1);
+        assert!(events::journal(&shuffle_state).iter().any(|row| {
+            matches!(row.kind, events::EventKind::LibraryShuffled { owner } if owner == opponent)
+        }));
+
+        // 3. Move to owner's hand returns to owner, not controller.
+        let hand_spell = card_def(
+            SPELL_ID,
+            "Event Hand Return Fixture",
+            CardType::Sorcery,
+            Vec::new(),
+            vec![Operation::MoveEventCardToOwnerZone {
+                destination: Zone::Hand,
+                position: None,
+                require_zone_change_counter: true,
+            }],
+        );
+        let hand_catalog = fixture_catalog_v6(vec![hand_spell, creature]).unwrap();
+        let mut hand_state = fixture_state(
+            &hand_catalog,
+            "move-event-card-hand",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: CASTER,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let h_spell = hand_state
+            .card(hand_state.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let h_perm = hand_state.battlefield().next().unwrap().reference();
+        let h_source = hand_state
+            .move_object(h_spell, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let h_proposal =
+            events::ZoneProposal::for_object(&hand_state, h_perm, Zone::Graveyard, None).unwrap();
+        let [h_arrival] =
+            commit_fixture_zone_moves(&mut hand_state, &hand_catalog, vec![h_proposal])
+                .try_into()
+                .unwrap();
+        let mut h_entry = stack_entry(h_source, Vec::new());
+        h_entry.trigger_context = events::TriggerContext::SubscribedZone {
+            subject: h_arrival.previous,
+            event: h_arrival.event,
+        };
+        assert!(matches!(
+            resolve_next_instruction(&mut hand_state, &hand_catalog, &h_entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert_eq!(hand_state.objects_in(opponent, Zone::Hand).len(), 1);
+        assert!(hand_state.objects_in(CASTER, Zone::Hand).is_empty());
+    }
+
+    #[test]
+    fn exile_death_arrivals_handles_single_cohort_and_rejects_non_death() {
+        let opponent = SeatId(1);
+        let spell = card_def(
+            SPELL_ID,
+            "Exile Death Arrivals Fixture",
+            CardType::Sorcery,
+            Vec::new(),
+            vec![Operation::ExileDeathArrivals],
+        );
+        let creature = card_def(CREATURE_ID, "Bear Fixture", CardType::Creature, Vec::new(), Vec::new());
+        let catalog = fixture_catalog_v6(vec![spell, creature]).unwrap();
+
+        // 1. Single death arrival is exiled from graveyard.
+        let mut single_state = fixture_state(
+            &catalog,
+            "exile-death-arrivals-single",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let s_spell = single_state
+            .card(single_state.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let s_perm = single_state.battlefield().next().unwrap().reference();
+        let s_source = single_state
+            .move_object(s_spell, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let s_prop =
+            events::ZoneProposal::for_object(&single_state, s_perm, Zone::Graveyard, None).unwrap();
+        let [s_arr] = commit_fixture_zone_moves(&mut single_state, &catalog, vec![s_prop])
+            .try_into()
+            .unwrap();
+        let mut s_entry = stack_entry(s_source, Vec::new());
+        s_entry.trigger_context = events::TriggerContext::SubscribedZone {
+            subject: s_arr.previous,
+            event: s_arr.event,
+        };
+        assert!(matches!(
+            resolve_next_instruction(&mut single_state, &catalog, &s_entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert!(single_state.objects_in(opponent, Zone::Graveyard).is_empty());
+        assert_eq!(single_state.objects_in(opponent, Zone::Exile).len(), 1);
+
+        // 2. Cohort of two deaths where one already left graveyard exiles only the survivor.
+        let mut cohort_state = fixture_state(
+            &catalog,
+            "exile-death-arrivals-cohort",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let c_spell = cohort_state
+            .card(cohort_state.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let c_perms: Vec<ObjectRef> = cohort_state
+            .battlefield()
+            .map(|card| card.reference())
+            .collect();
+        let c_source = cohort_state
+            .move_object(c_spell, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let c_props: Vec<events::ZoneProposal> = c_perms
+            .iter()
+            .map(|&perm| {
+                events::ZoneProposal::for_object(&cohort_state, perm, Zone::Graveyard, None)
+                    .unwrap()
+            })
+            .collect();
+        let c_arrs = commit_fixture_zone_moves(&mut cohort_state, &catalog, c_props);
+        let cohort_event = events::emit_caused(
+            &mut cohort_state,
+            c_arrs[0].event,
+            events::EventKind::ZoneCohort {
+                members: c_arrs
+                    .iter()
+                    .map(|arr| events::BoundMember {
+                        event: arr.event,
+                        subject: arr.previous,
+                    })
+                    .collect(),
+            },
+        )
+        .unwrap();
+        // Move the second card to hand before resolution so only the first remains in graveyard.
+        cohort_state
+            .move_object(c_arrs[1].object, Zone::Hand, Some(opponent))
+            .unwrap();
+        let mut c_entry = stack_entry(c_source, Vec::new());
+        c_entry.trigger_context = events::TriggerContext::SubscribedZone {
+            subject: c_arrs[0].previous,
+            event: cohort_event,
+        };
+        assert!(matches!(
+            resolve_next_instruction(&mut cohort_state, &catalog, &c_entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert!(cohort_state.objects_in(opponent, Zone::Graveyard).is_empty());
+        assert_eq!(cohort_state.objects_in(opponent, Zone::Exile).len(), 1);
+        assert_eq!(cohort_state.objects_in(opponent, Zone::Hand).len(), 1);
+
+        // 3. Non-death event (hand -> graveyard) fails closed.
+        let mut non_death = fixture_state(
+            &catalog,
+            "exile-death-arrivals-non-death",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+            ],
+        );
+        let n_spell = non_death
+            .card(non_death.objects_in(CASTER, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let n_card = non_death
+            .card(non_death.objects_in(opponent, Zone::Hand)[0])
+            .unwrap()
+            .reference();
+        let n_source = non_death
+            .move_object(n_spell, Zone::Stack, Some(CASTER))
+            .unwrap();
+        let n_prop =
+            events::ZoneProposal::for_object(&non_death, n_card, Zone::Graveyard, None).unwrap();
+        let [n_arr] = commit_fixture_zone_moves(&mut non_death, &catalog, vec![n_prop])
+            .try_into()
+            .unwrap();
+        let mut n_entry = stack_entry(n_source, Vec::new());
+        n_entry.trigger_context = events::TriggerContext::SubscribedZone {
+            subject: n_arr.previous,
+            event: n_arr.event,
+        };
+        assert_eq!(
+            resolve_next_instruction(&mut non_death, &catalog, &n_entry)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidState
+        );
+    }
+
+    #[test]
+    fn require_blocking_this_combat_fails_closed_before_untap_and_records_requirement() {
+        let opponent = SeatId(1);
+        let mut attacker_def = card_def(
+            SPELL_ID,
+            "Provoke Attacker Fixture",
+            CardType::Creature,
+            Vec::new(),
+            Vec::new(),
+        );
+        attacker_def.keywords.push(Keyword::Haste);
+        attacker_def.abilities.push(AbilityDefinition {
+            id: format!("{SPELL_ID}:provoke"),
+            kind: AbilityKind::Triggered {
+                event: crate::game::artifacts::TriggerEvent::SelfAttacked,
+            },
+            targets: vec![TargetRequirement::Creature],
+            instructions: vec![Operation::RequireBlockingThisCombat {
+                blocker: 0,
+                untap_blocker: true,
+            }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        });
+        let blocker_def = card_def(
+            CREATURE_ID,
+            "Tapped Blocker Fixture",
+            CardType::Creature,
+            Vec::new(),
+            Vec::new(),
+        );
+        let catalog = fixture_catalog_v6(vec![attacker_def, blocker_def]).unwrap();
+        let mut state = fixture_state(
+            &catalog,
+            "provoke-fail-closed-cause",
+            vec![
+                FixtureCard {
+                    definition: SPELL_ID.into(),
+                    owner: CASTER,
+                    controller: CASTER,
+                    zone: Zone::Battlefield,
+                    tapped: false,
+                    commander: false,
+                },
+                FixtureCard {
+                    definition: CREATURE_ID.into(),
+                    owner: opponent,
+                    controller: opponent,
+                    zone: Zone::Battlefield,
+                    tapped: true,
+                    commander: false,
+                },
+            ],
+        );
+        let attacker_ref = state
+            .battlefield()
+            .find(|card| card.controller == CASTER)
+            .unwrap()
+            .reference();
+        let blocker_ref = state
+            .battlefield()
+            .find(|card| card.controller == opponent)
+            .unwrap()
+            .reference();
+        combat::begin_combat(&mut state);
+        combat::declare_attackers(
+            &catalog,
+            &mut state,
+            CASTER,
+            &[combat::AttackAssignment {
+                attacker: attacker_ref,
+                defender: opponent,
+                permanent: None,
+            }],
+        )
+        .unwrap();
+
+        // Missing cause fails closed BEFORE untapping blocker.
+        let mut missing_entry =
+            stack_entry(attacker_ref, vec![Target::Object { object: blocker_ref }]);
+        missing_entry.object.kind = StackKind::TriggeredAbility;
+        missing_entry.object.program = ProgramRef {
+            card: SPELL_ID.into(),
+            ability: Some(format!("{SPELL_ID}:provoke")),
+        };
+        assert_eq!(
+            resolve_next_instruction(&mut state, &catalog, &missing_entry)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidState
+        );
+        assert!(state.object(blocker_ref).unwrap().tapped);
+        assert!(state.combat.blocking_requirements().is_empty());
+
+        // Zero EventId fails closed BEFORE untapping blocker.
+        let mut zero_entry = missing_entry.clone();
+        zero_entry.action_announcement = Some(events::EventId(0));
+        assert_eq!(
+            resolve_next_instruction(&mut state, &catalog, &zero_entry)
+                .unwrap_err()
+                .code,
+            ErrorCode::InvalidState
+        );
+        assert!(state.object(blocker_ref).unwrap().tapped);
+        assert!(state.combat.blocking_requirements().is_empty());
+
+        // Valid cause untaps blocker AND records the blocking requirement.
+        let cause_event = events::emit(
+            &mut state,
+            events::EventKind::Scheduler(scheduler::SchedulerEvent::TurnBegan {
+                active: CASTER,
+                number: 1,
+            }),
+        )
+        .unwrap();
+        let mut valid_entry = missing_entry;
+        valid_entry.action_announcement = Some(cause_event);
+        assert!(matches!(
+            resolve_next_instruction(&mut state, &catalog, &valid_entry).unwrap(),
+            EffectProgress::Complete(InstructionOutcome::Applied)
+        ));
+        assert!(!state.object(blocker_ref).unwrap().tapped);
+        assert_eq!(
+            state.combat.blocking_requirements(),
+            &[combat::BlockingRequirement {
+                cause: cause_event,
+                member: 0,
+                attacker: attacker_ref,
+                blocker: Some(blocker_ref),
+            }]
         );
     }
 }

@@ -249,6 +249,7 @@ pub(super) fn lower_catalogless_granted_with_choices(
         tap_source,
         sacrifice_source,
         exile_source,
+        discard_source: false,
         life_payment,
         loyalty_delta: None,
         crew_power: None,

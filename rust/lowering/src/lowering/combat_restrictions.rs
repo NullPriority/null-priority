@@ -19,6 +19,7 @@ use super::predicates::{lower_object_predicate, lower_object_predicate_ext};
 use _np_rules_native::game::artifacts::continuous::{
     ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
 };
+use _np_rules_native::game::artifacts::instruction::CounterKind;
 use _np_rules_native::game::artifacts::object_predicate::{
     ControllerRelation, ObjectPredicate, ObjectStatePredicate, PowerBound,
 };
@@ -91,10 +92,14 @@ const TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS: &str =
 const TEMPLATE_GLOBAL_KEYWORDLESS_ATTACK: &str = "global-keywordless-attack-prohibition-v1";
 const TEMPLATE_PUBLIC_STATE_ATTACK_UNLESS: &str = "intrinsic-public-state-attack-unless-v1";
 const TEMPLATE_PUBLIC_STATE_ATTACK_IF: &str = "intrinsic-public-state-attack-if-v1";
+const TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS: &str =
+    "intrinsic-public-state-attack-block-unless-v1";
+const TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_IF: &str = "intrinsic-public-state-attack-block-if-v1";
 const TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS: &str =
     "intrinsic-cast-noncreature-spell-this-turn-attack-unless-v1";
 const TEMPLATE_PUBLIC_STATE_EVASION_AS_LONG_AS: &str =
     "intrinsic-public-state-evasion-as-long-as-v1";
+const TEMPLATE_PUBLIC_STATE_EVASION_IF: &str = "intrinsic-public-state-evasion-if-v1";
 
 const PREDICATE_SEQ_FIELDS: &[&str] = &[
     "types_any",
@@ -192,17 +197,20 @@ fn self_declaration_ability(
     self_declaration_abilities(schema_version, vec![restriction])
 }
 
-fn conditional_self_declaration_ability(
+fn conditional_self_declaration_abilities(
     schema_version: u16,
     condition: PublicCondition,
-    restriction: DeclarationRestriction,
+    restrictions: Vec<DeclarationRestriction>,
 ) -> LoweringResult<AbilityKind> {
     if schema_version < 6 {
         return Err(LoweringError::native(
             "conditional declaration restriction requires schema-v6",
         ));
     }
-    let validated = validate_restriction(restriction, schema_version)?;
+    let mut validated = Vec::with_capacity(restrictions.len());
+    for restriction in restrictions {
+        validated.push(validate_restriction(restriction, schema_version)?);
+    }
     let modifier = QualifiedContinuousModifier {
         base: ContinuousModifier {
             recipients: RecipientBinding::SourceObject {
@@ -215,7 +223,7 @@ fn conditional_self_declaration_ability(
         exclude_recipient_from_quantity: false,
         recipient_quantity: None,
         protection: Vec::new(),
-        declaration_rules: vec![validated],
+        declaration_rules: validated,
         form: None,
         form_changes: Vec::new(),
         hexproof_from: Vec::new(),
@@ -230,6 +238,14 @@ fn conditional_self_declaration_ability(
         .validate(schema_version)
         .map_err(|err| LoweringError::native(err.to_string()))?;
     Ok(AbilityKind::QualifiedContinuous { modifier })
+}
+
+fn conditional_self_declaration_ability(
+    schema_version: u16,
+    condition: PublicCondition,
+    restriction: DeclarationRestriction,
+) -> LoweringResult<AbilityKind> {
+    conditional_self_declaration_abilities(schema_version, condition, vec![restriction])
 }
 
 fn noncreature_spells_cast_quantity() -> QueryQuantity {
@@ -409,9 +425,12 @@ fn is_supported_static_shell(
             | TEMPLATE_PUBLIC_STATE_ATTACK_IF
             | TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS,
         ) => expected_attack,
-        Some(TEMPLATE_CONTROLLER_PARTICIPATION | TEMPLATE_ATTACK_BLOCK_PROHIBITION) => {
-            expected_participation
-        }
+        Some(
+            TEMPLATE_CONTROLLER_PARTICIPATION
+            | TEMPLATE_ATTACK_BLOCK_PROHIBITION
+            | TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS
+            | TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_IF,
+        ) => expected_participation,
         _ => expected_block,
     };
     let valid_coverage = expected_coverage.is_subset(&coverage);
@@ -2461,6 +2480,450 @@ fn lower_cast_noncreature_attack_unless(
     )
 }
 
+fn lower_public_state_query_quantity(
+    cond: &Map<String, Value>,
+    label: &str,
+) -> LoweringResult<(QueryQuantity, i32)> {
+    if cond.get("kind").and_then(Value::as_str) != Some("query_count_at_least")
+        || !cond.get("counter_name").is_none_or(Value::is_null)
+        || !cond.get("predicate").is_none_or(Value::is_null)
+    {
+        return Err(LoweringError::native(format!(
+            "{label} supports strictly query_count_at_least"
+        )));
+    }
+    let amount = exact_i32(
+        cond.get("amount").unwrap_or(&Value::Null),
+        "condition.amount",
+    )?;
+    if amount < 1 {
+        return Err(LoweringError::native(format!(
+            "{label} amount must be >= 1"
+        )));
+    }
+    let q_obj = cond
+        .get("quantity")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native(format!("{label} lacks quantity object")))?;
+    if !q_obj.get("counter_name").is_none_or(Value::is_null)
+        || q_obj
+            .get("exclude_attached_object")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        || !q_obj
+            .get("reduction")
+            .is_none_or(|v| v.as_str() == Some("object_count"))
+        || !q_obj.get("multiplier").is_none_or(|v| v.as_i64() == Some(1))
+        || !q_obj.get("offset").is_none_or(|v| v.as_i64() == Some(0))
+        || q_obj
+            .get("mana_colors")
+            .and_then(Value::as_array)
+            .is_some_and(|items| !items.is_empty())
+    {
+        return Err(LoweringError::native(format!(
+            "{label} has an unsupported quantity shape"
+        )));
+    }
+    let scope = exact_str(
+        q_obj.get("scope").unwrap_or(&Value::Null),
+        "quantity.scope",
+    )?;
+    let exclude_source = q_obj
+        .get("exclude_source")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let query = q_obj
+        .get("query")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native(format!("{label} quantity lacks query object")))?;
+    if !query.get("controller").is_none_or(Value::is_null)
+        || !query.get("exclude_ref").is_none_or(Value::is_null)
+        || !query.get("known_to_actor").is_none_or(Value::is_null)
+        || !query.get("owner").is_none_or(Value::is_null)
+        || !query.get("tapped").is_none_or(Value::is_null)
+        || query
+            .get("include_phased_out")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+        || query
+            .get("excluded_types")
+            .and_then(Value::as_array)
+            .is_some_and(|v| !v.is_empty())
+        || query
+            .get("colors_all")
+            .and_then(Value::as_array)
+            .is_some_and(|v| !v.is_empty())
+        || query
+            .get("colors_any")
+            .and_then(Value::as_array)
+            .is_some_and(|v| !v.is_empty())
+        || query
+            .get("keywords_all")
+            .and_then(Value::as_array)
+            .is_some_and(|v| !v.is_empty())
+        || query
+            .get("supertypes_all")
+            .and_then(Value::as_array)
+            .is_some_and(|v| !v.is_empty())
+    {
+        return Err(LoweringError::native(format!(
+            "{label} query contains unsupported filters"
+        )));
+    }
+    let zones = lower_string_list(query, "zones", "public-state query")?;
+    let (domain, zone, controller) = match (zones.as_slice(), scope) {
+        ([z], "all_zones") if z == "battlefield" => {
+            (QueryDomain::Battlefield, Zone::Battlefield, ControllerRelation::Any)
+        }
+        ([z], "controller_zone") if z == "battlefield" => (
+            QueryDomain::Battlefield,
+            Zone::Battlefield,
+            ControllerRelation::ContextController,
+        ),
+        ([z], "controller_zone") if z == "graveyard" => (
+            QueryDomain::Graveyard {
+                scope: ZoneScope::Controller,
+            },
+            Zone::Graveyard,
+            ControllerRelation::Any,
+        ),
+        _ => {
+            return Err(LoweringError::native(format!(
+                "unsupported public-state query (zones={zones:?}, scope={scope:?})"
+            )));
+        }
+    };
+    let mut predicate = ObjectPredicate {
+        zones: vec![zone],
+        controller,
+        exclude_source,
+        ..ObjectPredicate::default()
+    };
+    for raw in lower_string_list(query, "types_all", "public-state query")? {
+        let ct = card_type_from_name(&raw).ok_or_else(|| {
+            LoweringError::native(format!("public-state query unsupported type {raw:?}"))
+        })?;
+        if !predicate.types_all.contains(&ct) {
+            predicate.types_all.push(ct);
+        }
+    }
+    for raw in lower_string_list(query, "types_any", "public-state query")? {
+        let ct = card_type_from_name(&raw).ok_or_else(|| {
+            LoweringError::native(format!("public-state query unsupported type {raw:?}"))
+        })?;
+        if !predicate.types_any.contains(&ct) {
+            predicate.types_any.push(ct);
+        }
+    }
+    for raw in lower_string_list(query, "subtypes_all", "public-state query")? {
+        let lowered = raw.to_lowercase();
+        if !predicate.subtypes_all.contains(&lowered) {
+            predicate.subtypes_all.push(lowered);
+        }
+    }
+    if let Some(raw) = query.get("token").filter(|v| !v.is_null()) {
+        predicate.token = Some(exact_bool(raw, "public-state query.token")?);
+    }
+    let quantity = QueryQuantity {
+        domain,
+        predicate,
+        reduction: QueryReduction::Count,
+    };
+    quantity
+        .validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    Ok((quantity, amount))
+}
+
+fn lower_public_state_attack_block_condition(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+    template_id: &str,
+    applies_when_condition: bool,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "public-state attack-block condition requires schema-v6",
+        ));
+    }
+    let declarations = val
+        .get("declarations")
+        .and_then(Value::as_array)
+        .ok_or_else(|| LoweringError::native("attack-block condition lacks declarations"))?;
+    if val.get("template_id").and_then(Value::as_str) != Some(template_id)
+        || val.get("scope").and_then(Value::as_str) != Some("self")
+        || val.get("mode").and_then(Value::as_str) != Some("prohibit")
+        || val.get("count").and_then(Value::as_u64) != Some(0)
+        || declarations.len() != 2
+        || declarations[0].as_str() != Some("attack")
+        || declarations[1].as_str() != Some("block")
+        || val.get("applies_when_condition").and_then(Value::as_bool)
+            != Some(applies_when_condition)
+        || !val.get("option_relation").is_some_and(Value::is_null)
+        || val.get("includes_planeswalkers").and_then(Value::as_bool) != Some(false)
+        || val
+            .get("cant_transform")
+            .is_some_and(|v| v.as_bool() != Some(false))
+    {
+        return Err(LoweringError::native(
+            "unsupported public-state attack-block condition envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, false, false)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported public-state attack-block condition predicate",
+        ));
+    }
+    let cond = val.get("condition").and_then(Value::as_object).ok_or_else(|| {
+        LoweringError::native("public-state attack-block condition must be an object")
+    })?;
+    let kind = exact_str(
+        cond.get("kind").unwrap_or(&Value::Null),
+        "condition.kind",
+    )?;
+    let public_cond = match (applies_when_condition, kind) {
+        (true, "query_count_at_least") => {
+            let (quantity, amount) =
+                lower_public_state_query_quantity(cond, "public-state attack-block condition")?;
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity,
+                minimum: amount,
+            }
+        }
+        (false, "query_count_at_least") => {
+            let (quantity, amount) =
+                lower_public_state_query_quantity(cond, "public-state attack-block condition")?;
+            if quantity.needs_completed_stats() {
+                return Err(LoweringError::native(
+                    "public-state attack-block-unless requiring completed stats is outside StablePublic evaluation",
+                ));
+            }
+            PublicCondition::QuantityAtMost {
+                quantity,
+                maximum: amount - 1,
+            }
+        }
+        (false, "controller_hand_count_at_most") => {
+            if !cond.get("counter_name").is_none_or(Value::is_null) {
+                return Err(LoweringError::native(
+                    "controller_hand_count_at_most does not support counter_name",
+                ));
+            }
+            let amount = exact_i32(
+                cond.get("amount").unwrap_or(&Value::Null),
+                "condition.amount",
+            )?;
+            let minimum = amount
+                .checked_add(1)
+                .filter(|_| amount >= 0)
+                .ok_or_else(|| {
+                    LoweringError::native(
+                        "controller_hand_count_at_most amount must be non-negative",
+                    )
+                })?;
+            let quantity = QueryQuantity {
+                domain: QueryDomain::ControllerHandCount,
+                predicate: ObjectPredicate {
+                    zones: vec![Zone::Hand],
+                    ..ObjectPredicate::default()
+                },
+                reduction: QueryReduction::Count,
+            };
+            quantity
+                .validate()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            PublicCondition::QuantityAtLeast {
+                subject: ConditionSubject::Source,
+                quantity,
+                minimum,
+            }
+        }
+        (false, "source_counter_at_least") => {
+            let counter_name = exact_str(
+                cond.get("counter_name").unwrap_or(&Value::Null),
+                "condition.counter_name",
+            )?;
+            let counter = match counter_name {
+                "+1/+1" => CounterKind::PlusOnePlusOne,
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "unsupported source_counter_at_least counter {other:?}"
+                    )));
+                }
+            };
+            let amount = exact_i32(
+                cond.get("amount").unwrap_or(&Value::Null),
+                "condition.amount",
+            )?;
+            if amount < 1 {
+                return Err(LoweringError::native(
+                    "source_counter_at_least amount must be >= 1",
+                ));
+            }
+            let quantity = QueryQuantity {
+                domain: QueryDomain::SourceCounter { counter },
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            quantity
+                .validate()
+                .map_err(|err| LoweringError::native(err.to_string()))?;
+            PublicCondition::QuantityAtMost {
+                quantity,
+                maximum: amount - 1,
+            }
+        }
+        (_, other) => {
+            return Err(LoweringError::native(format!(
+                "unsupported public-state attack-block condition kind {other:?}"
+            )));
+        }
+    };
+    conditional_self_declaration_abilities(
+        ctx.schema_version,
+        public_cond,
+        vec![
+            DeclarationRestriction::CantAttack,
+            DeclarationRestriction::CantBlock,
+        ],
+    )
+}
+
+fn lower_public_state_evasion_if(
+    ctx: &LoweringContext<'_>,
+    val: &Map<String, Value>,
+) -> LoweringResult<AbilityKind> {
+    if ctx.schema_version < 6 {
+        return Err(LoweringError::native(
+            "public-state conditional evasion requires schema-v6",
+        ));
+    }
+    if !has_expected_envelope(
+        val,
+        TEMPLATE_PUBLIC_STATE_EVASION_IF,
+        "source_option",
+        "prohibit",
+        0,
+        "block",
+        true,
+        false,
+    ) {
+        return Err(LoweringError::native(
+            "unsupported public-state conditional evasion envelope",
+        ));
+    }
+    let (subject, opposing, matching) = get_predicate_parts(val)?;
+    if !is_default_declaration_predicate(subject, false, false)
+        || !is_default_declaration_predicate(opposing, false, false)
+        || !is_default_declaration_predicate(matching, false, false)
+    {
+        return Err(LoweringError::native(
+            "unsupported public-state conditional evasion predicate",
+        ));
+    }
+    let cond = val
+        .get("condition")
+        .and_then(Value::as_object)
+        .ok_or_else(|| LoweringError::native("conditional evasion condition must be an object"))?;
+    let kind = exact_str(
+        cond.get("kind").unwrap_or(&Value::Null),
+        "condition.kind",
+    )?;
+    let (quantity, amount) = match kind {
+        "query_count_at_least" => {
+            lower_public_state_query_quantity(cond, "public-state evasion condition")?
+        }
+        "controller_spell_cast_count_at_least" => {
+            if !cond.get("counter_name").is_none_or(Value::is_null) {
+                return Err(LoweringError::native(
+                    "controller_spell_cast_count_at_least does not support counter_name",
+                ));
+            }
+            let amount = exact_i32(
+                cond.get("amount").unwrap_or(&Value::Null),
+                "condition.amount",
+            )?;
+            if amount < 1 {
+                return Err(LoweringError::native(
+                    "conditional evasion spell cast count threshold must be >= 1",
+                ));
+            }
+            let quantity = QueryQuantity {
+                domain: QueryDomain::TurnHistory(TurnMetric::SpellsCast {
+                    scope: ZoneScope::Controller,
+                }),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            (quantity, amount)
+        }
+        "public_fact_at_least" => {
+            if !cond.get("counter_name").is_none_or(Value::is_null)
+                || !cond.get("fact_parameter").is_none_or(Value::is_null)
+                || !cond.get("predicate").is_none_or(Value::is_null)
+                || !cond.get("quantity").is_none_or(Value::is_null)
+            {
+                return Err(LoweringError::native(
+                    "public_fact_at_least evasion condition has unsupported fields",
+                ));
+            }
+            let fact = exact_str(cond.get("fact").unwrap_or(&Value::Null), "condition.fact")?;
+            let amount = exact_i32(
+                cond.get("amount").unwrap_or(&Value::Null),
+                "condition.amount",
+            )?;
+            if amount < 1 {
+                return Err(LoweringError::native(
+                    "conditional evasion public fact threshold must be >= 1",
+                ));
+            }
+            let metric = match fact {
+                "controller_committed_crime_this_turn" => TurnMetric::CommittedCrime {
+                    scope: ZoneScope::Controller,
+                },
+                "controller_artifacts_entered_this_turn" => TurnMetric::PermanentsEntered {
+                    scope: ZoneScope::Controller,
+                    card_type: Some(CardType::Artifact),
+                    exclude_lands: false,
+                },
+                other => {
+                    return Err(LoweringError::native(format!(
+                        "unsupported public-state evasion fact {other:?}"
+                    )));
+                }
+            };
+            let quantity = QueryQuantity {
+                domain: QueryDomain::TurnHistory(metric),
+                predicate: ObjectPredicate::default(),
+                reduction: QueryReduction::Count,
+            };
+            (quantity, amount)
+        }
+        other => {
+            return Err(LoweringError::native(format!(
+                "unsupported public-state conditional evasion condition kind {other:?}"
+            )));
+        }
+    };
+    quantity
+        .validate()
+        .map_err(|err| LoweringError::native(err.to_string()))?;
+    conditional_self_declaration_ability(
+        ctx.schema_version,
+        PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity,
+            minimum: amount,
+        },
+        DeclarationRestriction::CantBeBlocked,
+    )
+}
+
 fn lower_public_state_evasion_as_long_as(
     ctx: &LoweringContext<'_>,
     val: &Map<String, Value>,
@@ -2723,12 +3186,29 @@ fn lower_declaration_restriction_fragment(
         Some(TEMPLATE_PUBLIC_STATE_ATTACK_IF) => {
             lower_public_state_attack_condition(ctx, val, TEMPLATE_PUBLIC_STATE_ATTACK_IF, true)
         }
+        Some(TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS) => {
+            lower_public_state_attack_block_condition(
+                ctx,
+                val,
+                TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS,
+                false,
+            )
+        }
+        Some(TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_IF) => {
+            lower_public_state_attack_block_condition(
+                ctx,
+                val,
+                TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_IF,
+                true,
+            )
+        }
         Some(TEMPLATE_CAST_NONCREATURE_ATTACK_UNLESS) => {
             lower_cast_noncreature_attack_unless(ctx, val)
         }
         Some(TEMPLATE_PUBLIC_STATE_EVASION_AS_LONG_AS) => {
             lower_public_state_evasion_as_long_as(ctx, val)
         }
+        Some(TEMPLATE_PUBLIC_STATE_EVASION_IF) => lower_public_state_evasion_if(ctx, val),
         Some(TEMPLATE_DEFENDING_BATTLEFIELD_ATTACK_UNLESS) => {
             lower_defending_battlefield_attack_unless(ctx, val)
         }
@@ -5403,5 +5883,302 @@ mod tests {
                 "malformed shape bypassed schema check for {bad}: {err}"
             );
         }
+    }
+
+    #[test]
+    fn lowers_public_state_attack_block_if_and_unless() {
+        let (record, program) = make_record();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let make_ab = |template: &str, applies_when: bool, condition: Value| {
+            let mut ability = static_ability(
+                "oracle-1",
+                template,
+                "attack",
+                "self",
+                empty_pred(json!(null), json!([])),
+                empty_pred(json!(null), json!([])),
+                condition,
+                applies_when,
+            );
+            ability.coverage = COVERAGE_PARTICIPATION.iter().map(|s| (*s).to_string()).collect();
+            ability.handlers[0]["fragment"]["value"]["declarations"] = json!(["attack", "block"]);
+            ability
+        };
+
+        // Wirecat: attack/block prohibited if an enchantment is on the battlefield.
+        let wirecat = make_ab(
+            TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_IF,
+            true,
+            json!({
+                "kind": "query_count_at_least",
+                "amount": 1,
+                "counter_name": null,
+                "predicate": null,
+                "quantity": {
+                    "scope": "all_zones",
+                    "exclude_source": false,
+                    "exclude_attached_object": false,
+                    "counter_name": null,
+                    "query": {
+                        "zones": ["battlefield"],
+                        "types_all": ["enchantment"],
+                        "types_any": [],
+                        "subtypes_all": []
+                    }
+                }
+            }),
+        );
+        assert!(lower_combat_restriction(&ctx_v5, &wirecat).is_err());
+        match lower_combat_restriction(&ctx_v6, &wirecat).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![
+                        DeclarationRestriction::CantAttack,
+                        DeclarationRestriction::CantBlock,
+                    ]
+                );
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::QuantityAtLeast { minimum: 1, .. })
+                ));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Oketra the True: unless you control >= 3 other creatures.
+        let oketra = make_ab(
+            TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS,
+            false,
+            json!({
+                "kind": "query_count_at_least",
+                "amount": 3,
+                "counter_name": null,
+                "predicate": null,
+                "quantity": {
+                    "scope": "controller_zone",
+                    "exclude_source": true,
+                    "exclude_attached_object": false,
+                    "counter_name": null,
+                    "query": {
+                        "zones": ["battlefield"],
+                        "types_all": ["creature"],
+                        "types_any": [],
+                        "subtypes_all": []
+                    }
+                }
+            }),
+        );
+        match lower_combat_restriction(&ctx_v6, &oketra).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(
+                    modifier.declaration_rules,
+                    vec![
+                        DeclarationRestriction::CantAttack,
+                        DeclarationRestriction::CantBlock,
+                    ]
+                );
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::QuantityAtMost { maximum: 2, .. })
+                ));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Hazoret the Fervent: unless hand count <= 1 (prohibited when hand >= 2).
+        let hazoret = make_ab(
+            TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS,
+            false,
+            json!({
+                "kind": "controller_hand_count_at_most",
+                "amount": 1,
+                "counter_name": null
+            }),
+        );
+        match lower_combat_restriction(&ctx_v6, &hazoret).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::QuantityAtLeast {
+                        minimum: 2,
+                        ref quantity,
+                        ..
+                    }) if quantity.domain == QueryDomain::ControllerHandCount
+                ));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Slumbering Dragon: unless 5+ +1/+1 counters (prohibited when <= 4).
+        let dragon = make_ab(
+            TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS,
+            false,
+            json!({
+                "kind": "source_counter_at_least",
+                "amount": 5,
+                "counter_name": "+1/+1"
+            }),
+        );
+        match lower_combat_restriction(&ctx_v6, &dragon).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::QuantityAtMost {
+                        maximum: 4,
+                        ref quantity,
+                    }) if matches!(quantity.domain, QueryDomain::SourceCounter { counter: CounterKind::PlusOnePlusOne })
+                ));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Relic Golem (opponent_zones graveyard) must stay rejected (multiplayer max semantics).
+        let relic_golem = make_ab(
+            TEMPLATE_PUBLIC_STATE_ATTACK_BLOCK_UNLESS,
+            false,
+            json!({
+                "kind": "query_count_at_least",
+                "amount": 8,
+                "counter_name": null,
+                "predicate": null,
+                "quantity": {
+                    "scope": "opponent_zones",
+                    "exclude_source": false,
+                    "exclude_attached_object": false,
+                    "counter_name": null,
+                    "query": {
+                        "zones": ["graveyard"],
+                        "types_all": [],
+                        "types_any": [],
+                        "subtypes_all": []
+                    }
+                }
+            }),
+        );
+        assert!(lower_combat_restriction(&ctx_v6, &relic_golem).is_err());
+    }
+
+    #[test]
+    fn lowers_public_state_evasion_if_supported_conditions() {
+        let (record, program) = make_record();
+        let ctx_v5 = LoweringContext::new(&record, &program, 5);
+        let ctx_v6 = LoweringContext::new(&record, &program, 6);
+        let make_evasion = |condition: Value| {
+            static_ability(
+                "oracle-1",
+                TEMPLATE_PUBLIC_STATE_EVASION_IF,
+                "block",
+                "source_option",
+                empty_pred(json!(null), json!([])),
+                empty_pred(json!(null), json!([])),
+                condition,
+                true,
+            )
+        };
+
+        // Illvoi Infiltrator: 2+ spells cast this turn.
+        let illvoi = make_evasion(json!({
+            "kind": "controller_spell_cast_count_at_least",
+            "amount": 2,
+            "counter_name": null
+        }));
+        assert!(lower_combat_restriction(&ctx_v5, &illvoi).is_err());
+        match lower_combat_restriction(&ctx_v6, &illvoi).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert_eq!(modifier.declaration_rules, vec![DeclarationRestriction::CantBeBlocked]);
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::QuantityAtLeast {
+                        minimum: 2,
+                        ref quantity,
+                        ..
+                    }) if matches!(quantity.domain, QueryDomain::TurnHistory(TurnMetric::SpellsCast { scope: ZoneScope::Controller }))
+                ));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Nimble Brigand: committed a crime this turn.
+        let brigand = make_evasion(json!({
+            "kind": "public_fact_at_least",
+            "fact": "controller_committed_crime_this_turn",
+            "fact_parameter": null,
+            "amount": 1,
+            "counter_name": null,
+            "predicate": null,
+            "quantity": null
+        }));
+        match lower_combat_restriction(&ctx_v6, &brigand).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::QuantityAtLeast {
+                        minimum: 1,
+                        ref quantity,
+                        ..
+                    }) if matches!(quantity.domain, QueryDomain::TurnHistory(TurnMetric::CommittedCrime { scope: ZoneScope::Controller }))
+                ));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Fugitive Droid: artifact entered this turn.
+        let droid = make_evasion(json!({
+            "kind": "public_fact_at_least",
+            "fact": "controller_artifacts_entered_this_turn",
+            "fact_parameter": null,
+            "amount": 1,
+            "counter_name": null,
+            "predicate": null,
+            "quantity": null
+        }));
+        match lower_combat_restriction(&ctx_v6, &droid).unwrap().unwrap() {
+            AbilityKind::QualifiedContinuous { modifier } => {
+                assert!(matches!(
+                    modifier.condition,
+                    Some(PublicCondition::QuantityAtLeast {
+                        minimum: 1,
+                        ref quantity,
+                        ..
+                    }) if matches!(quantity.domain, QueryDomain::TurnHistory(TurnMetric::PermanentsEntered { scope: ZoneScope::Controller, card_type: Some(CardType::Artifact), exclude_lands: false }))
+                ));
+            }
+            other => panic!("unexpected ability kind: {other:?}"),
+        }
+
+        // Geordi La Forge: control a Spacecraft.
+        let geordi = make_evasion(json!({
+            "kind": "query_count_at_least",
+            "amount": 1,
+            "counter_name": null,
+            "predicate": null,
+            "quantity": {
+                "scope": "controller_zone",
+                "exclude_source": false,
+                "exclude_attached_object": false,
+                "counter_name": null,
+                "query": {
+                    "zones": ["battlefield"],
+                    "types_all": ["artifact"],
+                    "types_any": [],
+                    "subtypes_all": ["spacecraft"]
+                }
+            }
+        }));
+        assert!(lower_combat_restriction(&ctx_v6, &geordi).is_ok());
+
+        // Unknown fact must reject.
+        let unknown = make_evasion(json!({
+            "kind": "public_fact_at_least",
+            "fact": "controller_unknown_fact",
+            "fact_parameter": null,
+            "amount": 1,
+            "counter_name": null,
+            "predicate": null,
+            "quantity": null
+        }));
+        assert!(lower_combat_restriction(&ctx_v6, &unknown).is_err());
     }
 }

@@ -40,9 +40,10 @@
 //!    ```
 //!
 //! 2. Hook sites in `rust/rules-runtime/src/game/lowering/`:
-//!    - `saga.rs` (`validate_saga_layout_header` / `reject_read_ahead`):
-//!      Route Slice B Read Ahead entry-choice lowering through
-//!      `w8_saga_ext::parse_read_ahead_entry_spec` once `EntryRule` supports player chapter choice.
+//!    - `saga.rs` (`validate_saga_layout_header` / `lower_read_ahead_entry_from_program`):
+//!      Read Ahead entry-choice lowering routes through
+//!      `saga::read_ahead::lower_read_ahead_entry_rule` into `EntryRule::ReadAhead`
+//!      and `ZoneChoiceKind::EntryReadAhead`.
 //!    - `triggers.rs` (chapter dispatch):
 //!      Route combined `saga.chapter.<A>_<B>` events through
 //!      `w8_saga_ext::parse_combined_chapter_spec` and expand via

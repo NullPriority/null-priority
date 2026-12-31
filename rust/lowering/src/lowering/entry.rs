@@ -2181,14 +2181,6 @@ pub fn lower_counter_replacement(
     Ok(Some(AbilityKind::Entry { rule }))
 }
 
-fn reject_read_ahead_entry(handler: &Value, schema_version: u16) -> LoweringResult<EntryRule> {
-    let spec = crate::lowering::saga::read_ahead::parse_read_ahead_entry_spec(handler, schema_version)?;
-    Err(LoweringError::native(format!(
-        "Read Ahead (CR 702.155 / {}, chapters {:?}) requires an EntryRule player chapter-choice variant",
-        spec.rule_id, spec.chapter_numbers
-    )))
-}
-
 /// Lower a closed V3–V6 `zone.change` self-entry replacement ability into `AbilityKind::Entry`.
 pub fn lower_entry(
     ctx: &LoweringContext<'_>,
@@ -2246,7 +2238,10 @@ pub fn lower_entry(
                 }
             }
             super::saga::READ_AHEAD_HANDLER_ID => {
-                Some(reject_read_ahead_entry(handler, ctx.schema_version)?)
+                Some(super::saga::read_ahead::lower_read_ahead_entry_rule(
+                    handler,
+                    ctx.schema_version,
+                )?)
             }
             _ => None,
         };
@@ -2264,7 +2259,10 @@ pub fn lower_entry(
         ENTRY_DESIGNATION_HANDLER_ID => lower_entry_designation(ctx, ability, handler)?,
         _ if ctx.schema_version < 6 => None,
         super::saga::READ_AHEAD_HANDLER_ID => {
-            Some(reject_read_ahead_entry(handler, ctx.schema_version)?)
+            Some(super::saga::read_ahead::lower_read_ahead_entry_rule(
+                handler,
+                ctx.schema_version,
+            )?)
         }
         ENTRY_COLOR_EXCLUSION_HANDLER_ID => {
             Some(lower_entry_color_exclusion(ctx, ability, handler)?)
@@ -5049,10 +5047,13 @@ mod tests {
             "chapter_numbers": [1, 2, 3]
         });
         let read_ahead_with_fragment = zone_ability(read_ahead_handler.clone(), &[]);
-        let err = lower_entry(&ctx, &read_ahead_with_fragment).unwrap_err();
-        assert!(
-            err.message
-                .contains("requires an EntryRule player chapter-choice variant")
+        assert_eq!(
+            lower_entry(&ctx, &read_ahead_with_fragment).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ReadAhead {
+                    chapters: vec![1, 2, 3],
+                },
+            })
         );
         assert_eq!(
             lower_entry(&ctx_v5, &read_ahead_with_fragment).unwrap(),
@@ -5060,11 +5061,13 @@ mod tests {
         );
 
         let read_ahead_envelope = keyword_zone_ability(read_ahead_handler.clone(), &[], &[]);
-        let env_err = lower_entry(&ctx, &read_ahead_envelope).unwrap_err();
-        assert!(
-            env_err
-                .message
-                .contains("requires an EntryRule player chapter-choice variant")
+        assert_eq!(
+            lower_entry(&ctx, &read_ahead_envelope).unwrap(),
+            Some(AbilityKind::Entry {
+                rule: EntryRule::ReadAhead {
+                    chapters: vec![1, 2, 3],
+                },
+            })
         );
         assert_eq!(lower_entry(&ctx_v5, &read_ahead_envelope).unwrap(), None);
 

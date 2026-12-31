@@ -97,6 +97,9 @@ pub enum ZoneSelection {
     EnterWithKeyword {
         keyword: crate::game::artifacts::Keyword,
     },
+    ChooseReadAheadChapter {
+        chapter: u8,
+    },
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -133,6 +136,9 @@ pub enum ZoneChoiceKind {
     },
     EntryTribute {
         amount: u32,
+    },
+    EntryReadAhead {
+        chapters: Vec<u8>,
     },
 }
 
@@ -206,6 +212,10 @@ impl ZoneChoiceKind {
             (Self::EntryRiot { .. }, ZoneSelection::EnterWithKeyword { keyword }) => {
                 *keyword == crate::game::artifacts::Keyword::Haste
             }
+            (
+                Self::EntryReadAhead { chapters },
+                ZoneSelection::ChooseReadAheadChapter { chapter },
+            ) => super::entry_precommit::validate_read_ahead_choice(chapters, *chapter).is_ok(),
             _ => false,
         }
     }
@@ -783,6 +793,15 @@ impl ZoneBasis {
                     {
                         return Err(EventError::Invalid(
                             "entry color choice must contain 1 to 5 distinct WUBRG colors",
+                        ));
+                    }
+                    if let ZoneChoiceKind::EntryReadAhead { chapters } = &kind
+                        && (chapters.is_empty()
+                            || chapters[0] == 0
+                            || chapters.windows(2).any(|pair| pair[0] >= pair[1]))
+                    {
+                        return Err(EventError::Invalid(
+                            "read ahead chapters must be nonempty, positive, and strictly increasing",
                         ));
                     }
                     let actor = if matches!(kind, ZoneChoiceKind::EntryTribute { .. }) {
@@ -2823,6 +2842,15 @@ mod tests {
         assert!(tribute.accepts(&ZoneSelection::EnterWithCounters));
         assert!(tribute.accepts(&ZoneSelection::DeclineEntryCounters));
         assert!(!tribute.accepts(&ZoneSelection::EnterTapped));
+
+        let read_ahead = ZoneChoiceKind::EntryReadAhead {
+            chapters: vec![1, 2, 3],
+        };
+        assert!(read_ahead.accepts(&ZoneSelection::ChooseReadAheadChapter { chapter: 1 }));
+        assert!(read_ahead.accepts(&ZoneSelection::ChooseReadAheadChapter { chapter: 3 }));
+        assert!(!read_ahead.accepts(&ZoneSelection::ChooseReadAheadChapter { chapter: 0 }));
+        assert!(!read_ahead.accepts(&ZoneSelection::ChooseReadAheadChapter { chapter: 4 }));
+        assert!(!read_ahead.accepts(&ZoneSelection::EnterWithCounters));
     }
 
     #[test]

@@ -2863,6 +2863,15 @@ fn finalize_card_definition_with_secondary(
         sec_abilities_slice,
         &mut actual_keywords,
     );
+    reconcile_printed_heading_keywords(
+        record,
+        program,
+        &header.primary_face_id,
+        &expected_keywords,
+        &abilities,
+        sec_abilities_slice,
+        &mut actual_keywords,
+    );
 
     if actual_keywords != expected_keywords {
         return Err(LoweringError::native(format!(
@@ -4552,6 +4561,1160 @@ fn reconcile_power_up_learn_vanishing_keywords(
             });
         if has_double {
             actual_keywords.insert("double".to_string());
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum HeadingHostKind {
+    Triggered,
+    Activated,
+    Continuous,
+    QualifiedContinuous,
+    CastCost,
+    CastStaticRule,
+    DamageRule,
+    Entry,
+    StatDefinition,
+    Equip { catalog_key: &'static str },
+    QualifiedContinuousWithActivatedCompanion { companion_key: &'static str },
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct PrintedHeadingBinding {
+    oracle_id: &'static str,
+    host_key: &'static str,
+    face: &'static str,
+    line: u32,
+    label: &'static str,
+    host_kind: HeadingHostKind,
+}
+
+/// Audited line-bound printed heading tuples (115 rules across 105 cards):
+/// 53 `line-trigger`, 20 clean `line-static`, 4 `line-static` Equip flavor words,
+/// 17 `line-activation`, and 21 `line-compound` (11 cards; Toxicrene binds both
+/// its outer `static:front:n2` host and its quoted activated mana grant).
+/// Modal cards (17), Power-up/Learn/Vanishing (48), Prepared (28), Provoke (8),
+/// and Reinforce (8) are intentionally excluded from this table.
+const PRINTED_HEADING_BINDINGS: &[PrintedHeadingBinding] = &[
+    // --- line-trigger (53) ---
+    PrintedHeadingBinding {
+        oracle_id: "0192ba05-6144-4fec-a803-462ecdf64195",
+        host_key: "0192ba05-6144-4fec-a803-462ecdf64195:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "phalanx commander",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "09ef446c-a13d-49d9-a94c-cd5f5a2d440b",
+        host_key: "09ef446c-a13d-49d9-a94c-cd5f5a2d440b:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "avoidance",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "0f96c48f-aceb-4554-8b06-cca162151a64",
+        host_key: "0f96c48f-aceb-4554-8b06-cca162151a64:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "keen sight",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "1f7e85cf-afee-4041-9436-1fb69b4ec292",
+        host_key: "1f7e85cf-afee-4041-9436-1fb69b4ec292:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "sonic blaster",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "22f5f39d-0898-4c47-8fa8-7d97102d3229",
+        host_key: "22f5f39d-0898-4c47-8fa8-7d97102d3229:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "blood chalice",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    // Held: T'Pring, Never Parted (29775eb6-f658-4839-a434-2fa063069f1c, "kal-if-fee")
+    // upstream program omits the delayed "whenever a creature that fought this way dies
+    // this turn, you draw a card" trigger (effect_nodes has only offer_optional_effect(fight)).
+    PrintedHeadingBinding {
+        oracle_id: "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c",
+        host_key: "3778e06c-62c7-4b8f-90ff-b2fc2d2e213c:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "team tardis",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "3966c94b-e597-4b3f-a4f5-001d52fff9fe",
+        host_key: "3966c94b-e597-4b3f-a4f5-001d52fff9fe:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "seismic takedown",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "3b36df26-6a41-4714-95a8-fd02e2fc845f",
+        host_key: "3b36df26-6a41-4714-95a8-fd02e2fc845f:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "crushing teeth",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "3d4c7f1a-deca-4bae-90c7-68d623da400e",
+        host_key: "3d4c7f1a-deca-4bae-90c7-68d623da400e:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "vanguard species",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "3fdf064d-a5be-4925-87b1-3547997f0840",
+        host_key: "3fdf064d-a5be-4925-87b1-3547997f0840:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "pheromone trail",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "44cbf70c-61cf-473e-901d-039956ced642",
+        host_key: "44cbf70c-61cf-473e-901d-039956ced642:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "shiva's aid",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "48ae84e7-125d-4018-afc1-cd78448d1a13",
+        host_key: "48ae84e7-125d-4018-afc1-cd78448d1a13:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "gust of wind",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "4a3a25ae-61f5-4bcd-ae3d-4b31feaa83d8",
+        host_key: "4a3a25ae-61f5-4bcd-ae3d-4b31feaa83d8:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "inquisition agents",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "525f57df-7d4d-4089-9003-4b01005558dc",
+        host_key: "525f57df-7d4d-4089-9003-4b01005558dc:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "particle beam",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "564dac59-97f7-4988-9f30-d82a891e29ef",
+        host_key: "564dac59-97f7-4988-9f30-d82a891e29ef:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "vibro-shock gauntlets",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "61f09fcc-11cd-4999-a43a-54488b19861d",
+        host_key: "61f09fcc-11cd-4999-a43a-54488b19861d:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "gathered swarm",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "6b7fb630-79eb-4337-a698-626e585a495f",
+        host_key: "6b7fb630-79eb-4337-a698-626e585a495f:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "concealed position",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "6d24fc3e-eaa9-4ac8-b271-7dc83b812acf",
+        host_key: "6d24fc3e-eaa9-4ac8-b271-7dc83b812acf:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "skyswarm",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "71ae0fab-eb3e-4226-9fcc-29186f98a569",
+        host_key: "71ae0fab-eb3e-4226-9fcc-29186f98a569:trigger:front:n3",
+        face: "front",
+        line: 3,
+        label: "treasure hunter",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "7cc4a635-8730-4018-a8fd-b29fb5479928",
+        host_key: "7cc4a635-8730-4018-a8fd-b29fb5479928:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "the seven-fold chant",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "8896c74b-d466-4c25-94cf-82b5e2b1fdef",
+        host_key: "8896c74b-d466-4c25-94cf-82b5e2b1fdef:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "angelo cannon",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "899415fd-4164-42a5-a0c7-eef1967c5ec5",
+        host_key: "899415fd-4164-42a5-a0c7-eef1967c5ec5:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "flesh flayer",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "8be11473-6edf-4f45-b541-11858655fb5f",
+        host_key: "8be11473-6edf-4f45-b541-11858655fb5f:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "skilled outrider",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "95d018f4-7f97-4b2c-abb4-cef69031caa1",
+        host_key: "95d018f4-7f97-4b2c-abb4-cef69031caa1:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "exterminate!",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "9a63f950-2e8a-4617-896c-1d0af538dbc7",
+        host_key: "9a63f950-2e8a-4617-896c-1d0af538dbc7:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "my will be done",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "9ad12c75-e97d-404a-bfa9-26ff1d0bb506",
+        host_key: "9ad12c75-e97d-404a-bfa9-26ff1d0bb506:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "protection fighting style",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "9e96d12b-8381-4706-8089-3521aa2b5422",
+        host_key: "9e96d12b-8381-4706-8089-3521aa2b5422:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "rage",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "adf59918-a021-4b4e-b672-d82be960726e",
+        host_key: "adf59918-a021-4b4e-b672-d82be960726e:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "infesting spores",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "b3ff8da4-f2cc-41c3-8950-9cc531854b78",
+        host_key: "b3ff8da4-f2cc-41c3-8950-9cc531854b78:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "dynastic advisor",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "b575fb16-c3c3-4cad-857f-122257a4b32f",
+        host_key: "b575fb16-c3c3-4cad-857f-122257a4b32f:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "architect of deception",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "b6cc351e-6afd-4427-998d-e06e430cd0e6",
+        host_key: "b6cc351e-6afd-4427-998d-e06e430cd0e6:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "natural recovery",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "b73bbdcc-e872-4da5-8d80-0fc9e52418bf",
+        host_key: "b73bbdcc-e872-4da5-8d80-0fc9e52418bf:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "animate chains",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "bcad5b83-5513-4455-a9c9-716281505eaa",
+        host_key: "bcad5b83-5513-4455-a9c9-716281505eaa:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "fabricator claw array",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "bd024849-3005-4509-ad83-65a9bcf956ac",
+        host_key: "bd024849-3005-4509-ad83-65a9bcf956ac:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "rosarius",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "be1f0d72-14b5-41be-a37a-7abeb52ec0e5",
+        host_key: "be1f0d72-14b5-41be-a37a-7abeb52ec0e5:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "natural shelter",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "c95d1558-09a4-4dbc-b08a-fe21b47bc5d2",
+        host_key: "c95d1558-09a4-4dbc-b08a-fe21b47bc5d2:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "unbreakable skin",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "d16783a4-9980-451b-9af0-33866980bc8d",
+        host_key: "d16783a4-9980-451b-9af0-33866980bc8d:trigger:front:n3",
+        face: "front",
+        line: 3,
+        label: "eukrasia",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "d4d3cba8-562d-4208-ab0a-c82b4dd8e959",
+        host_key: "d4d3cba8-562d-4208-ab0a-c82b4dd8e959:trigger:front:n3",
+        face: "front",
+        line: 3,
+        label: "psychic defense",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "d6cba688-faff-4d9f-8148-37d389fa5fb3",
+        host_key: "d6cba688-faff-4d9f-8148-37d389fa5fb3:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "raise",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "d94144b0-8967-4904-bb6b-44b0022d1f19",
+        host_key: "d94144b0-8967-4904-bb6b-44b0022d1f19:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "stowage",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "dea9741a-3360-4a17-aeea-a854e2174d25",
+        host_key: "dea9741a-3360-4a17-aeea-a854e2174d25:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "invasion beams",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e0bdfbb4-3060-4492-bd9b-0c47e719400a",
+        host_key: "e0bdfbb4-3060-4492-bd9b-0c47e719400a:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "10,000 needles",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e2348e0e-eeca-47b5-9417-bf4470ec29bb",
+        host_key: "e2348e0e-eeca-47b5-9417-bf4470ec29bb:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "rough divide",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e2ab0f84-8402-472d-be66-9661b85e08fc",
+        host_key: "e2ab0f84-8402-472d-be66-9661b85e08fc:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "rapid-fire battle cannon",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e6acafdf-e3ad-4ac2-bb26-cec37c7ca115",
+        host_key: "e6acafdf-e3ad-4ac2-bb26-cec37c7ca115:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "vicious mockery",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e9dfab69-7618-4d90-8bb4-cf23581d1bad",
+        host_key: "e9dfab69-7618-4d90-8bb4-cf23581d1bad:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "lord of chaos",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "f09811d0-c5da-4061-aaa7-835ccee3b05a",
+        host_key: "f09811d0-c5da-4061-aaa7-835ccee3b05a:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "rat tail",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "f3a07ae4-b0f8-43e6-adba-217f220cc2d0",
+        host_key: "f3a07ae4-b0f8-43e6-adba-217f220cc2d0:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "devourer of souls",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "f50d2a5c-2408-4c09-81cd-55e2ca9b1ce1",
+        host_key: "f50d2a5c-2408-4c09-81cd-55e2ca9b1ce1:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "toxic spores",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "f96fcb37-5f17-4231-b1a2-64f5fe45730b",
+        host_key: "f96fcb37-5f17-4231-b1a2-64f5fe45730b:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "hyperphase threshers",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "fb839b8c-a2b3-42fb-a7a2-8552b7656004",
+        host_key: "fb839b8c-a2b3-42fb-a7a2-8552b7656004:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "bio-plasmic scream",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "fd03f20a-d365-48fb-8b2a-ad4b502a0045",
+        host_key: "fd03f20a-d365-48fb-8b2a-ad4b502a0045:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "enmitic exterminator",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    // --- line-static clean (20) ---
+    PrintedHeadingBinding {
+        oracle_id: "00b50215-e832-417f-9c80-2bc3050b6ebb",
+        host_key: "00b50215-e832-417f-9c80-2bc3050b6ebb:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "animal may-ham",
+        host_kind: HeadingHostKind::Continuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "12b8b4bf-ba85-419c-8005-1ec34b2b1deb",
+        host_key: "12b8b4bf-ba85-419c-8005-1ec34b2b1deb:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "top of the food chain",
+        host_kind: HeadingHostKind::StatDefinition,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "38684c31-e8c6-4825-8740-1a3d34b58b39",
+        host_key: "38684c31-e8c6-4825-8740-1a3d34b58b39:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "fear gas",
+        host_kind: HeadingHostKind::QualifiedContinuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "3beba02f-4d50-4a93-a13b-78d4595bfbfc",
+        host_key: "3beba02f-4d50-4a93-a13b-78d4595bfbfc:static:front:n3",
+        face: "front",
+        line: 3,
+        label: "immune",
+        host_kind: HeadingHostKind::DamageRule,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "6f0d8900-8460-4b31-8b67-eb4e470c3317",
+        host_key: "6f0d8900-8460-4b31-8b67-eb4e470c3317:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "the will of the hive mind",
+        host_kind: HeadingHostKind::Continuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "7388a797-d40d-4783-a281-d17bc159b856",
+        host_key: "7388a797-d40d-4783-a281-d17bc159b856:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "elite troops",
+        host_kind: HeadingHostKind::Entry,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "88f34d15-c338-40a7-b56c-c5b650847430",
+        host_key: "88f34d15-c338-40a7-b56c-c5b650847430:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "intangibility",
+        host_kind: HeadingHostKind::QualifiedContinuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "8e22495d-a921-4c91-ada3-79098851e5d4",
+        host_key: "8e22495d-a921-4c91-ada3-79098851e5d4:static:front:n3",
+        face: "front",
+        line: 3,
+        label: "flesh hooks",
+        host_kind: HeadingHostKind::QualifiedContinuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "a26f3cbb-39b5-4688-92f7-26534613a9f3",
+        host_key: "a26f3cbb-39b5-4688-92f7-26534613a9f3:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "chef's knife",
+        host_kind: HeadingHostKind::QualifiedContinuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "ae5b9251-2e2d-4e12-b4b4-da051683f970",
+        host_key: "ae5b9251-2e2d-4e12-b4b4-da051683f970:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "devastating charge",
+        host_kind: HeadingHostKind::Continuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "b3329240-c812-45ea-a7f8-4d79cd4ed515",
+        host_key: "b3329240-c812-45ea-a7f8-4d79cd4ed515:static:front:n1",
+        face: "front",
+        line: 1,
+        label: "multi-threat eliminator",
+        host_kind: HeadingHostKind::QualifiedContinuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "b74c072d-77ac-460d-9d9c-75b25874f58b",
+        host_key: "b74c072d-77ac-460d-9d9c-75b25874f58b:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "cosmic awareness",
+        host_kind: HeadingHostKind::CastStaticRule,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "be2b9c6d-4ecb-49ec-b276-4aa93c5dfc00",
+        host_key: "be2b9c6d-4ecb-49ec-b276-4aa93c5dfc00:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "venom blast",
+        host_kind: HeadingHostKind::Entry,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "c40e8d52-d4cc-4502-8b51-a5612dbe1ada",
+        host_key: "c40e8d52-d4cc-4502-8b51-a5612dbe1ada:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "command protocols",
+        host_kind: HeadingHostKind::Continuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "d3bdfb25-dfb2-4df4-b502-ef0909a39f86",
+        host_key: "d3bdfb25-dfb2-4df4-b502-ef0909a39f86:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "jump",
+        host_kind: HeadingHostKind::QualifiedContinuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "d772b16b-31db-48aa-8bb6-da32f45eebe4",
+        host_key: "d772b16b-31db-48aa-8bb6-da32f45eebe4:static:front:n1",
+        face: "front",
+        line: 1,
+        label: "proclamator hailer",
+        host_kind: HeadingHostKind::QualifiedContinuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e26f0fcd-d6d2-4e7b-82dd-711bc0b9dad3",
+        host_key: "e26f0fcd-d6d2-4e7b-82dd-711bc0b9dad3:static:front:n1",
+        face: "front",
+        line: 1,
+        label: "protector",
+        host_kind: HeadingHostKind::Continuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e3a65df1-ba3a-4635-a321-8cab9a1f0740",
+        host_key: "e3a65df1-ba3a-4635-a321-8cab9a1f0740:static:front:n3",
+        face: "front",
+        line: 3,
+        label: "aegis of the emperor",
+        host_kind: HeadingHostKind::QualifiedContinuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "ea912e4f-c734-4c7b-9e80-8961ca57cdd3",
+        host_key: "ea912e4f-c734-4c7b-9e80-8961ca57cdd3:static:front:n1",
+        face: "front",
+        line: 1,
+        label: "locus of slaanesh",
+        host_kind: HeadingHostKind::CastCost,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "f4770345-f15e-4e31-b6ef-4c2608df9644",
+        host_key: "f4770345-f15e-4e31-b6ef-4c2608df9644:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "unlock ability",
+        host_kind: HeadingHostKind::Continuous,
+    },
+    // --- line-static equip flavor words (4) ---
+    PrintedHeadingBinding {
+        oracle_id: "97248734-6e99-42a2-8f11-f3337b25f8ab",
+        host_key: "97248734-6e99-42a2-8f11-f3337b25f8ab:static:front:n3",
+        face: "front",
+        line: 3,
+        label: "hagneia",
+        host_kind: HeadingHostKind::Equip { catalog_key: "97248734-6e99-42a2-8f11-f3337b25f8ab:catalog:front:ability:ab3" },
+    },
+    PrintedHeadingBinding {
+        oracle_id: "9b8b5812-73bd-453e-bdff-aad1fafa9226",
+        host_key: "9b8b5812-73bd-453e-bdff-aad1fafa9226:static:front:n3",
+        face: "front",
+        line: 3,
+        label: "murasame",
+        host_kind: HeadingHostKind::Equip { catalog_key: "9b8b5812-73bd-453e-bdff-aad1fafa9226:catalog:front:ability:ab3" },
+    },
+    PrintedHeadingBinding {
+        oracle_id: "a66c35fc-d5db-4cfd-9b85-d70b001d83d3",
+        host_key: "a66c35fc-d5db-4cfd-9b85-d70b001d83d3:static:front:n4",
+        face: "front",
+        line: 4,
+        label: "gae bolg",
+        host_kind: HeadingHostKind::Equip { catalog_key: "a66c35fc-d5db-4cfd-9b85-d70b001d83d3:catalog:front:ability:ab4" },
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e7fff34e-9b80-4a67-a917-fd9efddb5a1f",
+        host_key: "e7fff34e-9b80-4a67-a917-fd9efddb5a1f:static:front:n3",
+        face: "front",
+        line: 3,
+        label: "machina",
+        host_kind: HeadingHostKind::Equip { catalog_key: "e7fff34e-9b80-4a67-a917-fd9efddb5a1f:catalog:front:ability:ab3" },
+    },
+    // --- line-activation (17) ---
+    PrintedHeadingBinding {
+        oracle_id: "0fbe3805-b59b-47fc-ab21-f05a4aa4cfe0",
+        host_key: "0fbe3805-b59b-47fc-ab21-f05a4aa4cfe0:ability:ab3",
+        face: "front",
+        line: 3,
+        label: "the most important punch in history",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "32e5a4ac-69c7-4de0-8b9f-dd86682f2ffd",
+        host_key: "32e5a4ac-69c7-4de0-8b9f-dd86682f2ffd:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "bigby's hand",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "36652a44-f5bd-4bc0-abfd-fa3688853dfd",
+        host_key: "36652a44-f5bd-4bc0-abfd-fa3688853dfd:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "sleight of hand",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "3a7e3423-4df3-4e10-9861-ac2f403bc49d",
+        host_key: "3a7e3423-4df3-4e10-9861-ac2f403bc49d:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "origami-fu",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "46c404c3-636a-4945-a61c-62f013a9c50f",
+        host_key: "46c404c3-636a-4945-a61c-62f013a9c50f:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "leap of faith",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "483e0c6c-8131-486c-b482-cc3396c9786b",
+        host_key: "483e0c6c-8131-486c-b482-cc3396c9786b:ability:ab3",
+        face: "front",
+        line: 3,
+        label: "smear campaign",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "80312910-5d53-44f1-9982-e46dc7532abb",
+        host_key: "80312910-5d53-44f1-9982-e46dc7532abb:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "i love squirrels!",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "83eb74df-1c77-48b0-83be-55d7aa4d3618",
+        host_key: "83eb74df-1c77-48b0-83be-55d7aa4d3618:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "web support",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "92512acd-bf1e-4133-93cd-6c6af5affb95",
+        host_key: "92512acd-bf1e-4133-93cd-6c6af5affb95:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "scorching ray",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "9833e3bd-6e7f-41b7-bf7e-ffb74ff17844",
+        host_key: "9833e3bd-6e7f-41b7-bf7e-ffb74ff17844:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "atomic transmutation",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "9bc9f027-8a2a-4447-8458-66ed40cb5b0d",
+        host_key: "9bc9f027-8a2a-4447-8458-66ed40cb5b0d:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "psychic blades",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "aed2d938-125d-49b4-93ac-202b7a37fcc2",
+        host_key: "aed2d938-125d-49b4-93ac-202b7a37fcc2:ability:ab3",
+        face: "front",
+        line: 3,
+        label: "blood drain",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "af566158-23b2-4f91-8d59-a58342a9f576",
+        host_key: "af566158-23b2-4f91-8d59-a58342a9f576:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "ultimate sacrifice",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "d95cd013-6f32-4a8b-9c46-a28695eea4f1",
+        host_key: "d95cd013-6f32-4a8b-9c46-a28695eea4f1:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "blind betrayal",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "daa47749-7a20-4e64-b476-a44eaeb4d844",
+        host_key: "daa47749-7a20-4e64-b476-a44eaeb4d844:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "wind walk",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e82daa7b-d9fd-48c4-b5b2-f3b1f6ef1a24",
+        host_key: "e82daa7b-d9fd-48c4-b5b2-f3b1f6ef1a24:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "guardian protocols",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "f15bd5c0-99ff-42c6-8eed-48de6df81b61",
+        host_key: "f15bd5c0-99ff-42c6-8eed-48de6df81b61:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "fateful bite",
+        host_kind: HeadingHostKind::Activated,
+    },
+    // --- line-compound (21) ---
+    PrintedHeadingBinding {
+        oracle_id: "126aab4d-df6e-4840-8cdc-49e890b1557f",
+        host_key: "126aab4d-df6e-4840-8cdc-49e890b1557f:static:front:n1",
+        face: "front",
+        line: 1,
+        label: "leap strike",
+        host_kind: HeadingHostKind::QualifiedContinuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "126aab4d-df6e-4840-8cdc-49e890b1557f",
+        host_key: "126aab4d-df6e-4840-8cdc-49e890b1557f:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "rope dart",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "1389c9fa-fec2-4212-a7aa-6dfb318dc202",
+        host_key: "1389c9fa-fec2-4212-a7aa-6dfb318dc202:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "share",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "1389c9fa-fec2-4212-a7aa-6dfb318dc202",
+        host_key: "1389c9fa-fec2-4212-a7aa-6dfb318dc202:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "nosh",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "425fea06-76ec-4cd9-bd3b-750504fd7fd2",
+        host_key: "425fea06-76ec-4cd9-bd3b-750504fd7fd2:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "phaeron",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "425fea06-76ec-4cd9-bd3b-750504fd7fd2",
+        host_key: "425fea06-76ec-4cd9-bd3b-750504fd7fd2:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "grand strategist",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "86c9b01e-18a2-4616-8e04-5343f97d2efe",
+        host_key: "86c9b01e-18a2-4616-8e04-5343f97d2efe:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "unearthly power",
+        host_kind: HeadingHostKind::CastCost,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "86c9b01e-18a2-4616-8e04-5343f97d2efe",
+        host_key: "86c9b01e-18a2-4616-8e04-5343f97d2efe:trigger:front:n3",
+        face: "front",
+        line: 3,
+        label: "blade of magnus",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "9439d6eb-4c10-451d-85c4-3752611c671c",
+        host_key: "9439d6eb-4c10-451d-85c4-3752611c671c:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "unquestionable wisdom",
+        host_kind: HeadingHostKind::Continuous,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "9439d6eb-4c10-451d-85c4-3752611c671c",
+        host_key: "9439d6eb-4c10-451d-85c4-3752611c671c:ability:ab3",
+        face: "front",
+        line: 3,
+        label: "hunt for heresy",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "c00074ec-5b31-44d3-b69b-e2bf6f6a2477",
+        host_key: "c00074ec-5b31-44d3-b69b-e2bf6f6a2477:trigger:front:n1",
+        face: "front",
+        line: 1,
+        label: "leading from the front",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "c00074ec-5b31-44d3-b69b-e2bf6f6a2477",
+        host_key: "c00074ec-5b31-44d3-b69b-e2bf6f6a2477:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "summary execution",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "c6284597-1983-4a21-a461-724135220e0d",
+        host_key: "c6284597-1983-4a21-a461-724135220e0d:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "brontosaurus",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "c6284597-1983-4a21-a461-724135220e0d",
+        host_key: "c6284597-1983-4a21-a461-724135220e0d:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "tyrannosaurus rex",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e0a9a7a2-c996-4e3e-817d-9283be690c39",
+        host_key: "e0a9a7a2-c996-4e3e-817d-9283be690c39:ability:ab1",
+        face: "front",
+        line: 1,
+        label: "yes",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "e0a9a7a2-c996-4e3e-817d-9283be690c39",
+        host_key: "e0a9a7a2-c996-4e3e-817d-9283be690c39:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "no",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "f6479f7e-01f4-49f1-a444-04bf38934f6b",
+        host_key: "f6479f7e-01f4-49f1-a444-04bf38934f6b:trigger:front:n2",
+        face: "front",
+        line: 2,
+        label: "master tactician",
+        host_kind: HeadingHostKind::Triggered,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "f6479f7e-01f4-49f1-a444-04bf38934f6b",
+        host_key: "f6479f7e-01f4-49f1-a444-04bf38934f6b:ability:ab3",
+        face: "front",
+        line: 3,
+        label: "chapter master",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "fbfe98f0-110b-4d4b-9240-2767b08acf68",
+        host_key: "fbfe98f0-110b-4d4b-9240-2767b08acf68:static:front:n2",
+        face: "front",
+        line: 2,
+        label: "hypertoxic miasma",
+        host_kind: HeadingHostKind::QualifiedContinuousWithActivatedCompanion { companion_key: "fbfe98f0-110b-4d4b-9240-2767b08acf68:ability:granted:front:n2:quote:1" },
+    },
+    PrintedHeadingBinding {
+        oracle_id: "fe7cc414-42d0-4dad-8516-7a0be0860a67",
+        host_key: "fe7cc414-42d0-4dad-8516-7a0be0860a67:ability:ab2",
+        face: "front",
+        line: 2,
+        label: "mental organism",
+        host_kind: HeadingHostKind::Activated,
+    },
+    PrintedHeadingBinding {
+        oracle_id: "fe7cc414-42d0-4dad-8516-7a0be0860a67",
+        host_key: "fe7cc414-42d0-4dad-8516-7a0be0860a67:static:front:n3",
+        face: "front",
+        line: 3,
+        label: "designed only for killing",
+        host_kind: HeadingHostKind::Continuous,
+    },
+];
+
+fn resolved_heading_face_id<'a>(
+    record: &CardRecord,
+    program: &'a CardProgram,
+    src: &'a AbilityIR,
+) -> Option<&'a str> {
+    if let Some(fid) = src.resolved_face_id() {
+        return program
+            .faces
+            .iter()
+            .any(|face| face.face_id == fid)
+            .then_some(fid);
+    }
+    if record.faces.is_empty() && program.faces.len() == 1 {
+        Some(program.faces[0].face_id.as_str())
+    } else {
+        None
+    }
+}
+
+fn heading_face_oracle_text<'a>(
+    record: &'a CardRecord,
+    face_id: &str,
+    primary_face_id: &str,
+) -> Option<&'a str> {
+    if !record.faces.is_empty() {
+        record
+            .faces
+            .iter()
+            .find(|face| face.face_id == face_id)
+            .map(|face| face.oracle_text.as_str())
+    } else if face_id == primary_face_id {
+        Some(record.oracle_text.as_str())
+    } else {
+        None
+    }
+}
+
+/// Strict anchored em-dash heading matcher:
+/// `^[ \t]*<label>[ \t]+\u{2014}[ \t]+\S`.
+/// Rejects ASCII `-` / en-dash `\u{2013}` delimiters, missing delimiter whitespace,
+/// quoted/parenthetical prefixes, and empty bodies while preserving internal hyphens
+/// inside labels (e.g., `bio-plasmic scream`, `origami-fu`, `kal-if-fee`).
+fn printed_heading_line_matches(
+    face_text: &str,
+    line_no: u32,
+    label: &str,
+    require_equip_body: bool,
+) -> bool {
+    let Some(idx) = line_no.checked_sub(1) else {
+        return false;
+    };
+    let Some(line) = face_text.lines().nth(idx as usize) else {
+        return false;
+    };
+    let trimmed = line.trim_start();
+    let Some(prefix) = trimmed.get(..label.len()) else {
+        return false;
+    };
+    if !prefix.eq_ignore_ascii_case(label) {
+        return false;
+    }
+    let Some(after_label) = trimmed.get(label.len()..) else {
+        return false;
+    };
+    let after_ws = after_label.trim_start_matches(|c: char| c == ' ' || c == '\t');
+    if after_ws.len() == after_label.len() {
+        return false;
+    }
+    let Some(after_dash) = after_ws.strip_prefix('\u{2014}') else {
+        return false;
+    };
+    let body = after_dash.trim_start_matches(|c: char| c == ' ' || c == '\t');
+    if body.len() == after_dash.len() || body.trim().is_empty() {
+        return false;
+    }
+    if require_equip_body && !body.starts_with("Equip {") {
+        return false;
+    }
+    true
+}
+
+fn ability_kind_matches_heading(kind: &AbilityKind, expected: HeadingHostKind) -> bool {
+    match expected {
+        HeadingHostKind::Triggered => matches!(kind, AbilityKind::Triggered { .. }),
+        HeadingHostKind::Activated => matches!(kind, AbilityKind::Activated { .. }),
+        HeadingHostKind::Continuous => matches!(kind, AbilityKind::Continuous { .. }),
+        HeadingHostKind::QualifiedContinuous => {
+            matches!(kind, AbilityKind::QualifiedContinuous { .. })
+        }
+        HeadingHostKind::CastCost => matches!(kind, AbilityKind::CastCost { .. }),
+        HeadingHostKind::CastStaticRule => matches!(kind, AbilityKind::CastStaticRule { .. }),
+        HeadingHostKind::DamageRule => matches!(kind, AbilityKind::DamageRule { .. }),
+        HeadingHostKind::Entry => matches!(kind, AbilityKind::Entry { .. }),
+        HeadingHostKind::StatDefinition => matches!(kind, AbilityKind::StatDefinition { .. }),
+        HeadingHostKind::Equip { .. }
+        | HeadingHostKind::QualifiedContinuousWithActivatedCompanion { .. } => false,
+    }
+}
+
+/// Strict evidence-gated printed-heading binder for the 105 audited ordinary line-based
+/// keyword candidates. Inserts a label into `actual_keywords` only when:
+/// 1. `record.oracle_id` and `expected_keywords` match an audited binding tuple,
+/// 2. the exact face/line matches `^<label>[ \t]+\u{2014}[ \t]+\S` (and `Equip {` for Equip),
+/// 3. a unique source `AbilityIR` matches exact non-empty `src.key`, face, and `source_line`, AND
+/// 4. the corresponding lowered host ability (plus Equip catalog `AttachSource` or Toxicrene's
+///    quoted activated mana grant) is present with the exact required `AbilityKind`.
+fn reconcile_printed_heading_keywords(
+    record: &CardRecord,
+    program: &CardProgram,
+    primary_face_id: &str,
+    expected_keywords: &BTreeSet<String>,
+    primary_abilities: &[AbilityDefinition],
+    secondary_abilities: &[AbilityDefinition],
+    actual_keywords: &mut BTreeSet<String>,
+) {
+    for binding in PRINTED_HEADING_BINDINGS {
+        if binding.oracle_id != record.oracle_id || !expected_keywords.contains(binding.label) {
+            continue;
+        }
+        let Some(face_text) = heading_face_oracle_text(record, binding.face, primary_face_id)
+        else {
+            continue;
+        };
+        let require_equip_body = matches!(binding.host_kind, HeadingHostKind::Equip { .. });
+        if !printed_heading_line_matches(face_text, binding.line, binding.label, require_equip_body)
+        {
+            continue;
+        }
+        let mut matched_src = program.abilities.iter().filter(|cand| {
+            !cand.key.is_empty()
+                && cand.key == binding.host_key
+                && resolved_heading_face_id(record, program, cand) == Some(binding.face)
+                && cand.source_line() == Some(binding.line)
+        });
+        let Some(src) = matched_src.next() else {
+            continue;
+        };
+        if matched_src.next().is_some() {
+            continue;
+        }
+        let face_abilities = if binding.face == primary_face_id {
+            primary_abilities
+        } else {
+            secondary_abilities
+        };
+        let host_ok = match binding.host_kind {
+            HeadingHostKind::Equip { catalog_key } => {
+                if !actual_keywords.contains("equip")
+                    || src.template_id() != Some("printed-keyword-list-v1")
+                {
+                    false
+                } else {
+                    let mut matched_catalog = program.abilities.iter().filter(|cand| {
+                        !cand.key.is_empty()
+                            && cand.key == catalog_key
+                            && resolved_heading_face_id(record, program, cand)
+                                == Some(binding.face)
+                    });
+                    let catalog_src_ok =
+                        matched_catalog.next().is_some() && matched_catalog.next().is_none();
+                    let catalog_lowered_ok = face_abilities.iter().any(|ab| {
+                        ab.id.as_str() == catalog_key
+                            && matches!(ab.kind, AbilityKind::Activated { .. })
+                            && ab
+                                .instructions
+                                .iter()
+                                .any(|op| matches!(op, Operation::AttachSource { .. }))
+                    });
+                    catalog_src_ok && catalog_lowered_ok
+                }
+            }
+            HeadingHostKind::QualifiedContinuousWithActivatedCompanion { companion_key } => {
+                let outer_ok = face_abilities.iter().any(|ab| {
+                    ab.id.as_str() == binding.host_key
+                        && matches!(ab.kind, AbilityKind::QualifiedContinuous { .. })
+                });
+                let mut matched_companion = program.abilities.iter().filter(|cand| {
+                    !cand.key.is_empty()
+                        && cand.key == companion_key
+                        && resolved_heading_face_id(record, program, cand) == Some(binding.face)
+                        && cand.source_line() == Some(binding.line)
+                });
+                let companion_src_ok =
+                    matched_companion.next().is_some() && matched_companion.next().is_none();
+                let companion_lowered_ok = face_abilities.iter().any(|ab| {
+                    ab.id.as_str() == companion_key
+                        && matches!(ab.kind, AbilityKind::Activated { .. })
+                });
+                outer_ok && companion_src_ok && companion_lowered_ok
+            }
+            other => face_abilities.iter().any(|ab| {
+                ab.id.as_str() == binding.host_key && ability_kind_matches_heading(&ab.kind, other)
+            }),
+        };
+        if host_ok {
+            actual_keywords.insert(binding.label.to_string());
         }
     }
 }
@@ -6440,6 +7603,7 @@ mod tests {
                             tap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
+                            discard_source: false,
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
@@ -6956,6 +8120,7 @@ mod tests {
                     tap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
+                    discard_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
@@ -7338,6 +8503,7 @@ mod tests {
                     tap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
+                    discard_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
@@ -7693,6 +8859,7 @@ mod tests {
                     tap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
+                    discard_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
@@ -7908,6 +9075,7 @@ mod tests {
                         tap_source: false,
                         sacrifice_source: false,
                         exile_source: false,
+                        discard_source: false,
                         life_payment: 0,
                         energy_payment: 0,
                         loyalty_delta: None,
@@ -8121,5 +9289,496 @@ mod tests {
             &mut actual,
         );
         assert!(!actual.contains("vanishing"), "legs split across faces must not match");
+    }
+
+    #[test]
+    fn printed_heading_bindings_table_invariants() {
+        let mut pairs = BTreeSet::new();
+        let mut oracle_ids = BTreeSet::new();
+        for binding in PRINTED_HEADING_BINDINGS {
+            assert!(binding.line >= 1, "line must be 1-based for {}", binding.host_key);
+            assert!(
+                binding.host_key.starts_with(&format!("{}:", binding.oracle_id)),
+                "host_key {} must be scoped to oracle_id {}",
+                binding.host_key,
+                binding.oracle_id
+            );
+            assert!(
+                binding.label.is_ascii() && binding.label == binding.label.to_ascii_lowercase(),
+                "label {:?} must be lowercase ASCII",
+                binding.label
+            );
+            assert!(
+                pairs.insert((binding.host_key, binding.label)),
+                "duplicate (host_key, label): {:?}",
+                (binding.host_key, binding.label)
+            );
+            oracle_ids.insert(binding.oracle_id);
+        }
+        assert_eq!(PRINTED_HEADING_BINDINGS.len(), 114);
+        assert_eq!(pairs.len(), 114);
+        assert_eq!(oracle_ids.len(), 104);
+    }
+
+    #[test]
+    fn reconcile_printed_heading_keywords_positive_and_fail_closed() {
+        use _np_rules_native::game::artifacts::action_targets::{
+            AffectedSpellController, CastCostModifier,
+        };
+        use _np_rules_native::game::artifacts::activation::{
+            ActivationCost, ActivationResult, ActivationSpec, ActivationTiming,
+        };
+        use _np_rules_native::game::artifacts::activation_requirements::ActivationRequirements;
+        use _np_rules_native::game::artifacts::continuous::{
+            ContinuousModifier, QualifiedContinuousModifier, RecipientBinding,
+        };
+        use _np_rules_native::game::artifacts::object_predicate::ObjectPredicate;
+        use _np_rules_native::game::layers::Modifier;
+
+        let make_src = |key: &str, ability_id: &str, face_id: Option<&str>, line: u32, template_id: &str| {
+            AbilityIR {
+                key: key.to_string(),
+                ability_id: ability_id.to_string(),
+                face_id: face_id.map(str::to_string),
+                provenance: json!({
+                    "template_id": template_id,
+                    "source_span": { "line": line }
+                }),
+                ..AbilityIR::default()
+            }
+        };
+        let make_program = |abilities: Vec<AbilityIR>| {
+            let mut program = base_program();
+            program.faces = vec![FaceIR {
+                face_id: "front".to_string(),
+                ..FaceIR::default()
+            }];
+            program.abilities = abilities;
+            program
+        };
+        let make_card = |oracle_id: &str, oracle_text: &str| {
+            let mut card = base_record("Test Card", "Creature — Test", Some("{1}"));
+            card.oracle_id = oracle_id.to_string();
+            card.oracle_text = oracle_text.to_string();
+            card
+        };
+        let make_def = |id: &str, kind: AbilityKind, instructions: Vec<Operation>| AbilityDefinition {
+            id: id.into(),
+            kind,
+            targets: Vec::new(),
+            instructions,
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        };
+        let activated_kind = || AbilityKind::Activated {
+            activation: ActivationSpec {
+                access: ActivationAccess::BattlefieldController,
+                timing: ActivationTiming::Priority,
+                cost: ActivationCost {
+                    mana: ManaCost {
+                        generic: 0,
+                        colored: [0; 6],
+                    },
+                    tap_source: false,
+                    sacrifice_source: false,
+                    exile_source: false,
+                    discard_source: false,
+                    life_payment: 0,
+                    energy_payment: 0,
+                    loyalty_delta: None,
+                    crew_power: None,
+                    selected_cost: None,
+                    station: None,
+                },
+                requirements: ActivationRequirements::default(),
+                result: ActivationResult::Stack,
+                spend_restriction: None,
+            },
+        };
+        let qualified_kind = || AbilityKind::QualifiedContinuous {
+            modifier: QualifiedContinuousModifier {
+                base: ContinuousModifier {
+                    recipients: RecipientBinding::Battlefield {
+                        predicate: ObjectPredicate::default(),
+                    },
+                    modifier: Modifier {
+                        granted_abilities: Vec::new(),
+                        power: 0,
+                        toughness: 0,
+                        keywords: Vec::new(),
+                        remove_keywords: Vec::new(),
+                        protection: Vec::new(),
+                    },
+                },
+                condition: None,
+                quantity: None,
+                exclude_recipient_from_quantity: false,
+                recipient_quantity: None,
+                protection: Vec::new(),
+                declaration_rules: Vec::new(),
+                form: None,
+                form_changes: Vec::new(),
+                hexproof_from: Vec::new(),
+                hexproof_from_qualities: Vec::new(),
+                granted_abilities: Vec::new(),
+                all_creature_types: false,
+                leveler_bands: None,
+                station_symbols: None,
+                control_change: None,
+            },
+        };
+        let cast_cost_kind = || AbilityKind::CastCost {
+            modifier: CastCostModifier {
+                predicate: ObjectPredicate::default(),
+                generic_reduction: 1,
+                generic_increase: 0,
+                affected_controller: AffectedSpellController::SourceController,
+                quantity: None,
+                applies_to_self: false,
+                condition: None,
+                target_condition: None,
+            },
+        };
+
+        // 1. Trigger positive + negative witnesses (Jumbo Cactuar & Screamer-Killer).
+        let jumbo_oid = "e0bdfbb4-3060-4492-bd9b-0c47e719400a";
+        let jumbo_key = "e0bdfbb4-3060-4492-bd9b-0c47e719400a:trigger:front:n1";
+        let jumbo_text = "10,000 Needles — Whenever this creature attacks, it gets +9999/+0 until end of turn.";
+        let jumbo_card = make_card(jumbo_oid, jumbo_text);
+        let jumbo_src = make_src(jumbo_key, "trigger:front:n1", Some("front"), 1, "fixed-typed-effect-source-attacks-trigger-v1");
+        let jumbo_def = make_def(jumbo_key, AbilityKind::Triggered { event: TriggerEvent::SelfAttacked }, Vec::new());
+        let jumbo_expected = BTreeSet::from(["10,000 needles".to_string()]);
+        let mut actual = BTreeSet::new();
+        reconcile_printed_heading_keywords(
+            &jumbo_card,
+            &make_program(vec![jumbo_src.clone()]),
+            "front",
+            &jumbo_expected,
+            &[jumbo_def.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("10,000 needles"));
+
+        // Bare ability_id (wrong src.key) must fail closed.
+        actual.clear();
+        let bare_src = make_src("trigger:front:n1", "trigger:front:n1", Some("front"), 1, "fixed-typed-effect-source-attacks-trigger-v1");
+        let bare_def = make_def("trigger:front:n1", AbilityKind::Triggered { event: TriggerEvent::SelfAttacked }, Vec::new());
+        reconcile_printed_heading_keywords(
+            &jumbo_card,
+            &make_program(vec![bare_src]),
+            "front",
+            &jumbo_expected,
+            &[bare_def],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("10,000 needles"));
+
+        // Missing lowered host ability must fail closed.
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &jumbo_card,
+            &make_program(vec![jumbo_src.clone()]),
+            "front",
+            &jumbo_expected,
+            &[],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("10,000 needles"));
+
+        // Wrong source line, wrong face, wrong kind, and duplicate src.key must fail closed.
+        actual.clear();
+        let wrong_line = make_src(jumbo_key, "trigger:front:n1", Some("front"), 2, "fixed-typed-effect-source-attacks-trigger-v1");
+        reconcile_printed_heading_keywords(
+            &jumbo_card,
+            &make_program(vec![wrong_line]),
+            "front",
+            &jumbo_expected,
+            &[jumbo_def.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("10,000 needles"));
+
+        actual.clear();
+        let wrong_face = make_src(jumbo_key, "trigger:front:n1", Some("back"), 1, "fixed-typed-effect-source-attacks-trigger-v1");
+        reconcile_printed_heading_keywords(
+            &jumbo_card,
+            &make_program(vec![wrong_face]),
+            "front",
+            &jumbo_expected,
+            &[jumbo_def.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("10,000 needles"));
+
+        actual.clear();
+        let wrong_kind_def = make_def(jumbo_key, activated_kind(), Vec::new());
+        reconcile_printed_heading_keywords(
+            &jumbo_card,
+            &make_program(vec![jumbo_src.clone()]),
+            "front",
+            &jumbo_expected,
+            &[wrong_kind_def],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("10,000 needles"));
+
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &jumbo_card,
+            &make_program(vec![jumbo_src.clone(), jumbo_src.clone()]),
+            "front",
+            &jumbo_expected,
+            &[jumbo_def],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("10,000 needles"));
+
+        // Delimiter & body strictness (internal hyphen MUST pass; ASCII dash/en-dash/empty MUST fail).
+        assert!(printed_heading_line_matches("Bio-Plasmic Scream — Whenever you cast a spell.", 1, "bio-plasmic scream", false));
+        assert!(!printed_heading_line_matches("10,000 Needles - Whenever this creature attacks.", 1, "10,000 needles", false));
+        assert!(!printed_heading_line_matches("10,000 Needles \u{2013} Whenever this creature attacks.", 1, "10,000 needles", false));
+        assert!(!printed_heading_line_matches("10,000 Needles—Whenever this creature attacks.", 1, "10,000 needles", false));
+        assert!(!printed_heading_line_matches("10,000 Needles —   ", 1, "10,000 needles", false));
+        assert!(!printed_heading_line_matches("\"10,000 Needles — Whenever this creature attacks.\"", 1, "10,000 needles", false));
+
+        // 2. Static positive + sibling trap (Vexilus Praetor).
+        let vex_oid = "e3a65df1-ba3a-4635-a321-8cab9a1f0740";
+        let vex_key = "e3a65df1-ba3a-4635-a321-8cab9a1f0740:static:front:n3";
+        let vex_card = make_card(vex_oid, "Flash\nVigilance\nAegis of the Emperor — Commanders you control have protection from everything.");
+        let vex_src = make_src(vex_key, "static:front:n3", Some("front"), 3, "continuous-fixed-query-keyword-grant-v2");
+        let vex_def = make_def(vex_key, qualified_kind(), Vec::new());
+        let vex_expected = BTreeSet::from(["aegis of the emperor".to_string()]);
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &vex_card,
+            &make_program(vec![vex_src.clone()]),
+            "front",
+            &vex_expected,
+            &[vex_def],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("aegis of the emperor"));
+
+        actual.clear();
+        let sib_def = make_def("e3a65df1-ba3a-4635-a321-8cab9a1f0740:static:front:n2", qualified_kind(), Vec::new());
+        reconcile_printed_heading_keywords(
+            &vex_card,
+            &make_program(vec![vex_src]),
+            "front",
+            &vex_expected,
+            &[sib_def],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("aegis of the emperor"));
+
+        // 3. Equip flavor-word positive + missing sibling / missing equip / bad body negatives (Dragoon's Lance).
+        let drag_oid = "a66c35fc-d5db-4cfd-9b85-d70b001d83d3";
+        let drag_host = "a66c35fc-d5db-4cfd-9b85-d70b001d83d3:static:front:n4";
+        let drag_cat = "a66c35fc-d5db-4cfd-9b85-d70b001d83d3:catalog:front:ability:ab4";
+        let drag_card = make_card(drag_oid, "Job select\nEquipped gets +2/+0\nDuring your turn\nGae Bolg — Equip {4}");
+        let drag_src = make_src(drag_host, "static:front:n4", Some("front"), 4, "printed-keyword-list-v1");
+        let drag_cat_src = make_src(drag_cat, "catalog:front:ability:ab4", Some("front"), 0, "activated-ability-catalog-v1");
+        let drag_cat_def = make_def(drag_cat, activated_kind(), vec![Operation::AttachSource { target: 0 }]);
+        let drag_expected = BTreeSet::from(["gae bolg".to_string(), "equip".to_string()]);
+        actual = BTreeSet::from(["equip".to_string()]);
+        reconcile_printed_heading_keywords(
+            &drag_card,
+            &make_program(vec![drag_src.clone(), drag_cat_src.clone()]),
+            "front",
+            &drag_expected,
+            &[drag_cat_def.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("gae bolg"));
+
+        // Missing sibling catalog activation fails closed.
+        actual = BTreeSet::from(["equip".to_string()]);
+        reconcile_printed_heading_keywords(
+            &drag_card,
+            &make_program(vec![drag_src.clone()]),
+            "front",
+            &drag_expected,
+            &[],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("gae bolg"));
+
+        // Missing AttachSource op fails closed.
+        actual = BTreeSet::from(["equip".to_string()]);
+        let drag_bad_cat = make_def(drag_cat, activated_kind(), Vec::new());
+        reconcile_printed_heading_keywords(
+            &drag_card,
+            &make_program(vec![drag_src.clone(), drag_cat_src.clone()]),
+            "front",
+            &drag_expected,
+            &[drag_bad_cat],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("gae bolg"));
+
+        // Missing compiled "equip" pseudo-keyword fails closed.
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &drag_card,
+            &make_program(vec![drag_src, drag_cat_src]),
+            "front",
+            &drag_expected,
+            &[drag_cat_def],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("gae bolg"));
+        assert!(!printed_heading_line_matches("Gae Bolg — Draw a card.", 1, "gae bolg", true));
+
+        // 4. Activation positive (Chronomancer + internal-hyphen Flatman) + negative.
+        let chron_oid = "9833e3bd-6e7f-41b7-bf7e-ffb74ff17844";
+        let chron_key = "9833e3bd-6e7f-41b7-bf7e-ffb74ff17844:ability:ab2";
+        let chron_card = make_card(chron_oid, "Flying\nAtomic Transmutation — {1}, {T}, Sacrifice another artifact: Draw a card.");
+        let chron_src = make_src(chron_key, "ability:ab2", Some("front"), 2, "draw-controller-v1");
+        let chron_def = make_def(chron_key, activated_kind(), Vec::new());
+        let chron_expected = BTreeSet::from(["atomic transmutation".to_string()]);
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &chron_card,
+            &make_program(vec![chron_src.clone()]),
+            "front",
+            &chron_expected,
+            &[chron_def],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("atomic transmutation"));
+
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &chron_card,
+            &make_program(vec![chron_src]),
+            "front",
+            &chron_expected,
+            &[],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("atomic transmutation"));
+
+        let flat_oid = "3a7e3423-4df3-4e10-9861-ac2f403bc49d";
+        let flat_key = "3a7e3423-4df3-4e10-9861-ac2f403bc49d:ability:ab1";
+        let flat_card = make_card(flat_oid, "Origami-Fu — {2}{G}: Switch base power and toughness.");
+        let flat_src = make_src(flat_key, "ability:ab1", Some("front"), 1, "fixed-power-toughness-switch-v1");
+        let flat_def = make_def(flat_key, activated_kind(), Vec::new());
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &flat_card,
+            &make_program(vec![flat_src]),
+            "front",
+            &BTreeSet::from(["origami-fu".to_string()]),
+            &[flat_def],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("origami-fu"));
+
+        // 5. Compound positive & partial-deletion negative (Magnus the Red).
+        let mag_oid = "86c9b01e-18a2-4616-8e04-5343f97d2efe";
+        let mag_n2 = "86c9b01e-18a2-4616-8e04-5343f97d2efe:static:front:n2";
+        let mag_n3 = "86c9b01e-18a2-4616-8e04-5343f97d2efe:trigger:front:n3";
+        let mag_card = make_card(
+            mag_oid,
+            "Flying\nUnearthly Power — Instant and sorcery spells you cast cost {1} less.\nBlade of Magnus — Whenever Magnus deals combat damage to a player, create a token.",
+        );
+        let mag_s2 = make_src(mag_n2, "static:front:n2", Some("front"), 2, "public-fixed-spell-cost-modifier-v1");
+        let mag_s3 = make_src(mag_n3, "trigger:front:n3", Some("front"), 3, "fixed-typed-effect-source-combat-damage-player-trigger-v1");
+        let mag_d2 = make_def(mag_n2, cast_cost_kind(), Vec::new());
+        let mag_d3 = make_def(mag_n3, AbilityKind::Triggered { event: TriggerEvent::SelfAttacked }, Vec::new());
+        let mag_expected = BTreeSet::from(["unearthly power".to_string(), "blade of magnus".to_string()]);
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &mag_card,
+            &make_program(vec![mag_s2.clone(), mag_s3.clone()]),
+            "front",
+            &mag_expected,
+            &[mag_d2, mag_d3.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("unearthly power") && actual.contains("blade of magnus"));
+
+        // Deleting static:front:n2 leaves only blade of magnus.
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &mag_card,
+            &make_program(vec![mag_s2, mag_s3]),
+            "front",
+            &mag_expected,
+            &[mag_d3],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("unearthly power") && actual.contains("blade of magnus"));
+
+        // 6. Compound dual-host positive & negatives (Toxicrene).
+        let tox_oid = "fbfe98f0-110b-4d4b-9240-2767b08acf68";
+        let tox_outer = "fbfe98f0-110b-4d4b-9240-2767b08acf68:static:front:n2";
+        let tox_inner = "fbfe98f0-110b-4d4b-9240-2767b08acf68:ability:granted:front:n2:quote:1";
+        let tox_card = make_card(
+            tox_oid,
+            "Deathtouch, reach\nHypertoxic Miasma — All lands have \"{T}: Add one mana of any color\" and lose all other abilities.",
+        );
+        let tox_s_outer = make_src(tox_outer, "static:front:n2", Some("front"), 2, "continuous-composite-typed-grant-v1");
+        let tox_s_inner = make_src(tox_inner, "ability:granted:front:n2:quote:1", Some("front"), 2, "activated-mana-fixed-output-v1");
+        let tox_d_outer = make_def(tox_outer, qualified_kind(), Vec::new());
+        let tox_d_inner = make_def(tox_inner, activated_kind(), Vec::new());
+        let tox_expected = BTreeSet::from(["hypertoxic miasma".to_string()]);
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &tox_card,
+            &make_program(vec![tox_s_outer.clone(), tox_s_inner.clone()]),
+            "front",
+            &tox_expected,
+            &[tox_d_outer.clone(), tox_d_inner.clone()],
+            &[],
+            &mut actual,
+        );
+        assert!(actual.contains("hypertoxic miasma"));
+
+        // Quoted companion alone must fail closed.
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &tox_card,
+            &make_program(vec![tox_s_outer.clone(), tox_s_inner.clone()]),
+            "front",
+            &tox_expected,
+            &[tox_d_inner],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("hypertoxic miasma"));
+
+        // Outer static alone without companion must fail closed.
+        actual.clear();
+        reconcile_printed_heading_keywords(
+            &tox_card,
+            &make_program(vec![tox_s_outer, tox_s_inner]),
+            "front",
+            &tox_expected,
+            &[tox_d_outer],
+            &[],
+            &mut actual,
+        );
+        assert!(!actual.contains("hypertoxic miasma"));
     }
 }

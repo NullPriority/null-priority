@@ -164,7 +164,10 @@ fn lower_reinforce(
         ctx.schema_version,
         ActivationAccess::HandOwner,
         ActivationTiming::Priority,
-        base_cost(mana, false, false),
+        ActivationCost {
+            discard_source: true,
+            ..base_cost(mana, false, false)
+        },
         ActivationRequirements::default(),
         None,
     )
@@ -1178,6 +1181,7 @@ fn lower_hand_exile_mana(
             tap_source: false,
             sacrifice_source: false,
             exile_source: true,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -1274,6 +1278,7 @@ pub(super) fn try_non_battlefield_access(
                 tap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
+                discard_source: true,
                 life_payment,
                 loyalty_delta: None,
                 crew_power: None,
@@ -1658,6 +1663,7 @@ mod tests {
         assert_eq!(activation.timing, ActivationTiming::Priority);
         assert_eq!(activation.cost.mana, mana);
         assert_eq!(activation.result, ActivationResult::Stack);
+        assert!(activation.cost.discard_source);
         assert!(!activation.cost.exile_source);
         assert!(!activation.cost.tap_source);
         assert!(!activation.cost.sacrifice_source);

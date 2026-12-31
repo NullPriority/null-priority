@@ -333,7 +333,39 @@ impl Occurrence<'_> {
                     && counter == "lore"
                     && *chapter > 0
                     && counter_range.is_none_or(|(prev, new)| {
-                        saga_chapter_reached(counter, prev, new, *chapter)
+                        if !saga_chapter_reached(counter, prev, new, *chapter) {
+                            return false;
+                        }
+                        let (has_read_ahead, entered_turn, current_turn) = match (state, catalog) {
+                            (Some(state), Some(catalog)) => {
+                                let card = state.object(source).ok();
+                                let has_read_ahead = card.is_some_and(|card| {
+                                    catalog.card(&card.definition).is_some_and(|def| {
+                                        def.abilities.iter().any(|ability| {
+                                            matches!(
+                                                ability.kind,
+                                                AbilityKind::Entry {
+                                                    rule: crate::game::artifacts::entry::EntryRule::ReadAhead { .. }
+                                                }
+                                            )
+                                        })
+                                    })
+                                });
+                                let entered_turn = card
+                                    .filter(|card| card.zone == Zone::Battlefield && card.entered_on > 0)
+                                    .map(|card| card.entered_on);
+                                (has_read_ahead, entered_turn, state.turn_sequence())
+                            }
+                            _ => (false, None, 0),
+                        };
+                        crate::game::scheduler::read_ahead_allows_chapter_trigger(
+                            has_read_ahead,
+                            entered_turn,
+                            current_turn,
+                            prev,
+                            new,
+                            *chapter,
+                        )
                     })
             }
             (
@@ -8724,6 +8756,7 @@ mod tests {
                             tap_source: false,
                             sacrifice_source: false,
                             exile_source: false,
+                            discard_source: false,
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
@@ -9057,6 +9090,7 @@ mod tests {
                             tap_source: true,
                             sacrifice_source: false,
                             exile_source: false,
+                            discard_source: false,
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
@@ -10077,5 +10111,117 @@ mod tests {
         assert_eq!(count_for(&state, cast_gy), 1);
         assert_eq!(count_for(&state, cast_hand), 0);
         assert_eq!(count_for(&state, cast_lib), 0);
+    }
+
+    #[test]
+    fn step_intervening_public_condition_checks_trigger_and_resolution_cr_603_4() {
+        use crate::game::artifacts::quantity::PublicCondition;
+        use crate::game::artifacts::{ManaColor, fixture_catalog_v6};
+        use crate::game::scheduler::{ProgramRef, StackEntry, StackKind, StackObject};
+        use crate::game::state::StackId;
+        const A: SeatId = SeatId(0);
+
+        const OBS: &str = "00000000-0000-0000-0000-000000000777";
+        let ability_id = format!("{OBS}:upkeep");
+        let mut def = w8_base_card(
+            OBS,
+            "Step If Observer",
+            vec![CardType::Creature],
+            vec![],
+            vec![ManaColor::White],
+            false,
+            Some(2),
+        );
+        def.abilities.push(AbilityDefinition {
+            id: ability_id.clone(),
+            kind: AbilityKind::Triggered {
+                event: TriggerEvent::Subscription(super::super::Subscription {
+                    source: super::super::SourceRoster::Battlefield,
+                    timing: super::super::Timing::Step {
+                        step: Step::End,
+                        player: super::super::StepPlayer::Controller(
+                            crate::game::artifacts::trigger::PlayerRelation::Controller,
+                        ),
+                        only_first_postcombat_main: false,
+                    },
+                    cardinality: super::super::Cardinality::EachMember,
+                    limit: None,
+                    intervening: Some(super::super::InterveningCondition::Public {
+                        condition: PublicCondition::ControllerLifeAtLeast { minimum: 10 },
+                    }),
+                }),
+            },
+            targets: Vec::new(),
+            instructions: vec![Operation::Draw { amount: 1 }],
+            costs: None,
+            modes: Vec::new(),
+            mode_count: None,
+            target_groups: Vec::new(),
+        });
+        let catalog = fixture_catalog_v6(vec![def]).unwrap();
+
+        let make_state_at_upkeep = |life: i32| {
+            let mut state = w8_state(&catalog, vec![(OBS, A, Zone::Battlefield)]);
+            state.player_mut(A).unwrap().life = life;
+            state.scheduler.turn.number = 1;
+            state.scheduler.turn.active = A;
+            state.scheduler.turn.step = Step::End;
+            state
+        };
+
+        // 1. False at trigger time -> must NOT trigger.
+        let mut state_false = make_state_at_upkeep(9);
+        publish_step(&mut state_false, &catalog, 1, A, Step::End).unwrap();
+        assert_eq!(state_false.events.triggers.waiting().count(), 0);
+
+        // 2. True at trigger time AND true at resolution time -> triggers and holds.
+        let mut state_true = make_state_at_upkeep(10);
+        let obs_ref = state_true
+            .cards()
+            .find(|card| card.definition == OBS && card.controller == A)
+            .unwrap()
+            .reference();
+        let step_evt = publish_step(&mut state_true, &catalog, 1, A, Step::End).unwrap();
+        assert_eq!(state_true.events.triggers.waiting().count(), 1);
+        let entry = StackEntry {
+            id: StackId(1),
+            trigger_context: TriggerContext::ActualStep {
+                event: step_evt,
+                turn: 1,
+                source_owner: A,
+            },
+            trigger_source_damage: None,
+            trigger_occurrence: None,
+            public_announcement: None,
+            paid_cost: None,
+            action_announcement: None,
+            note: None,
+            previous_effect_result: None,
+            triggered_modes: Vec::new(),
+            triggered_target_groups: Vec::new(),
+            trigger_declaration: None,
+            ward_payment: None,
+            counter_target_snapshot: None,
+            is_copy: false,
+            reflexive_body: Vec::new(),
+            reflexive_paid_x: None,
+            object: StackObject {
+                controller: A,
+                kind: StackKind::TriggeredAbility,
+                source: Some(obs_ref),
+                program: ProgramRef {
+                    card: OBS.to_string(),
+                    ability: Some(ability_id),
+                },
+                targets: Vec::new(),
+            },
+            instruction: 0,
+            targets_checked: false,
+        };
+        assert!(intervening_condition_holds(&state_true, &catalog, &entry).unwrap());
+
+        // 3. True at trigger time, then FALSE before resolution -> must fizzle per CR 603.4.
+        state_true.player_mut(A).unwrap().life = 9;
+        assert!(!intervening_condition_holds(&state_true, &catalog, &entry).unwrap());
     }
 }

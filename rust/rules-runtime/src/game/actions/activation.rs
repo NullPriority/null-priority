@@ -99,6 +99,7 @@ pub(super) fn intrinsic_mana_spec(basic: BasicLandType) -> ActivationSpec {
             tap_source: true,
             sacrifice_source: false,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -134,6 +135,7 @@ fn matches_intrinsic_mana_ability(
                     && activation.cost.tap_source
                     && !activation.cost.sacrifice_source
                     && !activation.cost.exile_source
+                    && !activation.cost.discard_source
                     && !activation.cost.costs_mana()
                     && !activation.cost.has_non_mana_payment()
                     && activation.requirements.is_empty()
@@ -859,6 +861,17 @@ pub(super) fn available(
                         | ActivationAccess::GraveyardOwner
                         | ActivationAccess::HandOwner
                 ))
+        {
+            return Ok(false);
+        }
+        // `discard_source` requires schema-v6, `ActivationAccess::HandOwner`
+        // (never `CyclingHand`, which implies discard and emits `EventKind::Cycled`),
+        // a stack ability, and no conflicting source cost.
+        if spec.cost.discard_source
+            && (catalog.schema_version() < 6
+                || spec.access != ActivationAccess::HandOwner
+                || !matches!(spec.result, ActivationResult::Stack)
+                || spec.cost.exile_source)
         {
             return Ok(false);
         }
@@ -2150,10 +2163,36 @@ fn commit_source_departure(
     demand: &DepartureDemand,
 ) -> Result<Option<PaidObjectCost>, Error> {
     let cycling = spec.access == ActivationAccess::CyclingHand;
+    let discarding = spec.cost.discard_source;
     let exiling = spec.cost.exile_source;
     let sacrificing = spec.cost.sacrifice_source;
-    if !sacrificing && !exiling && !cycling {
+    if !sacrificing && !exiling && !cycling && !discarding {
         return Ok(None);
+    }
+    if discarding {
+        if catalog.schema_version() < 6 {
+            return Err(reject(
+                "Discarding the source as a cost requires schema version 6",
+            ));
+        }
+        if cycling || exiling || sacrificing || spec.cost.tap_source {
+            return Err(reject(
+                "Source discard cost cannot combine with cycling, exile, sacrifice, or tap",
+            ));
+        }
+        if spec.access != ActivationAccess::HandOwner
+            || !matches!(spec.result, ActivationResult::Stack)
+        {
+            return Err(reject(
+                "Source discard cost requires a HandOwner stack activation",
+            ));
+        }
+        let card = state.object(source).map_err(Error::from)?;
+        if card.zone != Zone::Hand || card.owner != actor {
+            return Err(reject(
+                "Source discard cost requires the owner's card in hand",
+            ));
+        }
     }
     if exiling {
         if catalog.schema_version() < 6 {
@@ -2161,7 +2200,7 @@ fn commit_source_departure(
                 "Exiling the source as a cost requires schema version 6",
             ));
         }
-        if cycling || sacrificing {
+        if cycling || sacrificing || discarding {
             return Err(reject(
                 "Source exile cost cannot combine with cycling discard or sacrifice",
             ));
@@ -2178,7 +2217,7 @@ fn commit_source_departure(
             ));
         }
     }
-    let (destination, operation) = if cycling {
+    let (destination, operation) = if cycling || discarding {
         (Zone::Graveyard, PaidDepartureKind::Discard)
     } else if exiling {
         (Zone::Exile, PaidDepartureKind::Exile)
@@ -2383,6 +2422,7 @@ fn basic_fixed_mana(
                 if activation.timing == ActivationTiming::Priority
                     && activation.cost.tap_source
                     && !activation.cost.sacrifice_source
+                    && !activation.cost.discard_source
                     && !activation.cost.costs_mana()
                     && !activation.cost.has_non_mana_payment()
                     && activation.requirements.is_empty()
@@ -2766,6 +2806,7 @@ mod tests {
                 tap_source: false,
                 sacrifice_source: false,
                 exile_source: false,
+                discard_source: false,
                 life_payment: 0,
                 loyalty_delta: Some(delta),
                 crew_power: None,
@@ -3077,6 +3118,7 @@ mod tests {
                             tap_source: true,
                             sacrifice_source: false,
                             exile_source: false,
+                            discard_source: false,
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,
@@ -3721,6 +3763,7 @@ mod tests {
                     tap_source: false,
                     sacrifice_source: false,
                     exile_source: true,
+                    discard_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
@@ -3858,6 +3901,250 @@ mod tests {
             assert_eq!(departure.before.origin, Zone::Graveyard);
             assert_eq!(departure.destination, Zone::Exile);
         }
+    }
+
+    #[test]
+    fn hand_discard_source_moves_to_graveyard_without_cycling_or_repeat() {
+        use crate::game::artifacts::{
+            CardDefinition, CardProvenance, fixture_ability, fixture_catalog, fixture_catalog_v6,
+        };
+        use crate::game::events::paid_departure;
+        use crate::game::state::{FixtureCard, GameConfig, ObjectKind};
+
+        let card_id = "95000000-0000-0000-0000-000000000099";
+        let spec = ActivationSpec {
+            access: ActivationAccess::HandOwner,
+            timing: ActivationTiming::Priority,
+            cost: ActivationCost {
+                mana: zero_mana(),
+                tap_source: false,
+                sacrifice_source: false,
+                exile_source: false,
+                discard_source: true,
+                life_payment: 0,
+                loyalty_delta: None,
+                crew_power: None,
+                energy_payment: 0,
+                selected_cost: None,
+                station: None,
+            },
+            result: ActivationResult::Stack,
+            spend_restriction: None,
+            requirements: ActivationRequirements::default(),
+        };
+        assert!(spec.validate_for_version(None, 6).is_ok());
+        let ability = fixture_ability(
+            format!("{card_id}:hand-discard"),
+            AbilityKind::Activated {
+                activation: spec.clone(),
+            },
+            Vec::new(),
+            vec![crate::game::artifacts::Operation::Draw { amount: 1 }],
+        );
+        let def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: card_id.into(),
+            name: "Reinforce Channel Fixture".into(),
+            card_types: vec![CardType::Creature],
+            world: false,
+            legendary: false,
+            snow: false,
+            basic: false,
+            token: false,
+            subtypes: vec!["elemental".into()],
+            power: Some(1),
+            toughness: Some(1),
+            keywords: Vec::new(),
+            color_identity: vec![ManaColor::Red],
+            colors: vec![ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![
+                fixture_ability(
+                    format!("{card_id}:fixture:spell"),
+                    AbilityKind::Spell,
+                    Vec::new(),
+                    Vec::new(),
+                ),
+                ability.clone(),
+            ],
+            source: CardProvenance {
+                oracle_source_hash: "a".repeat(64),
+                rulings_source_hash: "b".repeat(64),
+                card_program_fingerprint: "c".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let mut v3_def = def.clone();
+        v3_def.abilities.retain(|a| a.id != ability.id);
+        let v6 = fixture_catalog_v6(vec![def]).expect("v6 catalog");
+        let v3 = fixture_catalog(vec![v3_def]).expect("v3 catalog");
+        let ctx = PriorityContext {
+            is_active_player: true,
+            in_main_phase: true,
+            stack_is_empty: true,
+        };
+        let empty_selection = Selection { choices: Vec::new() };
+        let mut state = State::empty(
+            "hand-discard-source".into(),
+            1,
+            SeatId(0),
+            GameConfig::default(),
+            [("p0".into(), 20), ("p1".into(), 20)],
+        )
+        .expect("empty state");
+        let hand_card = state
+            .insert_card(
+                FixtureCard {
+                    definition: card_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                },
+                ObjectKind::Card,
+            )
+            .expect("insert hand card");
+        let p0 = live_player(&state, SeatId(0)).unwrap().clone();
+        let p1 = live_player(&state, SeatId(1)).unwrap().clone();
+        let card_ref = state.object(hand_card).unwrap().clone();
+
+        assert!(available(&state, &v6, &p0, &card_ref, &spec, &ability.id, Some(ctx)).unwrap());
+        assert!(!available(&state, &v6, &p1, &card_ref, &spec, &ability.id, Some(ctx)).unwrap());
+        assert!(!available(&state, &v3, &p0, &card_ref, &spec, &ability.id, Some(ctx)).unwrap());
+
+        let mut cycling_discard = spec.clone();
+        cycling_discard.access = ActivationAccess::CyclingHand;
+        let mut exile_and_discard = spec.clone();
+        exile_and_discard.cost.exile_source = true;
+        let mut sac_and_discard = spec.clone();
+        sac_and_discard.cost.sacrifice_source = true;
+        let mut tap_and_discard = spec.clone();
+        tap_and_discard.cost.tap_source = true;
+        let mut mana_discard = spec.clone();
+        mana_discard.result = ActivationResult::Mana(ManaOutput::FixedBundle([0, 0, 0, 1, 0, 0]));
+        for bad in [
+            &cycling_discard,
+            &exile_and_discard,
+            &sac_and_discard,
+            &tap_and_discard,
+            &mana_discard,
+        ] {
+            assert!(!available(&state, &v6, &p0, &card_ref, bad, &ability.id, Some(ctx)).unwrap());
+            assert!(
+                commit_source_departure(
+                    &mut state,
+                    &v6,
+                    SeatId(0),
+                    hand_card,
+                    &ability,
+                    bad,
+                    &DepartureDemand::default(),
+                )
+                .is_err()
+            );
+        }
+        assert!(
+            commit_source_departure(
+                &mut state,
+                &v3,
+                SeatId(0),
+                hand_card,
+                &ability,
+                &spec,
+                &DepartureDemand::default(),
+            )
+            .is_err()
+        );
+
+        let outcome = activate_stack(
+            &mut state,
+            &v6,
+            SeatId(0),
+            hand_card,
+            card_id.into(),
+            &ability,
+            &spec,
+            &empty_selection,
+        )
+        .expect("hand discard_source activation succeeds");
+        assert_eq!(state.objects_in(SeatId(0), Zone::Hand).len(), 0);
+        assert_eq!(state.objects_in(SeatId(0), Zone::Graveyard).len(), 1);
+        assert!(
+            !outcome
+                .events
+                .iter()
+                .any(|event| matches!(event, EventKind::Cycled { .. })),
+            "HandOwner discard_source must never emit EventKind::Cycled"
+        );
+        assert!(
+            outcome
+                .events
+                .iter()
+                .any(|event| matches!(event, EventKind::AbilityActivated { .. })),
+            "HandOwner discard_source must emit EventKind::AbilityActivated"
+        );
+        let paid = outcome.paid_cost.expect("paid cost receipt created");
+        let source_payment = paid.source_payment.expect("discard source receipt preserved");
+        assert_eq!(source_payment.slot, CostSlotId::SOURCE);
+        assert_eq!(source_payment.occurrence, 0);
+        assert_eq!(source_payment.object, hand_card);
+        assert!(!source_payment.tap_paid);
+        let departure = paid_departure(
+            &state,
+            hand_card,
+            source_payment.departure_event,
+            SeatId(0),
+            &ability.id,
+            CostSlotId::SOURCE,
+            PaidDepartureKind::Discard,
+        )
+        .expect("authoritative discard departure receipt recorded");
+        assert_eq!(departure.before.origin, Zone::Hand);
+        assert_eq!(departure.destination, Zone::Graveyard);
+
+        // Second activation from graveyard must fail closed (no infinite repeat).
+        let gy_card = state
+            .card(state.objects_in(SeatId(0), Zone::Graveyard)[0])
+            .unwrap()
+            .reference();
+        let p0_after = live_player(&state, SeatId(0)).unwrap();
+        let card_after = state.object(gy_card).unwrap();
+        assert!(!available(&state, &v6, p0_after, card_after, &spec, &ability.id, Some(ctx)).unwrap());
+        assert!(lookup_activation(&state, &v6, SeatId(0), gy_card, &ability.id, ctx).is_err());
+        assert!(
+            commit_source_departure(
+                &mut state,
+                &v6,
+                SeatId(0),
+                gy_card,
+                &ability,
+                &spec,
+                &DepartureDemand::default(),
+            )
+            .is_err()
+        );
+        assert!(
+            activate_stack(
+                &mut state,
+                &v6,
+                SeatId(0),
+                gy_card,
+                card_id.into(),
+                &ability,
+                &spec,
+                &empty_selection,
+            )
+            .is_err()
+        );
+        // Stale pre-discard ObjectRef also fails closed.
+        assert!(lookup_activation(&state, &v6, SeatId(0), hand_card, &ability.id, ctx).is_err());
     }
 
     #[test]
@@ -4754,6 +5041,7 @@ mod tests {
                 tap_source,
                 sacrifice_source: false,
                 exile_source: false,
+                discard_source: false,
                 life_payment: 0,
                 loyalty_delta: None,
                 crew_power: None,

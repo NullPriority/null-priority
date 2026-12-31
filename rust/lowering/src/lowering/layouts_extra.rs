@@ -1355,6 +1355,7 @@ pub fn build_class_level_activation_spec(
             tap_source: false,
             sacrifice_source: false,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,

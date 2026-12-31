@@ -533,6 +533,7 @@ pub(crate) fn try_lower_w8_mana_condition(
                 tap_source,
                 sacrifice_source: false,
                 exile_source: false,
+                discard_source: false,
                 life_payment: spec.life_payment,
                 loyalty_delta: None,
                 crew_power: None,

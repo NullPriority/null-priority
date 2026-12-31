@@ -242,6 +242,71 @@ fn reject_granted_ability_fragments_fail_closed(
     )))
 }
 
+fn parse_target_group_slot_ref(
+    raw: &str,
+    ability: &crate::lowering::input::AbilityIR,
+    targets: &[TargetRequirement],
+) -> Option<u8> {
+    let rest = raw.strip_prefix("$target_group.")?;
+    let (group_id, member_str) = rest.split_once('.')?;
+    if group_id.is_empty() || member_str != "0" {
+        return None;
+    }
+    let groups = ability
+        .target_schema
+        .as_ref()
+        .and_then(Value::as_object)
+        .and_then(|schema| schema.get("groups"))
+        .and_then(Value::as_array)?;
+    if groups.len() != targets.len() {
+        return None;
+    }
+    let (idx, group_val) = groups.iter().enumerate().find(|(_, group)| {
+        group
+            .as_object()
+            .and_then(|g| g.get("id"))
+            .and_then(Value::as_str)
+            == Some(group_id)
+    })?;
+    let group_obj = group_val.as_object()?;
+    let single_mandatory_member = match (
+        group_obj.get("count").and_then(Value::as_u64),
+        group_obj.get("min").and_then(Value::as_u64),
+        group_obj.get("max").and_then(Value::as_u64),
+    ) {
+        (Some(1), None, None) => true,
+        (None, Some(1), Some(1)) => true,
+        _ => false,
+    };
+    if !single_mandatory_member {
+        return None;
+    }
+    u8::try_from(idx).ok()
+}
+
+fn build_modifier_with_abilities_and_removals(
+    power: i32,
+    toughness: i32,
+    keywords: Vec<Keyword>,
+    remove_keywords: Vec<Keyword>,
+    granted_abilities: Vec<GrantedAbility>,
+) -> LoweringResult<Modifier> {
+    let modifier = Modifier {
+        granted_abilities,
+        power,
+        toughness,
+        keywords,
+        remove_keywords,
+        protection: Vec::new(),
+    };
+    if !modifier.is_valid() {
+        return Err(err(
+            "modifier must change stats, grant unique keywords, remove unique keywords, or grant valid abilities",
+        ));
+    }
+    Ok(modifier)
+}
+
 fn lower_target_or_source_modifier_base(
     ctx: &LoweringContext<'_>,
     map: &Map<String, Value>,
@@ -313,7 +378,10 @@ fn lower_target_or_source_modifier_base(
     }
 
     let target_slot = if ctx.schema_version >= 6 {
-        match parse_target_slot_ref(card) {
+        match parse_target_slot_ref(card).or_else(|| {
+            ctx.current_ability
+                .and_then(|ab| parse_target_group_slot_ref(card, ab, targets))
+        }) {
             Some(slot) if usize::from(slot) < targets.len() => slot,
             _ => {
                 return Err(err(
@@ -727,6 +795,7 @@ fn lower_source_modifier_base(
         "ability_fragments",
         "exclude_source",
         "printed_only",
+        "remove_keywords",
         "schema_version",
     ];
     for key in map.keys() {
@@ -804,8 +873,16 @@ fn lower_source_modifier_base(
         return Err(err("source modifier cannot carry unsupported targets"));
     }
     let keywords = optional_modifier_keywords(map, ctx.schema_version)?;
-    let allow_omitted_stats =
-        ctx.schema_version >= 6 && (!keywords.is_empty() || !granted_abilities.is_empty());
+    let remove_keywords = if ctx.schema_version >= 6 {
+        match map.get("remove_keywords") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(value) => lower_modifier_keywords(value, ctx.schema_version)?,
+        }
+    } else {
+        Vec::new()
+    };
+    let allow_omitted_stats = ctx.schema_version >= 6
+        && (!keywords.is_empty() || !remove_keywords.is_empty() || !granted_abilities.is_empty());
     let power = match map.get("power") {
         None | Some(Value::Null) if allow_omitted_stats => 0,
         Some(v) => as_i32(v).ok_or_else(|| err("field `power` must be an i32 integer"))?,
@@ -816,7 +893,13 @@ fn lower_source_modifier_base(
         Some(v) => as_i32(v).ok_or_else(|| err("field `toughness` must be an i32 integer"))?,
         None => return Err(err("missing required field `toughness`")),
     };
-    let modifier = build_modifier_with_abilities(power, toughness, keywords, granted_abilities)?;
+    let modifier = build_modifier_with_abilities_and_removals(
+        power,
+        toughness,
+        keywords,
+        remove_keywords,
+        granted_abilities,
+    )?;
     if is_bound_attacker {
         Ok(Operation::ModifyBoundAttacker { modifier })
     } else {
@@ -1618,6 +1701,206 @@ mod tests {
             )
             .is_err(),
             "v6 selection modifier referencing $target must fail closed"
+        );
+    }
+
+    #[test]
+    fn lower_target_modifier_resolves_single_mandatory_target_group_slots() {
+        let eff_plus = json!({
+            "op": "modify_stats_until_end_of_turn",
+            "card": "$target_group.clause_0.0",
+            "power": 4,
+            "toughness": 0
+        });
+        let eff_minus = json!({
+            "op": "modify_stats_until_end_of_turn",
+            "card": "$target_group.clause_1.0",
+            "power": -4,
+            "toughness": 0
+        });
+        let (record, mut program) = make_modifier_ctx(
+            "resolve",
+            "stack",
+            vec!["continuous.resolution.fixed_characteristics_until_end_of_turn"],
+            eff_plus.clone(),
+        );
+        program.abilities[0].target_schema = Some(json!({
+            "globally_distinct": true,
+            "groups": [
+                { "id": "clause_0", "categories": ["permanent"], "min": 1, "max": 1, "types_any": ["creature"], "zones": ["battlefield"] },
+                { "id": "clause_1", "categories": ["permanent"], "min": 1, "max": 1, "types_any": ["creature"], "zones": ["battlefield"] }
+            ]
+        }));
+        let two_targets = vec![
+            TargetRequirement::Object { predicate: ObjectPredicate::default() },
+            TargetRequirement::Object { predicate: ObjectPredicate::default() },
+        ];
+        let v6_base = LoweringContext::new(&record, &program, 6);
+        let v6_ctx = v6_base.for_ability(&program.abilities[0]).unwrap();
+        let mut derivatives = Vec::new();
+
+        match lower_target_or_source_modifier_base(
+            &v6_ctx,
+            eff_plus.as_object().unwrap(),
+            &two_targets,
+            &mut derivatives,
+        )
+        .expect("clause_0.0 should lower to target slot 0")
+        {
+            Operation::ModifyTarget { target: 0, modifier, condition: None } => {
+                assert_eq!((modifier.power, modifier.toughness), (4, 0));
+            }
+            other => panic!("expected ModifyTarget slot 0, got {other:?}"),
+        }
+
+        match lower_target_or_source_modifier_base(
+            &v6_ctx,
+            eff_minus.as_object().unwrap(),
+            &two_targets,
+            &mut derivatives,
+        )
+        .expect("clause_1.0 should lower to target slot 1")
+        {
+            Operation::ModifyTarget { target: 1, modifier, condition: None } => {
+                assert_eq!((modifier.power, modifier.toughness), (-4, 0));
+            }
+            other => panic!("expected ModifyTarget slot 1, got {other:?}"),
+        }
+
+        // Reject invalid member index, missing group id, optional group, and multi-member group.
+        for bad_card in ["$target_group.clause_0.1", "$target_group.missing.0"] {
+            let bad = json!({
+                "op": "modify_stats_until_end_of_turn",
+                "card": bad_card,
+                "power": 1,
+                "toughness": 1
+            });
+            assert!(
+                lower_target_or_source_modifier_base(
+                    &v6_ctx,
+                    bad.as_object().unwrap(),
+                    &two_targets,
+                    &mut derivatives,
+                )
+                .is_err(),
+                "expected rejection for {bad_card}"
+            );
+        }
+
+        // Mismatched targets length must reject.
+        assert!(
+            lower_target_or_source_modifier_base(
+                &v6_ctx,
+                eff_plus.as_object().unwrap(),
+                &one_creature_target(),
+                &mut derivatives,
+            )
+            .is_err(),
+            "groups.len() != targets.len() must fail closed"
+        );
+
+        // Optional (min: 0) group must fail closed.
+        let mut opt_program = program.clone();
+        opt_program.abilities[0].target_schema = Some(json!({
+            "groups": [
+                { "id": "clause_0", "categories": ["permanent"], "min": 0, "max": 1, "types_any": ["creature"], "zones": ["battlefield"] }
+            ]
+        }));
+        let opt_base = LoweringContext::new(&record, &opt_program, 6);
+        let opt_ctx = opt_base.for_ability(&opt_program.abilities[0]).unwrap();
+        assert!(
+            lower_target_or_source_modifier_base(
+                &opt_ctx,
+                eff_plus.as_object().unwrap(),
+                &one_creature_target(),
+                &mut derivatives,
+            )
+            .is_err(),
+            "optional min:0 group must fail closed"
+        );
+
+        // `count: 1` group (e.g. fused spells) should lower cleanly.
+        let mut count_program = program.clone();
+        count_program.abilities[0].target_schema = Some(json!({
+            "groups": [
+                { "id": "target_0", "categories": ["permanent"], "count": 1, "types_any": ["creature"], "zones": ["battlefield"] }
+            ]
+        }));
+        let count_eff = json!({
+            "op": "modify_stats_until_end_of_turn",
+            "card": "$target_group.target_0.0",
+            "power": 2,
+            "toughness": 4
+        });
+        let count_base = LoweringContext::new(&record, &count_program, 6);
+        let count_ctx = count_base.for_ability(&count_program.abilities[0]).unwrap();
+        assert!(matches!(
+            lower_target_or_source_modifier_base(
+                &count_ctx,
+                count_eff.as_object().unwrap(),
+                &one_creature_target(),
+                &mut derivatives,
+            )
+            .expect("count:1 target_0.0 should lower to slot 0"),
+            Operation::ModifyTarget { target: 0, .. }
+        ));
+    }
+
+    #[test]
+    fn lower_source_modifier_wires_bound_attacker_remove_keywords() {
+        let effect = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$event.permanent_object",
+            "keywords": [],
+            "remove_keywords": ["Flying"],
+            "power": 0,
+            "toughness": 0,
+            "schema_version": 11
+        });
+        let (record, program) = make_modifier_ctx(
+            "creature.attacks",
+            "battlefield",
+            vec![
+                "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                "continuous.resolution.fixed_keyword_removal",
+                "resolution.event_object.attack_characteristics",
+            ],
+            effect.clone(),
+        );
+        let base = LoweringContext::new(&record, &program, 6);
+        let ctx = base.for_ability(&program.abilities[0]).unwrap();
+        let mut derivatives = Vec::new();
+        match lower_source_modifier_base(
+            &ctx,
+            effect.as_object().unwrap(),
+            &[],
+            &mut derivatives,
+        )
+        .expect("bound attacker remove_keywords should lower to ModifyBoundAttacker")
+        {
+            Operation::ModifyBoundAttacker { modifier } => {
+                assert_eq!(modifier.power, 0);
+                assert_eq!(modifier.toughness, 0);
+                assert!(modifier.keywords.is_empty());
+                assert_eq!(modifier.remove_keywords, vec![Keyword::Flying]);
+            }
+            other => panic!("expected ModifyBoundAttacker, got {other:?}"),
+        }
+
+        // Duplicate remove_keywords must fail closed.
+        let dup = json!({
+            "op": "apply_source_characteristics_until_end_of_turn",
+            "card": "$event.permanent_object",
+            "keywords": [],
+            "remove_keywords": ["Flying", "Flying"],
+            "power": 0,
+            "toughness": 0,
+            "schema_version": 11
+        });
+        assert!(
+            lower_source_modifier_base(&ctx, dup.as_object().unwrap(), &[], &mut derivatives)
+                .is_err(),
+            "duplicate remove_keywords must fail closed"
         );
     }
 }

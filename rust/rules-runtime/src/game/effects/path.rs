@@ -363,6 +363,17 @@ fn declared_cast_cost(
             }
             Ok(declaration.kicker_paid)
         }
+        "bargain" => {
+            if declaration.bargain_sacrifice.is_none() {
+                return Ok(false);
+            }
+            if instance_id.is_some() {
+                return Err(unsupported(
+                    "declared cast bargain instance_id requires ability CostSpec lookup in effects/path.rs",
+                ));
+            }
+            Ok(true)
+        }
         "addon" | "repeatable_addon" => match instance_id {
             None => Ok(declaration.addons.iter().any(|addon| addon.repetitions > 0)),
             Some(raw) => {

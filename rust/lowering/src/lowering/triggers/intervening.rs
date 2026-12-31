@@ -8,7 +8,7 @@ use _np_rules_native::game::events::{Cardinality, InterveningCondition, SourceRo
 use _np_rules_native::game::scheduler::Step;
 use _np_rules_native::game::state::Zone;
 use serde_json::{Map, Value};
-use super::super::context::{LoweringResult, exact_keys as has_exact_keys};
+use super::super::context::{LoweringResult, card_type_from_name, exact_keys as has_exact_keys};
 use super::super::predicates::lower_object_predicate_ext;
 use super::super::quantities::lower_public_query;
 
@@ -38,6 +38,146 @@ const SOURCE_COUNTER_CONDITION_KEYS: &[&str] =
     &["kind", "amount", "counter_name", "schema_version"];
 
 const PREVIOUS_TURN_SPELL_KEYS: &[&str] = &["field", "mode", "op", "value"];
+
+const HISTORY_CONDITION_KEYS: &[&str] = &[
+    "kind",
+    "amount",
+    "counter_name",
+    "history_query",
+    "schema_version",
+];
+
+const HISTORY_QUERY_KEYS: &[&str] = &[
+    "event",
+    "excluded_types",
+    "reduction",
+    "relation",
+    "schema_version",
+    "types_all",
+    "types_any",
+];
+
+const HISTORY_QUERY_KEYS_WITH_ORIGIN: &[&str] = &[
+    "event",
+    "excluded_types",
+    "origin",
+    "reduction",
+    "relation",
+    "schema_version",
+    "types_all",
+    "types_any",
+];
+
+fn parse_history_card_types(raw: &Value) -> Option<Vec<CardType>> {
+    let arr = raw.as_array()?;
+    let mut out = Vec::with_capacity(arr.len());
+    for item in arr {
+        let name = item.as_str()?;
+        out.push(card_type_from_name(name)?);
+    }
+    Some(out)
+}
+
+/// Lowers `history_count_at_least` / `history_count_at_most` (sv=8) envelopes
+/// whose underlying `TurnMetric` is already implemented and evaluated natively
+/// (`CardsArrivedGraveyard` including `origin: null` descend shapes, and
+/// `CardsDiscarded`). Fails closed on any unsupported event, reduction, scope,
+/// or non-empty `excluded_types`.
+pub(super) fn lower_step_history_intervening(
+    schema_version: u16,
+    node: &Value,
+) -> Option<InterveningCondition> {
+    if schema_version < 6 {
+        return None;
+    }
+    let raw = fixed_public_condition(node, HISTORY_CONDITION_KEYS)?;
+    if exact_i32_value(raw.get("schema_version")?) != Some(8) {
+        return None;
+    }
+    let kind = raw.get("kind")?.as_str()?;
+    if !matches!(kind, "history_count_at_least" | "history_count_at_most") {
+        return None;
+    }
+    let amount = exact_nonneg_i32_value(raw.get("amount")?)?;
+    if kind == "history_count_at_least" && amount <= 0 {
+        return None;
+    }
+    let hq = raw.get("history_query")?.as_object()?;
+    let has_origin = if has_exact_keys(hq, HISTORY_QUERY_KEYS) {
+        false
+    } else if has_exact_keys(hq, HISTORY_QUERY_KEYS_WITH_ORIGIN) {
+        if !hq.get("origin")?.is_null() {
+            return None;
+        }
+        true
+    } else {
+        return None;
+    };
+    if exact_nonneg_i32_value(hq.get("schema_version")?)? == 0 {
+        return None;
+    }
+    let excluded_types = hq.get("excluded_types")?.as_array()?;
+    if !excluded_types.is_empty() {
+        return None;
+    }
+    let scope = match hq.get("relation")?.as_str()? {
+        "controller" => ZoneScope::Controller,
+        "opponent" | "opponents" => ZoneScope::Opponent,
+        "any_player" | "all_players" => ZoneScope::AllPlayers,
+        _ => return None,
+    };
+    let event = hq.get("event")?.as_str()?;
+    let reduction = hq.get("reduction")?.as_str()?;
+    let types_all = parse_history_card_types(hq.get("types_all")?)?;
+    let types_any = parse_history_card_types(hq.get("types_any")?)?;
+    let metric = match (event, reduction) {
+        ("card_arrived_graveyard", "count") => TurnMetric::CardsArrivedGraveyard {
+            scope,
+            from_battlefield_only: false,
+            exclude_battlefield_origin: false,
+            types_all,
+            types_any,
+        },
+        ("card_discarded", "count")
+            if !has_origin && types_all.is_empty() && types_any.is_empty() =>
+        {
+            TurnMetric::CardsDiscarded { scope }
+        }
+        _ => return None,
+    };
+    let quantity = QueryQuantity {
+        domain: QueryDomain::TurnHistory(metric),
+        predicate: ObjectPredicate::default(),
+        reduction: QueryReduction::Count,
+    };
+    let condition = if kind == "history_count_at_least" {
+        PublicCondition::QuantityAtLeast {
+            subject: ConditionSubject::Source,
+            quantity,
+            minimum: amount,
+        }
+    } else {
+        PublicCondition::QuantityAtMost {
+            quantity,
+            maximum: amount,
+        }
+    };
+    condition.validate_stable().ok()?;
+    let ic = InterveningCondition::Public { condition };
+    let sub = Subscription {
+        source: SourceRoster::Battlefield,
+        timing: Timing::Step {
+            step: Step::End,
+            player: StepPlayer::Controller(PlayerRelation::Controller),
+            only_first_postcombat_main: false,
+        },
+        cardinality: Cardinality::EachMember,
+        limit: None,
+        intervening: Some(ic.clone()),
+    };
+    sub.validate().ok()?;
+    Some(ic)
+}
 
 pub(super) fn fixed_public_condition<'a>(node: &'a Value, keys: &[&str]) -> Option<&'a Map<String, Value>> {
     let map = node.as_object()?;
@@ -483,5 +623,230 @@ mod tests {
             "condition": {},
         });
         assert_eq!(lower_fixed_public_intervening(6, &wrong_op), None);
+    }
+
+    #[test]
+    fn lowers_descend_card_arrived_graveyard_and_card_discarded_history_intervening() {
+        let descend = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "history_count_at_least",
+                "amount": 1,
+                "counter_name": null,
+                "history_query": {
+                    "event": "card_arrived_graveyard",
+                    "excluded_types": [],
+                    "origin": null,
+                    "reduction": "count",
+                    "relation": "controller",
+                    "schema_version": 2,
+                    "types_all": [],
+                    "types_any": [
+                        "artifact",
+                        "battle",
+                        "creature",
+                        "enchantment",
+                        "land",
+                        "planeswalker",
+                    ],
+                },
+                "schema_version": 8,
+            },
+        });
+        assert_eq!(
+            lower_step_history_intervening(6, &descend),
+            Some(InterveningCondition::Public {
+                condition: PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::CardsArrivedGraveyard {
+                            scope: ZoneScope::Controller,
+                            from_battlefield_only: false,
+                            exclude_battlefield_origin: false,
+                            types_all: vec![],
+                            types_any: vec![
+                                CardType::Artifact,
+                                CardType::Battle,
+                                CardType::Creature,
+                                CardType::Enchantment,
+                                CardType::Land,
+                                CardType::Planeswalker,
+                            ],
+                        }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    minimum: 1,
+                },
+            })
+        );
+        assert_eq!(lower_step_history_intervening(5, &descend), None);
+
+        let discard_any = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "history_count_at_least",
+                "amount": 1,
+                "counter_name": null,
+                "history_query": {
+                    "event": "card_discarded",
+                    "excluded_types": [],
+                    "reduction": "count",
+                    "relation": "any_player",
+                    "schema_version": 1,
+                    "types_all": [],
+                    "types_any": [],
+                },
+                "schema_version": 8,
+            },
+        });
+        assert_eq!(
+            lower_step_history_intervening(6, &discard_any),
+            Some(InterveningCondition::Public {
+                condition: PublicCondition::QuantityAtLeast {
+                    subject: ConditionSubject::Source,
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::CardsDiscarded {
+                            scope: ZoneScope::AllPlayers,
+                        }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    minimum: 1,
+                },
+            })
+        );
+
+        let no_discard = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "history_count_at_most",
+                "amount": 0,
+                "counter_name": null,
+                "history_query": {
+                    "event": "card_discarded",
+                    "excluded_types": [],
+                    "reduction": "count",
+                    "relation": "controller",
+                    "schema_version": 1,
+                    "types_all": [],
+                    "types_any": [],
+                },
+                "schema_version": 8,
+            },
+        });
+        assert_eq!(
+            lower_step_history_intervening(6, &no_discard),
+            Some(InterveningCondition::Public {
+                condition: PublicCondition::QuantityAtMost {
+                    quantity: QueryQuantity {
+                        domain: QueryDomain::TurnHistory(TurnMetric::CardsDiscarded {
+                            scope: ZoneScope::Controller,
+                        }),
+                        predicate: ObjectPredicate::default(),
+                        reduction: QueryReduction::Count,
+                    },
+                    maximum: 0,
+                },
+            })
+        );
+    }
+
+    #[test]
+    fn rejects_invalid_step_history_intervening_shapes() {
+        let non_null_origin = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "history_count_at_least",
+                "amount": 1,
+                "counter_name": null,
+                "history_query": {
+                    "event": "card_arrived_graveyard",
+                    "excluded_types": [],
+                    "origin": "battlefield",
+                    "reduction": "count",
+                    "relation": "controller",
+                    "schema_version": 2,
+                    "types_all": [],
+                    "types_any": ["creature"],
+                },
+                "schema_version": 8,
+            },
+        });
+        assert_eq!(lower_step_history_intervening(6, &non_null_origin), None);
+
+        let unknown_event = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "history_count_at_least",
+                "amount": 1,
+                "counter_name": null,
+                "history_query": {
+                    "event": "card_arrived_exile",
+                    "excluded_types": [],
+                    "reduction": "count",
+                    "relation": "any_player",
+                    "schema_version": 1,
+                    "types_all": [],
+                    "types_any": [],
+                },
+                "schema_version": 8,
+            },
+        });
+        assert_eq!(lower_step_history_intervening(6, &unknown_event), None);
+
+        let max_player_amount = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "history_count_at_least",
+                "amount": 4,
+                "counter_name": null,
+                "history_query": {
+                    "event": "player_lost_life",
+                    "excluded_types": [],
+                    "reduction": "max_player_amount",
+                    "relation": "any_player",
+                    "schema_version": 1,
+                    "types_all": [],
+                    "types_any": [],
+                },
+                "schema_version": 8,
+            },
+        });
+        assert_eq!(lower_step_history_intervening(6, &max_player_amount), None);
+
+        let zero_at_least = json!({
+            "field": "fixed_public_state_condition",
+            "op": "truthy",
+            "value": true,
+            "condition": {
+                "kind": "history_count_at_least",
+                "amount": 0,
+                "counter_name": null,
+                "history_query": {
+                    "event": "card_discarded",
+                    "excluded_types": [],
+                    "reduction": "count",
+                    "relation": "controller",
+                    "schema_version": 1,
+                    "types_all": [],
+                    "types_any": [],
+                },
+                "schema_version": 8,
+            },
+        });
+        assert_eq!(lower_step_history_intervening(6, &zero_at_least), None);
     }
 }

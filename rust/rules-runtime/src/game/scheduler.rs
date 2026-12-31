@@ -22,6 +22,7 @@ pub(crate) mod types;
 mod yield_lifetime;
 pub use yield_lifetime::PriorityOpportunityFacts;
 pub(crate) use yield_lifetime::LIMIT_SLOTS as YIELD_LIMIT_SLOTS;
+pub(crate) use execution::read_ahead_allows_chapter_trigger;
 pub(crate) use policies::{ActiveYieldView, active_yield_for_seat, priority_auto_pass_empty};
 
 pub use departed_turns::{DepartedTurnBoundary, TurnDeparture, has_departed_turn_visit_after};

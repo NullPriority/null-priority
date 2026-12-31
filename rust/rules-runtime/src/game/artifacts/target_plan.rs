@@ -86,6 +86,35 @@ fn unique_destruction_batch_slots(body: &[Operation]) -> Option<usize> {
     Some(body.len().min(MAX_DESTRUCTION_BATCH_TARGETS))
 }
 
+fn distinct_clause_target_limit(ops: &[Operation]) -> Option<usize> {
+    if ops.len() < 2 {
+        return None;
+    }
+    let mut seen = Vec::with_capacity(ops.len());
+    for op in ops {
+        let slot = match op {
+            Operation::ModifyTarget { .. }
+            | Operation::Destroy { .. }
+            | Operation::Damage { .. }
+            | Operation::CounterStackTarget { .. } => op.target_slot()?,
+            Operation::DestructionBatch { batch } => match batch.recipients {
+                RecipientRef::AnnouncedTarget { slot } => usize::from(slot),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        if !seen.contains(&slot) {
+            seen.push(slot);
+        }
+    }
+    seen.sort_unstable();
+    let count = seen.len();
+    (count >= 2
+        && count <= MAX_SIMPLE_MULTI_TARGETS
+        && seen.iter().enumerate().all(|(idx, slot)| *slot == idx))
+    .then_some(count)
+}
+
 fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> Option<usize> {
     instructions.iter().find_map(|operation| match operation {
         Operation::ReanimateTargets { targets: slots, .. }
@@ -108,7 +137,9 @@ fn multi_target_limit_inner(instructions: &[Operation], remaining_depth: u8) -> 
         {
             Some(body.len().min(MAX_SIMPLE_MULTI_TARGETS))
         }
-        Operation::Sequence { body } => unique_destruction_batch_slots(body),
+        Operation::Sequence { body } => {
+            unique_destruction_batch_slots(body).or_else(|| distinct_clause_target_limit(body))
+        }
         Operation::OptionalControlled { optional } if remaining_depth > 0 => {
             multi_target_limit_inner(&optional.body, remaining_depth - 1)
         }
@@ -168,9 +199,11 @@ pub(crate) fn multi_target_limit(instructions: &[Operation], version: u16) -> Op
         return None;
     }
     multi_target_limit_inner(instructions, MAX_MULTI_TARGET_DEPTH).or_else(|| {
-        (is_creature_power_damage_pair(instructions)
-            || is_v6_prelude_creature_power_damage_pair(instructions, version))
-        .then_some(2)
+        distinct_clause_target_limit(instructions).or_else(|| {
+            (is_creature_power_damage_pair(instructions)
+                || is_v6_prelude_creature_power_damage_pair(instructions, version))
+            .then_some(2)
+        })
     })
 }
 
@@ -498,5 +531,30 @@ mod tests {
         assert!(target_slots_within_limit(&targets(2), &ops, 6, 4));
         assert!(!target_slots_within_limit(&targets(2), &ops, 5, 4));
         assert!(!target_slots_within_limit(&targets(3), &ops, 6, 4));
+    }
+
+    #[test]
+    fn distinct_clause_target_limit_covers_modify_destroy_counter_damage_pairs() {
+        let maw_of_hell = [
+            Operation::Destroy { target: 0 },
+            Operation::Damage {
+                target: 1,
+                amount: 13,
+            },
+        ];
+        assert_eq!(multi_target_limit(&maw_of_hell, 6), Some(2));
+        assert_eq!(multi_target_limit(&maw_of_hell, 5), None);
+        assert!(target_slots_within_limit(&targets(2), &maw_of_hell, 6, 4));
+        assert!(!target_slots_within_limit(&targets(3), &maw_of_hell, 6, 4));
+
+        let gapped = [
+            Operation::Destroy { target: 0 },
+            Operation::Damage {
+                target: 2,
+                amount: 3,
+            },
+        ];
+        assert_eq!(multi_target_limit(&gapped, 6), None);
+        assert!(!target_slots_within_limit(&targets(3), &gapped, 6, 4));
     }
 }

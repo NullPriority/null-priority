@@ -15,11 +15,13 @@ use serde_json::{Map, Value};
 
 use crate::lowering::context::{
     LoweringResult, err, exact_i32, exact_keys as has_exact_keys, exact_nonempty_str, exact_str,
-    exact_u16, is_version_one, require_v6_version_paren as require_v6,
+    exact_u16, exact_u32, is_version_one, require_v6_version_paren as require_v6,
 };
 use crate::lowering::instructions::modifiers_keywords::stat_switch::require_exact_object;
 use crate::lowering::quantities::lower_public_query;
-use _np_rules_native::game::artifacts::quantity::QueryQuantity;
+use _np_rules_native::game::artifacts::quantity::{
+    AmountArithmetic, QueryQuantity, RoundingMode,
+};
 
 const PUBLIC_QUERY_V1_V3_V4_KEYS: &[&str] = &["coefficient", "kind", "quantity", "schema_version"];
 const PUBLIC_QUERY_V2_KEYS: &[&str] = &[
@@ -117,6 +119,7 @@ pub(crate) enum DynamicStatDelta {
         coefficient: i32,
         binding_id: Option<String>,
         quantity: QueryQuantity,
+        arithmetic: Option<AmountArithmetic>,
     },
     /// `cast_x_effect_amount` (sv=1; e.g. *Unwilling Recruit*, *Belbe's Armor*, *Lavaclaw Reaches*).
     CastX { coefficient: i32 },
@@ -317,6 +320,80 @@ fn parse_scalar_origin(map: &Map<String, Value>) -> LoweringResult<(u16, StatSca
     }
 }
 
+fn parse_query_arithmetic(map: &Map<String, Value>) -> LoweringResult<Option<AmountArithmetic>> {
+    let multiplier = match map.get("multiplier") {
+        None | Some(Value::Null) => 1,
+        Some(v) => exact_i32(v, "multiplier")?,
+    };
+    let offset = match map.get("offset") {
+        None | Some(Value::Null) => 0,
+        Some(v) => exact_i32(v, "amount.offset")?,
+    };
+    let round_down = match map.get("divide_round_down") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(exact_u32(v, "amount.divide_round_down")?),
+    };
+    let round_up = match map.get("divide_round_up") {
+        None | Some(Value::Null) => None,
+        Some(v) => Some(exact_u32(v, "amount.divide_round_up")?),
+    };
+    let (divisor, rounding) = match (round_down, round_up) {
+        (None, None) => (None, None),
+        (Some(d), None) => (Some(d), Some(RoundingMode::Down)),
+        (None, Some(d)) => (Some(d), Some(RoundingMode::Up)),
+        (Some(_), Some(_)) => {
+            return Err(err(
+                "amount cannot specify both divide_round_down and divide_round_up",
+            ));
+        }
+    };
+    let arithmetic = AmountArithmetic {
+        multiplier,
+        offset,
+        divisor,
+        rounding,
+    };
+    if arithmetic.is_identity() {
+        return Ok(None);
+    }
+    arithmetic
+        .validate()
+        .map_err(|validation_err| err(validation_err.to_string()))?;
+    Ok(Some(arithmetic))
+}
+
+fn lower_public_query_with_arithmetic(
+    raw: &Value,
+    schema_version: u16,
+) -> LoweringResult<(QueryQuantity, Option<AmountArithmetic>)> {
+    if let Some(qmap) = raw.as_object() {
+        let is_devotion = matches!(
+            qmap.get("reduction").and_then(Value::as_str),
+            Some("devotion" | "colored_mana_symbols")
+        );
+        if !is_devotion
+            && (qmap.contains_key("multiplier")
+                || qmap.contains_key("offset")
+                || qmap.contains_key("divide_round_down")
+                || qmap.contains_key("divide_round_up"))
+        {
+            let arithmetic = parse_query_arithmetic(qmap)?;
+            let mut stripped = qmap.clone();
+            for key in [
+                "multiplier",
+                "offset",
+                "divide_round_down",
+                "divide_round_up",
+            ] {
+                stripped.remove(key);
+            }
+            let quantity = lower_public_query(&Value::Object(stripped), schema_version)?;
+            return Ok((quantity, arithmetic));
+        }
+    }
+    Ok((lower_public_query(raw, schema_version)?, None))
+}
+
 /// Parse and strictly validate a `power` or `toughness` operand on
 /// `modify_stats_until_end_of_turn` or `apply_source_characteristics_until_end_of_turn`.
 ///
@@ -377,12 +454,14 @@ pub(crate) fn parse_dynamic_stat_delta(
                 }
             };
             let coefficient = exact_i32(&map["coefficient"], "coefficient")?;
-            let quantity = lower_public_query(&map["quantity"], schema_version)?;
+            let (quantity, arithmetic) =
+                lower_public_query_with_arithmetic(&map["quantity"], schema_version)?;
             Ok(DynamicStatDelta::PublicQuery {
                 schema_version: sv,
                 coefficient,
                 binding_id,
                 quantity,
+                arithmetic,
             })
         }
         "cast_x_effect_amount" => {
@@ -518,10 +597,119 @@ mod tests {
                 schema_version: 1,
                 coefficient: 1,
                 binding_id: None,
+                arithmetic: None,
                 ..
             } => {}
             other => panic!("unexpected variant: {other:?}"),
         }
+    }
+
+    #[test]
+    fn dynamic_stat_delta_public_query_preserves_offset_and_rejects_invalid_arithmetic() {
+        let sv7_delta = |literal_name: &str, offset: Value, multiplier: i32| {
+            json!({
+                "coefficient": 1,
+                "kind": "public_query_effect_amount",
+                "quantity": {
+                    "counter_name": null,
+                    "exclude_attached_object": false,
+                    "exclude_source": false,
+                    "literal_name": literal_name,
+                    "mana_colors": [],
+                    "multiplier": multiplier,
+                    "offset": offset,
+                    "query": {
+                        "colors_all": [],
+                        "colors_any": [],
+                        "controller": null,
+                        "exclude_ref": null,
+                        "excluded_types": [],
+                        "include_phased_out": false,
+                        "keywords_all": [],
+                        "known_to_actor": null,
+                        "owner": null,
+                        "subtypes_all": [],
+                        "supertypes_all": [],
+                        "tapped": null,
+                        "token": false,
+                        "types_all": [],
+                        "types_any": [],
+                        "zones": ["graveyard"]
+                    },
+                    "reduction": "object_count",
+                    "schema_version": 7,
+                    "scope": "all_zones"
+                },
+                "schema_version": 1
+            })
+        };
+
+        // Positive offset (Kjeldoran War Cry: +1, Muscle Burst: +3).
+        match parse_dynamic_stat_delta(&sv7_delta("Kjeldoran War Cry", json!(1), 1), 6)
+            .expect("positive offset 1")
+        {
+            DynamicStatDelta::PublicQuery {
+                schema_version: 1,
+                coefficient: 1,
+                binding_id: None,
+                arithmetic:
+                    Some(AmountArithmetic {
+                        multiplier: 1,
+                        offset: 1,
+                        divisor: None,
+                        rounding: None,
+                    }),
+                ..
+            } => {}
+            other => panic!("unexpected variant: {other:?}"),
+        }
+
+        match parse_dynamic_stat_delta(&sv7_delta("Muscle Burst", json!(3), 1), 6)
+            .expect("positive offset 3")
+        {
+            DynamicStatDelta::PublicQuery {
+                arithmetic:
+                    Some(AmountArithmetic {
+                        multiplier: 1,
+                        offset: 3,
+                        divisor: None,
+                        rounding: None,
+                    }),
+                ..
+            } => {}
+            other => panic!("unexpected variant: {other:?}"),
+        }
+
+        // Negative offset is preserved without semantic loss.
+        match parse_dynamic_stat_delta(&sv7_delta("Muscle Burst", json!(-2), 1), 6)
+            .expect("negative offset")
+        {
+            DynamicStatDelta::PublicQuery {
+                arithmetic:
+                    Some(AmountArithmetic {
+                        multiplier: 1,
+                        offset: -2,
+                        divisor: None,
+                        rounding: None,
+                    }),
+                ..
+            } => {}
+            other => panic!("unexpected variant: {other:?}"),
+        }
+
+        // Identity offset (0) with multiplier 1 collapses to None.
+        match parse_dynamic_stat_delta(&sv7_delta("Accumulated Knowledge", json!(0), 1), 6)
+            .expect("zero offset")
+        {
+            DynamicStatDelta::PublicQuery {
+                arithmetic: None, ..
+            } => {}
+            other => panic!("unexpected variant: {other:?}"),
+        }
+
+        // Invalid offset type and zero multiplier fail closed.
+        assert!(parse_dynamic_stat_delta(&sv7_delta("Muscle Burst", json!("bad"), 1), 6).is_err());
+        assert!(parse_dynamic_stat_delta(&sv7_delta("Muscle Burst", json!(3), 0), 6).is_err());
     }
 
     #[test]

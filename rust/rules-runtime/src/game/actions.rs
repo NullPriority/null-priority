@@ -1697,7 +1697,9 @@ pub fn requires_declaration_quote(offer: &Offer) -> bool {
         ) || matches!(
             slot.id.as_str(),
             declaration::X_SLOT | declaration::KICKER_SLOT | modal_targets::MODE_SLOT
-        ) || object_payment::is_slot(&slot.id)
+        ) || declaration::is_conspire_slot(&slot.id)
+            || declaration::is_bargain_slot(&slot.id)
+            || object_payment::is_slot(&slot.id)
             || object_payment::is_modifier_slot(&slot.id)
             || activation::is_crew_slot(&slot.id)
             || slot.id.starts_with("restrict_")
@@ -2129,6 +2131,7 @@ mod intrinsic_mana_offer_tests {
                             tap_source: true,
                             sacrifice_source: false,
                             exile_source: false,
+                            discard_source: false,
                             life_payment: 0,
                             loyalty_delta: None,
                             crew_power: None,

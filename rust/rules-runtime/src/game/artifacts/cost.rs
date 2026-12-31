@@ -30,6 +30,10 @@ pub struct ModeId(pub u16);
 impl CostSlotId {
     /// Reserved for a printed cost paid with the ability's own source.
     pub const SOURCE: Self = Self(u16::MAX);
+    /// Reserved for CR 702.78 Conspire tap payments (distinct from `SOURCE`).
+    pub const CONSPIRE_TAP: Self = Self(u16::MAX - 1);
+    /// Reserved for CR 702.166 Bargain optional sacrifice payments.
+    pub const BARGAIN_SACRIFICE: Self = Self(u16::MAX - 2);
 }
 
 /// Additional object operands only. The owning spell/activation still supplies
@@ -59,6 +63,10 @@ pub struct CostSpec {
     pub escalate: Option<EscalateCostSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub entwine: Option<EntwineCostSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conspire: Vec<ConspireCostSpec>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bargain: Option<BargainCostSpec>,
 }
 
 /// Repeatable modal choice budget attached to a `CostSpec` (e.g., confluences / seasons).
@@ -264,6 +272,60 @@ impl EntwineCostSpec {
             ));
         }
         let _ = checked_mana_cost_value(self.mana)?;
+        Ok(())
+    }
+}
+
+/// Optional Conspire additional cost attached to a `CostSpec` (CR 702.78).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConspireCostSpec {
+    pub instance_id: String,
+}
+
+impl ConspireCostSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.instance_id.trim().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "ConspireCostSpec requires a non-empty instance_id",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Declared Conspire payment binding one `instance_id` to two tapped creatures (CR 702.78).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConspirePayment {
+    pub instance_id: String,
+    pub creatures: [ObjectRef; 2],
+}
+
+/// Optional Bargain additional sacrifice cost attached to a `CostSpec` (CR 702.166).
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct BargainCostSpec {
+    pub instance_id: String,
+}
+
+impl BargainCostSpec {
+    pub const fn requires_v6(&self) -> bool {
+        true
+    }
+
+    pub fn validate(&self) -> Result<(), Error> {
+        if self.instance_id.trim().is_empty() {
+            return Err(Error::new(
+                ErrorCode::InvalidArtifact,
+                "BargainCostSpec requires a non-empty instance_id",
+            ));
+        }
         Ok(())
     }
 }
@@ -1222,6 +1284,14 @@ impl CostSpec {
         self.entwine.is_some()
     }
 
+    pub fn has_conspire(&self) -> bool {
+        !self.conspire.is_empty()
+    }
+
+    pub fn has_bargain(&self) -> bool {
+        self.bargain.is_some()
+    }
+
     pub fn has_convoke(&self) -> bool {
         self.payment_modifiers
             .iter()
@@ -1278,7 +1348,9 @@ impl CostSpec {
             || self.gift.is_some()
             || self.mode_mana_prices.is_some()
             || self.escalate.is_some()
-            || self.entwine.is_some();
+            || self.entwine.is_some()
+            || !self.conspire.is_empty()
+            || self.bargain.is_some();
         let modal_pricing_count = usize::from(self.repeatable_modes.is_some())
             + usize::from(self.mode_mana_prices.is_some())
             + usize::from(self.escalate.is_some())
@@ -1357,6 +1429,19 @@ impl CostSpec {
         if let Some(entwine) = &self.entwine {
             entwine.validate()?;
         }
+        let mut seen_conspire_ids = BTreeSet::new();
+        for conspire in &self.conspire {
+            conspire.validate()?;
+            if !seen_conspire_ids.insert(conspire.instance_id.as_str()) {
+                return Err(Error::new(
+                    ErrorCode::InvalidArtifact,
+                    "Duplicate ConspireCostSpec instance_id on CostSpec",
+                ));
+            }
+        }
+        if let Some(bargain) = &self.bargain {
+            bargain.validate()?;
+        }
         let _ = self.total_object_count()?;
         let life_total = self.checked_life_payment_total()?;
         if life_total > i32::MAX as u32 {
@@ -1392,6 +1477,11 @@ impl CostSpec {
                 .entwine
                 .as_ref()
                 .is_some_and(EntwineCostSpec::requires_v6)
+            || self.conspire.iter().any(ConspireCostSpec::requires_v6)
+            || self
+                .bargain
+                .as_ref()
+                .is_some_and(BargainCostSpec::requires_v6)
             || self.objects.iter().any(ObjectCost::requires_v6)
     }
 
@@ -1511,6 +1601,10 @@ pub struct CostDeclaration {
     pub gift_recipient: Option<SeatId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub alternative_option: Option<u8>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conspire_paid: Vec<ConspirePayment>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bargain_sacrifice: Option<ObjectRef>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -1610,6 +1704,56 @@ impl CostDeclaration {
                 "Additional price choices do not bind the exact object cost slots",
             ));
         }
+        if let Some(bargain_obj) = self.bargain_sacrifice {
+            if !cost.is_some_and(CostSpec::has_bargain) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "bargain_sacrifice requires an authored Bargain cost",
+                ));
+            }
+            if !physical_sources.insert(bargain_obj.id) {
+                return Err(Error::new(
+                    ErrorCode::InvalidSelection,
+                    "bargain_sacrifice cannot reuse a permanent committed to another cost slot",
+                ));
+            }
+        }
+        if !self.conspire_paid.is_empty() {
+            let mut seen_conspire = BTreeSet::new();
+            for payment in &self.conspire_paid {
+                let valid_instance = cost.is_some_and(|spec| {
+                    spec.conspire
+                        .iter()
+                        .any(|entry| entry.instance_id == payment.instance_id)
+                });
+                if !valid_instance {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "conspire_paid names an unauthored Conspire instance_id",
+                    ));
+                }
+                if !seen_conspire.insert(payment.instance_id.as_str()) {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "conspire_paid contains a duplicate instance_id",
+                    ));
+                }
+                if payment.creatures[0].id == payment.creatures[1].id {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Conspire payment requires two distinct creatures",
+                    ));
+                }
+                if !physical_sources.insert(payment.creatures[0].id)
+                    || !physical_sources.insert(payment.creatures[1].id)
+                {
+                    return Err(Error::new(
+                        ErrorCode::InvalidSelection,
+                        "Conspire payment cannot reuse a creature already committed to a cost",
+                    ));
+                }
+            }
+        }
         let modes = self.modes();
         if !modes.is_empty() {
             if let Some(repeatable) = cost.and_then(|spec| spec.repeatable_modes.as_ref()) {
@@ -1663,6 +1807,24 @@ impl CostDeclaration {
         } else {
             &self.declared_modes
         }
+    }
+
+    pub fn is_bargained(&self, instance_id: Option<&str>, cost: Option<&CostSpec>) -> bool {
+        if self.bargain_sacrifice.is_none() {
+            return false;
+        }
+        match instance_id {
+            None => true,
+            Some(id) => cost
+                .and_then(|spec| spec.bargain.as_ref())
+                .is_some_and(|bargain| bargain.instance_id == id),
+        }
+    }
+
+    pub fn conspire_payment(&self, instance_id: &str) -> Option<&ConspirePayment> {
+        self.conspire_paid
+            .iter()
+            .find(|payment| payment.instance_id == instance_id)
     }
 }
 
@@ -1776,6 +1938,14 @@ impl PaidCostReceipt {
         super::ManaColor::ALL.into_iter().filter(|&color| {
             color != super::ManaColor::Colorless && self.mana_spent[color.index()] != 0
         })
+    }
+
+    pub fn is_bargained(&self, instance_id: Option<&str>, cost: Option<&CostSpec>) -> bool {
+        self.declaration.is_bargained(instance_id, cost)
+    }
+
+    pub fn conspire_paid(&self) -> &[ConspirePayment] {
+        &self.declaration.conspire_paid
     }
 
     /// Verify the link structure after restore. Scheduler/event authority
@@ -2409,6 +2579,7 @@ mod tests {
             tap_source: true,
             sacrifice_source: false,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -2424,6 +2595,7 @@ mod tests {
             tap_source: true,
             sacrifice_source: false,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -2494,6 +2666,7 @@ mod tests {
             tap_source: false,
             sacrifice_source: false,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -2510,6 +2683,7 @@ mod tests {
             tap_source: true,
             sacrifice_source: false,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -2534,6 +2708,7 @@ mod tests {
             tap_source: true,
             sacrifice_source: false,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -2694,6 +2869,7 @@ mod tests {
             tap_source,
             sacrifice_source: true,
             exile_source: false,
+            discard_source: false,
             life_payment: 0,
             loyalty_delta: None,
             crew_power: None,
@@ -2824,6 +3000,7 @@ mod tests {
                     tap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
+                    discard_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
@@ -2842,6 +3019,7 @@ mod tests {
                     tap_source: false,
                     sacrifice_source: false,
                     exile_source: false,
+                    discard_source: false,
                     life_payment: 0,
                     loyalty_delta: None,
                     crew_power: None,
@@ -3285,5 +3463,196 @@ mod tests {
             ..CostSpec::default()
         };
         assert!(double_alt.validate().is_err());
+    }
+
+    #[test]
+    fn conspire_and_bargain_specs_validate_roundtrip_and_enforce_disjointness() {
+        use crate::game::state::ObjectId;
+
+        let obj = |id: u64| ObjectRef {
+            id: ObjectId(id),
+            incarnation: 1,
+        };
+
+        // Conspire spec validation, requires_v6, and serde round-trip.
+        let conspire_spec = CostSpec {
+            conspire: vec![
+                ConspireCostSpec {
+                    instance_id: "front:conspire:1".into(),
+                },
+                ConspireCostSpec {
+                    instance_id: "front:conspire:2".into(),
+                },
+            ],
+            ..CostSpec::default()
+        };
+        assert!(conspire_spec.requires_v6());
+        assert!(conspire_spec.has_conspire());
+        assert!(conspire_spec.validate().is_ok());
+        assert!(conspire_spec.validate_for_activation().is_err());
+
+        let roundtrip: CostSpec =
+            serde_json::from_str(&serde_json::to_string(&conspire_spec).unwrap()).unwrap();
+        assert_eq!(roundtrip, conspire_spec);
+
+        let empty_conspire = CostSpec {
+            conspire: vec![ConspireCostSpec {
+                instance_id: "   ".into(),
+            }],
+            ..CostSpec::default()
+        };
+        assert!(empty_conspire.validate().is_err());
+
+        let dup_conspire = CostSpec {
+            conspire: vec![
+                ConspireCostSpec {
+                    instance_id: "front:conspire:1".into(),
+                },
+                ConspireCostSpec {
+                    instance_id: "front:conspire:1".into(),
+                },
+            ],
+            ..CostSpec::default()
+        };
+        assert!(dup_conspire.validate().is_err());
+
+        // Conspire declaration: unpaid, single paid, two disjoint paid, and illegal reuse.
+        assert!(CostDeclaration::default().validate_for(Some(&conspire_spec)).is_ok());
+        let paid_one = CostDeclaration {
+            conspire_paid: vec![ConspirePayment {
+                instance_id: "front:conspire:1".into(),
+                creatures: [obj(10), obj(11)],
+            }],
+            ..CostDeclaration::default()
+        };
+        assert!(paid_one.validate_for(Some(&conspire_spec)).is_ok());
+        assert!(paid_one.conspire_payment("front:conspire:1").is_some());
+        assert!(paid_one.conspire_payment("front:conspire:2").is_none());
+        let paid_one_rt: CostDeclaration =
+            serde_json::from_str(&serde_json::to_string(&paid_one).unwrap()).unwrap();
+        assert_eq!(paid_one_rt, paid_one);
+
+        let paid_two_disjoint = CostDeclaration {
+            conspire_paid: vec![
+                ConspirePayment {
+                    instance_id: "front:conspire:1".into(),
+                    creatures: [obj(10), obj(11)],
+                },
+                ConspirePayment {
+                    instance_id: "front:conspire:2".into(),
+                    creatures: [obj(12), obj(13)],
+                },
+            ],
+            ..CostDeclaration::default()
+        };
+        assert!(paid_two_disjoint.validate_for(Some(&conspire_spec)).is_ok());
+
+        let same_creature = CostDeclaration {
+            conspire_paid: vec![ConspirePayment {
+                instance_id: "front:conspire:1".into(),
+                creatures: [obj(10), obj(10)],
+            }],
+            ..CostDeclaration::default()
+        };
+        assert!(same_creature.validate_for(Some(&conspire_spec)).is_err());
+
+        let reused_across_instances = CostDeclaration {
+            conspire_paid: vec![
+                ConspirePayment {
+                    instance_id: "front:conspire:1".into(),
+                    creatures: [obj(10), obj(11)],
+                },
+                ConspirePayment {
+                    instance_id: "front:conspire:2".into(),
+                    creatures: [obj(11), obj(12)],
+                },
+            ],
+            ..CostDeclaration::default()
+        };
+        assert!(reused_across_instances.validate_for(Some(&conspire_spec)).is_err());
+
+        let unknown_instance = CostDeclaration {
+            conspire_paid: vec![ConspirePayment {
+                instance_id: "front:conspire:99".into(),
+                creatures: [obj(10), obj(11)],
+            }],
+            ..CostDeclaration::default()
+        };
+        assert!(unknown_instance.validate_for(Some(&conspire_spec)).is_err());
+
+        // Bargain spec validation, requires_v6, optional None, and source disjointness.
+        let bargain_spec = CostSpec {
+            bargain: Some(BargainCostSpec {
+                instance_id: "front:bargain:1".into(),
+            }),
+            ..CostSpec::default()
+        };
+        assert!(bargain_spec.requires_v6());
+        assert!(bargain_spec.has_bargain());
+        assert!(bargain_spec.validate().is_ok());
+        assert!(bargain_spec.validate_for_activation().is_err());
+
+        let bargain_rt: CostSpec =
+            serde_json::from_str(&serde_json::to_string(&bargain_spec).unwrap()).unwrap();
+        assert_eq!(bargain_rt, bargain_spec);
+
+        let empty_bargain = CostSpec {
+            bargain: Some(BargainCostSpec {
+                instance_id: String::new(),
+            }),
+            ..CostSpec::default()
+        };
+        assert!(empty_bargain.validate().is_err());
+
+        let unpaid_bargain = CostDeclaration::default();
+        assert!(unpaid_bargain.validate_for(Some(&bargain_spec)).is_ok());
+        assert!(!unpaid_bargain.is_bargained(None, Some(&bargain_spec)));
+        assert!(!unpaid_bargain.is_bargained(Some("front:bargain:1"), Some(&bargain_spec)));
+
+        let paid_bargain = CostDeclaration {
+            bargain_sacrifice: Some(obj(20)),
+            ..CostDeclaration::default()
+        };
+        assert!(paid_bargain.validate_for(Some(&bargain_spec)).is_ok());
+        assert!(paid_bargain.validate_for(None).is_err());
+        assert!(paid_bargain.is_bargained(None, Some(&bargain_spec)));
+        assert!(paid_bargain.is_bargained(Some("front:bargain:1"), Some(&bargain_spec)));
+        assert!(!paid_bargain.is_bargained(Some("front:bargain:2"), Some(&bargain_spec)));
+
+        let combined = CostSpec {
+            objects: vec![ObjectCost::Discard],
+            conspire: vec![ConspireCostSpec {
+                instance_id: "front:conspire:1".into(),
+            }],
+            bargain: Some(BargainCostSpec {
+                instance_id: "front:bargain:1".into(),
+            }),
+            ..CostSpec::default()
+        };
+        let overlap_bargain_conspire = CostDeclaration {
+            objects: vec![ObjectCostChoice {
+                slot: CostSlotId(0),
+                occurrence: 0,
+                object: obj(30),
+            }],
+            bargain_sacrifice: Some(obj(20)),
+            conspire_paid: vec![ConspirePayment {
+                instance_id: "front:conspire:1".into(),
+                creatures: [obj(20), obj(21)],
+            }],
+            ..CostDeclaration::default()
+        };
+        assert!(overlap_bargain_conspire.validate_for(Some(&combined)).is_err());
+
+        let overlap_bargain_object = CostDeclaration {
+            objects: vec![ObjectCostChoice {
+                slot: CostSlotId(0),
+                occurrence: 0,
+                object: obj(20),
+            }],
+            bargain_sacrifice: Some(obj(20)),
+            ..CostDeclaration::default()
+        };
+        assert!(overlap_bargain_object.validate_for(Some(&combined)).is_err());
     }
 }

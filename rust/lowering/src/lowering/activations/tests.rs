@@ -2826,6 +2826,7 @@ fn lowers_reconfigure_unattach_with_rccp_and_channel_gain_life_builtin() {
         panic!("expected Activated");
     };
     assert_eq!(activation.access, ActivationAccess::HandOwner);
+    assert!(activation.cost.discard_source);
     assert_eq!(activation.cost.mana, ch_mana);
 }
 
@@ -3473,6 +3474,7 @@ fn lowers_channel_basic_land_search_and_names_local_mana_reduction() {
         panic!("expected Activated Channel basic-land search");
     };
     assert_eq!(activation.access, ActivationAccess::HandOwner);
+    assert!(activation.cost.discard_source);
     assert_eq!(activation.cost.mana, mana);
 
     let mut reduction_raw = Map::new();

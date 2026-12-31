@@ -18,7 +18,7 @@ use crate::game::events::{
 };
 use crate::game::layers::predicates::matches_with_state;
 use crate::game::layers::{CharacteristicRead, MatchContext};
-use crate::game::state::{Card, ObjectId, ObjectRef, SeatId, State, Zone};
+use crate::game::state::{Card, ObjectId, ObjectKind, ObjectRef, SeatId, State, Zone};
 use crate::game::wire::{ChoiceSlot, ChoiceValue, Error, ErrorCode, ErrorContext, Selection};
 
 use super::cast_paths::AdditionalCastDiscount;
@@ -161,6 +161,128 @@ fn verify_chosen_object(
         return Err(reject(detail));
     }
     Ok(())
+}
+
+/// Canonical CR 702.166 Bargain sacrifice eligibility check (strict disjunction):
+/// controlled, unphased, battlefield permanent known to `actor` that is an
+/// artifact, an enchantment, OR a token.
+pub(super) fn is_bargain_eligible(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    chosen: ObjectRef,
+) -> Result<bool, Error> {
+    let Ok(card) = frame.state().object(chosen) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield
+        || !payer_access_ok(card, actor, PayerAccess::ControlledBattlefield)
+        || !card.known_to.contains(&actor)
+    {
+        return Ok(false);
+    }
+    if card.kind == ObjectKind::Token {
+        return Ok(true);
+    }
+    Ok(frame.current(chosen)?.is_some_and(|facts| {
+        facts.has_type(CardType::Artifact) || facts.has_type(CardType::Enchantment)
+    }))
+}
+
+fn spell_colors_for_conspire(
+    frame: &CharacteristicRead<'_>,
+    source: ObjectRef,
+) -> Result<Vec<ManaColor>, Error> {
+    let facts = frame
+        .current(source)?
+        .ok_or_else(|| reject("Conspire spell characteristics are unavailable"))?;
+    Ok(facts
+        .colors
+        .iter()
+        .copied()
+        .filter(|color| !matches!(color, ManaColor::Colorless))
+        .collect())
+}
+
+fn is_conspire_creature_eligible(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    spell_colors: &[ManaColor],
+    chosen: ObjectRef,
+) -> Result<bool, Error> {
+    if spell_colors.is_empty() || !is_other_object(chosen, source) {
+        return Ok(false);
+    }
+    let Ok(card) = frame.state().object(chosen) else {
+        return Ok(false);
+    };
+    if card.zone != Zone::Battlefield
+        || !payer_access_ok(card, actor, PayerAccess::ControlledBattlefield)
+        || !card.known_to.contains(&actor)
+        || card.tapped
+    {
+        return Ok(false);
+    }
+    Ok(frame.current(chosen)?.is_some_and(|facts| {
+        facts.has_type(CardType::Creature)
+            && facts
+                .colors
+                .iter()
+                .any(|color| !matches!(color, ManaColor::Colorless) && spell_colors.contains(color))
+    }))
+}
+
+/// Fail-closed CR 702.78 Conspire payment validator.
+///
+/// Verifies two distinct, live, unphased, untapped battlefield creatures
+/// controlled by `actor` that each share at least one non-colorless color with
+/// the spell's current characteristics. Summoning sickness does not apply
+/// because Conspire uses the word "tap" rather than the tap symbol (CR 302.6).
+pub(super) fn validate_conspire_pair(
+    frame: &CharacteristicRead<'_>,
+    actor: SeatId,
+    source: ObjectRef,
+    c0: ObjectRef,
+    c1: ObjectRef,
+) -> Result<(), Error> {
+    if c0.id == c1.id {
+        return Err(reject("Conspire requires two distinct creatures"));
+    }
+    let spell_colors = spell_colors_for_conspire(frame, source)?;
+    if spell_colors.is_empty() {
+        return Err(reject(
+            "A colorless spell cannot share a color with creatures for conspire",
+        ));
+    }
+    for chosen in [c0, c1] {
+        if !is_conspire_creature_eligible(frame, actor, source, &spell_colors, chosen)? {
+            return Err(reject(
+                "Conspire requires two untapped creatures you control that share a color with the spell",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Resolves the live spell incarnation when `actions::cast` has already moved
+/// `source` onto the stack before calling `object_payment::commit`.
+fn resolve_live_spell_ref(
+    state: &State,
+    actor: SeatId,
+    source: ObjectRef,
+) -> Result<ObjectRef, Error> {
+    if state.object(source).is_ok() {
+        return Ok(source);
+    }
+    let card = state
+        .card(source.id)
+        .ok_or_else(|| reject("Conspire spell source is no longer available"))?;
+    if card.zone != Zone::Stack || card.controller != actor {
+        return Err(reject(
+            "Conspire spell is not on the stack under the actor's control",
+        ));
+    }
+    Ok(card.reference())
 }
 
 /// Fail-closed CR 702.122 Crew aggregate-power payment validator.
@@ -306,6 +428,51 @@ pub(super) fn offer_slots(
             max: cost.count(),
             options,
         });
+    }
+    if frame.catalog().schema_version() >= 6 && !spec.conspire.is_empty() {
+        let spell_colors = spell_colors_for_conspire(frame, source)?;
+        if !spell_colors.is_empty() {
+            let mut options = Vec::new();
+            for &object in frame.state().objects_in(actor, Zone::Battlefield) {
+                let Some(card) = frame.state().card(object) else {
+                    continue;
+                };
+                let candidate = card.reference();
+                if is_conspire_creature_eligible(frame, actor, source, &spell_colors, candidate)? {
+                    options.push(ChoiceValue::CostObject { object: candidate });
+                }
+            }
+            if options.len() >= 2 {
+                for idx in 0..spec.conspire.len() {
+                    slots.push(ChoiceSlot {
+                        id: super::declaration::conspire_slot_name(idx),
+                        min: 0,
+                        max: 2,
+                        options: options.clone(),
+                    });
+                }
+            }
+        }
+    }
+    if frame.catalog().schema_version() >= 6 && spec.bargain.is_some() {
+        let mut options = Vec::new();
+        for &object in frame.state().objects_in(actor, Zone::Battlefield) {
+            let Some(card) = frame.state().card(object) else {
+                continue;
+            };
+            let candidate = card.reference();
+            if is_bargain_eligible(frame, actor, candidate)? {
+                options.push(ChoiceValue::CostObject { object: candidate });
+            }
+        }
+        if !options.is_empty() {
+            slots.push(ChoiceSlot {
+                id: super::declaration::BARGAIN_SLOT.into(),
+                min: 0,
+                max: 1,
+                options,
+            });
+        }
     }
     Ok(Some(slots))
 }
@@ -474,6 +641,34 @@ pub(super) fn declare(
             return Err(reject("Insufficient life to pay the additional cost"));
         }
     }
+    let conspire_paid = super::declaration::read_conspire_payments(spec, selection)?;
+    let bargain_sacrifice = super::declaration::read_bargain_sacrifice(spec, selection)?;
+    if !conspire_paid.is_empty() {
+        if frame.catalog().schema_version() < 6 {
+            return Err(reject("Conspire requires schema version 6"));
+        }
+        for payment in &conspire_paid {
+            validate_conspire_pair(
+                frame,
+                actor,
+                source,
+                payment.creatures[0],
+                payment.creatures[1],
+            )?;
+        }
+    }
+    if let Some(bargain_obj) = bargain_sacrifice {
+        if frame.catalog().schema_version() < 6 {
+            return Err(reject("Bargain requires schema version 6"));
+        }
+        if !is_bargain_eligible(frame, actor, bargain_obj)? {
+            return Err(reject(
+                "Bargain requires sacrificing an artifact, enchantment, or token you control",
+            ));
+        }
+    }
+    declaration.conspire_paid = conspire_paid;
+    declaration.bargain_sacrifice = bargain_sacrifice;
     declaration.validate_for(spec)?;
     Ok(declaration)
 }
@@ -713,6 +908,31 @@ pub(super) fn commit(
     let Some(spec) = ability.costs.as_ref() else {
         return Ok(Vec::new());
     };
+    if !declaration.conspire_paid.is_empty() || declaration.bargain_sacrifice.is_some() {
+        if catalog.schema_version() < 6 {
+            return Err(reject("Conspire and Bargain require schema version 6"));
+        }
+        let frame = CharacteristicRead::new(state, catalog);
+        if !declaration.conspire_paid.is_empty() {
+            let live_spell = resolve_live_spell_ref(state, actor, source)?;
+            for payment in &declaration.conspire_paid {
+                validate_conspire_pair(
+                    &frame,
+                    actor,
+                    live_spell,
+                    payment.creatures[0],
+                    payment.creatures[1],
+                )?;
+            }
+        }
+        if let Some(bargain_obj) = declaration.bargain_sacrifice {
+            if !is_bargain_eligible(&frame, actor, bargain_obj)? {
+                return Err(reject(
+                    "Bargain sacrifice object changed before payment",
+                ));
+            }
+        }
+    }
     let mut objects = Vec::with_capacity(declaration.objects.len());
     let mut proposals = Vec::new();
     let mut moved = Vec::new();
@@ -905,6 +1125,58 @@ pub(super) fn commit(
         }
         if !discard_arrivals.is_empty() {
             publish_effect_discard(state, catalog, actor, actor, &discard_arrivals, None)?;
+        }
+    }
+    // Execute optional Conspire taps and Bargain sacrifice after `declaration.objects`
+    // validation and movements succeed. They are recorded on `declaration` rather than
+    // pushed to `objects` so `actions::seal_paid_cost_receipt` keeps its 1-to-1 length
+    // check against `declaration.objects`.
+    if !declaration.conspire_paid.is_empty() {
+        let mut occ: u16 = 0;
+        for payment in &declaration.conspire_paid {
+            for &creature in &payment.creatures {
+                pay_selected_tap(
+                    state,
+                    catalog,
+                    creature,
+                    actor,
+                    &ability.id,
+                    CostSlotId::CONSPIRE_TAP,
+                    occ,
+                )?;
+                occ = occ.checked_add(1).ok_or_else(|| {
+                    Error::new(
+                        ErrorCode::InvalidState,
+                        "Conspire tap payment occurrence overflow",
+                    )
+                })?;
+            }
+        }
+    }
+    if let Some(bargain_obj) = declaration.bargain_sacrifice {
+        let mut demand = DepartureDemand::default();
+        if CharacteristicRead::new(state, catalog)
+            .current(bargain_obj)?
+            .is_some_and(|facts| facts.has_type(CardType::Creature))
+        {
+            demand
+                .quantities
+                .push(QuantityDemand::SourceStat(EffectiveStat::Power));
+        }
+        let movement =
+            ZoneProposal::for_object(state, bargain_obj, Zone::Graveyard, None).map_err(Error::from)?;
+        let cause = DepartureCause::SelectedPaidCost {
+            payer: actor,
+            ability: ability.id.clone(),
+            cost_slot: CostSlotId::BARGAIN_SACRIFICE,
+            occurrence: 0,
+            operation: PaidDepartureKind::Sacrifice,
+        };
+        let arrivals = move_zones_for_cost(state, catalog, vec![(movement, cause, demand)])?;
+        if arrivals.len() != 1 || arrivals[0].previous != bargain_obj {
+            return Err(reject(
+                "Bargain sacrifice did not retain the exact sacrificed permanent",
+            ));
         }
     }
     objects.sort_by_key(|paid| (paid.slot, paid.occurrence));
@@ -1465,5 +1737,569 @@ mod tests {
                 .unwrap(),
             0
         );
+    }
+
+    fn simple_card_def(
+        id: &str,
+        name: &str,
+        card_types: Vec<CardType>,
+        colors: Vec<ManaColor>,
+        token: bool,
+        costs: Option<CostSpec>,
+    ) -> CardDefinition {
+        let is_creature = card_types.contains(&CardType::Creature);
+        let is_spell = card_types.contains(&CardType::Sorcery)
+            || card_types.contains(&CardType::Instant);
+        let pin = "2".repeat(64);
+        CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: id.into(),
+            name: name.into(),
+            card_types,
+            legendary: false,
+            basic: false,
+            token,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: is_creature.then_some(2),
+            toughness: is_creature.then_some(2),
+            keywords: Vec::new(),
+            colors: colors.clone(),
+            color_identity: colors,
+            mana_cost: is_spell.then_some(crate::game::artifacts::ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 0, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: if let Some(spec) = costs {
+                vec![AbilityDefinition {
+                    id: format!("{id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: vec![crate::game::artifacts::instruction::Operation::Draw {
+                        amount: 1,
+                    }],
+                    costs: Some(spec),
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                }]
+            } else {
+                vec![AbilityDefinition {
+                    id: format!("{id}:spell"),
+                    kind: AbilityKind::Spell,
+                    targets: Vec::new(),
+                    instructions: Vec::new(),
+                    costs: None,
+                    modes: Vec::new(),
+                    mode_count: None,
+                    target_groups: Vec::new(),
+                }]
+            },
+            source: CardProvenance {
+                oracle_source_hash: pin.clone(),
+                rulings_source_hash: pin.clone(),
+                card_program_fingerprint: pin,
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        }
+    }
+
+    #[test]
+    fn conspire_offers_declares_taps_and_rejects_illegal_pairs_atomically() {
+        use crate::game::artifacts::cost::{ConspireCostSpec, ConspirePayment};
+        use crate::game::wire::ChoiceInput;
+
+        let spell_id = "00000000-0000-0000-0000-000000000201";
+        let red_cre_id = "00000000-0000-0000-0000-000000000202";
+        let green_cre_id = "00000000-0000-0000-0000-000000000203";
+        let blue_cre_id = "00000000-0000-0000-0000-000000000204";
+
+        let conspire_spec = CostSpec {
+            conspire: vec![ConspireCostSpec {
+                instance_id: "front:conspire:1".into(),
+            }],
+            ..CostSpec::default()
+        };
+        let catalog = fixture_catalog_v6(vec![
+            simple_card_def(
+                spell_id,
+                "Conspire Spell",
+                vec![CardType::Sorcery],
+                vec![ManaColor::Red, ManaColor::Green],
+                false,
+                Some(conspire_spec.clone()),
+            ),
+            simple_card_def(
+                red_cre_id,
+                "Red Creature",
+                vec![CardType::Creature],
+                vec![ManaColor::Red],
+                false,
+                None,
+            ),
+            simple_card_def(
+                green_cre_id,
+                "Green Creature",
+                vec![CardType::Creature],
+                vec![ManaColor::Green],
+                false,
+                None,
+            ),
+            simple_card_def(
+                blue_cre_id,
+                "Blue Creature",
+                vec![CardType::Creature],
+                vec![ManaColor::Blue],
+                false,
+                None,
+            ),
+        ])
+        .expect("v6 catalog");
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "conspire-payment-test".into(),
+                seed: 2,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: spell_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: red_cre_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: green_cre_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: blue_cre_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: red_cre_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: red_cre_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: true,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .expect("fixture state");
+
+        let spell_ref = state.card(state.objects_in(SeatId(0), Zone::Hand)[0]).unwrap().reference();
+        let p0_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|&id| state.card(id).unwrap().reference())
+            .collect();
+        let red_untapped = p0_bf[0];
+        let green_untapped = p0_bf[1];
+        let blue_untapped = p0_bf[2];
+        let red_tapped = p0_bf[3];
+        let opp_red = state.card(state.objects_in(SeatId(1), Zone::Battlefield)[0]).unwrap().reference();
+
+        let ability = catalog.card(spell_id).unwrap().abilities[0].clone();
+
+        // Offer contains exactly the two eligible untapped color-sharing creatures.
+        let slots = offer_slots(
+            &CharacteristicRead::new(&state, &catalog),
+            SeatId(0),
+            spell_ref,
+            &conspire_spec,
+        )
+        .unwrap()
+        .expect("spell remains castable");
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].id, super::super::declaration::CONSPIRE_SLOT);
+        assert_eq!(slots[0].min, 0);
+        assert_eq!(slots[0].max, 2);
+        assert_eq!(slots[0].options.len(), 2);
+
+        // Off-color, tapped, opponent, and duplicate-creature declarations fail atomically.
+        let cursor = tail(&state);
+        for bad_pair in [
+            [red_untapped, blue_untapped],
+            [red_untapped, red_tapped],
+            [red_untapped, opp_red],
+            [red_untapped, red_untapped],
+        ] {
+            let sel = Selection {
+                choices: vec![ChoiceInput {
+                    slot: super::super::declaration::CONSPIRE_SLOT.into(),
+                    values: vec![
+                        ChoiceValue::CostObject { object: bad_pair[0] },
+                        ChoiceValue::CostObject { object: bad_pair[1] },
+                    ],
+                }],
+            };
+            assert!(
+                declare(
+                    &CharacteristicRead::new(&state, &catalog),
+                    SeatId(0),
+                    spell_ref,
+                    Some(&conspire_spec),
+                    &sel,
+                    super::super::declaration::Terms::default(),
+                )
+                .is_err()
+            );
+        }
+        assert!(events_after(&state, cursor).is_empty());
+
+        // Pre-commit rejection (second creature tapped before commit) mutates nothing.
+        let bad_commit_decl = CostDeclaration {
+            conspire_paid: vec![ConspirePayment {
+                instance_id: "front:conspire:1".into(),
+                creatures: [red_untapped, red_tapped],
+            }],
+            ..CostDeclaration::default()
+        };
+        assert!(
+            commit(
+                &mut state,
+                &catalog,
+                SeatId(0),
+                spell_ref,
+                &ability,
+                &bad_commit_decl,
+                DepartureDemand::default(),
+            )
+            .is_err()
+        );
+        assert!(!state.object(red_untapped).unwrap().tapped);
+        assert!(events_after(&state, cursor).is_empty());
+
+        // Unpaid control: commits cleanly with zero taps.
+        let paid_none = commit(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            spell_ref,
+            &ability,
+            &CostDeclaration::default(),
+            DepartureDemand::default(),
+        )
+        .unwrap();
+        assert!(paid_none.is_empty());
+        assert!(!state.object(red_untapped).unwrap().tapped);
+        assert!(!state.object(green_untapped).unwrap().tapped);
+        assert!(events_after(&state, cursor).is_empty());
+
+        // Positive: declare while in hand, move spell to stack (matching actions::cast), and commit paid pair.
+        let good_sel = Selection {
+            choices: vec![ChoiceInput {
+                slot: super::super::declaration::CONSPIRE_SLOT.into(),
+                values: vec![
+                    ChoiceValue::CostObject {
+                        object: red_untapped,
+                    },
+                    ChoiceValue::CostObject {
+                        object: green_untapped,
+                    },
+                ],
+            }],
+        };
+        let good_decl = declare(
+            &CharacteristicRead::new(&state, &catalog),
+            SeatId(0),
+            spell_ref,
+            Some(&conspire_spec),
+            &good_sel,
+            super::super::declaration::Terms::default(),
+        )
+        .expect("declare valid conspire pair");
+        assert_eq!(good_decl.conspire_paid.len(), 1);
+        assert_eq!(
+            good_decl.conspire_paid[0].creatures,
+            [red_untapped, green_untapped]
+        );
+        let move_prop =
+            ZoneProposal::for_object(&state, spell_ref, Zone::Stack, Some(SeatId(0))).unwrap();
+        let _stack_spell = move_zone(&mut state, &catalog, move_prop).unwrap().object;
+        let paid_obj = commit(
+            &mut state,
+            &catalog,
+            SeatId(0),
+            spell_ref,
+            &ability,
+            &good_decl,
+            DepartureDemand::default(),
+        )
+        .unwrap();
+        assert!(paid_obj.is_empty());
+        assert!(state.object(red_untapped).unwrap().tapped);
+        assert!(state.object(green_untapped).unwrap().tapped);
+        assert!(!state.object(blue_untapped).unwrap().tapped);
+    }
+
+    #[test]
+    fn bargain_disjunction_accepts_artifact_enchantment_token_and_rejects_others_atomically() {
+        use crate::game::artifacts::cost::BargainCostSpec;
+
+        let spell_id = "00000000-0000-0000-0000-000000000301";
+        let artifact_id = "00000000-0000-0000-0000-000000000302";
+        let enchant_id = "00000000-0000-0000-0000-000000000303";
+        let creature_id = "00000000-0000-0000-0000-000000000304";
+        let token_id = "token:00000000-0000-0000-0000-000000000301:spell:0";
+
+        let bargain_spec = CostSpec {
+            bargain: Some(BargainCostSpec {
+                instance_id: "front:bargain:1".into(),
+            }),
+            ..CostSpec::default()
+        };
+        let mut spell_def = simple_card_def(
+            spell_id,
+            "Bargain Spell",
+            vec![CardType::Instant],
+            vec![ManaColor::Black],
+            false,
+            Some(bargain_spec.clone()),
+        );
+        spell_def.abilities[0].instructions = vec![
+            crate::game::artifacts::instruction::Operation::CreateToken {
+                token: token_id.to_owned(),
+                count: 1,
+                recipient: None,
+                tapped: false,
+                attacking: false,
+                cleanup: None,
+            },
+        ];
+        let catalog = crate::game::artifacts::fixture_catalog_v6_with_tokens(
+            vec![
+                spell_def,
+                simple_card_def(
+                    artifact_id,
+                    "Artifact",
+                    vec![CardType::Artifact],
+                    Vec::new(),
+                    false,
+                    None,
+                ),
+                simple_card_def(
+                    enchant_id,
+                    "Enchantment",
+                    vec![CardType::Enchantment],
+                    vec![ManaColor::White],
+                    false,
+                    None,
+                ),
+                simple_card_def(
+                    creature_id,
+                    "Vanilla Creature",
+                    vec![CardType::Creature],
+                    vec![ManaColor::Green],
+                    false,
+                    None,
+                ),
+            ],
+            vec![crate::game::artifacts::TokenDefinition {
+                id: token_id.to_owned(),
+                parent_card: spell_id.to_owned(),
+                parent_ability: format!("{spell_id}:spell"),
+                instruction_path: None,
+                definition_sha256: String::new(),
+                name: "Creature Token".to_owned(),
+                card_types: vec![CardType::Creature],
+                subtypes: vec!["soldier".to_owned()],
+                colors: vec![ManaColor::White],
+                power: Some(1),
+                toughness: Some(1),
+                keywords: Vec::new(),
+                abilities: Vec::new(),
+                legendary: false,
+            }],
+        )
+        .expect("v6 catalog");
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "bargain-payment-test".into(),
+                seed: 3,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![
+                    FixtureCard {
+                        definition: spell_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Hand,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: artifact_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: enchant_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: creature_id.into(),
+                        owner: SeatId(0),
+                        controller: SeatId(0),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                    FixtureCard {
+                        definition: artifact_id.into(),
+                        owner: SeatId(1),
+                        controller: SeatId(1),
+                        zone: Zone::Battlefield,
+                        tapped: false,
+                        commander: false,
+                    },
+                ],
+            },
+        )
+        .expect("fixture state");
+        let token_ref = state
+            .create_token(token_id.into(), SeatId(0))
+            .expect("create token");
+
+        let spell_ref = state.card(state.objects_in(SeatId(0), Zone::Hand)[0]).unwrap().reference();
+        let p0_bf: Vec<ObjectRef> = state
+            .objects_in(SeatId(0), Zone::Battlefield)
+            .iter()
+            .map(|&id| state.card(id).unwrap().reference())
+            .collect();
+        let art_ref = p0_bf[0];
+        let ench_ref = p0_bf[1];
+        let cre_ref = p0_bf[2];
+        let opp_art = state.card(state.objects_in(SeatId(1), Zone::Battlefield)[0]).unwrap().reference();
+        let ability = catalog.card(spell_id).unwrap().abilities[0].clone();
+
+        // Eligibility disjunction: artifact, enchantment, token OK; non-token creature and opponent artifact rejected.
+        {
+            let frame = CharacteristicRead::new(&state, &catalog);
+            assert!(is_bargain_eligible(&frame, SeatId(0), art_ref).unwrap());
+            assert!(is_bargain_eligible(&frame, SeatId(0), ench_ref).unwrap());
+            assert!(is_bargain_eligible(&frame, SeatId(0), token_ref).unwrap());
+            assert!(!is_bargain_eligible(&frame, SeatId(0), cre_ref).unwrap());
+            assert!(!is_bargain_eligible(&frame, SeatId(0), opp_art).unwrap());
+        }
+
+        let slots = offer_slots(
+            &CharacteristicRead::new(&state, &catalog),
+            SeatId(0),
+            spell_ref,
+            &bargain_spec,
+        )
+        .unwrap()
+        .expect("bargain spell remains castable");
+        assert_eq!(slots.len(), 1);
+        assert_eq!(slots[0].id, super::super::declaration::BARGAIN_SLOT);
+        assert_eq!(slots[0].min, 0);
+        assert_eq!(slots[0].max, 1);
+        assert_eq!(slots[0].options.len(), 3);
+
+        // Negative: non-token creature fails atomically with no events or zone change.
+        let cursor = tail(&state);
+        let bad_decl = CostDeclaration {
+            bargain_sacrifice: Some(cre_ref),
+            ..CostDeclaration::default()
+        };
+        assert!(
+            commit(
+                &mut state,
+                &catalog,
+                SeatId(0),
+                spell_ref,
+                &ability,
+                &bad_decl,
+                DepartureDemand::default(),
+            )
+            .is_err()
+        );
+        assert_eq!(state.object(cre_ref).unwrap().zone, Zone::Battlefield);
+        assert!(events_after(&state, cursor).is_empty());
+
+        // Positive: sacrifice each of the three disjunction branches.
+        for target in [art_ref, ench_ref, token_ref] {
+            let decl = CostDeclaration {
+                bargain_sacrifice: Some(target),
+                ..CostDeclaration::default()
+            };
+            let paid = commit(
+                &mut state,
+                &catalog,
+                SeatId(0),
+                spell_ref,
+                &ability,
+                &decl,
+                DepartureDemand::default(),
+            )
+            .unwrap();
+            assert!(paid.is_empty());
+            assert!(state.object(target).is_err());
+            let card = state.card(target.id).unwrap();
+            assert_eq!(card.zone, Zone::Graveyard);
+        }
+        assert_eq!(state.object(cre_ref).unwrap().zone, Zone::Battlefield);
     }
 }

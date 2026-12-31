@@ -469,6 +469,65 @@ pub(super) fn publish_action(
         let cause = if placed_before_payment { announced } else { None };
         report_stack_added(state, stacked, cause, public_activation)?;
         place_storm_copies(catalog, state, stacked.0)?;
+        place_conspire_copies(catalog, state, stacked.0)?;
+    }
+    Ok(())
+}
+
+/// CR 702.78: Place one real `ObjectKind::Copy` stack spell copy per paid
+/// Conspire instance on the original cast. Copies carry `paid_cost: None`,
+/// `action_announcement: None`, and `is_copy: true`, so Conspire can never
+/// re-trigger recursively on its own copy.
+fn place_conspire_copies(
+    catalog: &Catalog,
+    state: &mut State,
+    original_id: StackId,
+) -> Result<(), Error> {
+    if catalog.schema_version() < 6 {
+        return Ok(());
+    }
+    let (controller, copy_count) = {
+        let Some(entry) = stack(state).last().filter(|entry| entry.id == original_id) else {
+            return Ok(());
+        };
+        if entry.object.kind != StackKind::Spell || entry.is_copy {
+            return Ok(());
+        }
+        let Some(paid) = entry.paid_cost.as_ref() else {
+            return Ok(());
+        };
+        if paid.declaration.conspire_paid.is_empty() {
+            return Ok(());
+        }
+        let ability_id = entry
+            .object
+            .program
+            .ability
+            .as_deref()
+            .ok_or_else(|| invalid_state("Conspire spell has no executable ability"))?;
+        let ability = catalog
+            .card(&entry.object.program.card)
+            .and_then(|card| card.abilities.iter().find(|ab| ab.id == ability_id))
+            .ok_or_else(|| invalid_state("Conspire spell lost its artifact ability"))?;
+        let cost = ability
+            .costs
+            .as_ref()
+            .ok_or_else(|| invalid_state("Conspire payment lacks an authored CostSpec"))?;
+        for payment in &paid.declaration.conspire_paid {
+            if !cost
+                .conspire
+                .iter()
+                .any(|spec| spec.instance_id == payment.instance_id)
+            {
+                return Err(invalid_state(
+                    "Conspire payment names an unauthored instance_id",
+                ));
+            }
+        }
+        (entry.object.controller, paid.declaration.conspire_paid.len())
+    };
+    for _ in 0..copy_count {
+        let _ = copy_stack_item(catalog, state, original_id, controller, None)?;
     }
     Ok(())
 }
@@ -1367,6 +1426,7 @@ mod tests {
                                 tap_source: true,
                                 sacrifice_source: false,
                                 exile_source: false,
+                                discard_source: false,
                                 life_payment: 0,
                                 loyalty_delta: None,
                                 crew_power: None,
@@ -1562,5 +1622,174 @@ mod tests {
         ];
         bottom_defs.sort();
         assert_eq!(bottom_defs, vec![land_id, equal_id]);
+    }
+
+    #[test]
+    fn place_conspire_copies_creates_one_non_recursive_copy_per_paid_instance() {
+        use crate::game::artifacts::cost::{ConspireCostSpec, ConspirePayment, CostSpec};
+        use crate::game::state::{Fixture, FixtureCard, FixturePlayer, GameConfig, ObjectRef};
+
+        let spell_id = "00000000-0000-0000-0000-000000000401";
+        let conspire_spec = CostSpec {
+            conspire: vec![ConspireCostSpec {
+                instance_id: "front:conspire:1".into(),
+            }],
+            ..CostSpec::default()
+        };
+        let spell_def = CardDefinition {
+            layout: Default::default(),
+            secondary_face: None,
+            id: spell_id.into(),
+            name: "Conspire Copy Fixture".into(),
+            card_types: vec![CardType::Sorcery],
+            legendary: false,
+            basic: false,
+            token: false,
+            snow: false,
+            world: false,
+            subtypes: Vec::new(),
+            power: None,
+            toughness: None,
+            keywords: Vec::new(),
+            colors: vec![crate::game::artifacts::ManaColor::Red],
+            color_identity: vec![crate::game::artifacts::ManaColor::Red],
+            mana_cost: Some(ManaCost {
+                generic: 1,
+                colored: [0, 0, 0, 1, 0, 0],
+            }),
+            aura_enchant: None,
+            abilities: vec![AbilityDefinition {
+                id: format!("{spell_id}:spell"),
+                kind: AbilityKind::Spell,
+                targets: Vec::new(),
+                instructions: vec![Operation::Draw { amount: 1 }],
+                costs: Some(conspire_spec),
+                modes: Vec::new(),
+                mode_count: None,
+                target_groups: Vec::new(),
+            }],
+            source: crate::game::artifacts::CardProvenance {
+                oracle_source_hash: "3".repeat(64),
+                rulings_source_hash: "3".repeat(64),
+                card_program_fingerprint: "3".repeat(64),
+                commander_legal: true,
+            },
+            saga_final_chapter: None,
+        };
+        let catalog = crate::game::artifacts::fixture_catalog_v6(vec![spell_def]).unwrap();
+        let mut state = State::from_fixture(
+            &catalog,
+            Fixture {
+                game_id: "conspire-copy-test".into(),
+                seed: 9,
+                first_player: SeatId(0),
+                config: GameConfig::default(),
+                players: vec![
+                    FixturePlayer {
+                        label: "P0".into(),
+                        life: 20,
+                    },
+                    FixturePlayer {
+                        label: "P1".into(),
+                        life: 20,
+                    },
+                ],
+                cards: vec![FixtureCard {
+                    definition: spell_id.into(),
+                    owner: SeatId(0),
+                    controller: SeatId(0),
+                    zone: Zone::Hand,
+                    tapped: false,
+                    commander: false,
+                }],
+            },
+        )
+        .unwrap();
+        let hand_card = state.card(state.objects_in(SeatId(0), Zone::Hand)[0]).unwrap().reference();
+        let stack_card = state
+            .move_object(hand_card, Zone::Stack, Some(SeatId(0)))
+            .unwrap();
+        let fake_cre = |id: u64| ObjectRef {
+            id: crate::game::state::ObjectId(id),
+            incarnation: 1,
+        };
+        let make_receipt = |paid: Vec<ConspirePayment>| PaidCostReceipt {
+            payer: SeatId(0),
+            announced_source: ObjectRef {
+                id: stack_card.id,
+                incarnation: stack_card.incarnation - 1,
+            },
+            ability: format!("{spell_id}:spell"),
+            declaration: CostDeclaration {
+                conspire_paid: paid,
+                ..CostDeclaration::default()
+            },
+            mana_spent: [1, 0, 0, 1, 0, 0],
+            spent_sources: Vec::new(),
+            default_destination: Some(Zone::Graveyard),
+            intrinsic_counter_prohibition: false,
+            objects: Vec::new(),
+            source_damage: None,
+            source_payment: None,
+            counter: None,
+            activation_price: None,
+            granted_play: None,
+        };
+
+        // Unpaid spell produces zero copies.
+        let (unpaid_id, _) = insert_stack(
+            &mut state,
+            StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: Some(stack_card),
+                program: ProgramRef {
+                    card: spell_id.into(),
+                    ability: Some(format!("{spell_id}:spell")),
+                },
+                targets: Vec::new(),
+            },
+            TriggerContext::None,
+            None,
+            None,
+            Some(make_receipt(Vec::new())),
+        )
+        .unwrap();
+        place_conspire_copies(&catalog, &mut state, unpaid_id).unwrap();
+        assert_eq!(stack(&state).len(), 1);
+
+        // Paid spell produces exactly one copy with `is_copy: true` and `paid_cost: None`.
+        let (paid_id, _) = insert_stack(
+            &mut state,
+            StackObject {
+                controller: SeatId(0),
+                kind: StackKind::Spell,
+                source: Some(stack_card),
+                program: ProgramRef {
+                    card: spell_id.into(),
+                    ability: Some(format!("{spell_id}:spell")),
+                },
+                targets: Vec::new(),
+            },
+            TriggerContext::None,
+            None,
+            None,
+            Some(make_receipt(vec![ConspirePayment {
+                instance_id: "front:conspire:1".into(),
+                creatures: [fake_cre(10), fake_cre(11)],
+            }])),
+        )
+        .unwrap();
+        place_conspire_copies(&catalog, &mut state, paid_id).unwrap();
+        assert_eq!(stack(&state).len(), 3);
+        let copy = stack(&state).last().unwrap();
+        assert!(copy.is_copy);
+        assert!(copy.paid_cost.is_none());
+        assert!(copy.action_announcement.is_none());
+
+        // Calling place_conspire_copies on the copy itself creates zero additional copies.
+        let copy_id = copy.id;
+        place_conspire_copies(&catalog, &mut state, copy_id).unwrap();
+        assert_eq!(stack(&state).len(), 3);
     }
 }
